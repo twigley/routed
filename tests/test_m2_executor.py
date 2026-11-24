@@ -39,3 +39,14 @@ def test_failure_packet_when_blocked(tmp_path):
     pkt = next(p for p in res.failures if p["net"] == 1)
     assert pkt["attempts"] and pkt["suggested_category"] in ("blocked_by_net", "no_room_on_layer", "pin_escape_failed")
     assert set(pkt) >= {"from", "to", "corridor", "attempts", "blocking_nets", "last_position"}
+
+
+def test_copper_zones_pours_opt_in(tmp_path, monkeypatch):
+    from pcbroute.executor.worker import copper_zones
+    b = tmp_path / "b.kicad_pcb"
+    b.write_text('(kicad_pcb (version 20241229) (zone (net 1) (uuid "aa") (layer "F.Cu"))'
+                 ' (zone (net 0) (uuid "ko") (layer "F.Cu") (keepout (tracks not_allowed))))')
+    monkeypatch.delenv("PCBROUTE_REFILL_POURS", raising=False)
+    assert copper_zones(b) == (frozenset(), {1})
+    monkeypatch.setenv("PCBROUTE_REFILL_POURS", "1")
+    assert copper_zones(b) == ({"aa"}, {1})

@@ -1,0 +1,5 @@
+# OpenESC dual_smd: the low-side bus via rule (README "Vias through the low-side buses"; tools/plan_route.py
+# bus_report / ls_bands, board origin at (100, 100)), minus the isolated-via fallback rule.
+via_necks:
+  - {net: M1_LS, min_mm: 1.4, across: y, weights: {F.Cu: 1.0, In4.Cu: 0.434}, window: [105.6, 107.3, 120.3, 109.8]}
+  - {net: M2_LS, min_mm: 1.4, across: y, weights: {F.Cu: 1.0, In4.Cu: 0.434}, window: [105.6, 111.2, 120.3, 113.7]}

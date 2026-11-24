@@ -32,9 +32,13 @@ def revise_board(board: Path, out_dir: Path, k: int = 3, rounds: int = 5, patien
         cands = []
         if workers > 1:  # candidates in parallel engine processes (auto / route); bench runs boards in parallel instead
             from .. import portfolio
+            # half the candidates stay unpatched (fresh orders): the patch makes candidates alike, and on dense
+            # boards best-of-k gains more from variety than from the patch (measured, OpenESC dual_smd)
+            fresh = k // 2 if rnd > 0 else 0
+            patches = [patch or None] * (k - fresh) + [base_patch or None] * fresh
             cands = [{"round": rnd, **c} for c in portfolio.run(board, out_dir / f"r{rnd}", k, workers,
                                                                  seed + 1000 * rnd, seconds, strip, base_plan,
-                                                                 patch or None, plans=plans)]
+                                                                 patch or None, plans=plans, patches=patches)]
         for i in range(k if workers <= 1 else 0):
             order, s = candidate(i, seed + 1000 * rnd, planned=plans is not None)
             out = out_dir / f"r{rnd}" / f"c{i}" / board.name

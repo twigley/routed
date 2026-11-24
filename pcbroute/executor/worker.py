@@ -7,14 +7,18 @@ without adding DRC violations; otherwise the board is restored exactly.
 from __future__ import annotations
 
 import math
+import os
+import shutil
 import time
 from collections import Counter, deque
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..grid import waypoint_astar
+from ..io import sexpr
 from ..select import potential
 from .engine_client import EngineClient
+from .via_neck import ViaNecks
 
 WALKAROUND, SHOVE = 2, 1
 UNSELECTED = -2  # THT pad / any-layer anchor in RatsnestEdge.layer1/2
@@ -22,12 +26,24 @@ MISSING = "Missing connection"
 SEV_ERROR = 0x20
 VIA_SEARCH = [(0.0, 0.0)] + [(rad * math.cos(a * math.pi / 4), rad * math.sin(a * math.pi / 4))
                              for rad in (0.3, 0.6) for a in range(8)]
+PLANE_DROP = [(0.0, 0.0)] + [(0.45 * math.cos(a * math.pi / 4), 0.45 * math.sin(a * math.pi / 4)) for a in range(8)]
 PROMOTED_CODES = {12, 13, 37}  # DANGLING_VIA, DANGLING_TRACK, NET_CONFLICT: counted although warnings (PCBWorld)
 
 
 def is_drv(v) -> bool:
     """PCBWorld's DRV protocol: error severity or a promoted code; unconnected items are counted as unrouted."""
     return not v.error_type.startswith(MISSING) and (v.severity == SEV_ERROR or v.error_code in PROMOTED_CODES)
+
+
+def copper_zones(board: Path) -> tuple[frozenset, frozenset]:
+    """(pour uuids, zone net codes) of a KiCad 9 board's copper zones (rule areas excluded).
+    Pour uuids are returned only with PCBROUTE_REFILL_POURS=1: clashes of new copper with them are left to the
+    refill (KiCad refills pours after routing; PNS ignores fills). Off by default: PCBWorld's protocol counts them."""
+    zones = [z for z in sexpr.parse(Path(board).read_text()).children("zone") if z.child("keepout") is None]
+    nets = frozenset(int(z.child("net")[1]) for z in zones if z.child("net") is not None and z.child("net")[1].isdigit())
+    if os.environ.get("PCBROUTE_REFILL_POURS") != "1":
+        return frozenset(), nets
+    return frozenset(sexpr.unquote(z.child("uuid")[1]) for z in zones if z.child("uuid") is not None), nets
 
 
 @dataclass
@@ -77,8 +93,13 @@ def edge_key(e) -> tuple:
 
 class BoardRouter:
     def __init__(self, eng: EngineClient, rules_path: str = "", budget: Budget | None = None,
-                 protected: frozenset = frozenset(), plan: dict | None = None, patch: dict | None = None):
+                 protected: frozenset = frozenset(), plan: dict | None = None, patch: dict | None = None,
+                 pours: frozenset = frozenset(), plane_nets: frozenset = frozenset(), necks=None):
         self.eng, self.r = eng, eng.r
+        self.pours = pours  # zone uuids whose clashes are left to the refill (copper_zones)
+        self.plane_nets = plane_nets  # nets with a pour/plane: a pad can drop a via into it
+        self.necks = necks  # via_neck.ViaNecks: vias may hole a bus pour only where enough of it is left
+        self._neck0 = len(necks.violations(self.r.get_vias())) if necks else 0
         self.patch = patch or {}  # revision patch (revise/rules.py): order, mode_pref, widen
         self.plan = plan or {}   # planner output: {"hints": {repr(edge_key): {waypoints, corridor}}, "order": [...]}
         self.protected = set(protected)  # nets never ripped up (pre-existing / locked copper)
@@ -89,7 +110,7 @@ class BoardRouter:
         self.ripups = 0
         self.routed = 0
         drc = self.r.run_drc(self.rules)
-        self.base_drv = sum(1 for v in drc if not v.error_type.startswith(MISSING))
+        self.base_drv = sum(1 for v in drc if not v.error_type.startswith(MISSING) and not self._pour_clash(v))
         self._pads = self.r.get_pads()
         self._net_names = {p.net_code: p.net_name for p in self._pads}
         self._edges = self.r.get_board_outline()
@@ -133,7 +154,10 @@ class BoardRouter:
     def _drc_state(self) -> tuple[int, int]:
         drc = self.r.run_drc_incremental(self.rules)
         miss = sum(1 for v in drc if v.error_type.startswith(MISSING))
-        return miss, len(drc) - miss
+        return miss, sum(1 for v in drc if not v.error_type.startswith(MISSING) and not self._pour_clash(v))
+
+    def _pour_clash(self, v) -> bool:
+        return v.item_a in self.pours or v.item_b in self.pours
 
     def _out_of_time(self) -> bool:
         return time.monotonic() - self.t0 > self.b.seconds
@@ -159,6 +183,8 @@ class BoardRouter:
             ok = miss < before[0] and drv <= before[1]
             if not ok:
                 reason = f"rejected: missing {before[0]}->{miss}, drv {before[1]}->{drv}"
+            elif self.necks and len(bad := self.necks.violations(self.r.get_vias())) > self._neck0:
+                ok, reason = False, f"rejected: via neck {bad[:2]}"
         if not ok:
             self.r.restore(cp)
         self.r.release_checkpoint(cp)
@@ -223,7 +249,22 @@ class BoardRouter:
                 return None if r.fix_route(q[0], q[1], reject_if_stuck=True, expected_layer=l2) else "leg2"
             return go
 
+        def plane_drop(p, layer, dx, dy):
+            def go():  # power fanout: pad -> short stub -> via into this net's own pour / plane
+                r.set_routing_mode(WALKAROUND)
+                if not r.start_route(p[0], p[1], layer):
+                    return "start"
+                r.set_via_placement(True)
+                via_r = r.get_route_sizes()[1] / 2
+                ok = r.fix_route(p[0] + dx, p[1] + dy, force_finish=True, arrive_tol_mm=via_r, require_via=True)
+                return None if ok else "via"
+            return go
+
         ladder = []
+        if e.net_code in self.plane_nets:
+            for p, l in ((a, e.layer1), (b, e.layer2)):
+                if l != UNSELECTED:
+                    ladder += [(f"plane drop L{l} ({dx:+.2f},{dy:+.2f})", plane_drop(p, l, dx, dy)) for dx, dy in PLANE_DROP]
         hint = self._hint(e)
         modes = ((WALKAROUND, "walk"), (SHOVE, "shove"))
         if self.patch.get("mode_pref", {}).get(repr(edge_key(e))) == "shove" or \
@@ -476,8 +517,8 @@ class BoardRouter:
                 "suggested_category": category}
 
 
-def measure(r, rules: str) -> dict:
-    drc = r.run_drc(rules)
+def measure(r, rules: str, pours: frozenset = frozenset()) -> dict:
+    drc = [v for v in r.run_drc(rules) if v.item_a not in pours and v.item_b not in pours]
     viol = [v for v in drc if is_drv(v)]
     warn = [v for v in drc if not v.error_type.startswith(MISSING) and not is_drv(v)]
     by_net = Counter(n for v in viol for n in (v.net_names or ["<none>"]))
@@ -523,17 +564,22 @@ def route_file(board: Path, out: Path | None = None, seed: int = 0, budget: Budg
         for n in protected:  # keep the user's copper: immovable for shove, never ripped up
             r.lock_net(n, True)
         r.build_connectivity()
-        br = BoardRouter(eng, str(rules) if rules.exists() else "", budget, protected, plan, patch)
+        pours, planes = copper_zones(board)
+        necks = ViaNecks(board, plan["via_necks"]) if (plan or {}).get("via_necks") else None
+        br = BoardRouter(eng, str(rules) if rules.exists() else "", budget, protected, plan, patch, pours, planes, necks)
         info = br.run(order, seed)
         if (plan or {}).get("length_groups"):
             info["length_tuning"] = br.tune_lengths(plan["length_groups"])
-        m = measure(r, br.rules)
+        m = measure(r, br.rules, br.pours)
         saved = None
         if out is not None:
             out = Path(out).resolve()
             out.parent.mkdir(parents=True, exist_ok=True)
             r.save(str(out))
             saved = str(out)
+            for ext in (".kicad_pro", ".kicad_dru"):  # netclasses / rules travel with the board (re-routing reads them)
+                if board.with_suffix(ext).exists() and board.with_suffix(ext) != out.with_suffix(ext):
+                    shutil.copy(board.with_suffix(ext), out.with_suffix(ext))
     return Result(board=str(board), clean_pass=m["unrouted"] == 0 and m["drv"] == 0, unrouted=m["unrouted"],
                   drv=m["drv"], drv_by_type=m["drv_by_type"], drv_nets=m["drv_nets"],
                   wirelength_mm=m["wirelength_mm"], vias=m["vias"], seconds=round(time.monotonic() - t0, 2), phi=m["phi"],
@@ -552,7 +598,7 @@ def evaluate_file(board: Path, python: str | None = None, cleanup: bool = False)
             eng.r.cleanup_tracks(dry_run=False, merge_segments=False, clean_vias=False, remove_shorts=False,
                                  tracks_in_pads=False, dangling_tracks=True, dangling_vias=True, net_codes=[])
         eng.r.build_connectivity()
-        m = measure(eng.r, str(rules) if rules.exists() else "")
+        m = measure(eng.r, str(rules) if rules.exists() else "", copper_zones(board)[0])
     return {**m, "clean_pass": m["unrouted"] == 0 and m["drv"] == 0}
 
 

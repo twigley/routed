@@ -19,6 +19,7 @@ def prepare(board: Path, constraints: str | None, out: Path) -> tuple[dict, dict
     w = writeback.write_working_copy(board, specs, rules, out)
     rep = {"board": str(board), "constraints": origin, "stackup": {**facts.get("stackup", {}), **(intent.get("fab") or {})}, "work": {k: str(v) for k, v in w.items() if k in ("board", "pro", "dru")},
            "netclasses": w["netclasses"], "rules": report, "route_specs": engine.specs_json(specs),
+           "via_necks": intent.get("via_necks", []),  # executor/via_neck.py
            "low_confidence": [r for r in report if r["confidence"] < engine.LOW_CONFIDENCE or r["flags"]]}
     (out / "constraints_report.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
     return w, rep

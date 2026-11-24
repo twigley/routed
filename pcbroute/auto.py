@@ -92,9 +92,13 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
             merged = {**patch, **{k2: v for k2, v in gpatch.items() if k2 != "order_first"},
                       "order_first": gpatch["order_first"] + [n for n in patch.get("order_first", [])
                                                               if n not in gpatch["order_first"]]}
-            cands = portfolio.run(work, rd / "candidates", k=k, workers=workers, seed=seed + 7919 * (a + 1),
-                                  seconds=max(30.0, min(600.0, left() / 2)), strip=rip_existing,
-                                  plan=gplan, patch=merged)
+            # like `pcbroute revise`: start from the best routing and move only the guided nets (a from-scratch
+            # re-route needs the full per-candidate time, which the scripted phase has mostly used up)
+            unroute = sorted({codes[n] for n in (g.get("nets") or {}) if n in codes})
+            base = Path(best["saved"]) if best.get("saved") and unroute else work
+            cands = portfolio.run(base, rd / "candidates", k=k, workers=workers, seed=seed + 7919 * (a + 1),
+                                  seconds=max(30.0, min(600.0, left() / 2)), strip=rip_existing and base == work,
+                                  plan=gplan, patch=merged, unroute=unroute if base != work else None)
             rb = cands[0]
             entry.update(clean=rb["clean_pass"], unrouted=rb.get("unrouted"), notes=ans["patch"].get("notes"),
                          warnings=warn)

@@ -36,12 +36,14 @@ def _job(args) -> dict:
 
 def run(board: Path, out_dir: Path, k: int, workers: int, seed: int = 0, seconds: float = 600.0,
         strip: bool = False, plan: dict | None = None, patch: dict | None = None,
-        plans: list[dict] | None = None, first: int = 0, unroute: list[int] | None = None) -> list[dict]:
+        plans: list[dict] | None = None, first: int = 0, unroute: list[int] | None = None,
+        patches: list | None = None) -> list[dict]:
     """Returns candidates best-first. `plan`/`patch` (guides, revision) apply to every candidate; `plans[j]`
-    (planner restarts) is merged into candidate first + j."""
+    (planner restarts) is merged into candidate first + j; `patches[j]`, if given, replaces `patch` for it."""
     out_dir = Path(out_dir)
     jobs = [(str(board), str(out_dir / f"c{i}" / Path(board).name), i, seed, seconds, strip,
-             ({**plans[i - first], **(plan or {})} if plans else plan) or None, patch, unroute)
+             ({**plans[i - first], **(plan or {})} if plans else plan) or None,
+             patches[i - first] if patches else patch, unroute)
             for i in range(first, first + k)]
     with ProcessPoolExecutor(max_workers=max(1, min(workers, k))) as ex:
         results = list(ex.map(_job, jobs))  # map preserves job order

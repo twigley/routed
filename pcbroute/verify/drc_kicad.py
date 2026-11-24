@@ -85,7 +85,8 @@ def run_drc(board: Path, cli: str | None = None, timeout: float = 600) -> DrcRes
     board = Path(board)
     with tempfile.TemporaryDirectory(dir=board.parent, prefix=".drc-") as td:
         out = Path(td) / "drc.json"
-        cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm",
+        refill = ["--refill-zones", "--save-board"] if os.environ.get("PCBROUTE_REFILL_POURS") == "1" else []  # see worker.copper_zones
+        cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", *refill,
                "-o", _arg_path(cli, out), _arg_path(cli, board)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if not out.exists():

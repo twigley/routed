@@ -219,7 +219,8 @@ def si_plan(constraints_report: dict) -> dict:
     for row in constraints_report.get("rules", []):
         if row["rule"] == "length_group" and isinstance(row.get("value"), dict):
             groups.append({"name": row["target"], "nets": row["value"]["nets"], "max_mm": row["value"]["max_skew_mm"]})
-    return {k: v for k, v in (("diff_pairs", pairs), ("length_groups", groups)) if v}
+    necks = constraints_report.get("via_necks", [])
+    return {k: v for k, v in (("diff_pairs", pairs), ("length_groups", groups), ("via_necks", necks)) if v}
 
 
 def si_report(board_k9: Path, constraints_report: dict, stackup: dict) -> dict:
