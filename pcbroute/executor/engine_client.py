@@ -32,9 +32,7 @@ class EngineError(RuntimeError):
 def engine_paths() -> dict:
     """Locations of the engine checkout and build. Override with PCBROUTE_ENGINE_DIR / PCBROUTE_ENGINE_BUILD."""
     root = Path(__file__).resolve().parents[2]
-    default = root / "third_party" / "pcbworld-engine"
-    if not (default / "build_rl").exists() and (root / ".work" / "engine" / "build_rl").exists():
-        default = root / ".work" / "engine"  # local dev build location (scripts/setup_env.sh history)
+    default = Path(os.environ.get("PCBROUTE_WORK", root / ".work")) / "engine"   # where scripts/setup_env.sh builds it
     eng = Path(os.environ.get("PCBROUTE_ENGINE_DIR", default))
     build = Path(os.environ.get("PCBROUTE_ENGINE_BUILD", eng / "build_rl"))
     return {

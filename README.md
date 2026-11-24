@@ -7,7 +7,9 @@ Progress reports: [`docs/`](docs/).
 ## Setup (WSL2 Ubuntu 24.04, no sudo needed)
 
 ```bash
-bash scripts/setup_env.sh          # micromamba env, engine build (KiCad 9.0.8 + PCBWorld patches + ours), torch XPU
+bash scripts/setup_env.sh          # micromamba env, pinned engine build (KiCad 9.0.8 + PCBWorld patches + ours),
+                                   # torch: CUDA + CuPy if an NVIDIA GPU is visible, else Intel XPU
+bash scripts/prepare_data.sh       # optional: benchmark boards (D3 from PCBench, D2-A) + Freerouting jar
 P=.work/mamba/envs/pcbroute/bin
 $P/pcbroute check-env              # WSL2, engine route+DRC, torch device, kicad-cli, askiff round-trip
 ```
@@ -37,6 +39,6 @@ into the original file (docs/M0_REPORT.md, R1). Existing copper is kept and lock
 ## Licensing
 
 GPLv3 if distributed: the executor drives the PCBWorld engine (GPLv3, links KiCad); our engine patches are in
-`third_party/patches/`. PCBWorld's environment code (benchmark splits, SES converter) is BSD-3-Clause and
+`third_party/patches/` (applied by `scripts/setup_env.sh` to a pinned engine checkout in `.work/engine`). PCBWorld's environment code (benchmark splits, SES converter) is BSD-3-Clause and
 vendored with attribution. Benchmark boards come from PCBench via PCBWorld's scripts; check their licences
 before redistributing results that include boards.

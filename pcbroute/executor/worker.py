@@ -39,6 +39,8 @@ class Budget:
     corridor_margin_mm: float = 1.5
     via_points: tuple = (0.5, 0.25, 0.75)
     seconds: float = 600.0
+    finish_last: bool = False     # PNS finish() at the end of the ladder (see route_edge)
+    strict_guides: bool = False   # every guide point must be reached (False: skip unreachable ones, except at vias)
 
 
 @dataclass
@@ -237,15 +239,18 @@ class BoardRouter:
             if hint:  # planned path when the direct line fails; its corridor also steers the A* below
                 ladder.append((f"{tag} plan", lambda m=mode: self._follow([tuple(w) for w in hint["waypoints"]], m,
                                                                           guide_tol=2.0)))
-            for l in shared:
-                ladder.append((f"{tag} finish a L{l}", auto_finish(a, l, mode)))
-                ladder.append((f"{tag} finish b L{l}", auto_finish(b, l, mode)))
+            # (PNS finish() was dropped: 1 success in 285 tries, ~45 % of ladder time on D3-C boards)
             ladder.append((f"{tag} astar", astar_plan(mode)))
             for l1 in la:
                 for l2 in lb:
                     if l1 != l2:
                         for t in (self.b.via_points if mode == WALKAROUND else self.b.via_points[:1]):
                             ladder.append((f"{tag} via L{l1}->L{l2} t={t}", via_plan(a, b, l1, l2, t, mode)))
+        if self.b.finish_last:  # PNS finish() as a last resort only (rarely wins, but costly when tried early)
+            for l in la:
+                ladder.append((f"walk finish a L{l}", auto_finish(a, l, WALKAROUND)))
+            for l in lb:
+                ladder.append((f"walk finish b L{l}", auto_finish(b, l, WALKAROUND)))
         for kind, fn in ladder:
             if self._out_of_time():
                 break
@@ -291,7 +296,9 @@ class BoardRouter:
                 return None if r.fix_route(x, y, reject_if_stuck=True, expected_layer=l) else "astar last leg"
             r.fix_route(x, y, force_finish=False)
             hx, hy, _ = r.get_route_head()
-            if math.hypot(hx - x, hy - y) > tol:
+            # a guide point the head cannot reach is skipped unless the next step needs us there (a via)
+            nxt_via = n + 1 < len(wps) and wps[n + 1][2] != l
+            if math.hypot(hx - x, hy - y) > tol and (nxt_via or self.b.strict_guides):
                 return f"astar waypoint {n}"
         return "astar empty"
 

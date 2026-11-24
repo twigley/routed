@@ -1,5 +1,6 @@
 """Grid A* (§6.4) returns optimal paths: its cost equals the reference Dijkstra (pcbroute/grid/sweep_reference.py)."""
 import numpy as np
+import pytest
 
 from pcbroute.grid import sweep_reference as ref
 from pcbroute.grid import waypoint_astar as wa
@@ -36,3 +37,20 @@ def test_astar_matches_dijkstra():
 def test_turning_points_keeps_corners_and_vias():
     path = [(0, 0, 0), (0, 0, 1), (0, 0, 2), (0, 1, 3), (0, 2, 4), (1, 2, 4), (1, 3, 4)]
     assert wa.turning_points(path) == [(0, 0, 0), (0, 0, 2), (0, 2, 4), (1, 2, 4), (1, 3, 4)]
+
+
+def test_raster_skips_out_of_window_and_matches_geometry():
+    win = wa.Window(0.0, 0.0, 10.0, 10.0, 0.1)
+    m = np.zeros((win.h, win.w), bool)
+    wa._segment(m, win, 20, 5, 30, 5, 0.5)          # entirely outside: must not paint the border
+    wa._rect(m, win, -5, -5, 1, 1)
+    assert not m.any()
+    r = np.zeros_like(m)
+    wa._rect(r, win, 5.0, 5.0, 0.97, 0.97)          # pads are drawn half a cell generous (conservative):
+    ys, xs = np.nonzero(r)                          # exact would stop at 4.1 / 5.9
+    assert xs.min() * 0.1 == pytest.approx(4.0) and xs.max() * 0.1 == pytest.approx(6.0)
+    wa._segment(m, win, 2.0, 5.0, 8.0, 5.0, 0.5)
+    ys, xs = np.nonzero(m)
+    assert xs.min() * 0.1 == pytest.approx(1.5) and xs.max() * 0.1 == pytest.approx(8.5)
+    assert ys.min() * 0.1 == pytest.approx(4.5) and ys.max() * 0.1 == pytest.approx(5.5)
+    assert not m[50, 10] and m[50, 15] and not m[44, 50] and m[45, 50]

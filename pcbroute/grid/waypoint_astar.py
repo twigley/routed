@@ -31,27 +31,44 @@ class Window:
         return (self.x0 + j * self.pitch, self.y0 + i * self.pitch)
 
 
+def _span(win, x0, y0, x1, y1):
+    """Cell index ranges covering [x0, x1] x [y0, y1], or None if the box misses the window entirely.
+    (Clamping instead would paint out-of-window obstacles onto the window border as false walls.)"""
+    i0, i1 = math.floor((y0 - win.y0) / win.pitch), math.ceil((y1 - win.y0) / win.pitch)
+    j0, j1 = math.floor((x0 - win.x0) / win.pitch), math.ceil((x1 - win.x0) / win.pitch)
+    if i1 < 0 or j1 < 0 or i0 >= win.h or j0 >= win.w:
+        return None
+    return max(0, i0), min(win.h - 1, i1), max(0, j0), min(win.w - 1, j1)
+
+
 def _rect(mask, win, x, y, hw, hh):
-    i0, j0 = win.cell(x - hw, y - hh)
-    i1, j1 = win.cell(x + hw, y + hh)
-    mask[i0:i1 + 1, j0:j1 + 1] = True
+    sp = _span(win, x - hw, y - hh, x + hw, y + hh)
+    if sp:
+        i0, i1, j0, j1 = sp
+        py = win.y0 + np.arange(i0, i1 + 1)[:, None] * win.pitch
+        px = win.x0 + np.arange(j0, j1 + 1)[None, :] * win.pitch
+        # inclusive by half a cell, like the rounding raster this replaced: measured, exact-size pads let A* plan
+        # paths closer to pads than PNS can follow (D3-C 0400 lost its last connection)
+        tol = win.pitch / 2
+        mask[i0:i1 + 1, j0:j1 + 1] |= (np.abs(px - x) <= hw + tol) & (np.abs(py - y) <= hh + tol)
 
 
 def _disc(mask, win, x, y, rad):
-    i0, j0 = win.cell(x - rad, y - rad)
-    i1, j1 = win.cell(x + rad, y + rad)
-    if i1 < i0 or j1 < j0:
-        return
-    ii, jj = np.mgrid[i0:i1 + 1, j0:j1 + 1]
-    px, py = win.x0 + jj * win.pitch, win.y0 + ii * win.pitch
-    mask[i0:i1 + 1, j0:j1 + 1] |= (px - x) ** 2 + (py - y) ** 2 <= rad * rad
+    _segment(mask, win, x, y, x, y, rad)
 
 
 def _segment(mask, win, x1, y1, x2, y2, rad):
-    n = max(1, int(math.hypot(x2 - x1, y2 - y1) / (win.pitch / 2)))
-    for k in range(n + 1):
-        t = k / n
-        _disc(mask, win, x1 + t * (x2 - x1), y1 + t * (y2 - y1), max(rad, win.pitch / 2))
+    """Cells whose centre lies within `rad` of the segment, in one vectorised pass over its bounding box."""
+    sp = _span(win, min(x1, x2) - rad, min(y1, y2) - rad, max(x1, x2) + rad, max(y1, y2) + rad)
+    if not sp:
+        return
+    i0, i1, j0, j1 = sp
+    py = win.y0 + np.arange(i0, i1 + 1)[:, None] * win.pitch
+    px = win.x0 + np.arange(j0, j1 + 1)[None, :] * win.pitch
+    dx, dy = x2 - x1, y2 - y1
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else np.clip(((px - x1) * dx + (py - y1) * dy) / L2, 0.0, 1.0)
+    mask[i0:i1 + 1, j0:j1 + 1] |= (px - (x1 + t * dx)) ** 2 + (py - (y1 + t * dy)) ** 2 <= rad * rad
 
 
 def obstacle_masks(snap: dict, win: Window, layers: list[int], net: int):
@@ -75,13 +92,13 @@ def obstacle_masks(snap: dict, win: Window, layers: list[int], net: int):
                 _rect(cu[k], win, p.x_mm, p.y_mm, p.width_mm / 2 + half, p.height_mm / 2 + half)
     for t in snap["tracks"]:
         if t.net_code != net and t.layer in li:
-            _segment(cu[li[t.layer]], win, t.x1_mm, t.y1_mm, t.x2_mm, t.y2_mm, t.width_mm / 2 + half)
+            _segment(cu[li[t.layer]], win, t.x1_mm, t.y1_mm, t.x2_mm, t.y2_mm, max(t.width_mm / 2 + half, half))
     for v in snap["vias"]:
         if v.net_code != net:
             for k in range(L):
                 _disc(cu[k], win, v.x_mm, v.y_mm, v.diameter_mm / 2 + half)
     for e in snap["edges"]:
-        _segment(allm, win, e.x1_mm, e.y1_mm, e.x2_mm, e.y2_mm, max(e.width_mm, 0) / 2 + half)
+        _segment(allm, win, e.x1_mm, e.y1_mm, e.x2_mm, e.y2_mm, max(max(e.width_mm, 0) / 2 + half, half))
     return cu, allm, own
 
 
@@ -181,6 +198,14 @@ def plan_waypoints(snap: dict, layers: list[int], net: int, a, b, la, lb, width:
     cu, allm, own = obstacle_masks(snap, win, layers, net)
     edge_need = snap.get("edge_clearance", clearance) + width / 2
     track_ok, via_ok = legal_cells(cu, allm, win, clearance + width / 2, edge_need, clearance + via_dia / 2)
+    # Obstacles outside the window are not drawn, so cells within the clearance radius of the window edge may
+    # look legal when they are not: keep the search off that rim (the endpoints are re-allowed by astar()).
+    m = int(math.ceil((clearance + max(width, via_dia) / 2) / pitch)) + 1
+    for arr in (track_ok, via_ok):
+        arr[..., :m, :] = False
+        arr[..., -m:, :] = False
+        arr[..., :, :m] = False
+        arr[..., :, -m:] = False
     via_ok &= distance_transform_edt(~own) * pitch >= via_dia / 2  # no via-in-pad on our own pads
     cx0, cy0, cx1, cy1 = corridor
     ii, jj = np.mgrid[0:win.h, 0:win.w]

@@ -46,3 +46,14 @@ ratsnest edge without adding DRC items. All remaining failures are unrouted conn
 A via placed at a waypoint the route had just been fixed at failed unless the head was `move()`d there first;
 this broke most grid-A* detours with a layer change. After the fix (anytime waves, seed 0): D3-A single attempt
 0.818 → **0.939**; first 100 D3-B boards 0.56 → **0.85**.
+
+## Update 2026-11-24: profiling-driven speed-up
+Profile of a large board (D3-C `0473`, 113 s): 61 % of the time was our Python, mostly drawing obstacles for the
+grid-A* window (per-sample disc loops), and PNS `finish()` took ~45 % of ladder time for 1 success in 285 tries.
+Changes: vectorised obstacle raster (one pass per segment bounding box), obstacles outside the window are
+skipped and the window rim is kept off-limits instead of painting out-of-window obstacles onto the border, pads
+drawn half a cell generous (exact-size pads let A* plan paths PNS cannot follow), `finish()` removed from the
+ladder (`Budget.finish_last` keeps it available as a last resort), unreachable intermediate guide points skipped.
+Result: that board 113 s → ~20 s. Same quality at lower cost: first 100 D3-B boards, single attempt, CP 0.84 vs
+0.85 in 124 s vs 205 s; D3-C reaches 6/10 by k = 5–10 in 590 s vs 950 s for the old code (D3-C alone varies by
+±2 boards between identical runs).
