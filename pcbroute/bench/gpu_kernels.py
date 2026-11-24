@@ -27,6 +27,15 @@ def _sync(dev):
         torch.cuda.synchronize()
 
 
+def _machine() -> str:
+    import os
+    import platform
+    cpu = next((ln.split(":", 1)[1].strip() for ln in open("/proc/cpuinfo") if ln.startswith("model name")),
+               platform.processor()) if Path("/proc/cpuinfo").exists() else platform.processor()
+    gpus = ([torch.xpu.get_device_name(0)] if HAS_XPU else []) + ([torch.cuda.get_device_name(0)] if HAS_CUDA else [])
+    return f"{cpu} ({os.cpu_count()} threads), {', '.join(gpus) or 'no GPU'}"
+
+
 def timeit(fn, dev="cpu", reps=3) -> float:
     fn()
     _sync(dev)
@@ -129,7 +138,7 @@ def main():
     bench_congestion(rows)
     bench_planner(rows, board)
     lines = ["# M8 — GPU kernel benchmarks", "",
-             f"Machine: Core Ultra 7 258V (8 cores), Arc 140V via WSL2; torch {torch.__version__}; "
+             f"Machine: {_machine()}; torch {torch.__version__}; "
              f"XPU available: {HAS_XPU}; CUDA available: {HAS_CUDA}. Median of 3 timed runs after a warm-up (seconds); every kernel was checked "
              "against its CPU reference first.", ""]
     verdicts = []
