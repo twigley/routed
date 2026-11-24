@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcbroute"
+version = "0.0.1"
+description = "Plan-search PCB router for KiCad, executing plans with KiCad's PNS router"
+requires-python = ">=3.12"
+# GPLv3: the executor talks to the PCBWorld engine (GPLv3, links KiCad). See README.
+license = "GPL-3.0-or-later"
+dependencies = ["numpy", "scipy", "pyyaml", "jsonschema", "askiff"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+pcbroute = "pcbroute.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pcbroute*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

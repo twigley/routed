@@ -1,0 +1,108 @@
+{
+  "title": "pcbroute guides (plans, human hints and agent patches share this schema)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "notes": {
+      "type": "string",
+      "description": "free-text rationale, never executed"
+    },
+    "nets": {
+      "type": "object",
+      "description": "keyed by exact KiCad net name",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "type": "integer",
+            "description": "lower routes earlier; nets without order follow"
+          },
+          "mode_pref": {
+            "enum": [
+              "walkaround",
+              "shove"
+            ]
+          },
+          "corridors": {
+            "type": "array",
+            "description": "ordered soft corridors from source towards target; the router is pulled through them",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "layer",
+                "polygon"
+              ],
+              "properties": {
+                "layer": {
+                  "type": "string",
+                  "pattern": "^(F|B|In[0-9]+)\\.Cu$"
+                },
+                "polygon": {
+                  "type": "array",
+                  "minItems": 3,
+                  "items": {
+                    "$ref": "#/definitions/point"
+                  }
+                }
+              }
+            }
+          },
+          "via_regions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "center",
+                "radius"
+              ],
+              "properties": {
+                "center": {
+                  "$ref": "#/definitions/point"
+                },
+                "radius": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/point"
+            },
+            "description": "preferred start points (pads or copper of this net)"
+          },
+          "lock_on_success": {
+            "type": "boolean"
+          },
+          "weights": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "definitions": {
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    }
+  }
+}

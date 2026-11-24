@@ -1,0 +1,371 @@
+"""pcbroute command line."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+
+def _cmd_check_env(args) -> int:
+    from .check_env import run_all
+    res = run_all(args.only.split(",") if args.only else None)
+    if args.json:
+        print(json.dumps(res, indent=2, default=str))
+    else:
+        for name, r in res["checks"].items():
+            mark = "OK  " if r["ok"] else "FAIL"
+            detail = r.get("error") or ", ".join(f"{k}={v}" for k, v in r.items()
+                                                 if k not in ("ok", "files", "boards", "trace", "by_type"))
+            print(f"[{mark}] {name}: {detail}")
+            for row in r.get("boards", []) or r.get("files", []):
+                print(f"         {row}")
+        print("overall:", "OK" if res["ok"] else "FAIL")
+    return 0 if res["ok"] else 1
+
+
+def _cmd_infer(args) -> int:
+    import yaml
+    from .constraints import engine, infer
+    got = infer.infer(engine.board_facts(Path(args.board)))
+    out = Path(args.output or Path(args.board).with_name("constraints.inferred.yaml"))
+    out.write_text("# inferred by pcbroute: review, edit, rename to constraints.yaml\n"
+                   + yaml.safe_dump(got, sort_keys=False), encoding="utf-8")
+    low = [k for k, v in got.get("nets", {}).items() if v["confidence"] < engine.LOW_CONFIDENCE]
+    res = {"output": str(out), "nets": len(got.get("nets", {})), "diff_pairs": len(got.get("diff_pairs", [])),
+           "keepaway": len(got.get("keepaway", [])), "low_confidence": low}
+    print(json.dumps(res, indent=2) if args.json else
+          f"wrote {out}: {res['nets']} net rules, {res['diff_pairs']} diff pairs, {res['keepaway']} keep-aways; "
+          f"{len(low)} low-confidence (see file)")
+    return 0
+
+
+from .constraints.prepare import prepare as _prepare  # noqa: E402
+
+
+def _cmd_constraints(args) -> int:
+    board, out = Path(args.board), Path(args.output)
+    w, rep = _prepare(board, args.constraints, out)
+    summary = {"report": str(out / "constraints_report.json"), "netclasses": len(w["netclasses"]),
+               "dru_rules": w["dru_rules"], "flagged": len(rep["low_confidence"])}
+    print(json.dumps(summary, indent=2) if args.json else
+          f"{summary['netclasses']} netclasses, {summary['dru_rules']} custom rules -> {out / 'work'}; "
+          f"{summary['flagged']} flagged items in {summary['report']}")
+    return 0
+
+
+def _seconds(s: str) -> float:
+    s = s.strip().lower()
+    mult = {"s": 1, "m": 60, "h": 3600}.get(s[-1:], None)
+    return float(s[:-1]) * mult if mult else float(s)
+
+
+def _cmd_route(args) -> int:
+    import os
+    import shutil
+    from . import portfolio
+    from .io.splice import splice_copper
+    from .verify import drc_kicad
+    board, out = Path(args.board).resolve(), Path(args.output)
+    from .verify import si_rules
+    w, crep = _prepare(board, args.constraints, out)
+    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
+    k = args.k or workers
+    cands = portfolio.run_waves(w["board"], out / "candidates", k=k, workers=workers, seed=args.seed,
+                                seconds=_seconds(args.budget), strip=args.rip_existing, planner=args.planner,
+                                plan=si_rules.si_plan(crep) or None)
+    best = cands[0]
+    best_dir = out / "best"
+    best_dir.mkdir(parents=True, exist_ok=True)
+    final = best_dir / board.name
+    if best.get("saved"):
+        splice_copper(board, Path(best["saved"]), final)  # user's file + routed copper; original untouched
+        shutil.copy(w["pro"], final.with_suffix(".kicad_pro"))
+        shutil.copy(w["dru"], final.with_suffix(".kicad_dru"))
+    report = {"board": str(board), "output": str(final), "best_engine_board": best.get("saved"),
+              "work_board": str(w["board"]), "candidates": [{k2: v for k2, v in c.items() if k2 != "failures"}
+                                                                         for c in cands],
+              "best": {k2: v for k2, v in best.items() if k2 != "failures"}, "failures": best.get("failures", [])}
+    if best.get("saved"):
+        report["si"] = si_rules.si_report(Path(best["saved"]), crep, crep.get("stackup", {}))
+    if args.verify and final.exists() and drc_kicad.find_kicad_cli():
+        d = drc_kicad.run_drc(final)
+        report["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
+                               "clean": d.clean, "by_type": d.by_type(), "agrees_with_engine": d.clean == best["clean_pass"]}
+    (out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    summary = {"output": str(final), "clean_pass": best["clean_pass"], "unrouted": best.get("unrouted"),
+               "drv": best.get("drv"), "vias": best.get("vias"), "wirelength_mm": best.get("wirelength_mm"),
+               "candidates": k, "best_candidate": best["candidate"], "kicad_cli_clean": report.get("kicad_cli", {}).get("clean"),
+               "si_ok": report.get("si", {}).get("ok")}
+    print(json.dumps(summary, indent=2) if args.json else
+          f"{'CLEAN' if best['clean_pass'] else 'INCOMPLETE'}: {final} (candidate {best['candidate']}/{k}, "
+          f"unrouted {best.get('unrouted')}, DRV {best.get('drv')}, vias {best.get('vias')})"
+          + (f"; kicad-cli clean={summary['kicad_cli_clean']}" if "kicad_cli" in report else "")
+          + (f"; SI rules {'pass' if summary['si_ok'] else 'FAIL (see report.json)'}" if "si" in report else ""))
+    return 0 if best["clean_pass"] and report.get("si", {}).get("ok", True) else 2
+
+
+def _cmd_auto(args) -> int:
+    import os
+    from .auto import run_auto
+    rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
+                   budget_s=_seconds(args.budget), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+                   k=args.k, seed=args.seed, agent=args.agent, agent_rounds=args.agent_rounds,
+                   agent_budget_usd=args.agent_budget, model=args.agent_model, rip_existing=args.rip_existing,
+                   planner=args.planner)
+    short = {k: rep.get(k) for k in ("output", "clean_pass", "unrouted", "drv", "vias", "agent_cost_usd", "seconds")}
+    short["kicad_cli_clean"] = rep.get("kicad_cli", {}).get("clean")
+    print(json.dumps(short, indent=2) if args.json else
+          f"{'CLEAN' if rep['clean_pass'] else 'INCOMPLETE'}: {rep['output']} (unrouted {rep['unrouted']}, "
+          f"DRV {rep['drv']}, agent ${rep['agent_cost_usd']}, {rep['seconds']}s); report: {Path(args.output) / 'report.json'}")
+    return 0 if rep["clean_pass"] else 2
+
+
+def _cmd_verify(args) -> int:
+    import sys
+    from .executor.worker import evaluate_file
+    from .io.downconvert import downconvert_file
+    from .verify import drc_kicad
+    board = Path(args.board).resolve()
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:  # engine reads KiCad 9: down-convert a copy if needed
+        k9 = Path(td) / board.name
+        downconvert_file(board, k9)
+        for ext in (".kicad_pro", ".kicad_dru"):
+            if board.with_suffix(ext).exists():
+                k9.with_suffix(ext).write_bytes(board.with_suffix(ext).read_bytes())
+        eng = evaluate_file(k9, python=sys.executable)
+    res = {"board": str(board), "engine": {k: eng[k] for k in ("clean_pass", "unrouted", "drv", "drv_by_type", "vias",
+                                                               "wirelength_mm")}}
+    if drc_kicad.find_kicad_cli():
+        d = drc_kicad.run_drc(board)
+        res["kicad_cli"] = {"version": d.kicad_version, "clean": d.clean, "errors": len(d.errors),
+                            "unconnected": len(d.unconnected), "by_type": d.by_type()}
+        if d.clean != eng["clean_pass"]:
+            res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
+    print(json.dumps(res, indent=2))
+    return 0 if eng["clean_pass"] and res.get("kicad_cli", {}).get("clean", True) else 2
+
+
+def _cmd_report(args) -> int:
+    rep = json.loads((Path(args.out) / "report.json").read_text())
+    if args.json:
+        print(json.dumps(rep, indent=2))
+        return 0
+    print(f"output:  {rep.get('output')}")
+    print(f"result:  {'CLEAN' if rep.get('clean_pass') else 'INCOMPLETE'}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}  "
+          f"vias {rep.get('vias') or rep.get('best', {}).get('vias')}")
+    if "kicad_cli" in rep:
+        print(f"kicad-cli {rep['kicad_cli'].get('version')}: clean={rep['kicad_cli'].get('clean')}")
+    for ph in rep.get("phases", []):
+        print("phase:  ", {k: v for k, v in ph.items() if k not in ("rounds", "warnings", "errors")})
+    for f in rep.get("failures", [])[:20]:
+        print(f"unrouted: {f.get('net_name', f['net'])} {f['from'][:2]} -> {f['to'][:2]} ({f['suggested_category']})")
+    for fl in rep.get("placement_flags", []):
+        print("flag:   ", fl)
+    return 0
+
+
+def _cmd_revise(args) -> int:
+    """Apply a guides patch to a previous run's working copy and route again (out/revise-N/)."""
+    import os
+    import shutil
+    from . import portfolio
+    from .agent import guides as gmod
+    from .auto import board_json
+    from .io.splice import splice_copper
+    out = Path(args.out)
+    rep = json.loads((out / "report.json").read_text())
+    work = Path(rep["work_board"])
+    base = Path(rep["best_engine_board"])   # previous best routing (KiCad 9 engine copy)
+    for ext in (".kicad_pro", ".kicad_dru"):  # the engine reads rules next to the board
+        if work.with_suffix(ext).exists():
+            shutil.copy(work.with_suffix(ext), base.with_suffix(ext))
+    original = Path(rep["board"])
+    g = gmod.load(Path(args.guides))
+    codes = {n: v["code"] for n, v in board_json(base)["nets"].items()}
+    plan, patch, warn = gmod.to_executor(g, codes)
+    unroute = sorted({codes[n] for n in (g.get("nets") or {}) if n in codes})  # only the guided nets move
+    n = len(list(out.glob("revise-*")))
+    rd = out / f"revise-{n}"
+    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
+    cands = portfolio.run(base, rd / "candidates", k=args.k or workers, workers=workers, seed=args.seed,
+                          seconds=_seconds(args.budget), strip=False, plan=plan, patch=patch, unroute=unroute)
+    best = cands[0]
+    final = rd / "best" / original.name
+    final.parent.mkdir(parents=True, exist_ok=True)
+    if best.get("saved"):
+        splice_copper(original, Path(best["saved"]), final)
+        for ext in (".kicad_pro", ".kicad_dru"):
+            shutil.copy(work.with_suffix(ext), final.with_suffix(ext))
+    (rd / "report.json").write_text(json.dumps({"board": str(original), "output": str(final), "guides": args.guides,
+                                                "warnings": warn, **{k: best.get(k) for k in
+                                                ("clean_pass", "unrouted", "drv", "vias", "failures")}}, indent=2,
+                                               default=str))
+    print(f"{'CLEAN' if best['clean_pass'] else 'INCOMPLETE'}: {final} (unrouted {best.get('unrouted')})"
+          + (f"; warnings: {warn}" if warn else ""))
+    return 0 if best["clean_pass"] else 2
+
+
+def _cmd_plan(args) -> int:
+    """Interactive pre-run planning chat (§8): Claude turns plain-English intent into guides.yaml/constraints.yaml."""
+    import subprocess
+    from .agent.planner_agent import SKILL
+    from .auto import board_json
+    from .io.downconvert import downconvert_file
+    board = Path(args.board).resolve()
+    d = Path(args.output).resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    k9 = d / board.name
+    downconvert_file(board, k9)
+    if board.with_suffix(".kicad_pro").exists():
+        k9.with_suffix(".kicad_pro").write_bytes(board.with_suffix(".kicad_pro").read_bytes())
+    (d / "board.json").write_text(json.dumps(board_json(k9)))
+    prompt = (f"Board: {board.name}. Its nets and pad positions are in {d / 'board.json'}. Ask me how I want it routed "
+              f"(priorities, layers, sensitive or high-current nets, keep-aways), then write {d / 'guides.yaml'} "
+              f"(guides schema in the pcbroute-plan skill) and {d / 'constraints.yaml'} (pcbroute constraints format). "
+              "Afterwards I will run `pcbroute auto` with them.")
+    return subprocess.call(["claude", "--append-system-prompt", SKILL.read_text(encoding="utf-8"),
+                            "--add-dir", str(d), prompt], cwd=d)
+
+
+def _cmd_bench(args) -> int:
+    import os
+    from .bench import pcbworld_bench
+    if args.board_list:
+        os.environ["PCBROUTE_BOARD_LIST"] = str(Path(args.board_list).resolve())
+    if args.compare == "freerouting":
+        from .bench import freerouting_runner
+        f = freerouting_runner.run(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+                                   limit=args.limit, timeout_s=args.board_seconds, part=args.part)
+        print(json.dumps(f, indent=2) if args.json else f"freerouting {f['split']}: CP {f['cp']:.3f} over {f['boards']} boards")
+        if args.only_compare:
+            return 0
+    if args.auto:
+        s = pcbworld_bench.run_auto_bench(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+                                          seed=args.seed, limit=args.limit, part=args.part, budget_s=args.board_seconds,
+                                          k=int(args.k.split(",")[-1]), agent=not args.no_agent,
+                                          agent_budget_usd=args.agent_budget)
+        print(json.dumps(s, indent=2))
+        return 0
+    if args.revise:
+        s = pcbworld_bench.run_revise(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+                                      seed=args.seed, limit=args.limit, seconds=args.board_seconds, part=args.part,
+                                      k=int(args.k.split(",")[-1]), rounds=args.revise, planner=args.planner,
+                                      planner_iters=args.planner_iters)
+        print(json.dumps(s, indent=2) if args.json else
+              f"{s['split']} revise {s['rounds']}x{s['k']}: CP {s['cp']:.3f}, after each round {s['cp_after_round']}, "
+              f"wall {s['wall_seconds']}s")
+        return 0
+    s = pcbworld_bench.run(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+                           seed=args.seed, limit=args.limit, seconds=args.board_seconds, verify=args.verify,
+                           ks=tuple(int(k) for k in args.k.split(",")), part=args.part, planner=args.planner,
+                           planner_device=args.planner_device, planner_iters=args.planner_iters,
+                           early_stop=args.early_stop)
+    print(json.dumps(s, indent=2) if args.json else
+          f"{s['split']}: CP@k {s['cp_at_k']} over {s['boards']} boards"
+          + "".join(f" ({k} {v:.3f})" for k, v in s.items() if k.startswith("cp_verified"))
+          + f", routability {s['routability']:.3f}, DRV/board {s['drv_mean']}, vias/board {s['vias_mean']},"
+          f" wall {s['wall_seconds']}s -> {Path(args.output) / s['split']}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="pcbroute")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("check-env", help="verify WSL2, engine, torch device, kicad-cli, askiff")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--only", help="comma-separated subset of checks")
+    p.set_defaults(fn=_cmd_check_env)
+    p = sub.add_parser("infer-constraints", help="write constraints.inferred.yaml from net names")
+    p.add_argument("board")
+    p.add_argument("-o", "--output")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_infer)
+    p = sub.add_parser("constraints", help="derive rules, write netclasses/.kicad_dru to a working copy")
+    p.add_argument("board")
+    p.add_argument("-c", "--constraints")
+    p.add_argument("-o", "--output", default="out")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_constraints)
+    p = sub.add_parser("route", help="constraints + portfolio routing of a board -> out/best/")
+    p.add_argument("board")
+    p.add_argument("-c", "--constraints")
+    p.add_argument("-o", "--output", default="out")
+    p.add_argument("--budget", default="10m", help="per-candidate time budget, e.g. 90s, 10m")
+    p.add_argument("--workers", type=int)
+    p.add_argument("-k", type=int, help="candidates (default: workers)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--rip-existing", action="store_true", help="remove existing routing first (default: keep + lock it)")
+    p.add_argument("--no-planner", dest="planner", action="store_false", help="retries without the global planner")
+    p.add_argument("--no-verify", dest="verify", action="store_false", help="skip the kicad-cli check")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_route)
+    p = sub.add_parser("auto", help="unattended: constraints, revision, agent escalation, verify (THE default)")
+    p.add_argument("board")
+    p.add_argument("-c", "--constraints")
+    p.add_argument("--guides", help="guides.yaml with planning hints")
+    p.add_argument("-o", "--output", default="out")
+    p.add_argument("--budget", default="30m", help="total wall budget, e.g. 30m")
+    p.add_argument("--workers", type=int)
+    p.add_argument("-k", type=int, help="candidates per round (default: workers)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--no-agent", dest="agent", action="store_false")
+    p.add_argument("--agent-rounds", type=int, default=5)
+    p.add_argument("--agent-budget", type=float, default=1.0, help="USD cap for agent calls (default 1.0)")
+    p.add_argument("--agent-model", default="haiku")
+    p.add_argument("--rip-existing", action="store_true")
+    p.add_argument("--no-planner", dest="planner", action="store_false")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_auto)
+    p = sub.add_parser("verify", help="engine DRC + kicad-cli DRC of a board")
+    p.add_argument("board")
+    p.set_defaults(fn=_cmd_verify)
+    p = sub.add_parser("report", help="summarise an output folder")
+    p.add_argument("out")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_report)
+    p = sub.add_parser("revise", help="apply a guides patch to a previous run and route again")
+    p.add_argument("out")
+    p.add_argument("--guides", required=True)
+    p.add_argument("--budget", default="10m")
+    p.add_argument("--workers", type=int)
+    p.add_argument("-k", type=int)
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(fn=_cmd_revise)
+    p = sub.add_parser("plan", help="interactive planning chat -> guides.yaml / constraints.yaml")
+    p.add_argument("board")
+    p.add_argument("-o", "--output", default="plan")
+    p.set_defaults(fn=_cmd_plan)
+    p = sub.add_parser("bench", help="run PCBWorld-Bench splits (D2-A, D3-A/B/C)")
+    p.add_argument("--split", required=True, choices=["D2-A", "D3-A", "D3-B", "D3-C"])
+    p.add_argument("-o", "--output", default="out/bench")
+    p.add_argument("--workers", type=int)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--limit", type=int)
+    p.add_argument("--board-seconds", type=float, default=600.0)
+    p.add_argument("--verify", action="store_true", help="also check each board's best candidate with kicad-cli")
+    p.add_argument("--part", default="test", choices=["test", "train"],
+                   help="split part; d3.json 'train' = the full difficulty pool (D3-B: 286 boards)")
+    p.add_argument("--k", default="1", help="best-of-k values, e.g. 1,3,5 (runs max(k) candidates per board)")
+    p.add_argument("--board-list", help="file of board ids (one per line) to restrict the split to")
+    p.add_argument("--auto", action="store_true", help="M6: run `pcbroute auto` per board (board rules only)")
+    p.add_argument("--no-agent", action="store_true", help="with --auto: scripted revision only")
+    p.add_argument("--agent-budget", type=float, default=0.05, help="with --auto: USD cap per board")
+    p.add_argument("--revise", type=int, metavar="R",
+                   help="scripted revision (M5): up to R rounds of k candidates per board (k = last --k value)")
+    p.add_argument("--early-stop", action="store_true",
+                   help="anytime waves: candidate i only for boards still failing (planner: plan only those)")
+    p.add_argument("--planner", action="store_true", help="candidates use differentiable-planner plans (M4)")
+    p.add_argument("--planner-device", help="xpu | cuda | mps | cpu (default: best available)")
+    p.add_argument("--planner-iters", type=int, help="optimiser iterations (default 1000)")
+    p.add_argument("--compare", choices=["freerouting"], help="also run a baseline router on the same boards")
+    p.add_argument("--only-compare", action="store_true", help="run only the --compare baseline")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_bench)
+    args = ap.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

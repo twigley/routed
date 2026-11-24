@@ -1,0 +1,8 @@
+.work/
+out/
+__pycache__/
+*.egg-info/
+*:Zone.Identifier
+*.kicad_prl
+*-backups/
+fp-info-cache

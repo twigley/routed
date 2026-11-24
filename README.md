@@ -1,0 +1,42 @@
+# pcbroute
+
+Plan-search PCB router for KiCad: searches over routing plans and executes them with KiCad's own
+push-and-shove router (PNS) through the PCBWorld engine. Spec: [`PCB_ROUTER_SPEC.md`](PCB_ROUTER_SPEC.md).
+Progress reports: [`docs/`](docs/).
+
+## Setup (WSL2 Ubuntu 24.04, no sudo needed)
+
+```bash
+bash scripts/setup_env.sh          # micromamba env, engine build (KiCad 9.0.8 + PCBWorld patches + ours), torch XPU
+P=.work/mamba/envs/pcbroute/bin
+$P/pcbroute check-env              # WSL2, engine route+DRC, torch device, kicad-cli, askiff round-trip
+```
+
+## Use
+
+```bash
+$P/pcbroute auto board.kicad_pcb -o out/ [--budget 30m] [--no-agent]   # the default: fully unattended
+#   constraints (inferred if no -c) -> routing rounds -> optional Claude planner -> verify
+#   out/best/<board>.kicad_pcb  your board + routed copper (KiCad 9 or 10, original untouched)
+#   out/report.json             phases, failures, SI checks, kicad-cli verification, agent cost
+$P/pcbroute plan board.kicad_pcb                         # optional: chat -> guides.yaml / constraints.yaml
+$P/pcbroute infer-constraints board.kicad_pcb            # -> constraints.inferred.yaml (review it)
+$P/pcbroute route board.kicad_pcb -c constraints.yaml -o out/ --budget 10m   # one portfolio, no revision
+$P/pcbroute revise out/ --guides patch.yaml              # re-route only the guided nets of a previous run
+$P/pcbroute verify out/best/board.kicad_pcb              # engine DRC + kicad-cli DRC
+$P/pcbroute report out/
+$P/pcbroute bench --split D3-A --k 1,3,5 [--early-stop] [--planner] [--compare freerouting]
+```
+
+The Claude planner (auto escalation) runs `claude -p` with Haiku, a replaced system prompt, no user settings or
+MCP servers and read-only tools; measured cost ≈ $0.003–0.005 per call. Cap it with `--agent-budget` (USD).
+
+KiCad 10 boards are down-converted to KiCad 9 for the engine and the routed copper is spliced back
+into the original file (docs/M0_REPORT.md, R1). Existing copper is kept and locked unless `--rip-existing`.
+
+## Licensing
+
+GPLv3 if distributed: the executor drives the PCBWorld engine (GPLv3, links KiCad); our engine patches are in
+`third_party/patches/`. PCBWorld's environment code (benchmark splits, SES converter) is BSD-3-Clause and
+vendored with attribution. Benchmark boards come from PCBench via PCBWorld's scripts; check their licences
+before redistributing results that include boards.

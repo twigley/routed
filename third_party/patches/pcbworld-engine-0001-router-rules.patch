@@ -1,0 +1,30 @@
+diff --git a/kicad-patches/rl/pns_rl_router.cpp b/kicad-patches/rl/pns_rl_router.cpp
+index cf66454..7971967 100644
+--- a/kicad-patches/rl/pns_rl_router.cpp
++++ b/kicad-patches/rl/pns_rl_router.cpp
+@@ -328,11 +328,24 @@ void PNS_RL_ROUTER::initRouter()
+     if( !bds.m_DRCEngine )
+     {
+         auto drcEngine = std::make_shared<DRC_ENGINE>( m_board, &bds );
++        // pcbroute-mod: load the project's .kicad_dru like pcbnew does, so PNS honours custom
++        // rules while routing (upstream engine passed no rules file: netclass rules only).
++        wxFileName rules( wxString::FromUTF8( m_projectPath ) );
++        rules.SetExt( wxS( "kicad_dru" ) );
+         // Default rules: netclass-based. A failure raises — a null engine would route at
+         // clearance 0.
+-        initDrcEngine( *drcEngine, wxFileName(), "initRouter could not build the router's DRC rules" );
++        initDrcEngine( *drcEngine, rules.FileExists() ? rules : wxFileName(),
++                       "initRouter could not build the router's DRC rules" );
+         bds.m_DRCEngine = drcEngine;
+     }
++
++    // pcbroute-mod: SyncWorld above ran before the DRC engine existed, so the world's max
++    // clearance (the collision-query radius) was computed from board minimums only and cached
++    // on the BOARD. Netclass/custom clearances larger than that were then enforced only when a
++    // track already came within the stale radius. Drop the cache and resync.
++    m_board->IncrementTimeStamp();
++    m_router->ClearWorld();
++    m_router->SyncWorld();
+ }
+ 
+ 

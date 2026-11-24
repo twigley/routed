@@ -1,0 +1,4 @@
+fab: {outer_copper_mm: 0.035, dielectric_h_mm: 0.2, er: 4.5}
+diff_pairs: [{p: USB_D+, n: USB_D-, zdiff_ohm: 90, gap_mm: 0.2}]
+length_groups: [{name: SPI, nets: [SPI_SCK, SPI_MOSI, SPI_MISO], max_skew_mm: 1.0}]
+keepaway: [{a: SW_NODE, b: AUDIO_IN, min_mm: 2.0}]
