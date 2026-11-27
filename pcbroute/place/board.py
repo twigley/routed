@@ -1,0 +1,168 @@
+"""Write a placed KiCad 10 board: outline + footprints from the libraries, pads on the schematic's nets, each
+footprint linked to its schematic symbol (path / sheetname / sheetfile), so KiCad's "Update PCB from Schematic"
+keeps working on the result."""
+from __future__ import annotations
+
+import copy
+import uuid
+from pathlib import Path
+
+from ..io import sexpr
+from ..io.sexpr import Node
+from .netlist import Part
+from .placer import Item
+
+K10_VERSION = "20260206"
+USER_LAYERS = """(9 "F.Adhes" user "F.Adhesive") (11 "B.Adhes" user "B.Adhesive") (13 "F.Paste" user)
+(15 "B.Paste" user) (5 "F.SilkS" user "F.Silkscreen") (7 "B.SilkS" user "B.Silkscreen") (1 "F.Mask" user)
+(3 "B.Mask" user) (17 "Dwgs.User" user "User.Drawings") (19 "Cmts.User" user "User.Comments")
+(21 "Eco1.User" user "User.Eco1") (23 "Eco2.User" user "User.Eco2") (25 "Edge.Cuts" user) (27 "Margin" user)
+(31 "F.CrtYd" user "F.Courtyard") (29 "B.CrtYd" user "B.Courtyard") (35 "F.Fab" user) (33 "B.Fab" user)"""
+XY_HEADS = {"at", "start", "end", "mid", "center", "xy"}
+
+
+def _q(s: str) -> str:
+    return sexpr.quote(s)
+
+
+def _uuid() -> Node:
+    return Node(["uuid", _q(str(uuid.uuid4()))])
+
+
+def blank_board(copper: int) -> Node:
+    if copper < 2 or copper % 2:
+        raise ValueError("copper layer count must be even and >= 2")
+    cu = ['(0 "F.Cu" signal)'] + [f'({2 + 2 * k} "In{k}.Cu" signal)' for k in range(1, copper - 1)] + ['(2 "B.Cu" signal)']
+    text = (f'(kicad_pcb (version {K10_VERSION}) (generator "pcbroute") (generator_version "10.0") '
+            f'(general (thickness 1.6) (legacy_teardrops no)) (paper "A4") (layers {" ".join(cu)} {USER_LAYERS}) '
+            f'(setup (pad_to_mask_clearance 0) (allow_soldermask_bridges_in_footprints no)))')
+    return sexpr.parse(text)
+
+
+def outline_rect(x0: float, y0: float, x1: float, y1: float) -> Node:
+    return sexpr.parse(f'(gr_rect (start {x0:g} {y0:g}) (end {x1:g} {y1:g}) (stroke (width 0.05) (type default)) '
+                       f'(fill no) (layer "Edge.Cuts") (uuid "{uuid.uuid4()}"))')
+
+
+def pour(net: str, layer: str, x0: float, y0: float, x1: float, y1: float) -> Node:
+    """Ground pour over the whole outline (thermal reliefs; unconnected islands removed). Filled by kicad-cli."""
+    return sexpr.parse(f'(zone (net {_q(net)}) (layer {_q(layer)}) (uuid "{uuid.uuid4()}") (hatch edge 0.5) '
+                       f'(connect_pads (clearance 0.25)) (min_thickness 0.25) '
+                       f'(fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3) (island_removal_mode 0)) '
+                       f'(polygon (pts (xy {x0:g} {y0:g}) (xy {x1:g} {y0:g}) (xy {x1:g} {y1:g}) (xy {x0:g} {y1:g}))))')
+
+
+def _flip(n: Node) -> None:
+    """Mirror a footprint about its x axis (KiCad's top/bottom flip): y -> -y, angles -> -angle, F.* <-> B.*,
+    mirrored text. Recurses into pads, graphics and pad primitives."""
+    for c in n[1:]:
+        if not isinstance(c, Node):
+            continue
+        if c.head in XY_HEADS and len(c) >= 3:
+            c[2] = f"{-float(c[2]):g}"
+            if c.head == "at" and len(c) > 3:
+                c[3] = f"{-float(c[3]):g}"
+        elif c.head in ("layer", "layers"):
+            c[1:] = [_swap(a) for a in c[1:]]
+        elif c.head == "effects" and c.child("justify") is None:
+            c.append(Node(["justify", "mirror"]))
+        elif c.head == "effects":
+            j = c.child("justify")
+            if "mirror" not in j:
+                j.append("mirror")
+        if c.head not in ("model",):  # shortcut: 3D models are not flipped (only the 3D view is affected)
+            _flip(c)
+
+
+def _swap(atom: str) -> str:
+    s = sexpr.unquote(atom)
+    if s.startswith("F."):
+        return _q("B." + s[2:])
+    if s.startswith("B."):
+        return _q("F." + s[2:])
+    return atom
+
+
+def _rotate_at(n: Node, rot: float) -> None:
+    """Pads / texts store an absolute angle: library angle + footprint orientation."""
+    at = n.child("at")
+    if at is None:
+        return
+    a = (float(at[3]) if len(at) > 3 else 0.0) + rot
+    a = (a + 180) % 360 - 180
+    del at[3:]
+    if a:
+        at.append(f"{a:g}")
+
+
+def footprint_node(it: Item, part: Part) -> Node:
+    n = copy.deepcopy(it.fp.node)
+    n[1] = _q(it.fp.fpid)
+    n[:] = [c for c in n if not (isinstance(c, Node) and c.head in ("version", "generator", "generator_version"))]
+    if it.bottom:
+        _flip(n)
+    lay = n.child("layer")
+    lay[1] = _q("B.Cu" if it.bottom else "F.Cu")
+    i = n.index(lay) + 1
+    at = Node(["at", f"{it.x:g}", f"{it.y:g}"] + ([f"{it.rot:g}"] if it.rot % 360 else []))
+    n[i:i] = [_uuid(), at]
+    for c in n.children():
+        if c.head == "property":
+            name = sexpr.unquote(c[1])
+            if name == "Reference":
+                c[2] = _q(part.ref)
+            elif name == "Value":
+                c[2] = _q(part.value)
+            elif name in part.fields:
+                c[2] = _q(part.fields[name])
+            _rotate_at(c, it.rot)
+        elif c.head == "fp_text":
+            _rotate_at(c, it.rot)
+        elif c.head == "pad":
+            _rotate_at(c, it.rot)
+            num = sexpr.unquote(c[1])
+            if num in part.pins:
+                net, ptype, pfunc = part.pins[num]
+                c[:] = [x for x in c if not (isinstance(x, Node) and x.head in ("net", "pinfunction", "pintype"))]
+                extra = [Node(["net", _q(net)])] + ([Node(["pinfunction", _q(pfunc)])] if pfunc else []) + \
+                        ([Node(["pintype", _q(ptype)])] if ptype else [])
+                c[len(c):] = extra
+            if c.child("uuid") is None:
+                c.append(_uuid())
+    have = {sexpr.unquote(c[1]) for c in n.children("property")}
+    last_prop = max((k for k, c in enumerate(n) if isinstance(c, Node) and c.head == "property"), default=i + 1)
+    fab = "B.Fab" if it.bottom else "F.Fab"
+    new = [sexpr.parse(f'(property {_q(k)} {_q(v)} (at 0 0 {it.rot:g}) (layer "{fab}") (hide yes) (uuid "{uuid.uuid4()}") '
+                       f'(effects (font (size 1.27 1.27) (thickness 0.15))' + (" (justify mirror)" if it.bottom else "") + "))")
+           for k, v in part.fields.items() if k not in have]  # the schematic's other fields, like Update PCB does
+    n[last_prop + 1:last_prop + 1] = new
+    last_prop += len(new)
+    n[last_prop + 1:last_prop + 1] = [Node(["path", _q(part.path)]), Node(["sheetname", _q(part.sheetname or "/")]),
+                                      Node(["sheetfile", _q(part.sheetfile)])]
+    return n
+
+
+def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[float, float, float, float],
+          copper: int = 2, frame: Path | None = None, pour_net: str | None = None) -> Path:
+    """frame: a KiCad 10 board holding the outline / pinned parts; its footprints that are in the schematic stay
+    where they are (their pads get the schematic's nets), new ones are added."""
+    if frame:
+        root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+        ver = root.child("version")
+        if ver is None or int(ver[1]) < int(K10_VERSION):  # shortcut: K9 frames carry net codes; open + save in KiCad 10 first
+            raise ValueError(f"{frame}: frame must be saved by KiCad 10")
+        keep = {it.ref for it in items if it.fixed}
+        for fpn in root.children("footprint"):
+            ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+            if ref in keep:
+                root.remove(fpn)
+    else:
+        root = blank_board(copper)
+        root.append(outline_rect(*outline))
+        if pour_net:  # 2 layers: bottom pour; 4+: the first inner layer is the ground plane
+            root.append(pour(pour_net, "B.Cu" if copper == 2 else "In1.Cu", *outline))
+    for it in items:
+        root.append(footprint_node(it, parts[it.ref]))
+    path = Path(path)
+    path.write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
+    return path

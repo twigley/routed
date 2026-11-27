@@ -21,6 +21,9 @@ $P/pcbroute auto board.kicad_pcb -o out/ [--budget 30m] [--no-agent]   # the def
 #   constraints (inferred if no -c) -> routing rounds -> optional Claude planner -> verify
 #   out/best/<board>.kicad_pcb  your board + routed copper (KiCad 9 or 10, original untouched)
 #   out/report.json             phases, failures, SI checks, kicad-cli verification, agent cost
+$P/pcbroute auto design.kicad_sch -o out/ [--both-sides] [--frame outline.kicad_pcb] [--layers 4] [--rules-only]
+#   schematic in: function-aware placement first (docs/M9_REPORT.md), then the same routing
+$P/pcbroute place design.kicad_sch -o placed/           # placement only -> placed/design.kicad_pcb
 $P/pcbroute plan board.kicad_pcb                         # optional: chat -> guides.yaml / constraints.yaml
 $P/pcbroute infer-constraints board.kicad_pcb            # -> constraints.inferred.yaml (review it)
 $P/pcbroute route board.kicad_pcb -c constraints.yaml -o out/ --budget 10m   # one portfolio, no revision

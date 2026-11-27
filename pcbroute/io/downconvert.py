@@ -55,7 +55,7 @@ def downconvert_tree(root: Node) -> tuple[Node, dict[str, int]]:
         # drop K10-only children
         for c in [c for c in n[1:] if isinstance(c, Node) and c.head in DROP_HEADS]:
             n.remove(c)
-        if n.head == "via":
+        if n.head in ("via", "pad"):  # K10 per-item tenting / protection: K9 takes the board setting
             for c in [c for c in n[1:] if isinstance(c, Node) and c.head in VIA_PROTECTION | {"tenting"}]:
                 n.remove(c)
         if n.head == "zone" and n.child("filled_areas_thickness") is None:

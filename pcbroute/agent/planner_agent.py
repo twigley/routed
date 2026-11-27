@@ -35,7 +35,6 @@ def ask(run_dir: Path, model: str = DEFAULT_MODEL, budget_usd: float = 0.25, tim
     run_dir = Path(run_dir).resolve()
     if not available():
         return {"ok": False, "error": "claude CLI not on PATH", "cost_usd": 0.0}
-    schema = json.dumps(guides.SCHEMA)
     files = sorted(p.name for p in run_dir.iterdir() if p.suffix in (".json", ".png"))
     prompt = (f"Run directory: {run_dir}\nFiles: {', '.join(files)}\n"
               "Read failures.json, board.json, guides.current.json and the renders, then return a guides patch "
@@ -43,17 +42,9 @@ def ask(run_dir: Path, model: str = DEFAULT_MODEL, budget_usd: float = 0.25, tim
     cost, errors, last = 0.0, [], None
     for attempt in range(retries + 1):
         p = prompt if not errors else prompt + "\nYour previous patch was invalid:\n" + "\n".join(errors[:10])
-        cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--json-schema", schema,
-               "--tools", "Read", "--add-dir", str(run_dir), "--system-prompt", _skill_text(),
-               "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-               "--max-budget-usd", str(max(0.01, budget_usd - cost)), p]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=run_dir)
-            out = json.loads(proc.stdout)
-        except subprocess.TimeoutExpired:
-            return {"ok": False, "error": "agent timeout", "cost_usd": cost}
-        except (json.JSONDecodeError, OSError) as e:
-            return {"ok": False, "error": f"agent output unreadable: {e}", "cost_usd": cost}
+        out = run_claude(p, guides.SCHEMA, _skill_text(), run_dir, model, max(0.01, budget_usd - cost), timeout)
+        if "error" in out:
+            return {"ok": False, "error": out["error"], "cost_usd": cost}
         cost += float(out.get("total_cost_usd") or 0.0)
         last = out
         patch = out.get("structured_output")
@@ -66,3 +57,19 @@ def ask(run_dir: Path, model: str = DEFAULT_MODEL, budget_usd: float = 0.25, tim
         if cost >= budget_usd:
             break
     return {"ok": False, "error": "invalid patch", "errors": errors, "cost_usd": cost, "raw": last}
+
+
+def run_claude(prompt: str, schema: dict, system: str, run_dir: Path, model: str = DEFAULT_MODEL,
+               budget_usd: float = 0.1, timeout: float = 600) -> dict:
+    """One headless call, read-only tools on run_dir; returns claude's JSON result or {"error": ...}."""
+    cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--json-schema", json.dumps(schema),
+           "--tools", "Read", "--add-dir", str(run_dir), "--system-prompt", system,
+           "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+           "--max-budget-usd", str(max(0.01, budget_usd)), prompt]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=run_dir)
+        return json.loads(proc.stdout)
+    except subprocess.TimeoutExpired:
+        return {"error": "agent timeout"}
+    except (json.JSONDecodeError, OSError) as e:
+        return {"error": f"agent output unreadable: {e}"}

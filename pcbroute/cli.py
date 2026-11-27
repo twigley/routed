@@ -105,9 +105,32 @@ def _cmd_route(args) -> int:
     return 0 if best["clean_pass"] and report.get("si", {}).get("ok", True) else 2
 
 
+def _place(args, out: Path) -> dict:
+    from .place.run import place_schematic
+    return place_schematic(Path(args.board), out, frame=Path(args.frame) if args.frame else None, copper=args.layers,
+                           both_sides=args.both_sides, agent=args.agent and not args.rules_only, seed=args.seed)
+
+
+def _cmd_place(args) -> int:
+    log = _place(args, Path(args.output))
+    print(json.dumps(log, indent=2) if args.json else
+          f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm, {log['parts']} parts, "
+          f"{len(log['bottom'])} on the bottom, wirelength estimate {log['hpwl_mm']} mm"
+          + (f", NOT PLACED: {log['unplaced']}" if log["unplaced"] else "") + ")")
+    return 0 if not log["unplaced"] else 2
+
+
 def _cmd_auto(args) -> int:
     import os
     from .auto import run_auto
+    if args.board.endswith(".kicad_sch"):  # schematic in: place first, then route the placed board
+        log = _place(args, Path(args.output) / "placed")
+        print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
+        if log["unplaced"]:
+            print(f"could not place {log['unplaced']}")
+            return 2
+        args.board = log["board"]
+        os.environ["PCBROUTE_REFILL_POURS"] = "1"  # our ground pour is refilled after routing (worker.copper_zones)
     rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
                    budget_s=_seconds(args.budget), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
                    k=args.k, seed=args.seed, agent=args.agent, agent_rounds=args.agent_rounds,
@@ -270,6 +293,13 @@ def _cmd_bench(args) -> int:
     return 0
 
 
+def _place_opts(p) -> None:
+    p.add_argument("--frame", help="(schematic input) KiCad 10 board with the outline and any pinned parts")
+    p.add_argument("--layers", type=int, default=2, help="(schematic input, no frame) copper layers")
+    p.add_argument("--both-sides", action="store_true", help="(schematic input) allow parts on the bottom")
+    p.add_argument("--rules-only", action="store_true", help="(schematic input) place without the Claude pass")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pcbroute")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -301,8 +331,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-verify", dest="verify", action="store_false", help="skip the kicad-cli check")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_route)
-    p = sub.add_parser("auto", help="unattended: constraints, revision, agent escalation, verify (THE default)")
-    p.add_argument("board")
+    p = sub.add_parser("auto", help="unattended: constraints, revision, agent escalation, verify (THE default); "
+                                    "a .kicad_sch is placed first")
+    p.add_argument("board", help=".kicad_pcb, or a .kicad_sch to place and route")
+    _place_opts(p)
     p.add_argument("-c", "--constraints")
     p.add_argument("--guides", help="guides.yaml with planning hints")
     p.add_argument("-o", "--output", default="out")
@@ -318,6 +350,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-planner", dest="planner", action="store_false")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_auto)
+    p = sub.add_parser("place", help="schematic -> placed board (no routing)")
+    p.add_argument("board", metavar="schematic")
+    p.add_argument("-o", "--output", default="placed")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--no-agent", dest="agent", action="store_false")
+    p.add_argument("--json", action="store_true")
+    _place_opts(p)
+    p.set_defaults(fn=_cmd_place)
     p = sub.add_parser("verify", help="engine DRC + kicad-cli DRC of a board")
     p.add_argument("board")
     p.set_defaults(fn=_cmd_verify)

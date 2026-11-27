@@ -1,0 +1,142 @@
+"""What each part is for, from the netlist alone (rules; the optional Claude pass adds blocks and keep-aparts).
+
+Roles drive placement: decoupling caps sit at the IC power pin they serve, pull-ups / series parts at their IC
+pin, crystals (and their load caps) at the MCU's oscillator pins, connectors on the board edge, mounting holes in
+the corners. High-fanout ground / power nets are left to pours and planes and barely pull.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .netlist import Netlist
+
+GROUND = re.compile(r"^(?:[ADP]?GND\w*|GND_?\w*|VSS\w*|0V|EARTH|CHASSIS)$", re.I)
+POWER = re.compile(r"^(?:[+-]\d+(?:[.,V]\d*)?V?\w*|\d+V\d*\w*|V(?:CC|DD|BAT|IN|BUS|SYS|MOT\w*|BB|PP|IO)\w*|\+\w+)$", re.I)
+W_DECOUPLE, W_SATELLITE, W_CRYSTAL = 12.0, 6.0, 10.0
+
+
+@dataclass
+class Roles:
+    kind: dict[str, str] = field(default_factory=dict)        # ic connector mount crystal passive discrete other
+    owner: dict[str, tuple[str, str]] = field(default_factory=dict)  # satellite ref -> (owner ref, owner pin)
+    pairs: list[tuple[str, str, str, str, float]] = field(default_factory=list)  # (a, pin, b, pin, weight)
+    edge: set[str] = field(default_factory=set)
+    corner: set[str] = field(default_factory=set)
+    apart: list[tuple[str, str, float]] = field(default_factory=list)   # (a, b, min centre distance mm)
+    blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (Claude)
+    ground: set[str] = field(default_factory=set)
+    power: set[str] = field(default_factory=set)
+    notes: list[str] = field(default_factory=list)
+
+
+def _prefix(ref: str) -> str:
+    return re.match(r"[A-Za-z_#]*", ref).group(0).upper()
+
+
+def classify(ref: str, footprint: str, npins: int) -> str:
+    p, lib = _prefix(ref), footprint.split(":")[0].lower()
+    name = footprint.lower()
+    if lib == "mountinghole" or name.split(":")[-1].startswith("mountinghole") or \
+            (npins == 0 and (p in ("H", "MH", "MK", "HOLE") or "hole" in name)):
+        return "mount"
+    if lib.startswith("package_") or "socket" in lib.lower() and npins > 20:
+        return "ic"  # IC sockets carry connector-ish refs (P2 / J3) but belong with the circuit
+    conn_fp = lib.startswith("connector") or lib.startswith("terminalblock") or \
+        any(k in name for k in ("pinheader", "pinsocket", "terminalblock", "barreljack", "usb", "dsub", "jst"))
+    if conn_fp or (p in ("J", "P", "CN", "CON", "USB", "XS", "XP") and npins <= 20):
+        return "connector"
+    if p == "Y" or (p == "X" and ("crystal" in lib or "oscillator" in lib)) or lib.startswith("crystal"):
+        return "crystal"
+    if p in ("R", "C", "L", "FB", "RV") and npins <= 3:
+        return "passive"
+    if p in ("U", "IC") or npins >= 6:
+        return "ic"
+    if p in ("Q", "D", "LED", "F", "SW", "TP", "BT", "K", "T"):
+        return "discrete"
+    return "other"
+
+
+def derive(nl: Netlist) -> Roles:
+    r = Roles()
+    for net, nodes in nl.nets.items():
+        types = {nl.parts[ref].pins[pin][1] for ref, pin in nodes if ref in nl.parts and pin in nl.parts[ref].pins}
+        if GROUND.match(net):
+            r.ground.add(net)
+        elif POWER.match(net) or ("power_out" in types and len(nodes) >= 3) or ("power_in" in types and len(nodes) >= 4):
+            r.power.add(net)
+    for ref, p in nl.parts.items():
+        r.kind[ref] = classify(ref, p.footprint, len(p.pins))
+        if r.kind[ref] == "connector":
+            r.edge.add(ref)
+        elif r.kind[ref] == "mount":
+            r.corner.add(ref)
+
+    ics = [ref for ref, k in r.kind.items() if k == "ic"]
+    load = {ic: 0 for ic in ics}  # caps already given to an IC, for balancing
+    pin_load: dict[tuple[str, str], int] = {}
+
+    def ic_pins_on(net: str, among=None) -> list[tuple[str, str]]:
+        return [(ref, pin) for ref, pin in nl.nets.get(net, []) if ref in (among or ics)]
+
+    # decoupling: a 2-pin cap between a power net and ground -> the least-served IC power pin on that net
+    for ref, p in nl.parts.items():
+        if r.kind[ref] != "passive" or _prefix(ref) != "C" or len(p.pins) != 2:
+            continue
+        nets = [p.pins[k][0] for k in sorted(p.pins)]
+        pw = [n for n in nets if n in r.power or (n not in r.ground and any(nl.parts[a].pins[b][1] == "power_in"
+                                                                             for a, b in ic_pins_on(n)))]
+        if len(pw) != 1 or not any(n in r.ground for n in nets):
+            continue
+        cands = ic_pins_on(pw[0])
+        if not cands:
+            continue
+        ic, pin = min(cands, key=lambda c: (pin_load.get(c, 0), load[c[0]], c))
+        pin_load[(ic, pin)] = pin_load.get((ic, pin), 0) + 1
+        load[ic] += 1
+        mine = next(k for k in p.pins if p.pins[k][0] == pw[0])
+        bulk = "CP_" in p.footprint or _farads(p.value) >= 10e-6
+        r.owner[ref] = (ic, pin)
+        r.pairs.append((ref, mine, ic, pin, W_DECOUPLE / (4 if bulk else 1)))
+
+    # crystals: to the IC on their pins; their load caps to the crystal
+    for ref, p in nl.parts.items():
+        if r.kind[ref] != "crystal":
+            continue
+        for pin, (net, _, _) in p.pins.items():
+            for ic, icpin in ic_pins_on(net):
+                r.pairs.append((ref, pin, ic, icpin, W_CRYSTAL))
+                r.owner.setdefault(ref, (ic, icpin))
+            for other, opin in nl.nets.get(net, []):
+                if other != ref and r.kind.get(other) == "passive" and other not in r.owner:
+                    r.owner[other] = (ref, pin)
+                    r.pairs.append((other, opin, ref, pin, W_CRYSTAL / 2))
+
+    # satellites: a 2-pin passive with one pin on a small signal net that reaches exactly one IC pin
+    for ref, p in nl.parts.items():
+        if r.kind[ref] != "passive" or ref in r.owner or len(p.pins) > 3:
+            continue
+        best = None
+        for pin, (net, _, _) in p.pins.items():
+            if net in r.ground or net in r.power:
+                continue
+            hits = ic_pins_on(net)
+            if len(hits) == 1 and len(nl.nets[net]) <= 4:
+                cand = (len(nl.nets[net]), pin, hits[0])
+                best = min(best, cand) if best else cand
+        if best:
+            _, pin, (ic, icpin) = best
+            r.owner[ref] = (ic, icpin)
+            r.pairs.append((ref, pin, ic, icpin, W_SATELLITE))
+    return r
+
+
+def _farads(v: str) -> float:
+    m = re.match(r"\s*([\d.]+)\s*([pnuµm]?)", v or "")
+    if not m:
+        return 0.0
+    try:
+        x = float(m.group(1))
+    except ValueError:
+        return 0.0
+    return x * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0}[m.group(2)]

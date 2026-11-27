@@ -1,0 +1,165 @@
+"""Footprint libraries (project + global fp-lib-table, KiCad 10 nested tables) -> footprint geometry for placement."""
+from __future__ import annotations
+
+import glob
+import math
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..io import sexpr
+
+COURTYARD_MARGIN = 0.25  # used when a footprint has no courtyard (pads + fab outline + this)
+
+
+def _host_path(p: str) -> str:
+    """Windows paths in tables (C:/...) -> /mnt/c/... under WSL."""
+    m = re.match(r"^([A-Za-z]):[/\\](.*)$", p)
+    return f"/mnt/{m.group(1).lower()}/{m.group(2).replace(chr(92), '/')}" if m and Path("/mnt").exists() else p
+
+
+def _kicad_dirs() -> dict[str, str]:
+    """Defaults for the KiCad path variables (native Linux, then a Windows install seen from WSL)."""
+    share = next((d for d in ["/usr/share/kicad", *sorted(glob.glob("/mnt/c/Program Files/KiCad/*/share/kicad"))[::-1]]
+                  if Path(d, "footprints").exists()), "/usr/share/kicad")
+    third = next((d for d in [str(Path.home() / ".local/share/kicad/10.0/3rdparty"),
+                              *glob.glob("/mnt/c/Users/*/Documents/KiCad/10.0/3rdparty")] if Path(d).exists()), "")
+    out = {}
+    for v in ("9", "10"):
+        out[f"KICAD{v}_FOOTPRINT_DIR"] = f"{share}/footprints"
+        out[f"KICAD{v}_3DMODEL_DIR"] = f"{share}/3dmodels"
+        out[f"KICAD{v}_TEMPLATE_DIR"] = f"{share}/template"
+        out[f"KICAD{v}_3RD_PARTY"] = third
+    return out
+
+
+def global_tables() -> list[Path]:
+    env = os.environ.get("PCBROUTE_FP_LIB_TABLE")
+    cands = [env] if env else [str(Path.home() / ".config/kicad/10.0/fp-lib-table"),
+                               *glob.glob("/mnt/c/Users/*/AppData/Roaming/kicad/10.0/fp-lib-table")]
+    return [Path(c) for c in cands if c and Path(c).exists()]
+
+
+def lib_dirs(project_dir: Path) -> dict[str, Path]:
+    """Library nickname -> .pretty directory. Project table first (it wins in KiCad), then the global table(s)."""
+    var = {**_kicad_dirs(), **os.environ, "KIPRJMOD": str(Path(project_dir).resolve())}
+    out: dict[str, Path] = {}
+
+    def subst(u: str) -> str:
+        return _host_path(re.sub(r"\$[{(](\w+)[})]", lambda m: var.get(m.group(1), m.group(0)), u))  # ${V} or old $(V)
+
+    def read(table: Path, depth: int = 0):
+        if depth > 4 or not table.exists():
+            return
+        for lib in sexpr.parse(table.read_text(encoding="utf-8")).children("lib"):
+            name, kind = sexpr.unquote(lib.child("name")[1]), sexpr.unquote(lib.child("type")[1])
+            uri = subst(sexpr.unquote(lib.child("uri")[1]))
+            if kind == "Table":
+                read(Path(uri), depth + 1)
+            elif kind == "KiCad" and "$" not in uri:
+                out.setdefault(name, Path(uri))
+
+    read(Path(project_dir) / "fp-lib-table")
+    for t in global_tables():
+        read(t)
+    if not out.get("Resistor_SMD"):  # no global table: the stock libraries by directory name
+        fp = Path(_kicad_dirs()["KICAD10_FOOTPRINT_DIR"])
+        for d in fp.glob("*.pretty"):
+            out.setdefault(d.stem, d)
+    return out
+
+
+@dataclass
+class Footprint:
+    fpid: str
+    node: sexpr.Node                   # the library footprint (untouched)
+    box: tuple[float, float, float, float]  # courtyard bbox, footprint-local (x0, y0, x1, y1)
+    pads: dict[str, list[tuple[float, float]]] = field(default_factory=dict)  # pad number -> local centres
+    tht: bool = False
+
+    @property
+    def w(self) -> float:
+        return self.box[2] - self.box[0]
+
+    @property
+    def h(self) -> float:
+        return self.box[3] - self.box[1]
+
+
+def _num(n, i=1):
+    return float(n[i])
+
+
+def _points(item) -> list[tuple[float, float]]:
+    """Points whose bbox covers the item (circles and arcs included)."""
+    pt = {h: (_num(c), _num(c, 2)) for h in ("start", "end", "mid", "center") if (c := item.child(h)) is not None}
+    if item.head == "fp_circle" and "center" in pt and "end" in pt:
+        (cx, cy), (ex, ey) = pt["center"], pt["end"]
+        r = math.hypot(ex - cx, ey - cy)
+        return [(cx - r, cy - r), (cx + r, cy + r)]
+    if item.head == "fp_arc" and {"start", "mid", "end"} <= set(pt):
+        return _arc(pt["start"], pt["mid"], pt["end"])
+    pts = list(pt.values())
+    pl = item.child("pts")
+    if pl is not None:
+        pts += [(_num(p), _num(p, 2)) for p in pl.children("xy")]
+    return pts
+
+
+def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
+    """Sample the circular arc a -> m -> b."""
+    (ax, ay), (mx, my), (bx, by) = a, m, b
+    d = 2 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my))
+    if abs(d) < 1e-12:
+        return [a, m, b]
+    ux = ((ax * ax + ay * ay) * (my - by) + (mx * mx + my * my) * (by - ay) + (bx * bx + by * by) * (ay - my)) / d
+    uy = ((ax * ax + ay * ay) * (bx - mx) + (mx * mx + my * my) * (ax - bx) + (bx * bx + by * by) * (mx - ax)) / d
+    r = math.hypot(ax - ux, ay - uy)
+    t0, tm, t1 = (math.atan2(p[1] - uy, p[0] - ux) for p in (a, m, b))
+    span = (t1 - t0) % (2 * math.pi)
+    if (tm - t0) % (2 * math.pi) > span:  # the arc runs the other way round
+        span -= 2 * math.pi
+    return [(ux + r * math.cos(t0 + span * k / n), uy + r * math.sin(t0 + span * k / n)) for k in range(n + 1)]
+
+
+def info(fpid: str, node: sexpr.Node) -> Footprint:
+    crt, fab, padpts = [], [], []
+    pads: dict[str, list[tuple[float, float]]] = {}
+    tht = False
+    for it in node.children():
+        layer = it.child("layer")
+        lname = sexpr.unquote(layer[1]) if layer is not None else ""
+        if it.head in ("fp_line", "fp_rect", "fp_poly", "fp_circle", "fp_arc"):
+            if lname.endswith("CrtYd"):
+                crt += _points(it)
+            elif lname.endswith("Fab"):
+                fab += _points(it)
+        elif it.head == "pad":
+            at, size = it.child("at"), it.child("size")
+            x, y = _num(at), _num(at, 2)
+            w, h = (_num(size), _num(size, 2)) if size is not None else (0.0, 0.0)
+            ang = math.radians(_num(at, 3)) if len(at) > 3 else 0.0
+            hw = abs(w / 2 * math.cos(ang)) + abs(h / 2 * math.sin(ang))
+            hh = abs(w / 2 * math.sin(ang)) + abs(h / 2 * math.cos(ang))
+            padpts += [(x - hw, y - hh), (x + hw, y + hh)]
+            num = sexpr.unquote(it[1]) if len(it) > 1 and isinstance(it[1], str) else ""
+            if num:
+                pads.setdefault(num, []).append((x, y))
+            tht |= len(it) > 2 and it[2] in ("thru_hole", "np_thru_hole")
+    pts = crt or [(x, y) for x, y in fab + padpts]
+    if not pts:
+        pts = [(-0.5, -0.5), (0.5, 0.5)]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    m = 0.0 if crt else COURTYARD_MARGIN
+    return Footprint(fpid, node, (min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m), pads, tht)
+
+
+def load(fpid: str, libs: dict[str, Path]) -> Footprint:
+    lib, _, name = fpid.partition(":")
+    if lib not in libs:
+        raise FileNotFoundError(f"footprint library {lib!r} (for {fpid}) is not in any fp-lib-table")
+    f = libs[lib] / f"{name}.kicad_mod"
+    if not f.exists():
+        raise FileNotFoundError(f"footprint {fpid} not found: {f}")
+    return info(fpid, sexpr.parse(f.read_text(encoding="utf-8")))
