@@ -124,7 +124,7 @@ def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
 
 
 def info(fpid: str, node: sexpr.Node) -> Footprint:
-    crt, fab, padpts = [], [], []
+    crt, fab, padpts, silk = [], [], [], []
     pads: dict[str, list[tuple[float, float]]] = {}
     tht = False
     for it in node.children():
@@ -135,6 +135,13 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
                 crt += _points(it)
             elif lname.endswith("Fab"):
                 fab += _points(it)
+        elif it.head == "fp_text" and lname.endswith("SilkS") and it.child("hide") is None and it.child("at") is not None:
+            # library silk text can sit outside the courtyard (diode "K" marks): keep it clear of neighbours too
+            at, txt = it.child("at"), sexpr.unquote(it[2]) if len(it) > 2 else ""
+            font = it.child("effects").child("font") if it.child("effects") is not None else None
+            h = float(font.child("size")[2]) if font is not None and font.child("size") is not None else 1.0
+            hw = 0.4 * h * len(txt)
+            silk += [(_num(at) - hw, _num(at, 2) - h / 2), (_num(at) + hw, _num(at, 2) + h / 2)]
         elif it.head == "pad":
             at, size = it.child("at"), it.child("size")
             x, y = _num(at), _num(at, 2)
@@ -147,7 +154,7 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
             if num:
                 pads.setdefault(num, []).append((x, y))
             tht |= len(it) > 2 and it[2] in ("thru_hole", "np_thru_hole")
-    pts = crt or [(x, y) for x, y in fab + padpts]
+    pts = (crt or fab + padpts) + silk
     if not pts:
         pts = [(-0.5, -0.5), (0.5, 0.5)]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]

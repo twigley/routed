@@ -114,3 +114,20 @@ def test_auto_outline_fits_largest():
     big = footprints.info("L:B", sexpr.parse('(footprint "B" (layer "F.Cu") (fp_rect (start 0 0) (end 30 2) (layer "F.CrtYd")))'))
     x0, y0, x1, y1 = placer.auto_outline([placer.Item("B", big, "other")], False)
     assert x1 - x0 >= 30 + 2 * placer.EDGE_MARGIN and math.isclose(x0, 100)
+
+
+def test_edge_loops_and_shape_containment():
+    from pcbroute.place.run import edge_loops
+    seg = lambda a, b: f'(gr_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) (layer "Edge.Cuts"))'  # noqa: E731
+    pts = [(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20)]  # L shape, drawn out of order + reversed piece
+    lines = [seg(pts[i], pts[(i + 1) % 6]) for i in range(6)]
+    lines[2] = seg(pts[3], pts[2])
+    root = sexpr.parse("(kicad_pcb " + " ".join(lines[::-1]) +
+                       ' (gr_circle (center 5 5) (end 6 5) (layer "Edge.Cuts")) (gr_line (start 0 0) (end 1 1) (layer "F.SilkS")))')
+    loops = edge_loops(root)
+    assert len(loops) == 2 and len(loops[0]) == 7  # outline (closed) first, then the hole
+    pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 20, 20), shape=loops)
+    assert pr._in_shape((12, 2, 14, 4))          # in the top bar
+    assert not pr._in_shape((12, 12, 14, 14))    # in the notch
+    assert not pr._in_shape((4, 4, 6, 6))        # on the hole
+    assert not pr._in_shape((8, 2, 12, 12))      # spans the inner corner (vertex inside the box)

@@ -45,9 +45,10 @@ def outline_rect(x0: float, y0: float, x1: float, y1: float) -> Node:
 
 
 def pour(net: str, layer: str, x0: float, y0: float, x1: float, y1: float) -> Node:
-    """Ground pour over the whole outline (thermal reliefs; unconnected islands removed). Filled by kicad-cli."""
+    """Ground pour over the whole outline (thermal reliefs on THT pads, SMD pads solid so routing can't starve them;
+    unconnected islands removed). Filled by kicad-cli."""
     return sexpr.parse(f'(zone (net {_q(net)}) (layer {_q(layer)}) (uuid "{uuid.uuid4()}") (hatch edge 0.5) '
-                       f'(connect_pads (clearance 0.25)) (min_thickness 0.25) '
+                       f'(connect_pads thru_hole_only (clearance 0.25)) (min_thickness 0.25) '
                        f'(fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3) (island_removal_mode 0)) '
                        f'(polygon (pts (xy {x0:g} {y0:g}) (xy {x1:g} {y0:g}) (xy {x1:g} {y1:g}) (xy {x0:g} {y1:g}))))')
 
@@ -70,7 +71,7 @@ def _flip(n: Node) -> None:
             j = c.child("justify")
             if "mirror" not in j:
                 j.append("mirror")
-        if c.head not in ("model",):  # shortcut: 3D models are not flipped (only the 3D view is affected)
+        if c.head != "model":  # KiCad keeps 3D model offsets as in the library and mirrors them by board side
             _flip(c)
 
 
@@ -81,6 +82,23 @@ def _swap(atom: str) -> str:
     if s.startswith("B."):
         return _q("F." + s[2:])
     return atom
+
+
+def _label(c: Node, it: Item) -> None:
+    """Reference placed by placer.place_refs: horizontal on the board, or hidden when nothing fits."""
+    if it.ref_hide:
+        if c.child("hide") is None:
+            c.insert(c.index(c.child("layer")) + 1 if c.child("layer") is not None else len(c), Node(["hide", "yes"]))
+        _rotate_at(c, it.rot)
+        return
+    lx, ly, h = it.ref_at
+    at = c.child("at")
+    at[1:] = [f"{lx:.3f}", f"{ly:.3f}"]  # absolute angle 0: readable on the board
+    font = c.child("effects").child("font") if c.child("effects") is not None else None
+    if font is not None and font.child("size") is not None:
+        font.child("size")[1:3] = [f"{h:g}", f"{h:g}"]
+        if font.child("thickness") is not None:
+            font.child("thickness")[1] = f"{max(0.1, h * 0.15):.3f}"
 
 
 def _rotate_at(n: Node, rot: float) -> None:
@@ -111,8 +129,14 @@ def footprint_node(it: Item, part: Part) -> Node:
             name = sexpr.unquote(c[1])
             if name == "Reference":
                 c[2] = _q(part.ref)
+                if it.ref_at or it.ref_hide:
+                    _label(c, it)
+                    continue
             elif name == "Value":
                 c[2] = _q(part.value)
+                lay = c.child("layer")
+                if lay is not None and "SilkS" in lay[1] and c.child("hide") is None:  # values belong on Fab
+                    c.insert(c.index(lay) + 1, Node(["hide", "yes"]))
             elif name in part.fields:
                 c[2] = _q(part.fields[name])
             _rotate_at(c, it.rot)
@@ -149,8 +173,8 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
     if frame:
         root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
         ver = root.child("version")
-        if ver is None or int(ver[1]) < int(K10_VERSION):  # shortcut: K9 frames carry net codes; open + save in KiCad 10 first
-            raise ValueError(f"{frame}: frame must be saved by KiCad 10")
+        if ver is None or int(ver[1]) < int(K10_VERSION):  # run.upgrade_frame does this for older boards
+            raise ValueError(f"{frame}: frame must be in KiCad 10 format")
         keep = {it.ref for it in items if it.fixed}
         for fpn in root.children("footprint"):
             ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
@@ -161,6 +185,9 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
         root.append(outline_rect(*outline))
         if pour_net:  # 2 layers: bottom pour; 4+: the first inner layer is the ground plane
             root.append(pour(pour_net, "B.Cu" if copper == 2 else "In1.Cu", *outline))
+    if frame and pour_net and not root.children("zone"):  # a frame without pours gets the same ground pour
+        copper = sum(1 for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu"))
+        root.append(pour(pour_net, "B.Cu" if copper == 2 else "In1.Cu", *outline))
     for it in items:
         root.append(footprint_node(it, parts[it.ref]))
     path = Path(path)

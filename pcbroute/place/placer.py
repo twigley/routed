@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
+from matplotlib.path import Path as MPath
 
 from .footprints import Footprint
 from .function import Roles
@@ -32,6 +33,8 @@ class Item:
     bottom: bool = False
     fixed: bool = False
     may_flip: bool = False
+    ref_at: tuple[float, float, float] | None = None  # reference label: file-local x, y and font height
+    ref_hide: bool = False
 
 
 def local_to_board(lx: float, ly: float, rot: float, bottom: bool) -> tuple[float, float]:
@@ -68,8 +71,11 @@ def net_weight(net: str, n: int, roles: Roles) -> float:
 
 class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
-                 both_sides: bool = False):
+                 both_sides: bool = False, shape: list | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
+        # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
+        self.shape = [MPath(lp) for lp in shape] if shape else None
+        self.verts = np.array([p for lp in shape for p in lp]) if shape else None
         self.idx = {it.ref: i for i, it in enumerate(items)}
         self.nets = []  # (weight, [(item index, pin)])
         for net, nodes in nl.nets.items():
@@ -230,52 +236,224 @@ class Problem:
             best = min(best, (score, r)) if best else (score, r)
         return best[1]
 
+    def _free(self, it: Item, b, others) -> bool:
+        X0, Y0, X1, Y1 = self.outline
+        if b[0] < X0 + EDGE_MARGIN - 1e-6 or b[1] < Y0 + EDGE_MARGIN - 1e-6 or \
+                b[2] > X1 - EDGE_MARGIN + 1e-6 or b[3] > Y1 - EDGE_MARGIN + 1e-6:
+            return False
+        if self.shape is not None and not self._in_shape(b):
+            return False
+        for q in others:  # (x0, y0, x1, y1, bottom, tht)
+            if (q[4] == it.bottom or q[5] or it.fp.tht) and b[0] < q[2] + GAP and q[0] < b[2] + GAP \
+                    and b[1] < q[3] + GAP and q[1] < b[3] + GAP:
+                return False
+        return True
+
+    def _in_shape(self, b) -> bool:
+        """Box (grown by the edge margin) inside the board loop, outside every cut-out, no outline vertex inside."""
+        m = EDGE_MARGIN
+        x0, y0, x1, y1 = b[0] - m, b[1] - m, b[2] + m, b[3] + m
+        corners = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1), ((x0 + x1) / 2, (y0 + y1) / 2)])
+        if not self.shape[0].contains_points(corners).all():
+            return False
+        if any(h.contains_points(corners).any() for h in self.shape[1:]):
+            return False
+        v = self.verts
+        return not ((v[:, 0] > x0) & (v[:, 0] < x1) & (v[:, 1] > y0) & (v[:, 1] < y1)).any()
+
     def legalize(self, step: float = 0.25) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
         (spiral search). Returns refs that found no place."""
         X0, Y0, X1, Y1 = self.outline
-        placed: list[tuple[float, float, float, float, bool, bool]] = []  # x0 y0 x1 y1 bottom tht
-
-        def box(it, x, y):
-            cx, cy, hw, hh = rect(it)
-            return x + cx - hw, y + cy - hh, x + cx + hw, y + cy + hh
-
-        def free(it, b):
-            if b[0] < X0 + EDGE_MARGIN - 1e-6 or b[1] < Y0 + EDGE_MARGIN - 1e-6 or \
-                    b[2] > X1 - EDGE_MARGIN + 1e-6 or b[3] > Y1 - EDGE_MARGIN + 1e-6:
-                return False
-            for q in placed:
-                if (q[4] == it.bottom or q[5] or it.fp.tht) and b[0] < q[2] + GAP and q[0] < b[2] + GAP \
-                        and b[1] < q[3] + GAP and q[1] < b[3] + GAP:
-                    return False
-            return True
-
-        order = sorted(self.items, key=lambda it: (not it.fixed, it.ref not in self.roles.edge | self.roles.corner,
-                                                   -it.fp.w * it.fp.h))
-        failed = []
         rmax = math.hypot(X1 - X0, Y1 - Y0)
-        for it in order:
-            if it.fixed:
-                placed.append((*box(it, it.x, it.y), it.bottom, it.fp.tht))
-                continue
-            spot = None
-            r = 0.0
-            while spot is None and r <= rmax:
-                k = max(1, int(2 * math.pi * r / step))
-                for a in range(k):
-                    x = it.x + r * math.cos(2 * math.pi * a / k)
-                    y = it.y + r * math.sin(2 * math.pi * a / k)
-                    x, y = round(x / 0.05) * 0.05, round(y / 0.05) * 0.05
-                    if free(it, box(it, x, y)):
-                        spot = (x, y)
-                        break
-                r += step
-            if spot is None:
-                failed.append(it.ref)
-                continue
-            it.x, it.y = spot
-            placed.append((*box(it, it.x, it.y), it.bottom, it.fp.tht))
+        home = [(it.x, it.y) for it in self.items]
+        first: list[str] = []
+        for _ in range(4):  # parts that found no room go first next time (a big part boxed in by edge parts)
+            for it, (x, y) in zip(self.items, home):
+                it.x, it.y = x, y
+            order = sorted(self.items, key=lambda it: (not it.fixed, it.ref not in first,
+                                                       it.ref not in self.roles.edge | self.roles.corner, -it.fp.w * it.fp.h))
+            placed: list[tuple] = []
+            failed = []
+            for it in order:
+                if it.fixed:
+                    placed.append(_occ(it))
+                    continue
+                spot = next(((x, y) for x, y in _spiral(it.x, it.y, rmax, step)
+                             if self._free(it, _box(it, x, y), placed)), None)
+                if spot is None:
+                    failed.append(it.ref)
+                    continue
+                it.x, it.y = spot
+                placed.append(_occ(it))
+            if not failed:
+                break
+            first = list(dict.fromkeys(first + failed))
         return failed
+
+    def refine(self, passes: int = 3, step: float = 0.25) -> float:
+        """Detailed placement on a legal layout: each free part moves toward its optimal spot (weighted median of
+        what it connects to) if a legal spot there lowers its cost; then same-size parts swap when that helps.
+        Edge, corner and fixed parts stay. Returns the weighted wirelength gain."""
+        before = self.hpwl(weighted=True)
+        inc: dict[int, list] = {i: [] for i in range(len(self.items))}
+        for w, pins in self.nets:
+            for i in {j for j, _ in pins}:
+                inc[i].append((w, pins))
+        stay = self.roles.edge | self.roles.corner
+        movable = [i for i, it in enumerate(self.items) if not it.fixed and it.ref not in stay]
+        for _ in range(passes):
+            moved = 0
+            for i in movable:
+                it = self.items[i]
+                tx, ty = self._target(i, inc[i])
+                if tx is None:
+                    continue
+                others = [_occ(q) for k, q in enumerate(self.items) if k != i]
+                cost0, home = self.local_cost(i), (it.x, it.y)
+                best = None
+                for x, y in _spiral(tx, ty, math.hypot(tx - it.x, ty - it.y), step):
+                    if self._free(it, _box(it, x, y), others):
+                        it.x, it.y = x, y
+                        c = self.local_cost(i)
+                        if c < cost0 - 1e-6:
+                            best = (x, y)
+                            break
+                it.x, it.y = best or home
+                moved += best is not None
+            for a, i in enumerate(movable):  # swaps of same-footprint-size parts on the same side
+                for j in movable[a + 1:]:
+                    p, q = self.items[i], self.items[j]
+                    if p.bottom != q.bottom or abs(p.fp.w - q.fp.w) > 0.05 or abs(p.fp.h - q.fp.h) > 0.05:
+                        continue
+                    c0 = self.local_cost(i) + self.local_cost(j)
+                    (p.x, p.y, p.rot), (q.x, q.y, q.rot) = (q.x, q.y, q.rot), (p.x, p.y, p.rot)
+                    if self.local_cost(i) + self.local_cost(j) < c0 - 1e-6:
+                        moved += 1
+                    else:
+                        (p.x, p.y, p.rot), (q.x, q.y, q.rot) = (q.x, q.y, q.rot), (p.x, p.y, p.rot)
+            if not moved:
+                break
+        return before - self.hpwl(weighted=True)
+
+    def _target(self, i: int, nets) -> tuple[float | None, float | None]:
+        xs, ys, ws = [], [], []
+        for w, pins in nets:
+            pts = [self.pin_xy(j, p) for j, p in pins if j != i]
+            if pts:
+                for v in (min(pts), max(pts)):
+                    xs.append(v[0])
+                    ws.append(w)
+                ys += [min(p[1] for p in pts), max(p[1] for p in pts)]
+        for a, pa, b, pb, w in self.pairs:
+            if i in (a, b):
+                ox, oy = self.pin_xy(b, pb) if a == i else self.pin_xy(a, pa)
+                xs += [ox, ox]
+                ys += [oy, oy]
+                ws += [w, w]
+        if not xs:
+            return None, None
+        it = self.items[i]
+        offs = [pin_offset(it, p) for _, pins in nets for j, p in pins if j == i] or [(0.0, 0.0)]
+        mx, my = sum(o[0] for o in offs) / len(offs), sum(o[1] for o in offs) / len(offs)
+        return _wmedian(xs, ws) - mx, _wmedian(ys, ws) - my
+
+
+def _wmedian(v: list[float], w: list[float]) -> float:
+    order = sorted(range(len(v)), key=v.__getitem__)
+    half, acc = sum(w) / 2, 0.0
+    for k in order:
+        acc += w[k]
+        if acc >= half:
+            return v[k]
+    return v[order[-1]]
+
+
+def _box(it: Item, x: float, y: float) -> tuple[float, float, float, float]:
+    cx, cy, hw, hh = rect(it)
+    return x + cx - hw, y + cy - hh, x + cx + hw, y + cy + hh
+
+
+def _occ(it: Item) -> tuple:
+    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht)
+
+
+def _spiral(x0: float, y0: float, rmax: float, step: float):
+    """Points on rings around (x0, y0), nearest first, snapped to 0.05 mm."""
+    r = 0.0
+    while r <= rmax + 1e-9:
+        k = max(1, int(2 * math.pi * r / step))
+        for a in range(k):
+            yield (round((x0 + r * math.cos(2 * math.pi * a / k)) / 0.05) * 0.05,
+                   round((y0 + r * math.sin(2 * math.pi * a / k)) / 0.05) * 0.05)
+        r += step
+
+
+def _ref_font(it: Item) -> tuple[float, bool]:
+    """(font height, on silkscreen and visible) of the footprint's Reference property."""
+    for c in it.fp.node.children("property"):
+        if c[1] == '"Reference"':
+            lay, eff = c.child("layer"), c.child("effects")
+            size = eff.child("font").child("size") if eff is not None and eff.child("font") is not None else None
+            hidden = c.child("hide") is not None and c.child("hide")[1:2] != ["no"]
+            return (float(size[2]) if size is not None else 1.0), (lay is not None and "SilkS" in lay[1] and not hidden)
+    return 1.0, False
+
+
+def place_refs(items: list[Item], outline: tuple[float, float, float, float], min_h: float = 0.8,
+               shape: list | None = None) -> int:
+    """Reference labels: horizontal, beside their part (above / below / left / right), clear of other courtyards,
+    other labels and the edge; at the library size, then at min_h; else hidden. Returns how many were hidden."""
+    X0, Y0, X1, Y1 = outline
+    court = []
+    for it in items:
+        cx, cy, hw, hh = rect(it)
+        court.append((it, it.x + cx - hw, it.y + cy - hh, it.x + cx + hw, it.y + cy + hh))
+    labels: list[tuple[float, float, float, float, bool]] = []
+    hidden = 0
+
+    loops = [MPath(lp) for lp in shape] if shape else None
+
+    def clash(b, it):
+        if b[0] < X0 + 0.2 or b[1] < Y0 + 0.2 or b[2] > X1 - 0.2 or b[3] > Y1 - 0.2:
+            return True
+        if loops:
+            c = np.array([(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])])
+            if not loops[0].contains_points(c, radius=-0.4).all() or any(h.contains_points(c, radius=0.4).any() for h in loops[1:]):
+                return True
+        for q, *c in court:
+            if q is not it and (q.bottom == it.bottom or q.fp.tht) and b[0] < c[2] and c[0] < b[2] and b[1] < c[3] and c[1] < b[3]:
+                return True
+        return any(s == it.bottom and b[0] < l[2] and l[0] < b[2] and b[1] < l[3] and l[1] < b[3] for *l, s in labels)
+
+    for it in sorted(items, key=lambda i: -i.fp.w * i.fp.h):
+        h0, show = _ref_font(it)
+        if not show:
+            continue
+        x0, y0, x1, y1 = it.fp.box
+        done = False
+        for h in dict.fromkeys((h0, min(h0, min_h))):
+            tw, th = 0.75 * h * len(it.ref) + 0.2, 1.3 * h
+            # candidate centres as board offsets from the part's courtyard (label is horizontal on the board)
+            cx, cy, hw, hh = rect(it)
+            for dx, dy in ((0, -(hh + th / 2 + 0.1)), (0, hh + th / 2 + 0.1), (-(hw + tw / 2 + 0.1), 0), (hw + tw / 2 + 0.1, 0)):
+                bx, by = it.x + cx + dx, it.y + cy + dy
+                b = (bx - tw / 2, by - th / 2, bx + tw / 2, by + th / 2)
+                if not clash(b, it):
+                    # board offset -> file-local coords (inverse rotation; bottom footprints store mirrored y)
+                    a = math.radians(it.rot)
+                    ox, oy = bx - it.x, by - it.y
+                    lx, ly = ox * math.cos(a) - oy * math.sin(a), ox * math.sin(a) + oy * math.cos(a)
+                    it.ref_at = (lx, ly, h)
+                    labels.append((*b, it.bottom))
+                    done = True
+                    break
+            if done:
+                break
+        if not done:
+            it.ref_hide = True
+            hidden += 1
+    return hidden
 
 
 def auto_outline(items: list[Item], both_sides: bool, util: float = 0.5, aspect: float = 1.33,
@@ -289,20 +467,39 @@ def auto_outline(items: list[Item], both_sides: bool, util: float = 0.5, aspect:
 
 
 def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides: bool = False, seed: int = 0,
-          iters: int = 1500, grow: float = 1.12, max_grow: int = 6) -> dict:
-    """Full placement. With no outline it auto-sizes one and grows it until everything legalises."""
+          iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
+          shape: list | None = None) -> dict:
+    """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
+    seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %)."""
     auto = outline is None
-    box = outline or auto_outline(items, both_sides)
-    for tries in range(max_grow + 1):
-        pr = Problem(items, nl, roles, box, both_sides)
-        pr.solve(iters, seed=seed)
+    box = outline or auto_outline(items, both_sides, util)
+
+    def attempt(s: int) -> tuple[Problem, list[str]]:
+        pr = Problem(items, nl, roles, box, both_sides, shape)
+        pr.solve(iters, seed=s)
         pr.choose_rotations()
-        pr.solve(max(200, iters // 4), seed=seed, lam0=5.0, lam1=500.0, init=False,
+        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False,
                  lr=0.002 * math.hypot(box[2] - box[0], box[3] - box[1]))
         failed = pr.legalize()
+        if not failed:
+            pr.refine()
+        return pr, failed
+
+    for tries in range(max_grow + 1):
+        pr, failed = attempt(seed)
         if not failed or not auto or tries == max_grow:
-            return {"outline": box, "failed": failed, "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
-                    "grow_steps": tries}
+            break
         x0, y0, x1, y1 = box
         k = math.sqrt(grow)
         box = (x0, y0, x0 + math.ceil((x1 - x0) * k), y0 + math.ceil((y1 - y0) * k))
+    snap = lambda: [(it.x, it.y, it.rot, it.bottom) for it in items]  # noqa: E731
+    best = (failed != [], pr.hpwl(weighted=True), snap(), failed)
+    for s in range(seed + 1, seed + restarts if not failed else seed):
+        pr, f = attempt(s)
+        cand = (f != [], pr.hpwl(weighted=True), snap(), f)
+        best = min(best, cand, key=lambda c: c[:2])
+    for it, (x, y, r, b) in zip(items, best[2]):
+        it.x, it.y, it.rot, it.bottom = x, y, r, b
+    pr = Problem(items, nl, roles, box, both_sides)
+    return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
+            "grow_steps": tries, "refs_hidden": place_refs(items, box, shape=shape)}
