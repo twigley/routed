@@ -180,9 +180,10 @@ def check_engine_k10() -> dict:
 
 @_guard
 def check_claude() -> dict:
-    exe = shutil.which("claude")
+    from .agent.planner_agent import claude_exe
+    exe = claude_exe()
     if not exe:
-        return {"ok": False, "error": "claude CLI not on PATH (agent escalation disabled)"}
+        return {"ok": False, "error": "claude CLI not found on PATH or in ~/.local/bin (agent escalation disabled)"}
     v = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
     return {"ok": True, "path": exe, "version": v}
 

@@ -25,8 +25,15 @@ def _skill_text() -> str:
     return t.split("---", 2)[2] if t.startswith("---") else t  # drop the skill front-matter
 
 
+def claude_exe() -> str | None:
+    """The claude CLI: PATH first, then the native installer's ~/.local/bin (not on PATH in non-interactive
+    SSH sessions, e.g. a remote benchmark machine)."""
+    local = Path.home() / ".local" / "bin" / "claude"
+    return shutil.which("claude") or (str(local) if local.exists() else None)
+
+
 def available() -> bool:
-    return shutil.which("claude") is not None
+    return claude_exe() is not None
 
 
 def ask(run_dir: Path, model: str = DEFAULT_MODEL, budget_usd: float = 0.25, timeout: float = 600,
@@ -62,7 +69,7 @@ def ask(run_dir: Path, model: str = DEFAULT_MODEL, budget_usd: float = 0.25, tim
 def run_claude(prompt: str, schema: dict, system: str, run_dir: Path, model: str = DEFAULT_MODEL,
                budget_usd: float = 0.1, timeout: float = 600) -> dict:
     """One headless call, read-only tools on run_dir; returns claude's JSON result or {"error": ...}."""
-    cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--json-schema", json.dumps(schema),
+    cmd = [claude_exe() or "claude", "-p", "--model", model, "--output-format", "json", "--json-schema", json.dumps(schema),
            "--tools", "Read", "--add-dir", str(run_dir), "--system-prompt", system,
            "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
            "--max-budget-usd", str(max(0.01, budget_usd)), prompt]
