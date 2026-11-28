@@ -60,3 +60,54 @@ Machine: Core Ultra 7 258V (8 cores), Arc 140V via WSL2; torch 2.15.0+xpu; XPU a
 - XPU defects found while porting (torch 2.15.0+xpu, Arc 140V, WSL2 driver 32.0.101.9150), all worked around:
   multi-tensor Adam (`foreach=True`) → device lost; `F.one_hot` drops rows; boolean-mask indexing returns wrong
   elements; `Tensor.flip` wrong for short last dimensions.
+
+# Second machine: NVIDIA RTX 3070 Laptop (2026-11-28)
+
+The "XPU" in verdicts below means the GPU path (here CUDA; CuPy for the EDT).
+
+Machine: Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz (16 threads), NVIDIA GeForce RTX 3070 Laptop GPU; torch 2.15.0+cu132; XPU available: False; CUDA available: True. Median of 3 timed runs after a warm-up (seconds); every kernel was checked against its CPU reference first.
+
+## EDT
+
+| size | scipy (CPU) | cupy (cuda) | torch cpu | torch cuda | best GPU speed-up vs best CPU |
+|---|---|---|---|---|---|
+| 256x256 | 0.0030 | 0.0004 | 0.0235 | 0.0014 | 8.38x |
+| 512x512 | 0.0124 | 0.0005 | 0.1529 | 0.0103 | 26.94x |
+| 1024x1024 | 0.0658 | 0.0009 | 1.2047 | 0.0745 | 74.80x |
+
+**Verdict: keep the XPU path (wins at the largest size)**
+
+## sweep shortest paths (2 layers)
+
+| size | Dijkstra heapq (CPU) | numpy sweep (CPU) | torch cpu | torch cuda | best GPU speed-up vs best CPU |
+|---|---|---|---|---|---|
+| 64x64 | 0.0358 | 0.0979 | 0.1370 | 0.1613 | 0.22x |
+| 128x128 | 0.1349 | 0.6448 | 0.7566 | 0.3727 | 0.36x |
+| 256x256 | 0.5598 | nan | 4.3238 | 0.6650 | 0.84x |
+
+**Verdict: CPU path (XPU does not win)**
+
+## congestion (demand index_add)
+
+| size | numpy bincount (CPU) | torch cpu | torch cuda | best GPU speed-up vs best CPU |
+|---|---|---|---|---|
+| E=20000, nnz=200000, M=8 | 0.0025 | 0.0003 | 0.0001 | 2.28x |
+| E=200000, nnz=2000000, M=8 | 0.0565 | 0.0113 | 0.0007 | 16.14x |
+
+**Verdict: keep the XPU path (wins at the largest size)**
+
+## planner optimise (300 iters)
+
+| size | torch cpu | torch cuda | best GPU speed-up vs best CPU |
+|---|---|---|---|
+| dual_smd, M=4 | 1.8050 | 1.1510 | 1.57x |
+| dual_smd, M=32 | 11.5840 | 3.7130 | 3.12x |
+
+**Verdict: keep the XPU path (wins at the largest size)**
+
+## Summary
+
+- EDT: XPU
+- sweep shortest paths (2 layers): CPU
+- congestion (demand index_add): XPU
+- planner optimise (300 iters): XPU

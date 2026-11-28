@@ -38,6 +38,12 @@ Status: open / doing / done (date) / parked. Most valuable first within each gro
    separations on a 31 x 21 mm board without knowing its size; the summary now carries the outline size, layers,
    sides and pinned parts (now 5-6 mm), and when every seed leaves parts unplaced the placer drops keep-apart
    pairs, then congestion spacing, and logs what it dropped (`dropped_to_fit`).
+6h. **Drivers drifted away from their FETs** — done (2026-11-28): power-stage stacking (driver pulled to,
+   and on two-sided boards under, the transistors it drives; exempt from the clear-pins rule). On dual_smd the
+   drivers had landed 11-13 mm from their FET rows (hand board: 2 mm). A/B in the m9 suite (`no_stack`).
+6i. **Frame obstacles too strict** — done (2026-11-28): inner-layer track keep-outs had blocked both outer
+   sides (walled off the In4 bus / VBAT copies: every dual_smd frame run since gap 4 was handicapped), and
+   vias blocked whole courtyards; vias now only clash with pads. All four hand-placed IC spots are legal again.
 7. Thermal (hot parts, copper for heat), component height / mechanical keep-outs, SI-aware placement (diff
    pairs, matched groups kept short and straight) — open.
 8. Two-sided parts on 2 copper layers at stickhub density — open (needs area or routing time).
@@ -57,6 +63,10 @@ Status: open / doing / done (date) / parked. Most valuable first within each gro
     failures.json was ~9000 lines of attempt logs, it read a quarter and echoed the scripted patch; now one compact
     line per failure (7x smaller). Effect unproven until the benchmarking.
 
+## Benchmarking
+- **Repeatable A/B suite** — running (2026-11-28): `python -m pcbroute.bench.suite examples/bench/m9_suite.yaml
+  out/` — demos + dual_smd (schematic and hand placement), 3 seeds, escape-room and stacking A/B; results in
+  out/results.jsonl + summary.md. Runs from a frozen git worktree so code edits cannot leak into it.
+
 ## Parked (by the user)
-- Benchmarking with repeated runs (single runs vary a lot; the congestion step is unproven until then).
 - M9 learned heuristics; the NVIDIA machine test.
