@@ -131,3 +131,115 @@ def test_edge_loops_and_shape_containment():
     assert not pr._in_shape((12, 12, 14, 14))    # in the notch
     assert not pr._in_shape((4, 4, 6, 6))        # on the hole
     assert not pr._in_shape((8, 2, 12, 12))      # spans the inner corner (vertex inside the box)
+
+
+def test_frame_obstacles_block_their_side():
+    from pcbroute.place.run import frame_obstacles
+    root = sexpr.parse('(kicad_pcb (via (at 5 5) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "GND"))'
+                       ' (zone (net "VBAT") (layer "F.Cu") (filled_polygon (layer "F.Cu") (pts (xy 10 0) (xy 14 0) (xy 14 4) (xy 10 4))))'
+                       ' (zone (net "GND") (layer "B.Cu") (filled_polygon (layer "B.Cu") (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))'
+                       ' (zone (net "") (layers "B.Cu") (keepout (tracks allowed) (footprints not_allowed))'
+                       '  (polygon (pts (xy 0 15) (xy 4 15) (xy 4 19) (xy 0 19)))))')
+    obs = frame_obstacles(root)
+    kinds = sorted((k, s, n) for k, s, n, _ in obs)
+    assert kinds == [("keepout", True, None), ("via", None, "GND"), ("zone", False, "VBAT"), ("zone", True, "GND")]
+    blocking = [(s, pts) for k, s, n, pts in obs if not (k == "zone" and n == "GND")]  # what run.py passes on
+    pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 20, 20), obstacles=blocking)
+    top, bot = placer.Item("A", fp(), "passive"), placer.Item("B", fp(), "passive", bottom=True)
+    assert not pr._free(top, 11.5, 1.5, []) and pr._free(bot, 11.5, 1.5, [])   # VBAT pour: top only
+    assert not pr._free(bot, 2, 17, []) and pr._free(top, 2, 17, [])         # keep-out: bottom only
+    assert not pr._free(top, 5.25, 5.25, []) and not pr._free(bot, 5.25, 5.25, [])  # via: both
+    assert pr._free(bot, 7, 11, [])  # the GND pour itself does not block
+
+
+def test_congestion_inflates_crowded_parts_only():
+    parts = {f"R{i}": Part(f"R{i}", "1k", "L:R", f"/{i}", pins={"1": (f"N{i}", "", ""), "2": (f"M{i}", "", "")}) for i in range(4)}
+    nets = {}
+    for i in range(4):  # every resistor joins every other: dense, all crossing the same small area
+        nets[f"N{i}"] = [(f"R{i}", "1")] + [(f"R{(i + 1) % 4}", "2")]
+        nets[f"M{(i + 1) % 4}"] = nets[f"N{i}"]
+    nl = Netlist(parts, {k: v for k, v in nets.items() if k.startswith("N")})
+    items = [placer.Item(r, fp(), "passive", x=5 + i * 0.1, y=5) for i, r in enumerate(parts)]
+    pr = placer.Problem(items, nl, function.Roles(), (0, 0, 10, 10))
+    assert pr.inflate(layers=1, pitch=5.0) > 1 and all(it.inflate > 0 for it in items)
+    assert pr.inflate(layers=6, pitch=0.1) < 1 and all(it.inflate == 0 for it in items)
+
+
+def test_frame_nets_follow_schematic_names(tmp_path):
+    frame = tmp_path / "f.kicad_pcb"
+    frame.write_text('(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))'
+                     ' (gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))'
+                     ' (footprint "L:R" (layer "F.Cu") (at 5 5) (property "Reference" "Q1")'
+                     '  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "M1_LS")))'
+                     ' (zone (net "M1_LS") (layer "F.Cu") (polygon (pts (xy 0 0) (xy 4 0) (xy 4 4))))'
+                     ' (via (at 2 2) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "M1_LS")))')
+    parts = {"Q1": Part("Q1", "FET", "L:R_0603", "/q1", pins={"1": ("Net-(U1-IN+)", "", "")})}
+    assert board.frame_net_map(sexpr.parse(frame.read_text()), parts) == {"M1_LS": "Net-(U1-IN+)"}
+    it = placer.Item("Q1", fp(), "ic", x=5, y=5, fixed=True)
+    out = board.write(tmp_path / "o.kicad_pcb", [it], parts, (0, 0, 10, 10), frame=frame)
+    root = sexpr.parse(out.read_text())
+    assert {sexpr.unquote(z.child("net")[1]) for z in root.children("zone")} == {"Net-(U1-IN+)"}
+    assert {sexpr.unquote(v.child("net")[1]) for v in root.children("via")} == {"Net-(U1-IN+)"}
+
+
+def _qfn(n=16, pitch=0.5):
+    side = n // 4
+    pads = " ".join(f'(pad "{k + 1}" smd rect (at {(k % side - side / 2) * pitch:.2f} {-2 if k < side else 2}) (size 0.25 0.6) (layers "F.Cu"))'
+                    for k in range(n))
+    return footprints.info("L:QFN", sexpr.parse(f'(footprint "Q" (layer "F.Cu") (fp_rect (start -2.5 -2.5) (end 2.5 2.5) (layer "F.CrtYd")) {pads})'))
+
+
+def test_escape_room_for_fine_pitch_ics_only():
+    assert placer.fine_pitch(_qfn()) and not placer.fine_pitch(_qfn(pitch=1.27)) and not placer.fine_pitch(fp())
+    u, r = placer.Item("U1", _qfn(), "ic"), placer.Item("R1", fp(), "passive", bottom=True)
+    assert placer.set_escape([u, r], 0.5) == ["U1"] and u.clear_other and not r.clear_other
+    assert placer.rect(u)[2] == pytest.approx(3.0) and placer.rect(u, inflated=False)[2] == pytest.approx(2.5)
+    pr = placer.Problem([u, r], Netlist({}, {}), function.Roles(), (-10, -10, 10, 10))
+    occ_u = placer._occ(u)   # a bottom-side part may cover the QFN's body, not its pad rows (escape vias)
+    assert not pr._free(r, 0, 2, [occ_u]) and pr._free(r, 0, 0, [occ_u]) and pr._free(r, 6, 6, [occ_u])
+    top = placer.Item("R2", fp(), "passive")    # same side: the courtyard (+ escape margin) still blocks
+    assert not pr._free(top, 0, 0, [occ_u])
+
+
+def test_frame_text_and_track_keepouts_block():
+    from pcbroute.place.run import frame_obstacles
+    root = sexpr.parse('(kicad_pcb (gr_text "BAT+" (at 5 5 0) (layer "F.SilkS") (effects (font (size 1 1))))'
+                       ' (zone (net "") (layers "F.Cu") (keepout (tracks not_allowed) (footprints allowed))'
+                       '  (polygon (pts (xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14)))))')
+    obs = {(k, s) for k, s, _, _ in frame_obstacles(root)}
+    assert obs == {("text", False), ("keepout", False)}
+
+
+def test_translate_constraints(tmp_path):
+    import yaml
+    from pcbroute.place.run import translate_constraints
+    src = tmp_path / "c.yaml"
+    src.write_text("via_necks:\n  - {net: M1_LS, min_mm: 1.4}\nnets: {M1_LS: {width_mm: 2}, GND: {}}\n")
+    out = translate_constraints(src, {"M1_LS": "Net-(U103-IN+)"}, tmp_path / "o.yaml")
+    d = yaml.safe_load(out.read_text())
+    assert d["via_necks"][0]["net"] == "Net-(U103-IN+)" and set(d["nets"]) == {"Net-(U103-IN+)", "GND"}
+
+
+def test_pinned_frame_footprint_kept_as_drawn(tmp_path):
+    frame = tmp_path / "f.kicad_pcb"
+    frame.write_text('(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))'
+                     ' (gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))'
+                     ' (footprint "My:Custom" (layer "F.Cu") (at 5 5) (property "Reference" "Q1")'
+                     '  (fp_line (start 0 0) (end 1 0) (layer "F.Fab"))'
+                     '  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "OLD"))))')
+    parts = {"Q1": Part("Q1", "FET", "L:R_0603", "/q1", "/", "x.kicad_sch", pins={"1": ("NEW", "passive", "")})}
+    out = board.write(tmp_path / "o.kicad_pcb", [placer.Item("Q1", fp(), "ic", x=5, y=5, fixed=True)], parts,
+                      (0, 0, 10, 10), frame=frame)
+    fps = sexpr.parse(out.read_text()).children("footprint")
+    assert len(fps) == 1 and sexpr.unquote(fps[0][1]) == "My:Custom" and fps[0].children("fp_line")
+    assert sexpr.unquote(fps[0].children("pad")[0].child("net")[1]) == "NEW" and sexpr.unquote(fps[0].child("path")[1]) == "/q1"
+
+
+def test_agent_escape_room_overrides_rule():
+    from pcbroute.place import agent
+    nl = nl_small()
+    roles = function.derive(nl)
+    warn = agent.merge({"blocks": [], "escape_room": ["U1", "R1", "X9"]}, nl, roles)
+    assert roles.escape == {"U1"} and len(warn) == 2
+    u, q = placer.Item("U1", fp(), "ic"), placer.Item("U2", _qfn(), "ic")  # U2 is fine-pitch but not chosen
+    assert placer.set_escape([u, q], 0.5, True, roles.escape) == ["U1"] and u.clear_other and not q.clear_other

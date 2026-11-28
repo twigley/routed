@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 from matplotlib.path import Path as MPath
+from matplotlib.transforms import Bbox
 
 from .footprints import Footprint
 from .function import Roles
@@ -35,6 +36,9 @@ class Item:
     may_flip: bool = False
     ref_at: tuple[float, float, float] | None = None  # reference label: file-local x, y and font height
     ref_hide: bool = False
+    inflate: float = 0.0  # extra clearance (mm per side) for parts in congested areas (Problem.congestion)
+    escape: float = 0.0   # fan-out room (mm per side) around fine-pitch ICs (set_escape)
+    clear_other: bool = False  # fine-pitch IC: nothing on the other side over its pads (escape vias go through)
 
 
 def local_to_board(lx: float, ly: float, rot: float, bottom: bool) -> tuple[float, float]:
@@ -45,12 +49,14 @@ def local_to_board(lx: float, ly: float, rot: float, bottom: bool) -> tuple[floa
     return lx * math.cos(a) + ly * math.sin(a), -lx * math.sin(a) + ly * math.cos(a)
 
 
-def rect(it: Item) -> tuple[float, float, float, float]:
-    """Courtyard as (centre x offset, centre y offset, half w, half h) at the item's rot/side."""
+def rect(it: Item, inflated: bool = True) -> tuple[float, float, float, float]:
+    """Courtyard as (centre x offset, centre y offset, half w, half h) at the item's rot/side; with `inflated`,
+    grown by the part's congestion allowance (placement spacing, not the real courtyard)."""
     x0, y0, x1, y1 = it.fp.box
     cx, cy = local_to_board((x0 + x1) / 2, (y0 + y1) / 2, it.rot, it.bottom)
     w, h = (x1 - x0, y1 - y0) if it.rot % 180 == 0 else (y1 - y0, x1 - x0)
-    return cx, cy, w / 2, h / 2
+    m = max(it.inflate, it.escape) if inflated else 0.0
+    return cx, cy, w / 2 + m, h / 2 + m
 
 
 def pin_offset(it: Item, pin: str) -> tuple[float, float]:
@@ -71,19 +77,25 @@ def net_weight(net: str, n: int, roles: Roles) -> float:
 
 class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
-                 both_sides: bool = False, shape: list | None = None):
+                 both_sides: bool = False, shape: list | None = None, obstacles: list | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
+        # obstacles: (side, polygon) frame copper / keep-outs; side False = top, True = bottom, None = both
+        self.obst = [(side, MPath(pts), (min(p[0] for p in pts), min(p[1] for p in pts),
+                                         max(p[0] for p in pts), max(p[1] for p in pts))) for side, pts in obstacles or []]
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
         self.idx = {it.ref: i for i, it in enumerate(items)}
         self.nets = []  # (weight, [(item index, pin)])
+        self._net_names = []
         for net, nodes in nl.nets.items():
             pins = [(self.idx[r], p) for r, p in nodes if r in self.idx]
             if len({i for i, _ in pins}) >= 2:
                 self.nets.append((net_weight(net, len(pins), roles), pins))
+                self._net_names.append(net)
         self.pairs = [(self.idx[a], pa, self.idx[b], pb, w) for a, pa, b, pb, w in roles.pairs
                       if a in self.idx and b in self.idx]
+        self.relaxed: dict[str, tuple[float, bool]] = {}  # IC -> (escape margin, other side clear) it ended with
 
     # --- exact metrics
     def pin_xy(self, i: int, pin: str) -> tuple[float, float]:
@@ -180,6 +192,8 @@ class Problem:
                 same = s[i] * s[j] + (1 - s[i]) * (1 - s[j])
                 same = torch.where(tht[i] | tht[j], torch.ones_like(same), same)
                 bottom_cost = (area * (1 - s)).sum() * 0.05
+                if len(pw):  # a pin's satellite on the other side needs a via right under the pin: prefer its side
+                    bottom_cost = bottom_cost + 0.5 * (pw * (s[pa[:, 0]] - s[pa[:, 1]]).abs()).sum()
             else:
                 same, bottom_cost = 1.0, 0.0
             ov = (same * ox * oy).sum()
@@ -236,16 +250,26 @@ class Problem:
             best = min(best, (score, r)) if best else (score, r)
         return best[1]
 
-    def _free(self, it: Item, b, others) -> bool:
+    def _free(self, it: Item, x: float, y: float, others) -> bool:
+        b = _box(it, x, y)
         X0, Y0, X1, Y1 = self.outline
         if b[0] < X0 + EDGE_MARGIN - 1e-6 or b[1] < Y0 + EDGE_MARGIN - 1e-6 or \
                 b[2] > X1 - EDGE_MARGIN + 1e-6 or b[3] > Y1 - EDGE_MARGIN + 1e-6:
             return False
         if self.shape is not None and not self._in_shape(b):
             return False
-        for q in others:  # (x0, y0, x1, y1, bottom, tht)
-            if (q[4] == it.bottom or q[5] or it.fp.tht) and b[0] < q[2] + GAP and q[0] < b[2] + GAP \
-                    and b[1] < q[3] + GAP and q[1] < b[3] + GAP:
+        for side, path, e in self.obst:
+            if (side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2] \
+                    and b[1] < e[3] and e[1] < b[3] and path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
+                return False
+        mine = pad_rects(it, x, y) if it.clear_other else None
+        for q in others:  # (x0, y0, x1, y1, bottom, tht, pad rects of a pin-clear IC or None)
+            if not (b[0] < q[2] + GAP and q[0] < b[2] + GAP and b[1] < q[3] + GAP and q[1] < b[3] + GAP):
+                continue
+            if q[4] == it.bottom or q[5] or it.fp.tht:
+                return False
+            # other side: only a fine-pitch IC's pads (+ via ring) must stay uncovered, its body may be
+            if q[6] and any(_hit(b, r) for r in q[6]) or mine and any(_hit(q, r) for r in mine):
                 return False
         return True
 
@@ -261,16 +285,73 @@ class Problem:
         v = self.verts
         return not ((v[:, 0] > x0) & (v[:, 0] < x1) & (v[:, 1] > y0) & (v[:, 1] < y1)).any()
 
+    def _find(self, it: Item, rmax: float, step: float, placed) -> tuple[float, float] | None:
+        spot = self._search(it, rmax, step, placed)
+        if spot is None and it.may_flip:  # no room on its side: try the other one
+            it.bottom = not it.bottom
+            spot = self._search(it, rmax, step, placed)
+            if spot is None:
+                it.bottom = not it.bottom
+        return spot
+
+    def _search(self, it: Item, rmax: float, step: float, placed, rings: int = 8) -> tuple[float, float] | None:
+        """First legal spot on the spiral around the part, nearest first: same answer as testing `_free` point by
+        point, but whole batches of rings are screened with numpy (bounds, courtyard overlaps, pin-clear rule)
+        and only the survivors get the exact shape / obstacle test."""
+        X0, Y0, X1, Y1 = self.outline
+        cx, cy, hw, hh = rect(it)
+        P = np.array([q[:4] for q in placed]).reshape(-1, 4)
+        hard = np.array([q[4] == it.bottom or q[5] or it.fp.tht for q in placed], bool)
+        soft = ~hard  # other side: only pin-clear rules apply
+        qpins = np.array([pt[:2] for q, s in zip(placed, soft) if s and q[6] for pt in q[6]]).reshape(-1, 2)
+        mine = np.array([r[:2] for r in pad_rects(it, 0.0, 0.0)]).reshape(-1, 2) if it.clear_other else np.zeros((0, 2))
+        Ps = P[soft]
+        pts_iter = _spiral(it.x, it.y, rmax, step)
+        r = 0.0
+        while True:
+            batch = []
+            for _ in range(rings):  # up to `rings` rings per batch
+                k = max(1, int(2 * math.pi * r / step))
+                batch += [next(pts_iter, None) for _ in range(k)]
+                r += step
+            batch = [b for b in batch if b is not None]
+            if not batch:
+                return None
+            xy = np.array(batch)
+            b0, b1 = xy[:, 0] + cx - hw, xy[:, 1] + cy - hh
+            b2, b3 = xy[:, 0] + cx + hw, xy[:, 1] + cy + hh
+            ok = (b0 >= X0 + EDGE_MARGIN - 1e-6) & (b1 >= Y0 + EDGE_MARGIN - 1e-6) & \
+                 (b2 <= X1 - EDGE_MARGIN + 1e-6) & (b3 <= Y1 - EDGE_MARGIN + 1e-6)
+            if len(P) and ok.any():
+                ov = (b0[:, None] < P[None, :, 2] + GAP) & (P[None, :, 0] < b2[:, None] + GAP) & \
+                     (b1[:, None] < P[None, :, 3] + GAP) & (P[None, :, 1] < b3[:, None] + GAP)
+                ok &= ~(ov & hard[None, :]).any(1)
+                if len(qpins):  # other-side fine-pitch IC pins must not fall in my courtyard
+                    ok &= ~((qpins[None, :, 0] >= b0[:, None]) & (qpins[None, :, 0] <= b2[:, None]) &
+                            (qpins[None, :, 1] >= b1[:, None]) & (qpins[None, :, 1] <= b3[:, None])).any(1)
+                if len(mine) and len(Ps):  # my pins must not fall in other-side courtyards
+                    px, py = xy[:, None, 0] + mine[None, :, 0], xy[:, None, 1] + mine[None, :, 1]
+                    ok &= ~((px[..., None] >= Ps[:, 0]) & (px[..., None] <= Ps[:, 2]) &
+                            (py[..., None] >= Ps[:, 1]) & (py[..., None] <= Ps[:, 3])).any((1, 2))
+            for i in np.nonzero(ok)[0]:
+                if self._free(it, float(xy[i, 0]), float(xy[i, 1]), placed):  # exact (shape, obstacles)
+                    return float(xy[i, 0]), float(xy[i, 1])
+
     def legalize(self, step: float = 0.25) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
-        (spiral search). Returns refs that found no place."""
+        (spiral search; a fine-pitch IC that fits nowhere steps its own escape room down). Returns refs that
+        found no place."""
         X0, Y0, X1, Y1 = self.outline
         rmax = math.hypot(X1 - X0, Y1 - Y0)
-        home = [(it.x, it.y) for it in self.items]
+        home = [(it.x, it.y, it.bottom, it.escape, it.clear_other) for it in self.items]
         first: list[str] = []
-        for _ in range(4):  # parts that found no room go first next time (a big part boxed in by edge parts)
-            for it, (x, y) in zip(self.items, home):
-                it.x, it.y = x, y
+        for k in range(4):  # parts that found no room go first next time (a big part boxed in by edge parts)
+            for it, (x, y, bot, esc, clr) in zip(self.items, home):
+                it.x, it.y, it.bottom = x, y, bot
+                if k < 3:  # escape room restarts full; the last pass keeps the relaxations found so far
+                    it.escape, it.clear_other = esc, clr
+            if k < 3:
+                self.relaxed = {}
             order = sorted(self.items, key=lambda it: (not it.fixed, it.ref not in first,
                                                        it.ref not in self.roles.edge | self.roles.corner, -it.fp.w * it.fp.h))
             placed: list[tuple] = []
@@ -279,8 +360,14 @@ class Problem:
                 if it.fixed:
                     placed.append(_occ(it))
                     continue
-                spot = next(((x, y) for x, y in _spiral(it.x, it.y, rmax, step)
-                             if self._free(it, _box(it, x, y), placed)), None)
+                spot = self._find(it, rmax, step, placed)
+                while spot is None and (it.escape or it.clear_other):
+                    # this IC's escape room does not fit: halve the margin, drop it, then allow parts over its pins
+                    it.escape = 0.0 if it.escape < 0.1 else round(it.escape / 2, 3)
+                    if not it.escape and self.relaxed.get(it.ref, (None, True))[0] == 0.0:
+                        it.clear_other = False
+                    self.relaxed[it.ref] = (it.escape, it.clear_other)
+                    spot = self._find(it, rmax, step, placed)
                 if spot is None:
                     failed.append(it.ref)
                     continue
@@ -313,7 +400,7 @@ class Problem:
                 cost0, home = self.local_cost(i), (it.x, it.y)
                 best = None
                 for x, y in _spiral(tx, ty, math.hypot(tx - it.x, ty - it.y), step):
-                    if self._free(it, _box(it, x, y), others):
+                    if self._free(it, x, y, others):
                         it.x, it.y = x, y
                         c = self.local_cost(i)
                         if c < cost0 - 1e-6:
@@ -335,6 +422,47 @@ class Problem:
             if not moved:
                 break
         return before - self.hpwl(weighted=True)
+
+    def congestion(self, layers: int, pitch: float) -> tuple[np.ndarray, list[float]]:
+        """RUDY routing-demand estimate: each non-ground net spreads (w + h) mm of wire evenly over its pin bbox;
+        capacity = routing layers / track pitch (mm of wire per mm^2). Returns (demand / capacity per bin,
+        per-item peak ratio under its courtyard). shortcut: pads blocking tracks are not counted (RUDY only)."""
+        X0, Y0, X1, Y1 = self.outline
+        b = max(0.5, min(X1 - X0, Y1 - Y0) / 40)
+        nx, ny = max(1, math.ceil((X1 - X0) / b)), max(1, math.ceil((Y1 - Y0) / b))
+        dem = np.zeros((ny, nx))
+        for (w8, pins), net in zip(self.nets, self._net_names):
+            if net in self.roles.ground:
+                continue
+            xy = [self.pin_xy(i, p) for i, p in pins]
+            x0, x1 = min(q[0] for q in xy), max(q[0] for q in xy)
+            y0, y1 = min(q[1] for q in xy), max(q[1] for q in xy)
+            w, h = max(x1 - x0, b), max(y1 - y0, b)
+            i0, i1 = int(np.clip((x0 - X0) // b, 0, nx - 1)), int(np.clip((x1 - X0) // b, 0, nx - 1))
+            j0, j1 = int(np.clip((y0 - Y0) // b, 0, ny - 1)), int(np.clip((y1 - Y0) // b, 0, ny - 1))
+            dem[j0:j1 + 1, i0:i1 + 1] += (w + h) / (w * h)
+        ratio = dem / (layers / pitch)
+        peaks = []
+        for it in self.items:
+            cx, cy, hw, hh = rect(it, inflated=False)
+            i0, i1 = [int(np.clip((v - X0) // b, 0, nx - 1)) for v in (it.x + cx - hw, it.x + cx + hw)]
+            j0, j1 = [int(np.clip((v - Y0) // b, 0, ny - 1)) for v in (it.y + cy - hh, it.y + cy + hh)]
+            peaks.append(float(ratio[j0:j1 + 1, i0:i1 + 1].max()))
+        return ratio, peaks
+
+    def inflate(self, layers: int, pitch: float, cap: float = 1.0) -> float:
+        """Grow each free part in an over-subscribed area so its spaced area is `ratio` times its own (margin
+        capped at `cap` mm). Returns the peak ratio it saw."""
+        ratio, peaks = self.congestion(layers, pitch)
+        for it, r in zip(self.items, peaks):
+            if it.fixed or r <= 1.0:
+                it.inflate = 0.0
+                continue
+            _, _, hw, hh = rect(it, inflated=False)
+            w, h, k = 2 * hw, 2 * hh, min(r, 2.5)
+            # (w + 2m)(h + 2m) = k w h  ->  m = (-(w + h) + sqrt((w + h)^2 + 4 (k - 1) w h)) / 4
+            it.inflate = min(cap, (-(w + h) + math.sqrt((w + h) ** 2 + 4 * (k - 1) * w * h)) / 4)
+        return float(ratio.max())
 
     def _target(self, i: int, nets) -> tuple[float | None, float | None]:
         xs, ys, ws = [], [], []
@@ -375,7 +503,21 @@ def _box(it: Item, x: float, y: float) -> tuple[float, float, float, float]:
 
 
 def _occ(it: Item) -> tuple:
-    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht)
+    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, pad_rects(it, it.x, it.y) if it.clear_other else None)
+
+
+def pad_rects(it: Item, x: float, y: float) -> list[tuple[float, float, float, float]]:
+    """Pad centres of a pin-clear IC on the board, as zero-size boxes: the dual_smd designer's above_check rule
+    is that no other-side courtyard covers a pin centre (bodies may overlap)."""
+    out = []
+    for x0, y0, x1, y1 in it.fp.pad_boxes:
+        px, py = local_to_board((x0 + x1) / 2, (y0 + y1) / 2, it.rot, it.bottom)
+        out.append((x + px, y + py, x + px, y + py))
+    return out
+
+
+def _hit(a, r) -> bool:
+    return a[0] <= r[2] and r[0] <= a[2] and a[1] <= r[3] and r[1] <= a[3]
 
 
 def _spiral(x0: float, y0: float, rmax: float, step: float):
@@ -407,7 +549,7 @@ def place_refs(items: list[Item], outline: tuple[float, float, float, float], mi
     X0, Y0, X1, Y1 = outline
     court = []
     for it in items:
-        cx, cy, hw, hh = rect(it)
+        cx, cy, hw, hh = rect(it, inflated=False)
         court.append((it, it.x + cx - hw, it.y + cy - hh, it.x + cx + hw, it.y + cy + hh))
     labels: list[tuple[float, float, float, float, bool]] = []
     hidden = 0
@@ -432,10 +574,10 @@ def place_refs(items: list[Item], outline: tuple[float, float, float, float], mi
             continue
         x0, y0, x1, y1 = it.fp.box
         done = False
-        for h in dict.fromkeys((h0, min(h0, min_h))):
-            tw, th = 0.75 * h * len(it.ref) + 0.2, 1.3 * h
+        for h in dict.fromkeys((max(h0, min_h), min_h)):  # never below the project's minimum text height
+            tw, th = 0.85 * h * len(it.ref) + 0.3, 1.4 * h  # KiCad's stroke font runs wider than 0.75 h
             # candidate centres as board offsets from the part's courtyard (label is horizontal on the board)
-            cx, cy, hw, hh = rect(it)
+            cx, cy, hw, hh = rect(it, inflated=False)
             for dx, dy in ((0, -(hh + th / 2 + 0.1)), (0, hh + th / 2 + 0.1), (-(hw + tw / 2 + 0.1), 0), (hw + tw / 2 + 0.1, 0)):
                 bx, by = it.x + cx + dx, it.y + cy + dy
                 b = (bx - tw / 2, by - th / 2, bx + tw / 2, by + th / 2)
@@ -456,6 +598,30 @@ def place_refs(items: list[Item], outline: tuple[float, float, float, float], mi
     return hidden
 
 
+def fine_pitch(fp: Footprint, pitch: float = 0.6, min_pads: int = 8) -> bool:
+    """>= min_pads pads with neighbours closer than `pitch` mm (QFN / QFP / BGA-like): needs fan-out room."""
+    pts = [p for ps in fp.pads.values() for p in ps]
+    if len(pts) < min_pads:
+        return False
+    a = np.array(pts)
+    d = np.hypot(a[:, None, 0] - a[None, :, 0], a[:, None, 1] - a[None, :, 1])
+    d[d < 1e-6] = np.inf  # a pad and its own duplicates (thermal-pad segments share a number) do not count
+    return float(np.median(d.min(axis=1))) < pitch
+
+
+def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None) -> list[str]:
+    """Fan-out room around fine-pitch ICs on their side, and (clear_other) the other side kept clear above /
+    below them (escape vias go through the board: the dual_smd designer's own `above_check` rule). `only`: the
+    ICs that need it (Claude's call: an MCU does, a gate driver under its FETs does not); None = all fine-pitch."""
+    out = []
+    for it in items:
+        fine = it.kind == "ic" and (it.ref in only if only is not None else fine_pitch(it.fp))
+        it.escape, it.clear_other = (margin if fine else 0.0), (clear_other and fine)
+        if fine and (margin or clear_other):
+            out.append(it.ref)
+    return out
+
+
 def auto_outline(items: list[Item], both_sides: bool, util: float = 0.5, aspect: float = 1.33,
                  origin: tuple[float, float] = (100.0, 100.0)) -> tuple[float, float, float, float]:
     area = sum((it.fp.w + GAP) * (it.fp.h + GAP) for it in items)
@@ -468,23 +634,37 @@ def auto_outline(items: list[Item], both_sides: bool, util: float = 0.5, aspect:
 
 def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides: bool = False, seed: int = 0,
           iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
-          shape: list | None = None) -> dict:
+          shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
+          min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
-    seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %)."""
+    seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %). With `pitch`
+    (track + clearance, mm), parts in areas the RUDY estimate over-subscribes are spaced out before legalising."""
     auto = outline is None
     box = outline or auto_outline(items, both_sides, util)
 
+    peak = {}
+    soft = {"inflate": True}
+
     def attempt(s: int) -> tuple[Problem, list[str]]:
-        pr = Problem(items, nl, roles, box, both_sides, shape)
+        for it in items:
+            it.inflate = 0.0
+        set_escape(items, escape * spread, bool(escape), roles.escape)  # each IC steps down on its own in legalize
+        pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
         pr.solve(iters, seed=s)
         pr.choose_rotations()
-        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False,
-                 lr=0.002 * math.hypot(box[2] - box[0], box[3] - box[1]))
+        lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
+        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2)
+        if pitch and soft["inflate"]:
+            peak[s] = pr.inflate(layers, pitch, cap=spread)
+            if any(it.inflate for it in items):
+                pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)  # geometry changed
+                pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2)
         failed = pr.legalize()
         if not failed:
             pr.refine()
         return pr, failed
 
+    escaped = set_escape(items, escape * spread, bool(escape), roles.escape)
     for tries in range(max_grow + 1):
         pr, failed = attempt(seed)
         if not failed or not auto or tries == max_grow:
@@ -493,13 +673,34 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         k = math.sqrt(grow)
         box = (x0, y0, x0 + math.ceil((x1 - x0) * k), y0 + math.ceil((y1 - y0) * k))
     snap = lambda: [(it.x, it.y, it.rot, it.bottom) for it in items]  # noqa: E731
-    best = (failed != [], pr.hpwl(weighted=True), snap(), failed)
+    best = (failed != [], pr.hpwl(weighted=True), snap(), failed, dict(pr.relaxed))
     for s in range(seed + 1, seed + restarts if not failed else seed):
         pr, f = attempt(s)
-        cand = (f != [], pr.hpwl(weighted=True), snap(), f)
+        cand = (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed))
         best = min(best, cand, key=lambda c: c[:2])
+    dropped = []
+    if best[3]:  # every seed left parts unplaced: soft preferences must not make placement impossible
+        saved_apart = list(roles.apart)
+        for what in ("keep-apart pairs", "congestion spacing"):
+            if what == "keep-apart pairs":
+                if not roles.apart:
+                    continue
+                roles.apart = []
+            else:
+                soft["inflate"] = False
+            dropped.append(what)
+            for s in (seed, seed + 1):
+                pr, f = attempt(s)
+                best = min(best, (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed)), key=lambda c: c[:2])
+            if not best[3]:
+                break
+        roles.apart = saved_apart
     for it, (x, y, r, b) in zip(items, best[2]):
-        it.x, it.y, it.rot, it.bottom = x, y, r, b
+        it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
     pr = Problem(items, nl, roles, box, both_sides)
+    cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None
     return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
-            "grow_steps": tries, "refs_hidden": place_refs(items, box, shape=shape)}
+            "grow_steps": tries, "refs_hidden": place_refs(items, box, min_h=min_text, shape=shape), "congestion_peak": cong,
+            "dropped_to_fit": dropped,
+            "escape_room": {r: {"margin_mm": best[4].get(r, (round(escape * spread, 3), True))[0],
+                                "other_side_clear": best[4].get(r, (0, True))[1]} for r in escaped}}

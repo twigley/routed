@@ -39,6 +39,19 @@ def board_json(board: Path) -> dict:
             "bbox_mm": [bb.x_mm, bb.y_mm, bb.x_mm + bb.width_mm, bb.y_mm + bb.height_mm], "nets": nets}
 
 
+def agent_failures(packets: list[dict]) -> str:
+    """Failure packets for the agent, one compact line each. The full packets (every attempt logged) ran to ~9000
+    lines on dual_smd; the agent read a quarter and only suggested what the scripted rounds already do."""
+    r = lambda v: [round(x, 2) if isinstance(x, float) else x for x in v]  # noqa: E731
+    rows = [{"net_name": p.get("net_name", p["net"]), "from": r(p["from"]), "to": r(p["to"]),
+             "length_mm": p.get("length_mm"), "corridor": r(p.get("corridor", [])),
+             "category": p.get("suggested_category"), "tried": len(p.get("attempts", [])),
+             "last_reason": (p.get("attempts") or [{}])[-1].get("reason", "")[:80],
+             "blocking_nets": [b.get("net_name", b.get("net")) for b in p.get("blocking_nets", [])[:3]]}
+            for p in packets]
+    return "[\n" + ",\n".join(json.dumps(x) for x in rows) + "\n]\n"
+
+
 def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path: str | None = None,
              budget_s: float = 1800, workers: int = 6, k: int | None = None, seed: int = 0, agent: bool = True,
              agent_rounds: int = 5, agent_budget_usd: float = 1.0, model: str = planner_agent.DEFAULT_MODEL,
@@ -75,7 +88,7 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
             break
         rd = out / f"agent{a}"
         rd.mkdir(parents=True, exist_ok=True)
-        (rd / "failures.json").write_text(json.dumps(best.get("failures", []), indent=1))
+        (rd / "failures.json").write_text(agent_failures(best.get("failures", [])))
         (rd / "board.json").write_text(json.dumps(bj))
         (rd / "guides.current.json").write_text(json.dumps(g, indent=1))
         if best.get("saved"):

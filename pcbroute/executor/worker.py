@@ -168,6 +168,7 @@ class BoardRouter:
         reset between calls (a reject_if_stuck fix leaves the previous reason), so we only trust it right
         after a failed start_route."""
         cp = self.r.checkpoint()
+        t0 = time.monotonic()
         try:
             stage = fn()
         except Exception as e:  # noqa: BLE001 — engine refusal; board restored below
@@ -188,7 +189,7 @@ class BoardRouter:
         if not ok:
             self.r.restore(cp)
         self.r.release_checkpoint(cp)
-        log.append({"kind": kind, "ok": ok, "reason": reason, "head": head})
+        log.append({"kind": kind, "ok": ok, "reason": reason, "head": head, "secs": round(time.monotonic() - t0, 2)})
         return ok
 
     def _anchor_layers(self, layer: int) -> list[int]:
@@ -512,7 +513,7 @@ class BoardRouter:
         return {"net": e.net_code, "net_name": self._net_names.get(e.net_code, ""),
                 "from": [e.x1_mm, e.y1_mm, e.layer1], "to": [e.x2_mm, e.y2_mm, e.layer2],
                 "length_mm": round(edge_len(e), 3), "corridor": self.corridor(e),
-                "attempts": [{k: a[k] for k in ("kind", "ok", "reason")} for a in log],
+                "attempts": [{k: a.get(k) for k in ("kind", "ok", "reason", "secs")} for a in log],
                 "last_position": last["head"] if last else None, "blocking_nets": blk[:5],
                 "suggested_category": category}
 

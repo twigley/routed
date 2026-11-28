@@ -166,6 +166,38 @@ def footprint_node(it: Item, part: Part) -> Node:
     return n
 
 
+def _link(fpn: Node, part: Part) -> None:
+    """A frame footprint kept as drawn: pads take the schematic's nets, and it is linked to its symbol."""
+    for pad in fpn.children("pad"):
+        num = sexpr.unquote(pad[1])
+        pad[:] = [x for x in pad if not (isinstance(x, Node) and x.head in ("net", "pinfunction", "pintype"))]
+        if num in part.pins:
+            net, ptype, pfunc = part.pins[num]
+            pad[len(pad):] = [Node(["net", _q(net)])] + ([Node(["pinfunction", _q(pfunc)])] if pfunc else []) + \
+                ([Node(["pintype", _q(ptype)])] if ptype else [])
+    for head, val in (("path", part.path), ("sheetname", part.sheetname or "/"), ("sheetfile", part.sheetfile)):
+        c = fpn.child(head)
+        if c is None:
+            fpn.append(Node([head, _q(val)]))
+        else:
+            c[1:] = [_q(val)]
+
+
+def frame_net_map(root: Node, parts: dict[str, Part]) -> dict[str, str]:
+    """Frame net name -> schematic net name, read through the pads of frame footprints that are in the schematic
+    (a frame drawn by hand or by script may name nets differently, e.g. "M1_LS" vs "Net-(U103-IN+)")."""
+    out: dict[str, str] = {}
+    for fpn in root.children("footprint"):
+        ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+        if ref not in parts:
+            continue
+        for pad in fpn.children("pad"):
+            num, n = sexpr.unquote(pad[1]), pad.child("net")
+            if n is not None and num in parts[ref].pins:
+                out.setdefault(sexpr.unquote(n[-1]), parts[ref].pins[num][0])
+    return {k: v for k, v in out.items() if k != v}
+
+
 def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[float, float, float, float],
           copper: int = 2, frame: Path | None = None, pour_net: str | None = None) -> Path:
     """frame: a KiCad 10 board holding the outline / pinned parts; its footprints that are in the schematic stay
@@ -176,10 +208,16 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
         if ver is None or int(ver[1]) < int(K10_VERSION):  # run.upgrade_frame does this for older boards
             raise ValueError(f"{frame}: frame must be in KiCad 10 format")
         keep = {it.ref for it in items if it.fixed}
+        rename = frame_net_map(root, parts)
         for fpn in root.children("footprint"):
             ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
-            if ref in keep:
-                root.remove(fpn)
+            if ref in keep:  # pinned parts stay exactly as drawn (custom silk etc.); only nets + symbol link update
+                _link(fpn, parts[ref])
+        for item in root.children():  # frame copper follows the schematic's net names (like Update PCB)
+            if item.head in ("zone", "via", "segment", "arc") and item.child("net") is not None:
+                n = item.child("net")
+                if sexpr.unquote(n[-1]) in rename:
+                    n[-1] = _q(rename[sexpr.unquote(n[-1])])
     else:
         root = blank_board(copper)
         root.append(outline_rect(*outline))
@@ -189,7 +227,8 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
         copper = sum(1 for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu"))
         root.append(pour(pour_net, "B.Cu" if copper == 2 else "In1.Cu", *outline))
     for it in items:
-        root.append(footprint_node(it, parts[it.ref]))
+        if not (frame and it.fixed):
+            root.append(footprint_node(it, parts[it.ref]))
     path = Path(path)
     path.write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
     return path

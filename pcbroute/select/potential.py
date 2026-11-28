@@ -31,5 +31,9 @@ def pareto(cands: list[dict], keys=("cp", "drv", "vias", "wirelength_mm")) -> li
 
 
 def rank_key(c: dict) -> tuple:
-    """Best-of-k ordering: Clean Pass first (Phi alone can prefer 1 violation over a longer clean board), then Phi."""
-    return (bool(c["clean_pass"]), c["phi"])
+    """Best-of-k ordering: Clean Pass first, then fewest problems (unrouted connections + DRVs), then Phi.
+    Phi alone ranks incomplete boards badly: its per-net log barely counts many misses on one net and it charges
+    every via, so on dual_smd it picked 159 unrouted with 90 vias over 94 unrouted with 146 vias. (Phi is still the
+    tie-break and stays the benchmark potential.)"""
+    problems = (c.get("unrouted") if c.get("unrouted") is not None else math.inf) + (c.get("drv") or 0)
+    return (bool(c["clean_pass"]), -problems, c["phi"])

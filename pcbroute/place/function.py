@@ -25,6 +25,7 @@ class Roles:
     corner: set[str] = field(default_factory=set)
     apart: list[tuple[str, str, float]] = field(default_factory=list)   # (a, b, min centre distance mm)
     blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (Claude)
+    escape: set[str] | None = None  # ICs needing fan-out room + clear pins (Claude); None = fine-pitch rule
     ground: set[str] = field(default_factory=set)
     power: set[str] = field(default_factory=set)
     notes: list[str] = field(default_factory=list)

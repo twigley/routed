@@ -76,6 +76,7 @@ class Footprint:
     node: sexpr.Node                   # the library footprint (untouched)
     box: tuple[float, float, float, float]  # courtyard bbox, footprint-local (x0, y0, x1, y1)
     pads: dict[str, list[tuple[float, float]]] = field(default_factory=dict)  # pad number -> local centres
+    pad_boxes: list[tuple[float, float, float, float]] = field(default_factory=list)  # local pad extents
     tht: bool = False
 
     @property
@@ -159,7 +160,9 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
         pts = [(-0.5, -0.5), (0.5, 0.5)]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     m = 0.0 if crt else COURTYARD_MARGIN
-    return Footprint(fpid, node, (min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m), pads, tht)
+    boxes = [(a[0], a[1], b[0], b[1]) for a, b in zip(padpts[::2], padpts[1::2])]
+    return Footprint(fpid, node, (min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m), pads=pads, tht=tht,
+                     pad_boxes=boxes)
 
 
 def load(fpid: str, libs: dict[str, Path]) -> Footprint:

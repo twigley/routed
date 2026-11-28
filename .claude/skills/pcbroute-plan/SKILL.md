@@ -11,8 +11,9 @@ does all geometry. You return a **guides patch**: per-net hints that change what
 ## Inputs (in the run directory)
 - `failures.json`: one packet per unrouted connection: `net_name`, `from`/`to` `[x_mm, y_mm, layer]`
   (layer 0 = F.Cu, 2 = B.Cu, 4.. = inner, -2 = through-hole), `corridor` `[x0, y0, x1, y1]` mm,
-  `attempts` (what was tried and which step failed), `blocking_nets` (copper found in the corridor),
-  `suggested_category` (`blocked_by_net`, `no_room_on_layer`, `pin_escape_failed`, ...).
+  `tried` (how many attempts) and `last_reason` (why the last one failed), `blocking_nets` (up to 3 nets whose
+  copper is in the corridor), `category` (`blocked_by_net`, `no_room_on_layer`, `pin_escape_failed`, ...).
+  One line per connection: read the whole file.
 - `layer_F_Cu.png`, `layer_B_Cu.png` (+ inner layers), `connectivity.png`: failures dashed red, corridors orange.
   Board coordinates in mm, y grows downwards.
 - `guides.current.json`: guides already in force; your patch overrides them per net.

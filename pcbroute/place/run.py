@@ -73,6 +73,71 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
     return sorted(loops, key=area, reverse=True)
 
 
+CLEAR = 0.2  # mm kept between frame copper and placed parts
+
+
+def _side(layers: list[str]) -> bool | None:
+    """Placement side an item blocks: False = top, True = bottom, None = both; inner-only copper blocks nothing."""
+    top = any(s.startswith("F.") or s in ("*.Cu", "F&B.Cu") for s in layers)
+    bot = any(s.startswith("B.") or s in ("*.Cu", "F&B.Cu") for s in layers)
+    return None if top and bot else (False if top else True if bot else "inner")
+
+
+def frame_obstacles(root) -> list[tuple]:
+    """Copper and keep-outs already in a frame, as (kind, side, net or None, polygon) for the placer: vias (both
+    sides), outer-layer tracks, outer-layer zone fills (caller exempts the ground pour), rule areas that forbid
+    footprints. Pinned footprints are handled as fixed parts, not here."""
+    from .footprints import _arc
+    out = []
+    net_of = lambda n: sexpr.unquote(n.child("net")[-1]) if n.child("net") is not None else None  # noqa: E731
+    for g in root.children():
+        if g.head == "via":
+            at, r = g.child("at"), float(g.child("size")[1]) / 2 + CLEAR
+            x, y = float(at[1]), float(at[2])
+            out.append(("via", None, net_of(g), [(x - r, y - r), (x + r, y - r), (x + r, y + r), (x - r, y + r)]))
+        elif g.head in ("segment", "arc"):
+            side = _side([sexpr.unquote(g.child("layer")[1])])
+            if side == "inner":
+                continue
+            a, b = (float(g.child("start")[1]), float(g.child("start")[2])), (float(g.child("end")[1]), float(g.child("end")[2]))
+            pts = _arc(a, (float(g.child("mid")[1]), float(g.child("mid")[2])), b, 8) if g.head == "arc" else [a, b]
+            h = float(g.child("width")[1]) / 2 + CLEAR
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            out.append(("track", side, net_of(g), [(min(xs) - h, min(ys) - h), (max(xs) + h, min(ys) - h),
+                                          (max(xs) + h, max(ys) + h), (min(xs) - h, max(ys) + h)]))
+        elif g.head == "gr_text" and g.child("layer") is not None and "SilkS" in g.child("layer")[1] \
+                and g.child("hide") is None:  # the frame's own silkscreen labels (pad names, board name)
+            at, txt = g.child("at"), sexpr.unquote(g[1])
+            font = g.child("effects").child("font") if g.child("effects") is not None else None
+            h = float(font.child("size")[2]) if font is not None and font.child("size") is not None else 1.0
+            just = g.child("effects").child("justify") if g.child("effects") is not None else None
+            w = 0.85 * h * max(len(ln) for ln in txt.split("\\n")) + CLEAR
+            x, y = float(at[1]), float(at[2])
+            x0 = x if just is not None and "left" in just else x - w if just is not None and "right" in just else x - w / 2
+            hh = h * (txt.count("\\n") + 1) / 2 + CLEAR
+            ang = float(at[3]) if len(at) > 3 else 0.0
+            box = [(x0, y - hh), (x0 + w, y - hh), (x0 + w, y + hh), (x0, y + hh)]
+            if round(ang) % 180:  # vertical text: rotate the box about the anchor
+                box = [(x + (py - y), y - (px - x)) for px, py in box]
+            out.append(("text", _side([sexpr.unquote(g.child("layer")[1])]), None, box))
+        elif g.head == "zone":
+            ko = g.child("keepout")
+            if ko is not None:
+                fpk, trk = ko.child("footprints"), ko.child("tracks")
+                if not any(k is not None and k[1] == "not_allowed" for k in (fpk, trk)):
+                    continue  # (a part inside a track keep-out could not be reached on its own layer)
+                lay = g.child("layers") or g.child("layer")
+                side = _side([sexpr.unquote(x) for x in lay[1:]])
+                pts = [(float(p[1]), float(p[2])) for p in g.child("polygon").child("pts").children("xy")]
+                out.append(("keepout", None if side == "inner" else side, None, pts))
+                continue
+            for fp in g.children("filled_polygon"):
+                side = _side([sexpr.unquote(fp.child("layer")[1])])
+                if side != "inner":
+                    out.append(("zone", side, net_of(g), [(float(p[1]), float(p[2])) for p in fp.child("pts").children("xy")]))
+    return out
+
+
 def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], int, list]:
     """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
@@ -83,14 +148,32 @@ def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], i
         pinned[ref] = (float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 else 0.0,
                        sexpr.unquote(f.child("layer")[1]) == "B.Cu")
     loops = edge_loops(root)
+    obstacles = frame_obstacles(root)
     if not loops:
         raise ValueError(f"{frame}: no Edge.Cuts outline")
     xs, ys = [p[0] for p in loops[0]], [p[1] for p in loops[0]]
     copper = sum(1 for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu"))
-    return pinned, (min(xs), min(ys), max(xs), max(ys)), copper, loops
+    return pinned, (min(xs), min(ys), max(xs), max(ys)), copper, loops, obstacles
 
 
-def _refill_and_check(board_path: Path) -> dict:
+def translate_constraints(path: Path, renames: dict[str, str], out: Path) -> Path:
+    """A constraints file written against the frame's net names -> the schematic's names (frame copper was
+    renamed the same way). Only exact net-name strings change."""
+    import yaml
+    from ..constraints.engine import load_intent
+
+    def walk(v):
+        if isinstance(v, dict):
+            return {walk(k): walk(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        return renames.get(v, v) if isinstance(v, str) else v
+
+    out.write_text(yaml.safe_dump(walk(load_intent(Path(path))), sort_keys=False), encoding="utf-8")
+    return out
+
+
+def _refill_and_check(board_path: Path, drop_dangling: bool = True) -> dict:
     """KiCad 10 fills the pour (and re-saves the board in its own writer), then reports placement problems:
     courtyard overlaps, footprints that differ from their library, schematic parity."""
     from collections import Counter
@@ -104,15 +187,56 @@ def _refill_and_check(board_path: Path) -> dict:
     if not rep.exists():
         return {"error": "kicad-cli drc failed"}
     j = json.loads(rep.read_text(encoding="utf-8"))
+    dangling = {i["uuid"] for v in j["violations"] if v["type"] == "via_dangling" for i in v["items"] if "uuid" in i}
+    if dangling and drop_dangling:  # frame vias whose parts moved away: remove, then check again
+        text = board_path.read_text(encoding="utf-8")
+        keep, last = [], 0
+        for head, a, b in sexpr.top_level_spans(text):
+            if head == "via" and sexpr.unquote(sexpr.parse(text[a:b]).child("uuid")[1]) in dangling:
+                keep.append(text[last:a])
+                last = b
+        board_path.write_text("".join(keep) + text[last:], encoding="utf-8")
+        out = _refill_and_check(board_path, drop_dangling=False)
+        out["dangling_vias_removed"] = len(dangling)
+        return out
     placement = ("courtyards_overlap", "lib_footprint_mismatch", "pth_inside_courtyard", "npth_inside_courtyard",
-                 "copper_edge_clearance", "silk_overlap", "silk_over_copper", "silk_edge_clearance")
+                 "copper_edge_clearance", "silk_overlap", "silk_over_copper", "silk_edge_clearance", "text_height",
+                 "via_dangling")
     return {"placement_issues": dict(Counter(v["type"] for v in j["violations"] if v["type"] in placement)),
             "schematic_parity": dict(Counter(v["type"] for v in j.get("schematic_parity", [])))}
 
 
+def _min_text(pro: Path) -> float:
+    """The project's minimum silkscreen text height (labels are never smaller); KiCad's default 0.8 mm."""
+    try:
+        return float(json.loads(pro.read_text(encoding="utf-8"))["board"]["design_settings"]["rules"]["min_text_height"])
+    except (OSError, ValueError, KeyError):
+        return 0.8
+
+
+def _via_ring(pro: Path) -> float:
+    """Fan-out room around fine-pitch ICs: one via + its clearance (Default netclass), 0.5 mm by default."""
+    try:
+        d = json.loads(pro.read_text(encoding="utf-8"))
+        nc = next(c for c in d["net_settings"]["classes"] if c.get("name") == "Default")
+        return float(nc["via_diameter"]) + float(nc["clearance"])
+    except (OSError, ValueError, KeyError, StopIteration):
+        return 0.5
+
+
+def _pitch(pro: Path) -> float:
+    """Track pitch (Default netclass width + clearance) for the congestion estimate; KiCad's defaults otherwise."""
+    try:
+        d = json.loads(pro.read_text(encoding="utf-8"))
+        nc = next(c for c in d["net_settings"]["classes"] if c.get("name") == "Default")
+        return float(nc["track_width"]) + float(nc["clearance"])
+    except (OSError, ValueError, KeyError, StopIteration):
+        return 0.45
+
+
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
-                    util: float = 0.5) -> dict:
+                    util: float = 0.5, spread: float = 1.0) -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -120,14 +244,21 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     libs = footprints.lib_dirs(sch.parent)
     roles = function.derive(nl)
     log: dict = {"schematic": str(sch), "parts": len(nl.parts), "nets": len(nl.nets)}
-    if agent:
-        from . import agent as pagent
-        a = pagent.refine(nl, roles, out_dir / "agent", budget_usd=agent_budget_usd)
-        log["agent"] = {k: a[k] for k in ("ok", "cost_usd", "error") if k in a}
-    pinned, outline, loops = {}, None, None
+    pinned, outline, loops, obstacles = {}, None, None, []
+    renames: dict = {}
     if frame:
         frame = upgrade_frame(Path(frame), out_dir)
-        pinned, outline, copper, loops = frame_parts(frame)
+        renames = board.frame_net_map(sexpr.parse(Path(frame).read_text(encoding="utf-8")), nl.parts)
+        pinned, outline, copper, loops, obstacles = frame_parts(frame)
+        # the ground pour refills around parts; every other frame copper / keep-out blocks its side
+        obstacles = [(side, pts) for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
+    if agent:  # after the frame: Claude must know the board size to keep its distances sensible
+        from . import agent as pagent
+        size = [round(outline[2] - outline[0], 1), round(outline[3] - outline[1], 1)] if outline else "auto-sized, compact"
+        a = pagent.refine(nl, roles, out_dir / "agent", budget_usd=agent_budget_usd,
+                          board={"size_mm": size, "copper_layers": copper, "both_sides": both_sides,
+                                 "pinned_by_designer": sorted(pinned)})
+        log["agent"] = {k: a[k] for k in ("ok", "cost_usd", "error") if k in a}
     items, skipped = [], []
     for ref, p in sorted(nl.parts.items()):
         if not p.footprint:
@@ -139,7 +270,10 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.x, it.y, it.rot, it.bottom = pinned[ref]
             it.fixed = True
         items.append(it)
-    res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops)
+    res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops,
+                       layers=copper - (1 if copper >= 4 else 0), pitch=_pitch(sch.with_suffix(".kicad_pro")),
+                       obstacles=obstacles, min_text=_min_text(sch.with_suffix(".kicad_pro")),
+                       escape=_via_ring(sch.with_suffix(".kicad_pro")), spread=spread)
     dst = out_dir / (sch.stem + ".kicad_pcb")
     gnd = max(roles.ground, key=lambda n: len(nl.nets[n]), default=None)
     board.write(dst, items, nl.parts, res["outline"], copper, frame, pour_net=gnd)
@@ -149,7 +283,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     log["kicad_check"] = _refill_and_check(dst)
     x0, y0, x1, y1 = res["outline"]
     log.update(board=str(dst), outline_mm=[round(x1 - x0, 2), round(y1 - y0, 2)], hpwl_mm=res["hpwl_mm"],
-               refs_hidden=res["refs_hidden"],
+               refs_hidden=res["refs_hidden"], congestion_peak=res["congestion_peak"], net_renames=renames,
+               escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"],
                unplaced=res["failed"], no_footprint=skipped, bottom=sorted(it.ref for it in items if it.bottom),
                roles={"edge": sorted(roles.edge), "corner": sorted(roles.corner), "owners": len(roles.owner),
                       "blocks": roles.blocks, "apart": roles.apart, "notes": roles.notes},

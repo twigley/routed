@@ -36,3 +36,13 @@ def test_portfolio_deterministic_across_worker_counts(tmp_path):
     a = portfolio.run(board, tmp_path / "a", k=3, workers=1, strip=True, seconds=60)
     b = portfolio.run(board, tmp_path / "b", k=3, workers=3, strip=True, seconds=60)
     assert key(a) == key(b) and a[0]["clean_pass"]
+
+
+def test_rank_prefers_fewer_problems_over_phi():
+    from pcbroute.select.potential import rank_key
+    few_vias_many_missing = {"clean_pass": False, "unrouted": 159, "drv": 0, "phi": -51.6}
+    many_vias_few_missing = {"clean_pass": False, "unrouted": 94, "drv": 0, "phi": -57.2}
+    clean = {"clean_pass": True, "unrouted": 0, "drv": 0, "phi": -80.0}
+    crashed = {"clean_pass": False, "phi": float("-inf")}
+    ranked = sorted([few_vias_many_missing, crashed, many_vias_few_missing, clean], key=rank_key, reverse=True)
+    assert ranked == [clean, many_vias_few_missing, few_vias_many_missing, crashed]

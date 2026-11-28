@@ -105,40 +105,51 @@ def _cmd_route(args) -> int:
     return 0 if best["clean_pass"] and report.get("si", {}).get("ok", True) else 2
 
 
-def _place(args, out: Path, util: float = 0.5) -> dict:
+def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None) -> dict:
     from .place.run import place_schematic
     return place_schematic(Path(args.board), out, frame=Path(args.frame) if args.frame else None, copper=args.layers,
-                           both_sides=args.both_sides, agent=args.agent and not args.rules_only, seed=args.seed,
-                           util=util)
+                           both_sides=args.both_sides, agent=args.agent and not args.rules_only,
+                           seed=args.seed if seed is None else seed, util=util, spread=spread)
 
 
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
+FRAME_SPREADS = (1.0, 1.6)        # fixed outline: the retry spaces congested parts / fine-pitch ICs out more
+FRAME_MIN_ROUTE_S = 1200          # a frame retry only if each attempt still gets this long to route (dense boards
+                                  # starve when split: dual_smd at 15 min/attempt left 191 unrouted vs 76 at 30 min)
 
 
 def _auto_schematic(args) -> int:
-    """Schematic in: place, route; if routing is incomplete, re-place on a roomier board (auto outline only).
-    Best = fully routed, then fewest unrouted, then fewest DRVs, then smallest board."""
+    """Schematic in: place, route; if routing is incomplete, re-place roomier: a bigger auto outline, or with a
+    frame (fixed outline) more spacing and another seed. Best = fully routed, then fewest unrouted, then fewest
+    DRVs, then smallest board."""
     import os
     import shutil
     import time
     from .auto import run_auto
     os.environ["PCBROUTE_REFILL_POURS"] = "1"  # our ground pour is refilled after routing (worker.copper_zones)
     out, t0, total = Path(args.output), time.monotonic(), _seconds(args.budget)
-    utils = (None,) if args.frame else PLACE_UTILS
+    steps = [(None, s) for s in FRAME_SPREADS] if args.frame else [(u, 1.0) for u in PLACE_UTILS]
+    if args.frame:
+        steps = steps[:max(1, int(total // FRAME_MIN_ROUTE_S))]
     tries, best = [], None
-    for k, u in enumerate(utils):
+    for k, (u, spread) in enumerate(steps):
         left = total - (time.monotonic() - t0)
         if left < 60:
             break
-        d = out / (f"u{round(u * 100)}" if u else "framed")
-        log = _place(args, d / "placed", u or 0.5)
-        entry = {"util": u, "outline_mm": log["outline_mm"], "placed": log["board"], "unplaced": log["unplaced"]}
+        d = out / (f"u{round(u * 100)}" if u else f"framed_s{spread:g}")
+        log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k)
+        entry = {"util": u, "spread": spread, "outline_mm": log["outline_mm"], "placed": log["board"],
+                 "unplaced": log["unplaced"]}
+        constraints = args.constraints
+        if constraints and constraints != "none" and log.get("net_renames"):  # rules follow the renamed frame nets
+            from .place.run import translate_constraints
+            constraints = str(translate_constraints(Path(constraints), log["net_renames"], d / "constraints.yaml"))
         tries.append(entry)
         print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
         if log["unplaced"]:
             continue
-        rep = run_auto(Path(log["board"]), d, constraints=args.constraints, guides_path=args.guides,
-                       budget_s=(total - (time.monotonic() - t0)) / (len(utils) - k),
+        rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
+                       budget_s=(total - (time.monotonic() - t0)) / (len(steps) - k),
                        workers=args.workers or max(1, (os.cpu_count() or 2) - 1), k=args.k, seed=args.seed,
                        agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
                        model=args.agent_model, planner=args.planner)

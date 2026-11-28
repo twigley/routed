@@ -64,5 +64,32 @@ reference labels are not moved yet) and the solder-jumper library clearance abov
 Two-sided 2-layer at stickhub's density is the open case: tighter placements leave 75+ unrouted, so more
 board area or more routing time per attempt is needed there.
 
-## Not done yet
-- Placement does not see routing congestion directly (only through the place-route-relax loop).
+## Update 2026-11-28: a real design with a frame, congestion
+
+**OpenESC dual_smd from its schematic** (129 parts, 6 layers, 31 x 21 mm, both sides). Frame = the finished
+board's outline, power pours, bus keep-outs and power vias, with 30 parts pinned (6 FETs, 2 shunts, all wiring
+pads); the placer places the other 99 (drivers, MCUs, amps, regulators, passives) on both sides. Same router,
+30 min, bus via rule:
+
+| | connections | unrouted | routed |
+|---|---|---|---|
+| hand placement (tracks stripped) | 227 | 55 | 76 % |
+| placed from the schematic, first try | 257 | 154 (+ 47 DRVs) | 40 % |
+| + frame copper as placement obstacles | 266 | 101 | 62 % |
+| + frame nets renamed to the schematic's | 242 | 76 (KiCad 10: 0 errors) | 69 % |
+
+Fixes this needed, all general:
+- **Frame obstacles**: frame vias (both sides), outer-layer tracks and non-ground pours, and keep-outs that
+  forbid footprints block placement on their side (the ground pour refills around parts and does not).
+- **Frame net names follow the schematic**, mapped through the pinned parts' pads, like KiCad's Update PCB
+  (the board was script-built: `M1_LS` / `M2_C` there, `Net-(U103-IN+)` / `/M2_C` in KiCad's netlist).
+- Parts marked "not on board" in the schematic are left out by KiCad's netlist (the 4 off-board bulk caps).
+
+Placement wirelength estimate 946 mm vs the hand placement's 1033 mm; routing is still behind the hand
+placement (69 % vs 76 %): the designer put each driver under its FET row with matched escape space.
+
+**Congestion-aware placement** (`Problem.inflate`): a RUDY estimate (each net's wire spread over its pin bbox
+vs routing layers / track pitch) inflates parts in over-subscribed areas before legalising. It is a no-op on
+boards that are not congested (ecc83, pic_programmer). stickhub two-sided, single 5-min runs: 65 % coverage
+75 -> 54 unrouted, 55 % 77 -> 58, 45 % 34 -> 89, so not yet conclusive (run-to-run variance; benchmarking parked).
+
