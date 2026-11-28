@@ -14,7 +14,13 @@ ENGINE_COMMIT=eb7d598c5da6ca569466d07b3ad784d0cdbc44e5          # PCBWorld-Engin
 mkdir -p "$WORK"
 
 if [ ! -x "$MM" ]; then
-    curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C "$WORK" --one-top-level=mm bin/micromamba
+    if command -v bzip2 >/dev/null 2>&1; then
+        curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C "$WORK" --one-top-level=mm bin/micromamba
+    else  # minimal images (Ubuntu 26.04 WSL) have no bzip2: unpack with Python
+        curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest -o "$WORK/mm.tar.bz2"
+        python3 -c "import tarfile,sys; tarfile.open(sys.argv[1]).extract('bin/micromamba', sys.argv[2])" "$WORK/mm.tar.bz2" "$WORK/mm"
+        rm -f "$WORK/mm.tar.bz2"
+    fi
 fi
 [ -d "$MAMBA_ROOT_PREFIX/envs/pcbroute" ] || "$MM" create -y -f "$ROOT/scripts/env-engine.yml"
 PY="$MAMBA_ROOT_PREFIX/envs/pcbroute/bin/python"
@@ -36,7 +42,8 @@ printf '#!/bin/sh\nexec "$CONDA_PREFIX/bin/ninja" -j%s "$@"\n' "${PCBROUTE_BUILD
 chmod +x "$WORK/shim/ninja"
 "$MM" run -n pcbroute bash -c "export PATH='$WORK/shim':\$PATH; cd '$ENG' && BUILD_CLI=1 BUILD_PCBNEW=1 bash build_rl_router.sh --conda"
 
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"  # WSL: not on PATH
+if [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then
     # NVIDIA (native Linux or WSL2 with the Windows NVIDIA driver): CUDA torch + CuPy (exact GPU EDT, PBA+)
     "$PY" -m pip install -q torch cupy-cuda12x
 else
