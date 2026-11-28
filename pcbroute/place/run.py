@@ -206,6 +206,12 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True) -> dict:
             "schematic_parity": dict(Counter(v["type"] for v in j.get("schematic_parity", [])))}
 
 
+def _on(feature: str) -> bool:
+    """A/B switches for benchmarks: PCBROUTE_PLACE_ESCAPE=0 / PCBROUTE_PLACE_CONGESTION=0 turn a step off."""
+    import os
+    return os.environ.get(f"PCBROUTE_PLACE_{feature}", "1") != "0"
+
+
 def _min_text(pro: Path) -> float:
     """The project's minimum silkscreen text height (labels are never smaller); KiCad's default 0.8 mm."""
     try:
@@ -271,9 +277,10 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.fixed = True
         items.append(it)
     res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops,
-                       layers=copper - (1 if copper >= 4 else 0), pitch=_pitch(sch.with_suffix(".kicad_pro")),
+                       layers=copper - (1 if copper >= 4 else 0),
+                       pitch=_pitch(sch.with_suffix(".kicad_pro")) if _on("CONGESTION") else None,
                        obstacles=obstacles, min_text=_min_text(sch.with_suffix(".kicad_pro")),
-                       escape=_via_ring(sch.with_suffix(".kicad_pro")), spread=spread)
+                       escape=_via_ring(sch.with_suffix(".kicad_pro")) if _on("ESCAPE") else 0.0, spread=spread)
     dst = out_dir / (sch.stem + ".kicad_pcb")
     gnd = max(roles.ground, key=lambda n: len(nl.nets[n]), default=None)
     board.write(dst, items, nl.parts, res["outline"], copper, frame, pour_net=gnd)

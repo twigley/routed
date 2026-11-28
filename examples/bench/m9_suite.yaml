@@ -1,0 +1,21 @@
+# M9 placement A/B suite. Needs: KICAD_DEMOS (found automatically), DUAL_DIR with
+#   dual_esc.kicad_sch (+ project files; C1-C4 set "not on board"), frame.kicad_pcb (make_frame.py), and
+#   DUAL_HAND = prep.py's stripped hand placement (scratch.kicad_pcb).
+# Run:  python -m pcbroute.bench.suite examples/bench/m9_suite.yaml .work/bench/m9
+seeds: [0, 1, 2]
+cases:
+  - {name: ecc83, input: "${KICAD_DEMOS}/ecc83/ecc83-pp.kicad_sch", args: [-c, none], budget: 10m}
+  - {name: pic_programmer, input: "${KICAD_DEMOS}/pic_programmer/pic_programmer.kicad_sch", args: [-c, none], budget: 15m}
+  - {name: stickhub_2s, input: "${KICAD_DEMOS}/stickhub/StickHub.kicad_sch", args: [-c, none, --both-sides], budget: 15m}
+  - name: dual_sch
+    input: "${DUAL_DIR}/dual_esc.kicad_sch"
+    args: [--frame, "${DUAL_DIR}/frame.kicad_pcb", --both-sides, -c, examples/openesc_dual_smd/rules.yaml]
+    budget: 30m
+  - name: dual_hand
+    input: "${DUAL_HAND}"
+    args: [-c, examples/openesc_dual_smd/rules.yaml]
+    budget: 30m
+    env: {PCBROUTE_REFILL_POURS: "1"}
+variants:
+  - {name: base}
+  - {name: no_escape, env: {PCBROUTE_PLACE_ESCAPE: "0"}, schematic_only: true}
