@@ -18,4 +18,5 @@ cases:
     env: {PCBROUTE_REFILL_POURS: "1"}
 variants:
   - {name: base}
-  - {name: no_escape, env: {PCBROUTE_PLACE_ESCAPE: "0"}, schematic_only: true}
+  - {name: no_escape, env: {PCBROUTE_PLACE_ESCAPE: "0"}, cases: [stickhub_2s, dual_sch]}
+  - {name: no_stack, env: {PCBROUTE_PLACE_STACK: "0"}, cases: [dual_sch]}

@@ -14,6 +14,7 @@ from .netlist import Netlist
 GROUND = re.compile(r"^(?:[ADP]?GND\w*|GND_?\w*|VSS\w*|0V|EARTH|CHASSIS)$", re.I)
 POWER = re.compile(r"^(?:[+-]\d+(?:[.,V]\d*)?V?\w*|\d+V\d*\w*|V(?:CC|DD|BAT|IN|BUS|SYS|MOT\w*|BB|PP|IO)\w*|\+\w+)$", re.I)
 W_DECOUPLE, W_SATELLITE, W_CRYSTAL = 12.0, 6.0, 10.0
+W_STACK = 6.0  # power-stage driver -> each of its switches
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Roles:
     apart: list[tuple[str, str, float]] = field(default_factory=list)   # (a, b, min centre distance mm)
     blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (Claude)
     escape: set[str] | None = None  # ICs needing fan-out room + clear pins (Claude); None = fine-pitch rule
+    stack: dict[str, list[str]] = field(default_factory=dict)  # driver IC -> the switches it drives
     ground: set[str] = field(default_factory=set)
     power: set[str] = field(default_factory=set)
     notes: list[str] = field(default_factory=list)
@@ -112,6 +114,27 @@ def derive(nl: Netlist) -> Roles:
                 if other != ref and r.kind.get(other) == "passive" and other not in r.owner:
                     r.owner[other] = (ref, pin)
                     r.pairs.append((other, opin, ref, pin, W_CRYSTAL / 2))
+
+    # power stage: an IC whose small signal nets reach >= 2 transistors directly or through one 2-pin passive
+    # (driver -> gate resistor -> FET gate) sits right at them; on a two-sided board under them (dual_smd's
+    # designer put each DRV8300 2 mm from its FET row's centre, the placer had drifted it 11 mm to the MCU)
+    small = lambda n: n not in r.ground and n not in r.power and len(nl.nets.get(n, [])) <= 4  # noqa: E731
+    switches = {ref for ref in nl.parts if _prefix(ref) == "Q"}
+    for ic in ics:
+        found = set()
+        for net, _, _ in nl.parts[ic].pins.values():
+            if not small(net):
+                continue
+            for ref, _ in nl.nets[net]:
+                if ref in switches:
+                    found.add(ref)
+                elif r.kind.get(ref) == "passive" and len(nl.parts[ref].pins) == 2:
+                    other = next((n for n, _, _ in nl.parts[ref].pins.values() if n != net), None)
+                    if other and small(other):
+                        found |= {q for q, _ in nl.nets[other] if q in switches}
+        if len(found) >= 2:
+            r.stack[ic] = sorted(found)
+            r.pairs += [(ic, "", q, "", W_STACK) for q in sorted(found)]
 
     # satellites: a 2-pin passive with one pin on a small signal net that reaches exactly one IC pin
     for ref, p in nl.parts.items():

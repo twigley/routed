@@ -10,7 +10,7 @@ suite.yaml:
     - {name: dual_hand, input: board.kicad_pcb, args: [...], budget: 30m, env: {PCBROUTE_REFILL_POURS: "1"}}
   variants:
     - {name: base}
-    - {name: no_escape, env: {PCBROUTE_PLACE_ESCAPE: "0"}, schematic_only: true}
+    - {name: no_escape, env: {PCBROUTE_PLACE_ESCAPE: "0"}, schematic_only: true, cases: [dual_sch]}
 """
 from __future__ import annotations
 
@@ -84,6 +84,8 @@ def main(argv=None) -> int:
             for var in cfg.get("variants", [{"name": "base"}]):
                 inp = _expand(case["input"], os.environ)
                 if var.get("schematic_only") and not inp.endswith(".kicad_sch"):
+                    continue
+                if var.get("cases") and case["name"] not in var["cases"]:  # a feature A/B only where it applies
                     continue
                 key = (case["name"], var["name"], seed)
                 if key in done:

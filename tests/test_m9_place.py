@@ -243,3 +243,36 @@ def test_agent_escape_room_overrides_rule():
     assert roles.escape == {"U1"} and len(warn) == 2
     u, q = placer.Item("U1", fp(), "ic"), placer.Item("U2", _qfn(), "ic")  # U2 is fine-pitch but not chosen
     assert placer.set_escape([u, q], 0.5, True, roles.escape) == ["U1"] and u.clear_other and not q.clear_other
+
+
+def test_power_stage_driver_found_through_gate_resistors():
+    parts = {"U1": Part("U1", "DRV", "Package_DFN_QFN:QFN-24", "/u1", pins={"1": ("GHA", "", ""), "2": ("GHB", "", ""),
+                                                                           "3": ("SIG", "", ""), "4": ("A", "", ""),
+                                                                           "5": ("B", "", ""), "6": ("C", "", "")}),
+             "R1": Part("R1", "4R7", "L:R", "/r1", pins={"1": ("GHA", "", ""), "2": ("GA", "", "")}),
+             "R2": Part("R2", "4R7", "L:R", "/r2", pins={"1": ("GHB", "", ""), "2": ("GB", "", "")}),
+             "Q1": Part("Q1", "FET", "L:DFN8", "/q1", pins={"1": ("GA", "", ""), "2": ("VBAT", "", ""), "3": ("A", "", "")}),
+             "Q2": Part("Q2", "FET", "L:DFN8", "/q2", pins={"1": ("GB", "", ""), "2": ("VBAT", "", ""), "3": ("B", "", "")}),
+             "U2": Part("U2", "MCU", "Package_DFN_QFN:QFN-32", "/u2", pins={"1": ("SIG", "", ""), **{str(k): (f"X{k}", "", "") for k in range(2, 8)}})}
+    nets: dict = {}
+    for ref, p in parts.items():
+        for pin, (n, _, _) in p.pins.items():
+            nets.setdefault(n, []).append((ref, pin))
+    r = function.derive(Netlist(parts, nets))
+    assert r.stack == {"U1": ["Q1", "Q2"]}                       # the MCU (U2) is not a power-stage driver
+    assert ("U1", "", "Q1", "", function.W_STACK) in r.pairs
+    u = placer.Item("U1", _qfn(24), "ic")
+    assert placer.set_escape([u], 0.5, True, None, set(r.stack)) == [] and not u.clear_other  # sits under its FETs
+
+
+def test_vias_only_block_pads_and_inner_track_keepouts_ignored():
+    from pcbroute.place.run import frame_obstacles
+    root = sexpr.parse('(kicad_pcb (via (at 5 5) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "GND"))'
+                       ' (zone (net "") (layers "In2.Cu") (keepout (tracks not_allowed) (footprints allowed))'
+                       '  (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20)))))')
+    obs = [(s, pts, k == "via") for k, s, n, pts in frame_obstacles(root)]
+    assert len(obs) == 1  # the inner-layer track keep-out says nothing about surface parts
+    pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 20, 20), obstacles=obs)
+    r = placer.Item("R1", fp(), "passive")
+    assert pr._free(r, 5, 5, [])            # the via sits between the two pads, under the body: fine
+    assert not pr._free(r, 5.8, 5, [])      # a pad on the via: not

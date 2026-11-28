@@ -79,9 +79,12 @@ class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
                  both_sides: bool = False, shape: list | None = None, obstacles: list | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
-        # obstacles: (side, polygon) frame copper / keep-outs; side False = top, True = bottom, None = both
-        self.obst = [(side, MPath(pts), (min(p[0] for p in pts), min(p[1] for p in pts),
-                                         max(p[0] for p in pts), max(p[1] for p in pts))) for side, pts in obstacles or []]
+        # obstacles: (side, polygon[, pads only]) frame copper / keep-outs; side False = top, True = bottom, None =
+        # both. A via only clashes with pads (the dual_smd designer has vias under driver bodies), the rest with
+        # the whole courtyard.
+        self.obst = [(o[0], MPath(o[1]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
+                                          max(p[0] for p in o[1]), max(p[1] for p in o[1])), len(o) > 2 and o[2])
+                     for o in obstacles or []]
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
@@ -162,6 +165,8 @@ class Problem:
         po = torch.tensor([[*pin_offset(self.items[a], x), *pin_offset(self.items[b], y)]
                            for a, x, b, y, _ in self.pairs], dtype=torch.float64).reshape(-1, 4)
         pw = torch.tensor([w for *_, w in self.pairs], dtype=torch.float64)
+        stack_pair = torch.tensor([self.items[a].ref in self.roles.stack and self.items[b].ref in self.roles.stack[self.items[a].ref]
+                                   for a, _, b, _, _ in self.pairs], dtype=torch.bool)
         edge = torch.tensor([it.ref in self.roles.edge for it in self.items])
         corner = torch.tensor([it.ref in self.roles.corner for it in self.items])
         ap = [(self.idx[a], self.idx[b], d) for a, b, d in self.roles.apart if a in self.idx and b in self.idx]
@@ -193,7 +198,10 @@ class Problem:
                 same = torch.where(tht[i] | tht[j], torch.ones_like(same), same)
                 bottom_cost = (area * (1 - s)).sum() * 0.05
                 if len(pw):  # a pin's satellite on the other side needs a via right under the pin: prefer its side
-                    bottom_cost = bottom_cost + 0.5 * (pw * (s[pa[:, 0]] - s[pa[:, 1]]).abs()).sum()
+                    same_side = 0.5 * pw * (s[pa[:, 0]] - s[pa[:, 1]]).abs()
+                    # ... except a power-stage driver, which goes under its switches (shortest gate loops)
+                    same_side = torch.where(stack_pair, 2.0 * pw * (1 - (s[pa[:, 0]] - s[pa[:, 1]]).abs()), same_side)
+                    bottom_cost = bottom_cost + same_side.sum()
             else:
                 same, bottom_cost = 1.0, 0.0
             ov = (same * ox * oy).sum()
@@ -258,9 +266,16 @@ class Problem:
             return False
         if self.shape is not None and not self._in_shape(b):
             return False
-        for side, path, e in self.obst:
-            if (side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2] \
-                    and b[1] < e[3] and e[1] < b[3] and path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
+        pads = None
+        for side, path, e, pads_only in self.obst:
+            if not ((side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2]
+                    and b[1] < e[3] and e[1] < b[3]):
+                continue
+            if pads_only:  # (vias are small squares: their extent is the obstacle)
+                pads = pads if pads is not None else pad_boxes(it, x, y)
+                if any(q[0] < e[2] and e[0] < q[2] and q[1] < e[3] and e[1] < q[3] for q in pads):  # (e has the clearance)
+                    return False
+            elif path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
                 return False
         mine = pad_rects(it, x, y) if it.clear_other else None
         for q in others:  # (x0, y0, x1, y1, bottom, tht, pad rects of a pin-clear IC or None)
@@ -516,6 +531,16 @@ def pad_rects(it: Item, x: float, y: float) -> list[tuple[float, float, float, f
     return out
 
 
+def pad_boxes(it: Item, x: float, y: float) -> list[tuple[float, float, float, float]]:
+    """The part's pad extents on the board."""
+    out = []
+    for x0, y0, x1, y1 in it.fp.pad_boxes:
+        pts = [local_to_board(px, py, it.rot, it.bottom) for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        out.append((x + min(xs), y + min(ys), x + max(xs), y + max(ys)))
+    return out
+
+
 def _hit(a, r) -> bool:
     return a[0] <= r[2] and r[0] <= a[2] and a[1] <= r[3] and r[1] <= a[3]
 
@@ -609,13 +634,14 @@ def fine_pitch(fp: Footprint, pitch: float = 0.6, min_pads: int = 8) -> bool:
     return float(np.median(d.min(axis=1))) < pitch
 
 
-def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None) -> list[str]:
+def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None,
+               skip: set[str] = frozenset()) -> list[str]:
     """Fan-out room around fine-pitch ICs on their side, and (clear_other) the other side kept clear above /
     below them (escape vias go through the board: the dual_smd designer's own `above_check` rule). `only`: the
     ICs that need it (Claude's call: an MCU does, a gate driver under its FETs does not); None = all fine-pitch."""
     out = []
     for it in items:
-        fine = it.kind == "ic" and (it.ref in only if only is not None else fine_pitch(it.fp))
+        fine = it.kind == "ic" and it.ref not in skip and (it.ref in only if only is not None else fine_pitch(it.fp))
         it.escape, it.clear_other = (margin if fine else 0.0), (clear_other and fine)
         if fine and (margin or clear_other):
             out.append(it.ref)
@@ -648,7 +674,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def attempt(s: int) -> tuple[Problem, list[str]]:
         for it in items:
             it.inflate = 0.0
-        set_escape(items, escape * spread, bool(escape), roles.escape)  # each IC steps down on its own in legalize
+        set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))  # each IC steps down on its own in legalize
         pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
         pr.solve(iters, seed=s)
         pr.choose_rotations()
@@ -664,7 +690,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             pr.refine()
         return pr, failed
 
-    escaped = set_escape(items, escape * spread, bool(escape), roles.escape)
+    escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))
     for tries in range(max_grow + 1):
         pr, failed = attempt(seed)
         if not failed or not auto or tries == max_grow:

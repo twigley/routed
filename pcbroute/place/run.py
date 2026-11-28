@@ -129,6 +129,8 @@ def frame_obstacles(root) -> list[tuple]:
                 lay = g.child("layers") or g.child("layer")
                 side = _side([sexpr.unquote(x) for x in lay[1:]])
                 pts = [(float(p[1]), float(p[2])) for p in g.child("polygon").child("pts").children("xy")]
+                if side == "inner" and (fpk is None or fpk[1] != "not_allowed"):
+                    continue  # a track keep-out on inner layers only says nothing about parts on the surface
                 out.append(("keepout", None if side == "inner" else side, None, pts))
                 continue
             for fp in g.children("filled_polygon"):
@@ -249,6 +251,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     nl = netlist.from_schematic(sch, out_dir / "netlist")
     libs = footprints.lib_dirs(sch.parent)
     roles = function.derive(nl)
+    if not _on("STACK"):  # A/B switch: no power-stage stacking
+        roles.pairs = [p for p in roles.pairs if not (p[0] in roles.stack and p[2] in roles.stack[p[0]])]
+        roles.stack = {}
     log: dict = {"schematic": str(sch), "parts": len(nl.parts), "nets": len(nl.nets)}
     pinned, outline, loops, obstacles = {}, None, None, []
     renames: dict = {}
@@ -257,7 +262,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         renames = board.frame_net_map(sexpr.parse(Path(frame).read_text(encoding="utf-8")), nl.parts)
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
-        obstacles = [(side, pts) for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
+        obstacles = [(side, pts, kind == "via") for kind, side, net, pts in obstacles
+                     if not (kind == "zone" and net in roles.ground)]
     if agent:  # after the frame: Claude must know the board size to keep its distances sensible
         from . import agent as pagent
         size = [round(outline[2] - outline[0], 1), round(outline[3] - outline[1], 1)] if outline else "auto-sized, compact"
@@ -291,7 +297,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     x0, y0, x1, y1 = res["outline"]
     log.update(board=str(dst), outline_mm=[round(x1 - x0, 2), round(y1 - y0, 2)], hpwl_mm=res["hpwl_mm"],
                refs_hidden=res["refs_hidden"], congestion_peak=res["congestion_peak"], net_renames=renames,
-               escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"],
+               escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"], power_stage=roles.stack,
                unplaced=res["failed"], no_footprint=skipped, bottom=sorted(it.ref for it in items if it.bottom),
                roles={"edge": sorted(roles.edge), "corner": sorted(roles.corner), "owners": len(roles.owner),
                       "blocks": roles.blocks, "apart": roles.apart, "notes": roles.notes},
