@@ -1,7 +1,9 @@
 """constraints.yaml (user intent) + board facts -> per-net RouteSpec + KiCad rules (§5).
 
 Intent schema (all optional):
-  fab: {temp_rise_c, outer_copper_mm, inner_copper_mm, dielectric_h_mm, er, voltage_clearance_table: [[V, mm], ...]}
+  fab: {profile: jlcpcb|pcbway|none (default jlcpcb: its minimums become board floors), temp_rise_c,
+        outer_copper_mm, inner_copper_mm, dielectric_h_mm, er,
+        voltage_clearance_table: [[V, mm], ...] (default IPC-2221B B2, constraints/standards.py)}
   nets: {<pattern>: {current_a, voltage_v, z0_ohm, role: power|aggressor|sensitive, width_mm}}
   diff_pairs: [{p, n, zdiff_ohm, gap_mm}]
   length_groups: [{name, nets: [...], max_skew_mm}]
@@ -18,7 +20,7 @@ from pathlib import Path
 import yaml
 
 from ..io import sexpr
-from . import impedance, ipc2221
+from . import impedance, ipc2221, standards
 
 DEFAULT_TEMP_RISE_C = 10.0
 LOW_CONFIDENCE = 0.5
@@ -65,7 +67,8 @@ def board_facts(board: Path) -> dict:
     nets = sorted({n for n in names if n})
     pro_path = board.with_suffix(".kicad_pro")
     pro = json.loads(pro_path.read_text(encoding="utf-8")) if pro_path.exists() else {}
-    return {"nets": nets, "stackup": _stackup(root), "pro": pro}
+    copper = sum(1 for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu"))
+    return {"nets": nets, "stackup": _stackup(root), "pro": pro, "copper_layers": copper}
 
 
 def _stackup(root) -> dict:
@@ -166,15 +169,18 @@ def derive(intent: dict, facts: dict) -> tuple[dict[str, RouteSpec], list[dict],
                 row("width", n, None, f"no current given: netclass width kept ({src})", conf, ["set current_a"])
             if "voltage_v" in want:
                 table = fab.get("voltage_clearance_table")
-                if not table:
-                    s.flags.append("voltage given but no fab.voltage_clearance_table (values are never hard-coded)")
+                if table:
+                    c, how = next((mm for v, mm in sorted(table) if abs(want["voltage_v"]) <= v), None), "voltage table"
+                else:  # against any other net taken as 0 V (conservative for two nets near the same voltage)
+                    c, how = standards.ipc2221b_b2(want["voltage_v"]), "IPC-2221B B2 (external, uncoated)"
+                base_c = base_netclass_value(facts["pro"], n, "clearance")
+                if c is None:
+                    s.flags.append(f"voltage {want['voltage_v']} V above table")
+                elif base_c and base_c >= c:  # the netclass already gives at least this
+                    row("clearance", n, base_c, f"netclass (>= {how} {c} mm) ({src})", conf)
                 else:
-                    c = next((mm for v, mm in sorted(table) if want["voltage_v"] <= v), None)
-                    if c is None:
-                        s.flags.append(f"voltage {want['voltage_v']} V above table")
-                    else:
-                        s.clearance_mm, s.sources["clearance"] = c, f"voltage table ({src})"
-                        row("clearance", n, c, s.sources["clearance"], conf)
+                    s.clearance_mm, s.sources["clearance"] = c, f"{how} {want['voltage_v']} V ({src})"
+                    row("clearance", n, c, s.sources["clearance"], conf)
 
     for dp in intent.get("diff_pairs") or []:
         p, n = dp["p"], dp["n"]

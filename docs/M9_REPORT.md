@@ -93,3 +93,98 @@ vs routing layers / track pitch) inflates parts in over-subscribed areas before 
 boards that are not congested (ecc83, pic_programmer). stickhub two-sided, single 5-min runs: 65 % coverage
 75 -> 54 unrouted, 55 % 77 -> 58, 45 % 34 -> 89, so not yet conclusive (run-to-run variance; benchmarking parked).
 
+
+## Update 2026-11-29: benchmark suite, 3 seeds on two machines
+
+`python -m pcbroute.bench.suite examples/bench/m9_suite.yaml out/` on the laptop (Core Ultra 7 258V, 8 cores,
+7 workers) and the 3070 machine (i7-10875H, 8 cores / 16 threads, 15 workers). Unrouted connections of each run's best
+attempt, mean +- sd over seeds 0-2:
+
+| case | variant | laptop | the 3070 machine |
+|---|---|---|---|
+| ecc83 | base | 0 (3/3 clean) | 0 (3/3 clean) |
+| pic_programmer | base | 1.0 +- 0 | 0.3 +- 0.6 (never clean: the library jumper's DRV) |
+| stickhub_2s | base | 15.0 +- 6.1 | 38.0 +- 4.4 |
+| stickhub_2s | no escape room | 19.0 +- 4.4 | 33.3 +- 14.8 |
+| dual_sch (schematic + frame) | base | 74.7 +- 6.8 | 77.7 +- 5.0 |
+| dual_sch | no escape room | 71.7 +- 1.5 | 79.3 +- 5.0 |
+| dual_sch | no power-stage stacking | 71.3 +- 4.2 | 81.0 +- 1.0 |
+| dual_hand (hand placement) | base | 54.7 +- 1.5 | 54.3 +- 1.2 |
+
+- **Escape room and stacking do not move routing.** Pooled over both machines (6 runs each) dual_sch is 76.2
+  with both, 75.5 without escape room, 76.2 without stacking. Both stay on (they encode the designer's intent:
+  fan-out space, drivers under their FETs) but neither is what separates our placement from the hand one.
+- **The gap to the hand placement is real**: 76 vs 54.5 unrouted, and the hand placement repeats within 53-56
+  on both machines, so for a fixed placement routing varies little; placement is where the spread comes from.
+- **the 3070 machine's stickhub was 2.5x worse because of hyperthreads.** Same placement, same seed: laptop 8 unrouted,
+  the 3070 machine with 15 workers 26, the 3070 machine with 7 workers 14 (the 3070 machine's own placement: 35 there, 22 on the laptop). Every
+  routing candidate gets a fixed time slot, so two engines sharing a core each get about half their routing
+  done. The default is now physical cores - 1 (the laptop has no SMT, so its numbers stand). the 3070 machine rerun with
+  7 workers: stickhub_2s 17.3 +- 7.0 (was 38.0; laptop 15.0).
+- **Later routing rounds rarely help.** The first scripted round gave the best result in 58 of 84 attempts;
+  Claude routing rounds (haiku, about $0.005 each) beat the scripted best in 5 of 58 rounds, by 1-2 connections.
+- **The scripted rounds ignored the time budget** (up to 5 rounds of a quarter of it each): the 3070 machine's 30-minute
+  runs took up to 36 min. A new round now starts only if it can finish within the budget.
+
+### Where the hand placement won: satellites far from their pins
+
+Comparing the dual_sch placement with the hand board part by part, the gate resistors stood out: the designer
+has all 12 within 1.3 mm of their FET gate, on the FET's side; ours were 2-7 mm away, 85 mm in total (hand
+15.6). Five causes, all fixed:
+
+- a gate resistor's owner was whichever pin the rules met first (often the driver); a transistor pin now wins;
+- a resistor pulled onto its gate pin could still be pushed to the other side by the FET's own courtyard; a
+  satellite of a pinned transistor now stays on that transistor's side;
+- the 0.2 mm courtyard gap applied to its owner too (KiCad only forbids overlap; the designer uses 0.05 mm);
+- copper pours and track-only keep-outs blocked whole courtyards, where only pads must stay off (the gate
+  resistors sit over the low-side pour's edge on the hand board);
+- obstacle outlines were tested as open paths, so the edge back to the first point never blocked anything.
+
+Result 85 -> 42 mm. dual_sch on the laptop, 3 seeds: **59.7 +- 0.6 unrouted (was 74.7 +- 6.8; hand 54.7)**,
+and the spread collapsed. Rechecked with the pre-fix code at 7 workers on both machines: laptop 70.7 +- 3.8
+(75, 68, 69; two of those runs overran to 38 min, the old code had no budget check), so the laptop gain holds;
+the 3070 machine 69.7 +- 0.6 vs 71.3 +- 0.6 with the fix, no gain there. Why the machines differ is not known. Demos on the 3070 machine: stickhub_2s 11.7 +- 2.5 (was 17.3 +- 7.0), ecc83 clean, pic 1 DRV
+(unchanged).
+
+Next in the same comparison: both current-sense amps sat away from their shunts (5 and 24 mm; hand 1.8,
+Kelvin sensing). A shunt rule (a resistor under 0.1 ohm pulls every IC pin on its nets) brings them to 3.5 and
+3.8 mm, on the bottom like the hand board. Laptop routing, 3 seeds: 70.7 +- 4.5 (71, 66, 75), worse than 59.7
+without it; the extra failures are on the logic half (long ISENSE / BEMF / VBAT runs). Not decided yet.
+
+Knockout (laptop, seeds 0-1): the designer's positions pinned for one group at a time, the rest placed by us,
+gate-fix code. Amps 90.5 (89, 92), MCUs 79.5 (89, 70), regulators 125 (138 with tests running alongside, 112).
+Every one is worse than our own whole placement (59.7): the hand positions fit each other, not ours, so copying
+one group of them is no shortcut.
+
+## Update 2026-11-29: published rules and a good-practice score
+
+- **Fab profiles** (`constraints/standards.py`, from the JLCPCB and PCBWay capability pages): JLCPCB's standard
+  minimums are the default board floors (raised only, in the working copy; `-c none` applies none). dual_smd as
+  designed is buildable at JLCPCB (18 of its vias cost extra; every routed version ~100, the designer's netclass
+  via is 0.15/0.35 mm) but not at PCBWay standard: 90 breaches, its via ring 0.1 mm < 0.15, pad 0.35 < 0.45.
+- **IPC-2221B voltage clearance**: B2 by default for nets with a stated voltage (constraints or `+48V` names).
+- **Good-practice score** (`verify/practice.py`, `practice` in report.json and the suite table): must (fab
+  cannot build), cost, should (decoupling, crystal, Kelvin shunt and buck distances, limits set so the
+  designer's board scores 0). On the existing dual_sch runs: gate fix 3 / 2 / 1 should (the amps 6-25 mm from
+  their shunts), with the shunt rule 1 / 1 / 2 (buck inductor 4.4-5.3 mm, once the input cap 7.5 mm).
+- **Shunt and buck rules on both scores** (dual_sch, 3 seeds per machine, both machines quiet, every best board
+  scored by `practice`):
+
+  | code | unrouted laptop | the 3070 machine | pooled | should / run | Kelvin breaches (6 runs) | buck breaches |
+  |---|---|---|---|---|---|---|
+  | before the gate fix | 70.7 | 69.7 | 70.2 | 2.5 | 7 | 3 |
+  | gate fix | 59.7 | 71.3 | 65.5 | 2.7 | 12 | 3 |
+  | + shunt rule | 70.7 | 74.3 | 72.5 | 1.5 | 0 | 5 |
+  | + buck rule, 10 uF fix, fab floors | 76.3 | 67.7 | 72.0 | 2.0 | 1 | 7 |
+
+  The shunt rule removes the Kelvin breaches (amps 4-25 mm from their shunts) for about 7 more unrouted
+  connections (laptop 11, the 3070 machine 3). Kept: a current-sense amp centimetres from its shunt measures trace
+  resistance, which routing completeness cannot fix later. The buck rule shows no effect either way; it stays
+  only so the 10 uF fix does not weaken a buck's input caps, and the buck layout is still open (input cap /
+  inductor 3.6-8.4 mm in most runs, designer 1.7-2.7).
+- Found on the way: 10 uF caps never counted as bulk (`10 * 1e-6 < 10e-6`); fixed, so they now pull a quarter
+  as hard, except a buck converter's input caps and inductor, which now get the full pull (regulator layout
+  notes: input cap first, short switch node).
+- Benchmark hygiene: anything else running on the same machine starves the time-boxed routing (a knockout run
+  read 138 while tests ran alongside), and laptop / the 3070 machine differ systematically (gate fix: 59.7 vs 71.3, each
+  sd < 1), so A/B only within one quiet machine.

@@ -1,6 +1,6 @@
 """`pcbroute infer-constraints`: guess constraints.yaml from net names (§5.2). Every entry carries
-confidence + source. Electrical values (current, voltage) are never invented: power nets only get a role
-and the heuristic wider width, flagged low-confidence in the report."""
+confidence + source. Electrical values are never invented: power nets only get a role and the heuristic wider
+width, flagged low-confidence in the report; a voltage only when the net name states it (+48V, +3V3)."""
 from __future__ import annotations
 
 import re
@@ -12,6 +12,7 @@ AGGRESSOR = re.compile(r"^(SW.*|.*_SW)$", re.I)
 SENSITIVE = re.compile(r"^(AUDIO.*|.*_IN)$", re.I)
 PAIR_SUFFIXES = [("_P", "_N"), ("+", "-")]
 USB_DIFF_OHM = 90
+VOLTS = re.compile(r"^([+-]?)(\d+)V(\d*)$", re.I)
 
 
 def _leaf(net: str) -> str:
@@ -31,6 +32,8 @@ def infer(facts: dict) -> dict:
             out["nets"][n] = {"role": "aggressor", "confidence": 0.4, "source": "heuristic: switch-node name"}
         elif SENSITIVE.match(leaf):
             out["nets"][n] = {"role": "sensitive", "confidence": 0.4, "source": "heuristic: sensitive-signal name"}
+        if m := VOLTS.match(leaf):  # drives the IPC-2221B clearance (engine.derive)
+            out["nets"].setdefault(n, {"source": "net name"})["voltage_v"] = float(f"{m[1]}{m[2]}.{m[3] or 0}")
 
     netset = set(nets)
     for n in nets:

@@ -24,7 +24,7 @@ Not verified: `.kicad_dru` `track_width` constraints during routing (we write wi
 - Impedance: IPC-2141 synthesis, cross-checked against a port of KiCad PCB Calculator's Hammerstad-Jensen
   microstrip / stripline. Deviation > 10 % or outside w/h range → flagged. Found: IPC-2141 is 11 % off at
   t/h = 0.35 even inside its nominal w/h range.
-- Voltage clearance only from a user `fab.voltage_clearance_table`; never hard-coded.
+- Voltage clearance only from a user `fab.voltage_clearance_table`; never hard-coded. (Superseded 2026-11-29: IPC-2221B B2 is the default table, constraints/standards.py.)
 - `infer-constraints`: power/aggressor/sensitive by name, `_P/_N` and `+/-` pairs, USB_D* = 90 Ω, 3W keep-aways.
   Power nets get the spec's "wider default width" (2× Default) at confidence 0.3; current is never invented.
 - Writeback: `prt_*` netclasses with only derived fields + exact-name patterns, priority just above the user's

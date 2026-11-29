@@ -16,14 +16,17 @@ from . import rules
 def revise_board(board: Path, out_dir: Path, k: int = 3, rounds: int = 5, patience: int = 2, seed: int = 0,
                  seconds: float = 300.0, planner: bool = False, device: str = "cpu", planner_iters: int = 300,
                  strip: bool = True, base_plan: dict | None = None, base_patch: dict | None = None,
-                 workers: int = 1) -> dict:
-    """base_plan/base_patch: user/agent guides (agent/guides.py to_executor) applied under the scripted patches."""
+                 workers: int = 1, budget_s: float | None = None) -> dict:
+    """base_plan/base_patch: user/agent guides (agent/guides.py to_executor) applied under the scripted patches.
+    budget_s: no new round once it would end past this many seconds (round 0 always runs)."""
     board, out_dir = Path(board), Path(out_dir)
     patch: dict = dict(base_patch or {})
     hist: list = []
     best, stale, log = None, 0, []
     t0 = time.monotonic()
     for rnd in range(rounds):
+        if rnd and budget_s is not None and time.monotonic() - t0 + seconds > budget_s:
+            break
         plans = None
         if planner:
             from ..planner import diffplan, plan as pplan

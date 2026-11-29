@@ -131,7 +131,8 @@ def frame_obstacles(root) -> list[tuple]:
                 pts = [(float(p[1]), float(p[2])) for p in g.child("polygon").child("pts").children("xy")]
                 if side == "inner" and (fpk is None or fpk[1] != "not_allowed"):
                     continue  # a track keep-out on inner layers only says nothing about parts on the surface
-                out.append(("keepout", None if side == "inner" else side, None, pts))
+                kind = "keepout" if fpk is not None and fpk[1] == "not_allowed" else "track_keepout"
+                out.append((kind, None if side == "inner" else side, None, pts))
                 continue
             for fp in g.children("filled_polygon"):
                 side = _side([sexpr.unquote(fp.child("layer")[1])])
@@ -262,8 +263,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         renames = board.frame_net_map(sexpr.parse(Path(frame).read_text(encoding="utf-8")), nl.parts)
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
-        obstacles = [(side, pts, kind == "via") for kind, side, net, pts in obstacles
-                     if not (kind == "zone" and net in roles.ground)]
+        obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
+                     for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
     if agent:  # after the frame: Claude must know the board size to keep its distances sensible
         from . import agent as pagent
         size = [round(outline[2] - outline[0], 1), round(outline[3] - outline[1], 1)] if outline else "auto-sized, compact"
@@ -282,6 +283,11 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.x, it.y, it.rot, it.bottom = pinned[ref]
             it.fixed = True
         items.append(it)
+    fixed_side = {it.ref: it.bottom for it in items if it.fixed}
+    for it in items:  # a gate resistor stays on its pinned transistor's side: pulled onto the gate pin, the FET's
+        o = roles.owner.get(it.ref, ("",))[0]  # own courtyard had pushed all 12 on dual_smd to the other side
+        if o in fixed_side and function._prefix(o) == "Q" and not it.fixed:
+            it.bottom, it.may_flip = fixed_side[o], False
     res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops,
                        layers=copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(sch.with_suffix(".kicad_pro")) if _on("CONGESTION") else None,

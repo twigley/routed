@@ -19,7 +19,7 @@ from .io.splice import splice_copper
 from .revise import rules
 from .revise.loop import revise_board
 from .select.potential import rank_key
-from .verify import drc_kicad
+from .verify import drc_kicad, practice
 
 
 def board_json(board: Path) -> dict:
@@ -74,7 +74,8 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
     # phase 1: scripted revision (§6.6)
     per_cand = max(30.0, min(600.0, left() / 4))
     sres = revise_board(work, out / "scripted", k=k, rounds=5, seed=seed, seconds=per_cand, strip=rip_existing,
-                        base_plan=gplan, base_patch=gpatch, workers=workers, planner=planner)
+                        base_plan=gplan, base_patch=gpatch, workers=workers, planner=planner,
+                        budget_s=left())
     best, patch = sres["best"], sres["patch"]
     log["phases"].append({"phase": "scripted", "rounds": sres["rounds"], "seconds": sres["seconds"],
                           "clean": best["clean_pass"]})
@@ -137,6 +138,8 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
         d = drc_kicad.run_drc(final)
         log["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
                             "clean": d.clean, "agrees_with_engine": d.clean == best["clean_pass"]}
+    if final.exists():
+        log["practice"] = practice.check(final, crep["fab"]["profile"])
     log.update(output=str(final), best_engine_board=best.get("saved"), work_board=str(work), clean_pass=best["clean_pass"], unrouted=best.get("unrouted"), drv=best.get("drv"),
                vias=best.get("vias"), wirelength_mm=best.get("wirelength_mm"), agent_cost_usd=round(cost, 5),
                seconds=round(time.monotonic() - t0, 1), failures=best.get("failures", []),

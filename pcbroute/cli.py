@@ -54,6 +54,15 @@ def _cmd_constraints(args) -> int:
     return 0
 
 
+def _default_workers() -> int:
+    """Physical cores - 1. Candidates are time-boxed and each drives its own engine, so two on one core's
+    hyperthreads each get about half the routing done (8 cores / 16 threads: 26 unrouted at 15 workers, 14 at 7)."""
+    import glob
+    import os
+    cores = {Path(c).read_text() for c in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/topology/core_cpus_list")}
+    return max(1, (len(cores) or os.cpu_count() or 2) - 1)  # shortcut: sysfs is Linux-only, elsewhere counts threads
+
+
 def _seconds(s: str) -> float:
     s = s.strip().lower()
     mult = {"s": 1, "m": 60, "h": 3600}.get(s[-1:], None)
@@ -61,7 +70,6 @@ def _seconds(s: str) -> float:
 
 
 def _cmd_route(args) -> int:
-    import os
     import shutil
     from . import portfolio
     from .io.splice import splice_copper
@@ -69,7 +77,7 @@ def _cmd_route(args) -> int:
     board, out = Path(args.board).resolve(), Path(args.output)
     from .verify import si_rules
     w, crep = _prepare(board, args.constraints, out)
-    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
+    workers = args.workers or _default_workers()
     k = args.k or workers
     cands = portfolio.run_waves(w["board"], out / "candidates", k=k, workers=workers, seed=args.seed,
                                 seconds=_seconds(args.budget), strip=args.rip_existing, planner=args.planner,
@@ -150,11 +158,11 @@ def _auto_schematic(args) -> int:
             continue
         rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
                        budget_s=(total - (time.monotonic() - t0)) / (len(steps) - k),
-                       workers=args.workers or max(1, (os.cpu_count() or 2) - 1), k=args.k, seed=args.seed,
+                       workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
                        agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
                        model=args.agent_model, planner=args.planner)
         entry.update(clean=rep["clean_pass"], unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
-                     kicad_cli=rep.get("kicad_cli"))
+                     kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"))
         print(f"  routed: {'CLEAN' if rep['clean_pass'] else 'INCOMPLETE'} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
         key = (not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0, log["outline_mm"][0] * log["outline_mm"][1])
         if best is None or key < best[0]:
@@ -182,12 +190,11 @@ def _cmd_place(args) -> int:
 
 
 def _cmd_auto(args) -> int:
-    import os
     from .auto import run_auto
     if args.board.endswith(".kicad_sch"):
         return _auto_schematic(args)
     rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
-                   budget_s=_seconds(args.budget), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+                   budget_s=_seconds(args.budget), workers=args.workers or _default_workers(),
                    k=args.k, seed=args.seed, agent=args.agent, agent_rounds=args.agent_rounds,
                    agent_budget_usd=args.agent_budget, model=args.agent_model, rip_existing=args.rip_existing,
                    planner=args.planner)
@@ -221,6 +228,8 @@ def _cmd_verify(args) -> int:
                             "unconnected": len(d.unconnected), "by_type": d.by_type()}
         if d.clean != eng["clean_pass"]:
             res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
+    from .verify import practice
+    res["practice"] = practice.check(board, args.fab)
     print(json.dumps(res, indent=2))
     return 0 if eng["clean_pass"] and res.get("kicad_cli", {}).get("clean", True) else 2
 
@@ -246,7 +255,6 @@ def _cmd_report(args) -> int:
 
 def _cmd_revise(args) -> int:
     """Apply a guides patch to a previous run's working copy and route again (out/revise-N/)."""
-    import os
     import shutil
     from . import portfolio
     from .agent import guides as gmod
@@ -266,7 +274,7 @@ def _cmd_revise(args) -> int:
     unroute = sorted({codes[n] for n in (g.get("nets") or {}) if n in codes})  # only the guided nets move
     n = len(list(out.glob("revise-*")))
     rd = out / f"revise-{n}"
-    workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
+    workers = args.workers or _default_workers()
     cands = portfolio.run(base, rd / "candidates", k=args.k or workers, workers=workers, seed=args.seed,
                           seconds=_seconds(args.budget), strip=False, plan=plan, patch=patch, unroute=unroute)
     best = cands[0]
@@ -314,20 +322,20 @@ def _cmd_bench(args) -> int:
         os.environ["PCBROUTE_BOARD_LIST"] = str(Path(args.board_list).resolve())
     if args.compare == "freerouting":
         from .bench import freerouting_runner
-        f = freerouting_runner.run(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+        f = freerouting_runner.run(args.split, Path(args.output), workers=args.workers or _default_workers(),
                                    limit=args.limit, timeout_s=args.board_seconds, part=args.part)
         print(json.dumps(f, indent=2) if args.json else f"freerouting {f['split']}: CP {f['cp']:.3f} over {f['boards']} boards")
         if args.only_compare:
             return 0
     if args.auto:
-        s = pcbworld_bench.run_auto_bench(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+        s = pcbworld_bench.run_auto_bench(args.split, Path(args.output), workers=args.workers or _default_workers(),
                                           seed=args.seed, limit=args.limit, part=args.part, budget_s=args.board_seconds,
                                           k=int(args.k.split(",")[-1]), agent=not args.no_agent,
                                           agent_budget_usd=args.agent_budget)
         print(json.dumps(s, indent=2))
         return 0
     if args.revise:
-        s = pcbworld_bench.run_revise(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+        s = pcbworld_bench.run_revise(args.split, Path(args.output), workers=args.workers or _default_workers(),
                                       seed=args.seed, limit=args.limit, seconds=args.board_seconds, part=args.part,
                                       k=int(args.k.split(",")[-1]), rounds=args.revise, planner=args.planner,
                                       planner_iters=args.planner_iters)
@@ -335,7 +343,7 @@ def _cmd_bench(args) -> int:
               f"{s['split']} revise {s['rounds']}x{s['k']}: CP {s['cp']:.3f}, after each round {s['cp_after_round']}, "
               f"wall {s['wall_seconds']}s")
         return 0
-    s = pcbworld_bench.run(args.split, Path(args.output), workers=args.workers or max(1, (os.cpu_count() or 2) - 1),
+    s = pcbworld_bench.run(args.split, Path(args.output), workers=args.workers or _default_workers(),
                            seed=args.seed, limit=args.limit, seconds=args.board_seconds, verify=args.verify,
                            ks=tuple(int(k) for k in args.k.split(",")), part=args.part, planner=args.planner,
                            planner_device=args.planner_device, planner_iters=args.planner_iters,
@@ -413,8 +421,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     _place_opts(p)
     p.set_defaults(fn=_cmd_place)
-    p = sub.add_parser("verify", help="engine DRC + kicad-cli DRC of a board")
+    p = sub.add_parser("verify", help="engine DRC + kicad-cli DRC + good-practice / fab checks of a board")
     p.add_argument("board")
+    p.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"], help="fab whose minimums to check")
     p.set_defaults(fn=_cmd_verify)
     p = sub.add_parser("report", help="summarise an output folder")
     p.add_argument("out")

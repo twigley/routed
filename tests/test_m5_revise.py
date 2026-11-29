@@ -28,3 +28,17 @@ def test_history_grows_capped_without_decay():
     inside = h[history.edge_mask(g, (0.0, 0.0, 3.0, 1.0))]
     expect = sum(min(1.15 ** r, 8.0) for r in range(20))
     assert np.allclose(inside, expect) and h.max() == inside.max() and (h == 0).any()
+
+
+def test_rounds_stop_at_time_budget(monkeypatch, tmp_path):
+    from pcbroute.revise import loop
+    clock = [0.0]
+    monkeypatch.setattr(loop.time, "monotonic", lambda: clock[0])
+
+    def fake_route(board, out, budget, **kw):  # each candidate uses its full time slot
+        clock[0] += budget.seconds
+        return {}
+    monkeypatch.setattr(loop, "route_file", fake_route)
+    monkeypatch.setattr(loop, "result_dict", lambda r: {"clean_pass": False, "phi": -clock[0], "unrouted": 5})
+    res = loop.revise_board(tmp_path / "b.kicad_pcb", tmp_path, k=1, rounds=5, patience=9, seconds=100, budget_s=250)
+    assert len(res["rounds"]) == 2  # a third round would end at 300 s

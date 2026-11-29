@@ -28,10 +28,18 @@ $P/pcbroute plan board.kicad_pcb                         # optional: chat -> gui
 $P/pcbroute infer-constraints board.kicad_pcb            # -> constraints.inferred.yaml (review it)
 $P/pcbroute route board.kicad_pcb -c constraints.yaml -o out/ --budget 10m   # one portfolio, no revision
 $P/pcbroute revise out/ --guides patch.yaml              # re-route only the guided nets of a previous run
-$P/pcbroute verify out/best/board.kicad_pcb              # engine DRC + kicad-cli DRC
+$P/pcbroute verify out/best/board.kicad_pcb [--fab pcbway]   # engine DRC + kicad-cli DRC + practice / fab checks
 $P/pcbroute report out/
 $P/pcbroute bench --split D3-A --k 1,3,5 [--early-stop] [--planner] [--compare freerouting]
 ```
+
+Standards and fab rules (`pcbroute/constraints/standards.py`, `pcbroute/verify/practice.py`):
+- Fab profile: JLCPCB's standard minimums by default (`fab: {profile: pcbway}` or `none` in constraints.yaml);
+  they only ever raise the board's own minimums, in the working copy. `-c none` (benchmarks) applies none.
+- Voltage clearance: IPC-2221B B2 (external, uncoated) for nets with `voltage_v`, or named like `+48V` when
+  constraints are inferred; your own `fab.voltage_clearance_table` wins.
+- `report.json` -> `practice`: must (the fab cannot build it), cost (extra charge), should (decoupling,
+  crystal, Kelvin shunt and buck-converter placement distances; limits in `practice.LIMIT`).
 
 The Claude planner (auto escalation) runs `claude -p` with Haiku, a replaced system prompt, no user settings or
 MCP servers and read-only tools; measured cost ≈ $0.003–0.005 per call. Cap it with `--agent-budget` (USD).

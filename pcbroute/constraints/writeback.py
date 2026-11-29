@@ -61,7 +61,9 @@ def dru_rules(rules: list[dict]) -> str:
     return "\n".join(out)
 
 
-def write_working_copy(board: Path, specs: dict[str, RouteSpec], rules: list[dict], out_dir: Path) -> dict:
+def write_working_copy(board: Path, specs: dict[str, RouteSpec], rules: list[dict], out_dir: Path,
+                       floors: dict | None = None) -> dict:
+    """floors: board-setup minimums (fab profile); each only ever raises the board's own value."""
     board = Path(board)
     work = Path(out_dir) / "work"
     work.mkdir(parents=True, exist_ok=True)
@@ -82,6 +84,9 @@ def write_working_copy(board: Path, specs: dict[str, RouteSpec], rules: list[dic
         ns["classes"].insert(0, {"name": "Default", "priority": 2147483647})
     ns["classes"] += classes
     ns["netclass_patterns"] += patterns
+    mins = pro.setdefault("board", {}).setdefault("design_settings", {}).setdefault("rules", {})
+    raised = {k: [mins.get(k), v] for k, v in (floors or {}).items() if (mins.get(k) or 0) < v}
+    mins.update({k: v for k, (_, v) in raised.items()})
     wb.with_suffix(".kicad_pro").write_text(json.dumps(pro, indent=2), encoding="utf-8")
 
     dru_src = board.with_suffix(".kicad_dru")
@@ -91,4 +96,4 @@ def write_working_copy(board: Path, specs: dict[str, RouteSpec], rules: list[dic
         user_dru.rstrip() + ("\n\n# --- pcbroute derived rules ---\n" + ours + "\n" if ours else "\n"),
         encoding="utf-8")
     return {"board": wb, "pro": wb.with_suffix(".kicad_pro"), "dru": wb.with_suffix(".kicad_dru"),
-            "netclasses": classes, "dru_rules": ours.count("(rule ")}
+            "netclasses": classes, "dru_rules": ours.count("(rule "), "floors_raised": raised}

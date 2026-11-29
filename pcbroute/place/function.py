@@ -136,7 +136,16 @@ def derive(nl: Netlist) -> Roles:
             r.stack[ic] = sorted(found)
             r.pairs += [(ic, "", q, "", W_STACK) for q in sorted(found)]
 
-    # satellites: a 2-pin passive with one pin on a small signal net that reaches exactly one IC pin
+    # sense amps: an IC pin on a current shunt's net (a resistor under 0.1 ohm) sits at the shunt, Kelvin sensing
+    # (dual_smd's designer has both INA186s 1.7 mm from their shunts; one had drifted 24 mm to the MCU)
+    for ref, p in nl.parts.items():
+        if r.kind[ref] == "passive" and _prefix(ref) == "R" and len(p.pins) == 2 and 0 < _ohms(p.value) < 0.1:
+            for pin, (net, _, _) in p.pins.items():
+                if net not in r.ground and net not in r.power:
+                    r.pairs += [(ic, icpin, ref, pin, W_DECOUPLE) for ic, icpin in ic_pins_on(net) if ic not in switches]
+
+    # satellites: a 2-pin passive with one pin on a small signal net that reaches exactly one IC or transistor pin;
+    # a transistor pin wins (gate resistor at the gate: dual_smd's designer has all 12 at 1.3 mm, same side)
     for ref, p in nl.parts.items():
         if r.kind[ref] != "passive" or ref in r.owner or len(p.pins) > 3:
             continue
@@ -144,15 +153,33 @@ def derive(nl: Netlist) -> Roles:
         for pin, (net, _, _) in p.pins.items():
             if net in r.ground or net in r.power:
                 continue
-            hits = ic_pins_on(net)
+            hits = [(a, b) for a, b in nl.nets[net] if a in switches or a in ics]  # FETs in Package_ libs are ICs
             if len(hits) == 1 and len(nl.nets[net]) <= 4:
-                cand = (len(nl.nets[net]), pin, hits[0])
+                cand = (hits[0][0] not in switches, len(nl.nets[net]), pin, hits[0])
                 best = min(best, cand) if best else cand
         if best:
-            _, pin, (ic, icpin) = best
+            _, _, pin, (ic, icpin) = best
             r.owner[ref] = (ic, icpin)
             r.pairs.append((ref, pin, ic, icpin, W_SATELLITE))
+
+    # step-down converters (an IC pin whose small net carries an inductor): its input caps (the hot loop) and the
+    # inductor (switch node) sit tight whatever their size (regulator layout notes; dual_smd's inductor had sat
+    # 4.4 mm from its pin, the designer's 1.7)
+    coils = {ref for ref, p in nl.parts.items() if _prefix(ref) == "L" and len(p.pins) == 2}
+    bucks = {ic for ic in ics if ic not in switches and any(
+        small(n) and any(a in coils for a, _ in nl.nets[n]) for n, _, _ in nl.parts[ic].pins.values())}
+    r.pairs = [(a, ap, b, bp, max(w, W_DECOUPLE)) if b in bucks and (a in coils or _prefix(a) == "C") else (a, ap, b, bp, w)
+               for a, ap, b, bp, w in r.pairs]
     return r
+
+
+def _ohms(v: str) -> float:
+    """0R0005, R005, 4k7, 0.5m, 10R, 1M -> ohms; 0 when unreadable."""
+    m = re.match(r"\s*(\d*)(?:[.,](\d+))?\s*([RkKmMuµ]?)(\d*)", v or "")
+    if not (m.group(1) or m.group(2) or m.group(4)):
+        return 0.0
+    x = float(f"{m.group(1) or 0}.{m.group(2) or m.group(4) or 0}")
+    return x * {"R": 1.0, "": 1.0, "k": 1e3, "K": 1e3, "m": 1e-3, "M": 1e6, "u": 1e-6, "µ": 1e-6}[m.group(3)]
 
 
 def _farads(v: str) -> float:
@@ -163,4 +190,4 @@ def _farads(v: str) -> float:
         x = float(m.group(1))
     except ValueError:
         return 0.0
-    return x * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0}[m.group(2)]
+    return round(x * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0}[m.group(2)], 15)  # 10 * 1e-6 < 10e-6

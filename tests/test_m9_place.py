@@ -76,10 +76,11 @@ def test_legalize_no_overlap_inside_outline():
         b = (it.x + cx - hw, it.y + cy - hh, it.x + cx + hw, it.y + cy + hh)
         assert b[0] >= placer.EDGE_MARGIN - 1e-6 and b[2] <= 12 - placer.EDGE_MARGIN + 1e-6
         assert b[1] >= placer.EDGE_MARGIN - 1e-6 and b[3] <= 10 - placer.EDGE_MARGIN + 1e-6
-        for q in boxes:
-            assert not (b[0] < q[2] + placer.GAP - 1e-6 and q[0] < b[2] + placer.GAP - 1e-6 and
-                        b[1] < q[3] + placer.GAP - 1e-6 and q[1] < b[3] + placer.GAP - 1e-6)
-        boxes.append(b)
+        for ref, q in boxes:  # a satellite may touch its owner, never overlap it
+            g = 0.0 if roles.owner.get(it.ref, ("",))[0] == ref or roles.owner.get(ref, ("",))[0] == it.ref else placer.GAP
+            assert not (b[0] < q[2] + g - 1e-6 and q[0] < b[2] + g - 1e-6 and
+                        b[1] < q[3] + g - 1e-6 and q[1] < b[3] + g - 1e-6)
+        boxes.append((it.ref, b))
 
 
 def test_footprint_node_rotates_flips_and_nets():
@@ -207,7 +208,14 @@ def test_frame_text_and_track_keepouts_block():
                        ' (zone (net "") (layers "F.Cu") (keepout (tracks not_allowed) (footprints allowed))'
                        '  (polygon (pts (xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14)))))')
     obs = {(k, s) for k, s, _, _ in frame_obstacles(root)}
-    assert obs == {("text", False), ("keepout", False)}
+    assert obs == {("text", False), ("track_keepout", False)}
+    # a track keep-out (or pour) blocks pads, not bodies: a part may hang its courtyard over the edge
+    pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 20, 20),
+                        obstacles=[(False, [(10, 10), (14, 10), (14, 14), (10, 14)], "poly")])
+    r = placer.Item("R1", fp(), "passive")
+    reach = max(q[2] for q in placer.pad_boxes(r, 0, 0))
+    assert placer._box(r, 0, 0)[2] > reach  # the courtyard reaches past the pads
+    assert pr._free(r, 10 - reach - 0.05, 12, []) and not pr._free(r, 10 - reach + 0.1, 12, [])
 
 
 def test_translate_constraints(tmp_path):
@@ -263,6 +271,41 @@ def test_power_stage_driver_found_through_gate_resistors():
     assert ("U1", "", "Q1", "", function.W_STACK) in r.pairs
     u = placer.Item("U1", _qfn(24), "ic")
     assert placer.set_escape([u], 0.5, True, None, set(r.stack)) == [] and not u.clear_other  # sits under its FETs
+    assert r.owner["R1"] == ("Q1", "1") and ("R1", "2", "Q1", "1", function.W_SATELLITE) in r.pairs  # at the gate
+
+
+def test_sense_amp_pulled_to_its_shunt():
+    assert [function._ohms(v) for v in ("0R0005", "R005", "4k7", "0.5m", "10R", "0R", "DNP")] == \
+        [0.0005, 0.005, 4700.0, 0.0005, 10.0, 0.0, 0.0]
+    parts = {"U1": Part("U1", "INA186", "Package_TO_SOT_SMD:SOT-363", "/u1",
+                        pins={"1": ("GND", "", ""), "3": ("+3V3", "", ""), "4": ("LS", "", ""), "6": ("OUT", "", "")}),
+             "R1": Part("R1", "0R0005", "L:R_1206", "/r1", pins={"1": ("LS", "", ""), "2": ("GND", "", "")}),
+             "R2": Part("R2", "4R7", "L:R_1206", "/r2", pins={"1": ("LS", "", ""), "2": ("X", "", "")}),
+             "Q1": Part("Q1", "FET", "L:DFN8", "/q1", pins={"1": ("G", "", ""), "5": ("LS", "", "")})}
+    nets: dict = {}
+    for ref, p in parts.items():
+        for pin, (n, _, _) in p.pins.items():
+            nets.setdefault(n, []).append((ref, pin))
+    r = function.derive(Netlist(parts, nets))
+    assert [q for q in r.pairs if q[2] in ("R1", "R2")] == [("U1", "4", "R1", "1", function.W_DECOUPLE)]
+
+
+def test_buck_input_cap_and_inductor_pull_hard():
+    parts = {"U1": Part("U1", "TPS62933", "Package_TO_SOT_SMD:SOT-583-8", "/u1",
+                        pins={"1": ("GND", "", ""), "3": ("VBAT", "", ""), "5": ("SW", "", ""), "8": ("FB", "", "")}),
+             "L1": Part("L1", "4u7", "L:L_1210", "/l1", pins={"1": ("SW", "", ""), "2": ("+5V", "", "")}),
+             "C1": Part("C1", "10uF 25V", "L:C_0805", "/c1", pins={"1": ("VBAT", "", ""), "2": ("GND", "", "")}),
+             "C2": Part("C2", "10uF", "L:C_0805", "/c2", pins={"1": ("+5V", "", ""), "2": ("GND", "", "")}),
+             "U2": Part("U2", "LDO", "Package_TO_SOT_SMD:SOT-23-5", "/u2", pins={"1": ("+5V", "", ""), "2": ("GND", "", ""),
+                                                                                 "5": ("+3V3", "", "")})}
+    nets: dict = {}
+    for ref, p in parts.items():
+        for pin, (n, _, _) in p.pins.items():
+            nets.setdefault(n, []).append((ref, pin))
+    r = function.derive(Netlist(parts, nets))
+    w = {q[0]: q[4] for q in r.pairs}
+    assert w["C1"] == w["L1"] == function.W_DECOUPLE    # the buck's 10 uF input cap and its inductor: full pull
+    assert w["C2"] == function.W_DECOUPLE / 4             # the LDO's 10 uF is ordinary bulk (10 * 1e-6 < 10e-6 once)
 
 
 def test_vias_only_block_pads_and_inner_track_keepouts_ignored():
@@ -276,3 +319,16 @@ def test_vias_only_block_pads_and_inner_track_keepouts_ignored():
     r = placer.Item("R1", fp(), "passive")
     assert pr._free(r, 5, 5, [])            # the via sits between the two pads, under the body: fine
     assert not pr._free(r, 5.8, 5, [])      # a pad on the via: not
+
+
+def test_satellite_may_touch_its_owner_only():
+    q = placer.Item("Q1", _qfn(pitch=1.27), "ic", fixed=True)  # courtyard -2.5..2.5
+    roles = function.Roles()
+    roles.owner["R1"] = ("Q1", "1")
+    pr = placer.Problem([q], Netlist({}, {}), roles, (-10, -10, 10, 10))
+    r1, r2 = placer.Item("R1", fp(), "passive"), placer.Item("R2", fp(), "passive")
+    y = 2.5 + (r1.fp.box[3] - r1.fp.box[1]) / 2 - (r1.fp.box[1] + r1.fp.box[3]) / 2 + 0.05  # 0.05 mm below Q1's courtyard
+    assert pr._free(r1, 0, y, [placer._occ(q)]) and not pr._free(r2, 0, y, [placer._occ(q)])
+    r1.x, r1.y = 0, 1  # inside Q1: the batched search finds the touching spot, not one GAP further out
+    x, y2 = pr._search(r1, 10, 0.05, [placer._occ(q)])
+    assert math.hypot(x, y2 - 1) < y - 1 and pr._free(r1, x, y2, [placer._occ(q)])

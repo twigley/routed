@@ -2,6 +2,7 @@
 results.jsonl (re-running resumes), summary.md with mean / spread / clean count per case and variant.
 
     python -m pcbroute.bench.suite suite.yaml out_dir [--dry-run]
+    PYTHONPATH=<frozen copy> python -P -m pcbroute.bench.suite ...   # pin the code (-P: else the repo's copy wins)
 
 suite.yaml:
   seeds: [0, 1, 2]
@@ -49,23 +50,27 @@ def outcome(out: Path) -> dict:
         w, h = (b.get("outline_mm") or [None, None])
         return {"unrouted": b.get("unrouted"), "drv": b.get("drv"), "clean": bool(b.get("clean")),
                 "area_mm2": round(w * h, 1) if w else None, "util": b.get("util"),
-                "kicad_errors": (b.get("kicad_cli") or {}).get("errors")}
+                "kicad_errors": (b.get("kicad_cli") or {}).get("errors"), "practice": b.get("practice")}
     return {"unrouted": r.get("unrouted"), "drv": r.get("drv"), "clean": bool(r.get("clean_pass")),
-            "area_mm2": None, "kicad_errors": (r.get("kicad_cli") or {}).get("errors")}
+            "area_mm2": None, "kicad_errors": (r.get("kicad_cli") or {}).get("errors"),
+            "practice": (r.get("practice") or {}).get("counts")}
 
 
 def summarise(rows: list[dict]) -> str:
     groups: dict[tuple, list[dict]] = {}
     for r in rows:
         groups.setdefault((r["case"], r["variant"]), []).append(r)
-    lines = ["| case | variant | runs | unrouted mean | sd | min | max | clean | board mm^2 |", "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| case | variant | runs | unrouted mean | sd | min | max | clean | board mm^2 | must / should |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for (case, var), rs in sorted(groups.items()):
+        pr = [r["practice"] for r in rs if r.get("practice")]  # good-practice breaches (verify/practice.py)
+        prc = f"{statistics.mean(p['must'] for p in pr):.1f} / {statistics.mean(p['should'] for p in pr):.1f}" if pr else "-"
         u = [r["unrouted"] for r in rs if r.get("unrouted") is not None]
         a = [r["area_mm2"] for r in rs if r.get("area_mm2")]
         lines.append(f"| {case} | {var} | {len(rs)} | {statistics.mean(u):.1f} | "
                      f"{statistics.stdev(u) if len(u) > 1 else 0:.1f} | {min(u)} | {max(u)} | "
-                     f"{sum(r['clean'] for r in rs)}/{len(rs)} | {f'{statistics.mean(a):.0f}' if a else '-'} |" if u else
-                     f"| {case} | {var} | {len(rs)} | - | - | - | - | 0/{len(rs)} | - |")
+                     f"{sum(r['clean'] for r in rs)}/{len(rs)} | {f'{statistics.mean(a):.0f}' if a else '-'} | {prc} |" if u else
+                     f"| {case} | {var} | {len(rs)} | - | - | - | - | 0/{len(rs)} | - | {prc} |")
     return "\n".join(lines) + "\n"
 
 

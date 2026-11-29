@@ -1,0 +1,59 @@
+"""Published numbers: IPC-2221B conductor spacing by voltage and the fabs' standard (no extra cost) minimums.
+
+Sources (read 2026-11-29): IPC-2221B Table 6-1 as reproduced by protoexpress.com (single source); the fabs'
+capability pages jlcpcb.com/capabilities/pcb-capabilities and pcbway.com/capabilities.html.
+"""
+from __future__ import annotations
+
+# IPC-2221B Table 6-1, B2: external conductors, uncoated, sea level to 3050 m. [(up to V, mm)]
+# shortcut: B2 on every layer (inner layers only need B1) and no A6 component-lead column; per-layer DRU rules
+# if a high-voltage board needs the inner-layer room
+IPC2221B_B2 = [[15, 0.1], [30, 0.1], [50, 0.6], [100, 0.6], [150, 0.6], [170, 1.25], [250, 1.25], [300, 1.25],
+               [500, 2.5]]
+IPC2221B_B2_PER_V = 0.005  # above 500 V: 2.5 mm + 0.005 mm per volt over 500
+
+
+def ipc2221b_b2(volts: float) -> float:
+    v = abs(volts)
+    if v > 500:
+        return round(2.5 + IPC2221B_B2_PER_V * (v - 500), 3)
+    return next(mm for top, mm in IPC2221B_B2 if v <= top)
+
+
+# Fab minimums in mm. Keys match KiCad's board setup (.kicad_pro board.design_settings.rules), so they can be
+# written there as floors that PNS and DRC both honour. "cheap_vias": (min drill, min pad) pairs that cost nothing extra.
+FABS = {
+    "jlcpcb": {  # 1 oz; multilayer 0.09/0.09, 2 oz 0.16 (1-2 layer) / 0.15 (multilayer)
+        "2": {"min_track_width": 0.10, "min_clearance": 0.10},
+        "multi": {"min_track_width": 0.09, "min_clearance": 0.09},
+        "2oz": {"2": 0.16, "multi": 0.15},
+        "all": {"min_through_hole_diameter": 0.15, "min_via_diameter": 0.25, "min_via_annular_width": 0.05,
+                "min_hole_to_hole": 0.2, "min_copper_edge_clearance": 0.2, "min_text_height": 1.0,
+                "min_text_thickness": 0.15, "min_silk_clearance": 0.15},
+        "cheap_vias": [(0.3, 0.0), (0.2, 0.45)],  # 0.2-0.25 mm holes are cheap only with a >= 0.45 mm pad
+    },
+    "pcbway": {  # standard table, 1-14 layers
+        "2": {"min_track_width": 0.10, "min_clearance": 0.10},
+        "multi": {"min_track_width": 0.10, "min_clearance": 0.10},
+        "2oz": {},
+        # via pad not listed: 0.15 mm hole + 2 x the 0.15 mm minimum ring
+        "all": {"min_through_hole_diameter": 0.15, "min_via_annular_width": 0.15, "min_via_diameter": 0.45,
+                "min_hole_to_hole": 0.28, "min_copper_edge_clearance": 0.25, "min_text_height": 0.8,
+                "min_text_thickness": 0.15},
+        "cheap_vias": [(0.2, 0.0)],  # holes under 0.2 mm: extra charge
+    },
+}
+
+
+def fab_floors(name: str, copper_layers: int, outer_copper_mm: float | None = None) -> dict:
+    """The fab's minimums for this board, as KiCad board-setup rule values."""
+    f = FABS[name.lower()]
+    kind = "2" if copper_layers <= 2 else "multi"
+    out = {**f[kind], **f["all"]}
+    if outer_copper_mm and outer_copper_mm >= 0.06 and kind in f["2oz"]:  # 2 oz = 0.07 mm
+        out["min_track_width"] = out["min_clearance"] = f["2oz"][kind]
+    return out
+
+
+def via_costs_extra(name: str, drill: float, diameter: float) -> bool:
+    return not any(drill >= d - 1e-6 and diameter >= p - 1e-6 for d, p in FABS[name.lower()]["cheap_vias"])

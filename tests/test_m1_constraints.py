@@ -73,9 +73,32 @@ def test_derive_current_impedance_voltage_and_flags():
     assert any(r["target"] == "NOPE*" and "matches no net" in r["flags"] for r in report)
 
 
-def test_voltage_without_table_is_flagged_not_invented():
-    specs, _, _ = engine.derive({"nets": {"HV": {"voltage_v": 400}}}, {"nets": ["HV"], "pro": {}, "stackup": {}})
-    assert specs["HV"].clearance_mm is None and any("never hard-coded" in f for f in specs["HV"].flags)
+def test_voltage_without_table_uses_ipc2221b():
+    from pcbroute.constraints import standards
+    assert [standards.ipc2221b_b2(v) for v in (5, 30, 48, -48, 400, 600)] == [0.1, 0.1, 0.6, 0.6, 2.5, 3.0]
+    pro = {"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}}
+    specs, _, rep = engine.derive({"nets": {"HV": {"voltage_v": 400}, "LV": {"voltage_v": 24}}},
+                                  {"nets": ["HV", "LV"], "pro": pro, "stackup": {}})
+    assert specs["HV"].clearance_mm == 2.5 and "IPC-2221B" in specs["HV"].sources["clearance"]
+    assert specs["LV"].clearance_mm is None  # the netclass's 0.2 mm already covers 24 V: never lowered
+
+
+def test_fab_floors_only_raise(tmp_path):
+    from pcbroute.constraints import prepare, standards
+    assert standards.fab_floors("jlcpcb", 6)["min_track_width"] == 0.09
+    assert standards.fab_floors("jlcpcb", 2, 0.07)["min_track_width"] == 0.16  # 2 oz
+    assert standards.via_costs_extra("jlcpcb", 0.2, 0.35) and not standards.via_costs_extra("jlcpcb", 0.2, 0.45)
+    assert not standards.via_costs_extra("pcbway", 0.2, 0.45) and standards.via_costs_extra("pcbway", 0.15, 0.45)
+    board = _board(tmp_path)
+    pro = json.loads(board.with_suffix(".kicad_pro").read_text())
+    pro.setdefault("board", {}).setdefault("design_settings", {})["rules"] = {"min_clearance": 0.2, "min_track_width": 0.05}
+    board.with_suffix(".kicad_pro").write_text(json.dumps(pro))
+    w, rep = prepare.prepare(board, None, tmp_path / "o")  # inferred: JLCPCB by default
+    mins = json.loads(w["pro"].read_text())["board"]["design_settings"]["rules"]
+    assert mins["min_clearance"] == 0.2 and mins["min_track_width"] == standards.fab_floors("jlcpcb", 2)["min_track_width"]
+    assert rep["fab"]["floors_raised"]["min_track_width"] == [0.05, 0.10] and "min_clearance" not in rep["fab"]["floors_raised"]
+    w, rep = prepare.prepare(board, "none", tmp_path / "n")  # benchmarks: the board's own rules only
+    assert rep["fab"] == {"profile": "none", "floors_raised": {}}
 
 
 def test_infer_heuristics():
@@ -84,6 +107,7 @@ def test_infer_heuristics():
     got = infer.infer(facts)
     assert got["nets"]["VBUS"]["role"] == "power" and got["nets"]["VBUS"]["confidence"] < engine.LOW_CONFIDENCE
     assert "current_a" not in got["nets"]["VBUS"]  # never invented
+    assert got["nets"]["+5V"]["voltage_v"] == 5.0 and "voltage_v" not in got["nets"]["VBUS"]  # only when named
     usb = next(d for d in got["diff_pairs"] if "USB" in d["p"])
     assert usb["zdiff_ohm"] == 90 and usb["n"] == "/usb/USB_D-"
     assert any(d["p"] == "LVDS_P" and "zdiff_ohm" not in d for d in got["diff_pairs"])

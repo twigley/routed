@@ -82,7 +82,8 @@ class Problem:
         # obstacles: (side, polygon[, pads only]) frame copper / keep-outs; side False = top, True = bottom, None =
         # both. A via only clashes with pads (the dual_smd designer has vias under driver bodies), the rest with
         # the whole courtyard.
-        self.obst = [(o[0], MPath(o[1]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
+        # (closed: intersects_bbox ignores the edge back to the first point otherwise)
+        self.obst = [(o[0], MPath(list(o[1]) + [o[1][0]]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
                                           max(p[0] for p in o[1]), max(p[1] for p in o[1])), len(o) > 2 and o[2])
                      for o in obstacles or []]
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
@@ -271,15 +272,20 @@ class Problem:
             if not ((side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2]
                     and b[1] < e[3] and e[1] < b[3]):
                 continue
-            if pads_only:  # (vias are small squares: their extent is the obstacle)
+            if pads_only:  # True: a via, its extent is the obstacle; "poly": a pour or track keep-out a body may
+                # overlap, only pads may not (dual_smd's gate resistors sit over the LS pour's edge)
                 pads = pads if pads is not None else pad_boxes(it, x, y)
-                if any(q[0] < e[2] and e[0] < q[2] and q[1] < e[3] and e[1] < q[3] for q in pads):  # (e has the clearance)
+                near = [q for q in pads if q[0] < e[2] and e[0] < q[2] and q[1] < e[3] and e[1] < q[3]]  # (e has the clearance)
+                if near and (pads_only is True or any(path.intersects_bbox(Bbox([[q[0], q[1]], [q[2], q[3]]]), filled=True)
+                                                      for q in near)):
                     return False
             elif path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
                 return False
         mine = pad_rects(it, x, y) if it.clear_other else None
-        for q in others:  # (x0, y0, x1, y1, bottom, tht, pad rects of a pin-clear IC or None)
-            if not (b[0] < q[2] + GAP and q[0] < b[2] + GAP and b[1] < q[3] + GAP and q[1] < b[3] + GAP):
+        owner = self.roles.owner.get(it.ref, ("",))[0]
+        for q in others:  # (x0, y0, x1, y1, bottom, tht, pad rects of a pin-clear IC or None, ref)
+            g = 0.0 if q[7] == owner else GAP
+            if not (b[0] < q[2] + g and q[0] < b[2] + g and b[1] < q[3] + g and q[1] < b[3] + g):
                 continue
             if q[4] == it.bottom or q[5] or it.fp.tht:
                 return False
@@ -321,6 +327,9 @@ class Problem:
         qpins = np.array([pt[:2] for q, s in zip(placed, soft) if s and q[6] for pt in q[6]]).reshape(-1, 2)
         mine = np.array([r[:2] for r in pad_rects(it, 0.0, 0.0)]).reshape(-1, 2) if it.clear_other else np.zeros((0, 2))
         Ps = P[soft]
+        # a satellite may touch its owner's courtyard (KiCad only forbids overlap; dual_smd's gate resistors sit 0.05 mm
+        # from their FETs, decoupling caps hug their IC)
+        G = np.array([0.0 if q[7] == self.roles.owner.get(it.ref, ("",))[0] else GAP for q in placed])
         pts_iter = _spiral(it.x, it.y, rmax, step)
         r = 0.0
         while True:
@@ -338,8 +347,8 @@ class Problem:
             ok = (b0 >= X0 + EDGE_MARGIN - 1e-6) & (b1 >= Y0 + EDGE_MARGIN - 1e-6) & \
                  (b2 <= X1 - EDGE_MARGIN + 1e-6) & (b3 <= Y1 - EDGE_MARGIN + 1e-6)
             if len(P) and ok.any():
-                ov = (b0[:, None] < P[None, :, 2] + GAP) & (P[None, :, 0] < b2[:, None] + GAP) & \
-                     (b1[:, None] < P[None, :, 3] + GAP) & (P[None, :, 1] < b3[:, None] + GAP)
+                ov = (b0[:, None] < P[None, :, 2] + G) & (P[None, :, 0] < b2[:, None] + G) & \
+                     (b1[:, None] < P[None, :, 3] + G) & (P[None, :, 1] < b3[:, None] + G)
                 ok &= ~(ov & hard[None, :]).any(1)
                 if len(qpins):  # other-side fine-pitch IC pins must not fall in my courtyard
                     ok &= ~((qpins[None, :, 0] >= b0[:, None]) & (qpins[None, :, 0] <= b2[:, None]) &
@@ -518,7 +527,7 @@ def _box(it: Item, x: float, y: float) -> tuple[float, float, float, float]:
 
 
 def _occ(it: Item) -> tuple:
-    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, pad_rects(it, it.x, it.y) if it.clear_other else None)
+    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, pad_rects(it, it.x, it.y) if it.clear_other else None, it.ref)
 
 
 def pad_rects(it: Item, x: float, y: float) -> list[tuple[float, float, float, float]]:
