@@ -1,0 +1,468 @@
+"""Rasterised board and batched GPU search for pcbroute's own router.
+
+Cells hold, per copper layer, which net may put a track centre there: FREE, one net, or BLOCKED. A cell is
+taken by a pad's net when its centre is closer than clearance + track/2 (+ a small margin, see Grid) to that
+pad; cells two nets claim, other-net holes, keep-outs and the board edge band are BLOCKED. Inner-plane layers stay
+routable (designers run signals through them; the pour flows around) at a higher cost (layer_cost).
+Through vias get the same map with via radius, combined over all layers; narrow (neck-down) tracks another
+map with the rules' neck width, used where the full width does not fit.
+
+search(): many connections at once, each in its own window, padded into one tensor (B, L, H, W). Distances
+relax over 8 neighbours (no corner cutting) and through vias until nothing changes (Bellman-Ford, updated in
+place); paths are traced back for the whole batch in lockstep.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from matplotlib.path import Path as MplPath
+from scipy import ndimage
+
+from . import sweep
+from .board import Board, Pad
+from .board import planes as bmod_planes
+
+FREE, BLOCKED = -1, -2
+STATS = {"relax_iters": 0, "batches": 0, "cells": 0}  # search() totals, for profiling
+INF = float("inf")
+PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus: pico-ice runs 1/3 of its tracks on one)
+SQ2 = math.sqrt(2.0)
+DIRS = [(0, 1, 1.0), (0, -1, 1.0), (1, 0, 1.0), (-1, 0, 1.0), (1, 1, SQ2), (1, -1, SQ2), (-1, 1, SQ2), (-1, -1, SQ2)]
+
+
+def _disk_np(r: float) -> np.ndarray:
+    n = int(math.ceil(r))
+    y, x = np.mgrid[-n:n + 1, -n:n + 1]
+    return x * x + y * y <= r * r
+
+
+def _claim(owner: np.ndarray, sl, mask: np.ndarray, k: int) -> None:
+    o = owner[sl]
+    if k == BLOCKED:
+        o[mask] = BLOCKED
+        return
+    clash = mask & (o != FREE) & (o != k)
+    o[mask & (o == FREE)] = k
+    o[clash] = BLOCKED
+
+
+def _combine(owner: np.ndarray) -> np.ndarray:
+    """Per-layer owners -> one owner for a through via (all layers must agree)."""
+    blocked = (owner == BLOCKED).any(0)
+    nets = np.where(owner >= 0, owner, np.iinfo(np.int32).max)
+    lo, hi = nets.min(0), np.where(owner >= 0, owner, -1).max(0)
+    out = np.where(hi < 0, FREE, np.where(lo == hi, lo, BLOCKED)).astype(np.int32)
+    out[blocked] = BLOCKED
+    return out
+
+
+def _prim_sdf(x, y, kind, q, width):
+    """Signed distance from points (x, y) to one custom-pad shape (see board.Pad.prims)."""
+    if kind == "disk":
+        return np.hypot(x - q[0], y - q[1]) - q[2] - width / 2
+    pts = np.asarray(q, float)
+    segs = np.stack([pts, np.roll(pts, -1, 0)], 1) if kind == "poly" else np.stack([pts[:-1], pts[1:]], 1)
+    d = np.full(x.shape, np.inf)
+    for (ax, ay), (bx, by) in segs:
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((x - ax) * vx + (y - ay) * vy) / max(vx * vx + vy * vy, 1e-18), 0, 1)
+        d = np.minimum(d, np.hypot(x - ax - t * vx, y - ay - t * vy))
+    if kind == "poly":
+        inside = MplPath(pts).contains_points(np.stack([x.ravel(), y.ravel()], 1)).reshape(x.shape)
+        d = np.where(inside, -d, d)
+    return d - width / 2
+
+
+def pad_dist(p: Pad, px, py):
+    """Signed distance from points (px, py) to the pad's copper (rounded rectangle, or a custom pad's shapes)."""
+    a = math.radians(p.angle)
+    c, s = math.cos(a), math.sin(a)
+    dx, dy = px - p.x, py - p.y
+    lx, ly = c * dx - s * dy, s * dx + c * dy  # inverse of placer.local_to_board's rotation
+    if p.prims:  # custom pad: union of its shapes
+        return np.min([_prim_sdf(lx, ly, *q) for q in p.prims], axis=0)
+    rr = min(p.rr, p.w / 2, p.h / 2)
+    qx, qy = np.abs(lx) - (p.w / 2 - rr), np.abs(ly) - (p.h / 2 - rr)
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rr
+
+
+def margin(pitch: float, R: float) -> float:
+    """A segment between two legal cell centres (no corner cutting) comes at most pitch^2 / (8 R) closer to an
+    obstacle than its ends; cell legality uses exact distances, so that bound + 0.01 mm is the margin."""
+    return 0.01 + pitch * pitch / (4 * max(R, pitch))
+
+
+class Grid:
+    def __init__(self, board: Board, pitch: float, device: str = "cpu"):
+        self.board, self.pitch, self.device = board, pitch, device
+        r = board.rules
+        xs = [p.x for p in board.pads] + [e[i] for e in board.edges for i in (0, 2)]
+        ys = [p.y for p in board.pads] + [e[i] for e in board.edges for i in (1, 3)]
+        self.x0, self.y0 = min(xs) - 1.0, min(ys) - 1.0
+        self.W = int(math.ceil((max(xs) + 1.0 - self.x0) / pitch)) + 1
+        self.H = int(math.ceil((max(ys) + 1.0 - self.y0) / pitch)) + 1
+        self.L = len(board.copper)
+        self.net_id = {n: k for k, n in enumerate(board.nets)}
+        L, H, W = self.L, self.H, self.W
+        # one raster set per netclass clearance in use: a track of class c keeps max(c, the pad's class, the pad's
+        # local override) from a pad (KiCad: the larger of the two items' clearances)
+        self.classes = sorted({r.clr(n) for n in board.nets}) or [r.clearance]
+        self.net_cls = np.array([self.classes.index(r.clr(n)) for n in board.nets], np.int64)
+        planes = bmod_planes(board)
+        built = [self._raster(c) for c in self.classes]
+        self.layer_cost = torch.ones(L, device=device)  # per-layer cost factor: plane layers cost more
+        for polys in planes.values():
+            for layer, _, _ in polys:
+                self.layer_cost[board.copper.index(layer)] = PLANE_COST
+        self.plane_mask: dict[int, torch.Tensor] = {}  # vias of a plane's net land inside its outline
+        self.plane_layers: dict[int, dict[int, np.ndarray]] = {}  # net -> {layer: its pour outline}
+        for net, polys in planes.items():
+            pm = np.zeros((H, W), bool)
+            for layer, poly, cuts in polys:
+                lm = np.zeros((H, W), bool)
+                sl, m = self._poly(poly)
+                if sl is not None:
+                    lm[sl] = m
+                for q in cuts + [o for lays, o in board.no_pour if layer in lays]:  # no fill there
+                    sl, m = self._poly(q)
+                    if sl is not None:
+                        lm[sl] &= ~m
+                pm |= lm
+                if net in self.net_id:
+                    self.plane_layers.setdefault(self.net_id[net], {})[board.copper.index(layer)] = lm
+            if net in self.net_id:
+                self.plane_mask[self.net_id[net]] = torch.as_tensor(pm, device=device)
+        self.pad_cells: list[np.ndarray] = []  # per pad: (n, 3) array of (layer, i, j) inside the pad, legal for its net
+        self.inside_pad = inside_pad = []
+        for p in board.pads:
+            sl, d = self._sdf(p, 0.0)
+            inside_pad.append((sl, d, [board.copper.index(l) for l in p.layers], self.net_id.get(p.net, BLOCKED)))
+        forced = []  # pads with no legal cell of their own (zero-slack fine pitch): exact escapes below
+        for q, ((sl, d, li, k), p) in enumerate(zip(inside_pad, board.pads)):
+            cells = []
+            on = built[self.net_cls[k]][1] if k >= 0 else None
+            if sl is not None and k >= 0:
+                # end cells at least half a track inside the pad (else the track's round end pokes out of it into
+                # a neighbour's clearance); small pads: their deepest cells
+                deep = min(-r.neck / 2, float(d.min()) + pitch) if d.size else 0.0
+                ii, jj = np.nonzero(d <= deep)
+                ii, jj = ii + sl[0].start, jj + sl[1].start
+                for l in li:
+                    ok = on[l, ii, jj] == k
+                    cells.append(np.stack([np.full(ok.sum(), l), ii[ok], jj[ok]], 1))
+            cells = np.concatenate(cells) if cells else np.zeros((0, 3), np.int64)
+            if not len(cells) and k >= 0:  # no legal cell centre inside a tiny pad: its centre cell, opened for its net
+                i, j = self.cell(p.x, p.y)
+                if 0 <= i < H and 0 <= j < W:
+                    for l in li:
+                        on[l, i, j] = k
+                    cells = np.array([[l, i, j] for l in li], np.int64)
+                    forced.append(q)
+            self.pad_cells.append(cells)
+        from .escape import plan  # (it imports this module)
+        self.escapes = plan(self, built, forced)  # pad -> (layer, points, width); its connections start at the end
+        tht = np.full((H, W), FREE, np.int32)  # inside a plated through-hole pad: free layer change for its net
+        for (sl, d, li, k), p in zip(inside_pad, board.pads):
+            if sl is not None and k >= 0 and p.drill and len(li) == L:
+                tht[sl][d <= 0] = k
+        self.tht = torch.as_tensor(tht, device=device)
+        # (classes, L, H, W) / (classes, H, W)
+        self.owner_t = torch.as_tensor(np.stack([b[0] for b in built]), device=device)
+        self.owner_n = torch.as_tensor(np.stack([b[1] for b in built]), device=device)
+        self.owner_v = torch.as_tensor(np.stack([_combine(b[2]) for b in built]), device=device)
+
+    def _raster(self, cl: float):
+        """(track, narrow track, via) owner maps for routing nets of clearance cl."""
+        board, r, pitch = self.board, self.board.rules, self.pitch
+        L, H, W = self.L, self.H, self.W
+        ot = np.full((L, H, W), FREE, np.int32)
+        on = np.full((L, H, W), FREE, np.int32)  # narrow tracks
+        ov = np.full((L, H, W), FREE, np.int32)
+        marg = lambda R: margin(pitch, R)  # noqa: E731
+        half = marg(cl + r.track / 2)
+        for p in board.pads:
+            k = self.net_id.get(p.net, BLOCKED)
+            li = [board.copper.index(l) for l in p.layers]
+            c = max(cl, r.clr(p.net), p.clearance)  # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
+            cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
+            Rv = max(cv + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + half  # copper clearance or hole clearance
+            Rt, Rn = c + r.track / 2 + half, c + r.neck / 2 + marg(c + r.neck / 2)
+            for R, owner in ((Rt, ot), (Rv, ov), (Rn, on)):
+                sl, d = self._sdf(p, R)
+                if sl is None:
+                    continue
+                for l in li:
+                    _claim(owner[l], sl, d < R, k)
+            if p.drill:  # holes: hole-to-hole for vias (any net), and hole clearance for tracks if no copper (NPTH)
+                hc = max(r.hole_clearance, p.clearance)
+                hv = p.drill / 2 + max(r.hole_to_hole + r.via_drill / 2, hc + r.via_d / 2 if p.npth else 0) + half
+                self._hole_all(ov, p, hv - p.drill / 2)
+                bare = range(L) if p.npth else [l for l in range(L) if l not in li]  # layers with no pad copper
+                self._hole_all(ot, p, hc + r.track / 2 + half, bare)
+                self._hole_all(on, p, hc + r.track / 2 + half, bare)
+                if p.npth:
+                    for o, R in ((ot, Rt), (on, Rt), (ov, Rv)):  # a local clearance counts from the pad's shape
+                        sl, d = self._sdf(p, R)
+                        if sl is not None:
+                            for l in range(L):
+                                o[l][sl][d < R] = BLOCKED
+        self._edges(ot, ov, on)
+        for lays, no_t, no_v, poly in board.keepouts:  # no copper inside: centres kept half a width (+ margin) out
+            for flag, R, maps in ((no_t, r.track / 2 + 0.01, (ot, on)), (no_v, r.via_d / 2 + 0.01, (ov,))):
+                sl, m = self._near(poly, R) if flag else (None, None)
+                for l in (board.copper.index(x) for x in lays) if sl is not None else ():
+                    for o in maps:
+                        o[l][sl][m] = BLOCKED
+        # copper drawn as graphics: no-net copper. Vias (holes) keep clear of it; tracks too, except the nets of the
+        # footprint's own pads (a net tie joins them)
+        for layer, poly, sw, nets in board.copper_shapes:
+            l, own = board.copper.index(layer), [self.net_id[n] for n in nets if n in self.net_id]
+            for o, w in ((ot, r.track), (on, r.neck)):
+                sl, m = self._near(poly, cl + w / 2 + sw / 2 + half)
+                if sl is not None:
+                    v = o[l][sl]
+                    v[m & ~np.isin(v, own)] = BLOCKED
+            sl, m = self._near(poly, max(cl + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + sw / 2 + half)
+            if sl is not None:
+                ov[l][sl][m] = BLOCKED
+        # solder-mask openings drawn as shapes: no track on that side inside them (+ w/2), no via (+ via/2)
+        for side, poly, sw, nets in board.mask_openings:
+            l = 0 if side == "F" else L - 1
+            gap = sw / 2 + r.mask_exp + r.mask_web + 0.01  # stroke and expansion widen the opening; thin webs bridge
+            own = [self.net_id[n] for n in nets or () if n in self.net_id]
+            sl, m = self._near(poly, r.track / 2 + gap)
+            for o in (ot, on) if sl is not None else ():  # a footprint's own opening: its pad's net may still reach it
+                v = o[l][sl]
+                if len(own) == 1:
+                    v[m & (v == FREE)] = own[0]  # (the ring around it too)
+                v[m & ~np.isin(v, own)] = BLOCKED
+            sl, m = self._near(poly, r.via_d / 2 + gap)
+            if sl is not None:
+                ov[:, sl[0], sl[1]][:, m] = BLOCKED
+        return ot, on, ov
+
+    # --- rasterising helpers (numpy, once per board)
+    def cell(self, x: float, y: float) -> tuple[int, int]:
+        return int(round((y - self.y0) / self.pitch)), int(round((x - self.x0) / self.pitch))
+
+    def xy(self, i: int, j: int) -> tuple[float, float]:
+        return self.x0 + j * self.pitch, self.y0 + i * self.pitch
+
+    def _window(self, x0, y0, x1, y1):
+        i0, i1 = max(0, int((y0 - self.y0) / self.pitch)), min(self.H, int(math.ceil((y1 - self.y0) / self.pitch)) + 1)
+        j0, j1 = max(0, int((x0 - self.x0) / self.pitch)), min(self.W, int(math.ceil((x1 - self.x0) / self.pitch)) + 1)
+        if i0 >= i1 or j0 >= j1:
+            return None, None, None
+        py = self.y0 + np.arange(i0, i1)[:, None] * self.pitch
+        px = self.x0 + np.arange(j0, j1)[None, :] * self.pitch
+        return (slice(i0, i1), slice(j0, j1)), px, py
+
+    def _sdf(self, p: Pad, R: float):
+        """Signed distance to the pad's rounded rectangle over the cells within R of it."""
+        ext = math.hypot(p.w, p.h) / 2 + R
+        sl, px, py = self._window(p.x - ext, p.y - ext, p.x + ext, p.y + ext)
+        if sl is None:
+            return None, None
+        return sl, pad_dist(p, px, py)
+
+    def _hole_all(self, owner, p: Pad, R, layers=None):
+        """Cells within R of the pad's drill (round, or a slot), on every layer (or the given ones)."""
+        hw, hh = p.hole
+        sl, d = self._sdf(replace(p, x=p.x + p.hole_off[0], y=p.y + p.hole_off[1], w=hw, h=hh, rr=min(hw, hh) / 2, prims=()), R)
+        if sl is not None:
+            for l in range(owner.shape[0]) if layers is None else layers:
+                owner[l][sl][d < R] = BLOCKED
+
+    def _near(self, poly, R: float):
+        """Cells inside the polygon or within R (+ a cell) of it, over the polygon's own box: (window slices, mask)."""
+        if len(poly) < 3:
+            return None, None
+        xs, ys = [q[0] for q in poly], [q[1] for q in poly]
+        e = R + self.pitch
+        sl, px, py = self._window(min(xs) - e, min(ys) - e, max(xs) + e, max(ys) + e)
+        if sl is None:
+            return None, None
+        pts = np.stack(np.broadcast_arrays(px, py), -1).reshape(-1, 2)
+        inside = MplPath(poly).contains_points(pts).reshape(py.shape[0], px.shape[1])
+        return sl, ndimage.binary_dilation(inside, structure=_disk_np(R / self.pitch + 1)) if inside.any() else inside
+
+    def _poly(self, poly):
+        if len(poly) < 3:  # (an outline drawn only with arcs we do not read, say)
+            return None, None
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        sl, px, py = self._window(min(xs), min(ys), max(xs), max(ys))
+        if sl is None:
+            return None, None
+        pts = np.stack(np.broadcast_arrays(px, py), -1).reshape(-1, 2)
+        return sl, MplPath(poly).contains_points(pts).reshape(py.shape[0], px.shape[1])
+
+    def _edges(self, ot, ov, on):
+        """Outside the outline and the edge-clearance band are blocked. Inside = the regions holding pads."""
+        if not self.board.edges:
+            return
+        if getattr(self, "_edge_masks", None) is None:  # the same for every clearance class: once
+            self._edge_masks = self._edge_bands()
+        bt, bv = self._edge_masks
+        ot[:, bt] = BLOCKED
+        on[:, bt] = BLOCKED
+        ov[:, bv] = BLOCKED
+
+    def _edge_bands(self):
+        H, W, p = self.H, self.W, self.pitch
+        em = np.zeros((H, W), bool)
+        for x1, y1, x2, y2 in self.board.edges:
+            n = max(2, int(math.hypot(x2 - x1, y2 - y1) / (p / 2)) + 2)
+            t = np.linspace(0, 1, n)
+            ii = np.clip(np.round((y1 + t * (y2 - y1) - self.y0) / p).astype(int), 0, H - 1)
+            jj = np.clip(np.round((x1 + t * (x2 - x1) - self.x0) / p).astype(int), 0, W - 1)
+            em[ii, jj] = True
+        lab, _ = ndimage.label(~em)
+        keep = {lab[self.cell(q.x, q.y)] for q in self.board.pads if 0 <= self.cell(q.x, q.y)[0] < H and 0 <= self.cell(q.x, q.y)[1] < W}
+        inside = np.isin(lab, [k for k in keep if k > 0])
+        dist = ndimage.distance_transform_edt(~em) * p
+        r = self.board.rules
+        return ~inside | (dist < r.edge + r.track / 2 + p), ~inside | (dist < r.edge + r.via_d / 2 + p)
+
+
+def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
+    """Relax D (B, L, H, W) in place to the fixed point; returns the rounds used. scan: directional scans on
+    CUDA (sweep.py, one round covers whole straight runs), else one cell per round over shifted tensors.
+    tgt (B, L, H, W): with scans, stop once every job's best target distance is finite and has not changed for
+    two rounds (the rest of the window may still be settling; the traced path is valid, rarely not the best)."""
+    B, L, Hb, Wb = D.shape
+    if scan:  # one host read per round: did any scan lower a distance, and have the targets held
+        flag, cache = torch.zeros(1, dtype=torch.int32, device=D.device), {}
+        best, stable = None, 0
+        for it in range(max_iter):
+            if L > 1:  # vias first, so "the scans changed nothing" means a fixed point
+                torch.minimum(D, D.amin(1, keepdim=True) + CVb, out=D)
+            flag.zero_()
+            sweep.relax(D, step, flag, cache)
+            if tgt is None:
+                if not flag.item():
+                    break
+                continue
+            now = torch.where(tgt, D, INF).amin((1, 2, 3))
+            held = (now == best).all() & torch.isfinite(now).all() if best is not None else torch.zeros((), dtype=torch.bool, device=D.device)
+            changed, held = torch.stack([flag[0] > 0, held]).tolist()
+            stable, best = (stable + 1 if held else 0), now
+            if not changed or stable >= 2:
+                break
+        return it + 1
+    cand = torch.empty_like(D)
+    for it in range(max_iter):
+        old = D.clone() if it % 8 == 0 else None
+        Dp = F.pad(D, (1, 1, 1, 1), value=INF)
+        for dy, dx, _ in DIRS:
+            torch.add(Dp[..., 1 - dy:1 - dy + Hb, 1 - dx:1 - dx + Wb], step[(dy, dx)], out=cand)
+            torch.minimum(D, cand, out=D)
+        if L > 1:  # through via: from the best layer at this cell to every other layer
+            torch.minimum(D, D.amin(1, keepdim=True) + CVb, out=D)
+        if old is not None and it and torch.equal(D, old):
+            break
+    return it + 1
+
+
+def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Tensor, max_iter: int | None = None):
+    """jobs: {net (id), win (i0, i1, j0, j1), src, dst ((n, 3) global cells)}; cost_t (L, H, W) / cost_v (H, W):
+    cost of entering a cell (inf = impassable) for this batch's nets — shape (B, L, H, W) / (B, H, W) per job.
+    Returns per job a list of (l, i, j) from src to dst, or None."""
+    dev = grid.device
+    B, L = len(jobs), grid.L
+    Hb = max(j["win"][1] - j["win"][0] for j in jobs)
+    Wb = max(j["win"][3] - j["win"][2] for j in jobs)
+    C = cost_t  # (B, L, Hb, Wb)
+    CV = cost_v  # (B, Hb, Wb)
+    D = torch.full((B, L, Hb, Wb), INF, device=dev)
+    tgt = torch.zeros((B, L, Hb, Wb), dtype=torch.bool, device=dev)
+    for b, j in enumerate(jobs):
+        i0, _, j0, _ = j["win"]
+        s, t = torch.as_tensor(j["src"], device=dev), torch.as_tensor(j["dst"], device=dev)
+        D[b, s[:, 0], s[:, 1] - i0, s[:, 2] - j0] = 0.0
+        tgt[b, t[:, 0], t[:, 1] - i0, t[:, 2] - j0] = True
+    passable = torch.isfinite(C)
+    D.masked_fill_(~passable, INF)  # a blocked source is no start (hard routing: a pad cell in another net's footprint)
+    pp = F.pad(passable, (1, 1, 1, 1), value=False)
+    diag_ok = {}
+    for dy, dx, _ in DIRS[4:]:  # entering (i, j) from (i-dy, j-dx): (i-dy, j) and (i, j-dx) must be passable too
+        diag_ok[(dy, dx)] = pp[..., 1 - dy:1 - dy + Hb, 1:1 + Wb] & pp[..., 1:1 + Hb, 1 - dx:1 - dx + Wb]
+    max_iter = max_iter or 4 * (Hb + Wb) * L
+    step = {(dy, dx): (C if not (dy and dx) else torch.where(diag_ok[(dy, dx)], ln * C, INF)) for dy, dx, ln in DIRS}
+    CVb = CV[:, None]
+    scan = sweep.available(D)
+    STATS["relax_iters"] += relax(D, step, CVb, max_iter, scan, tgt)
+    STATS["batches"] += 1
+    STATS["cells"] += B * L * Hb * Wb
+    # trace back, all jobs in lockstep
+    Df = D.reshape(B, -1)
+    endv = torch.tensor([bool(j.get("via_end")) for j in jobs], device=dev)[:, None, None, None]
+    # a plane fan-out ends in a via: its end cell pays (and must allow) one
+    dist_t = torch.where(tgt, D + torch.where(endv, CVb, 0.0), INF).reshape(B, -1)
+    cur = dist_t.argmin(1)
+    ok = torch.isfinite(dist_t.gather(1, cur[:, None]))[:, 0]
+    HW = Hb * Wb
+    if scan:
+        maxlen = 8 * (Hb + Wb) * L
+        cells, n = sweep.trace(D, C, CV, cur, maxlen)
+        at_src = Df.gather(1, cells.gather(1, (n - 1)[:, None]))[:, 0] == 0
+        cells, n, okn = cells.cpu().numpy(), n.cpu().numpy(), (ok & at_src).cpu().numpy()
+        out = []
+        for b, j in enumerate(jobs):
+            seq = cells[b, :n[b]]
+            if not okn[b]:  # no target reached, or the walk stalled (maxlen, guard)
+                out.append(None)
+                continue
+            out.append(_path(seq, j["win"], HW, Wb))
+        return out
+    Cf, CVf = C.reshape(B, -1), CV.reshape(B, -1)
+    steps = [cur.clone()]
+    active = ok & (Df.gather(1, cur[:, None])[:, 0] > 0)
+    bi = torch.arange(B, device=dev)
+    for _ in range(Hb * Wb):
+        if not bool(active.any()):
+            break
+        l, rem = cur // HW, cur % HW
+        i, j = rem // Wb, rem % Wb
+        cands, costs = [], []
+        here = Df.gather(1, cur[:, None])[:, 0]
+        for dy, dx, ln in DIRS:
+            pi, pj = i - dy, j - dx
+            valid = (pi >= 0) & (pi < Hb) & (pj >= 0) & (pj < Wb)
+            if dy and dx:
+                valid &= diag_ok[(dy, dx)].reshape(B, -1).gather(1, cur[:, None])[:, 0]
+            idx = torch.where(valid, l * HW + pi.clamp(0, Hb - 1) * Wb + pj.clamp(0, Wb - 1), cur)
+            val = Df.gather(1, idx[:, None])[:, 0] + ln * Cf.gather(1, cur[:, None])[:, 0]
+            cands.append(idx)
+            costs.append(torch.where(valid, val, INF))
+        for ol in range(L):
+            idx = ol * HW + rem
+            val = Df.gather(1, idx[:, None])[:, 0] + CVf.gather(1, rem[:, None])[:, 0]
+            cands.append(idx)
+            costs.append(torch.where(ol != l, val, INF))
+        costs_t, cands_t = torch.stack(costs, 1), torch.stack(cands, 1)
+        k = costs_t.argmin(1)
+        nxt = cands_t[bi, k]
+        cur = torch.where(active, nxt, cur)
+        steps.append(cur.clone())
+        now = Df.gather(1, cur[:, None])[:, 0]
+        active &= (now > 0) & (now < here)  # reached a source, or no strictly closer predecessor (guard)
+    st = torch.stack(steps, 1).cpu().numpy()
+    okn = ok.cpu().numpy()
+    out = []
+    for b, j in enumerate(jobs):
+        if not okn[b]:
+            out.append(None)
+            continue
+        seq = st[b]
+        out.append(_path(seq[np.concatenate([[True], seq[1:] != seq[:-1]])], j["win"], HW, Wb))  # frozen tail dropped
+    return out
+
+
+def _path(seq: np.ndarray, win, HW: int, Wb: int) -> np.ndarray:
+    """Backtrace cells (flat in the window, target first) -> (n, 3) global (l, i, j), source first."""
+    l, rem = seq // HW, seq % HW
+    return np.stack([l, rem // Wb + win[0], rem % Wb + win[2]], 1)[::-1].copy()

@@ -158,6 +158,10 @@ one group of them is no shortcut.
 
 ## Update 2026-11-29: published rules and a good-practice score
 
+Caveat: "the designer" / "hand placement" on dual_smd throughout this report is a layout Claude made in an
+earlier session, not a human design, and it never fully routed. Treat it as one more placement to compare
+with, not as a reference; the practice limits calibrated on it need re-deriving from human boards.
+
 - **Fab profiles** (`constraints/standards.py`, from the JLCPCB and PCBWay capability pages): JLCPCB's standard
   minimums are the default board floors (raised only, in the working copy; `-c none` applies none). dual_smd as
   designed is buildable at JLCPCB (18 of its vias cost extra; every routed version ~100, the designer's netclass
@@ -188,3 +192,22 @@ one group of them is no shortcut.
 - Benchmark hygiene: anything else running on the same machine starves the time-boxed routing (a knockout run
   read 138 while tests ran alongside), and laptop / the 3070 machine differ systematically (gate fix: 59.7 vs 71.3, each
   sd < 1), so A/B only within one quiet machine.
+
+## Update 2026-11-29: good-practice limits from 111 human designs
+
+The dual_smd reference layout turned out to be Claude's own, so the practice checks were re-judged on 122
+public KiCad projects (111 fully routed). Detection bugs found that way are fixed (GAPS, "Practice limits"),
+and each limit is now the distance 9 in 10 human placements beat (pad centre to pad centre):
+
+| rule | old (dual_smd) | human p50 | human p90 = new limit |
+|---|---|---|---|
+| decoupling cap at an IC power pin | 4.5 | 1.7 | 6.0 |
+| crystal at its IC | 5.0 | 5.1 | 10.0 |
+| crystal load caps | 3.0 | 1.7 | 3.0 |
+| shunt at its sense IC (4 boards only) | 4.0 | 4.4 | 13.0 |
+| buck input cap at VIN | 3.0 | 2.3 | 5.0 |
+| buck inductor at SW | 4.0 | 3.6 | 7.5 |
+| buck feedback divider at FB | 6.0 | 2.5 | 5.0 |
+
+Human boards: 35 of 111 have at least one breach (mean 1.7, median 0). dual_sch re-scored: before the shunt
+rule 0-2 per run (amps 13-25 mm from their shunts), with it and with today's full code 0 (one run 1).

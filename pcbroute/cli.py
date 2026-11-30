@@ -190,7 +190,11 @@ def _cmd_place(args) -> int:
 
 
 def _cmd_auto(args) -> int:
+    import os
     from .auto import run_auto
+    # real boards: KiCad refills pours, so stale fills are not obstacles (a placed dual_smd board: 106 unrouted
+    # without, 60 with); off is PCBWorld's benchmark protocol, set PCBROUTE_REFILL_POURS=0 to keep it
+    os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
     if args.board.endswith(".kicad_sch"):
         return _auto_schematic(args)
     rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,

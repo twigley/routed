@@ -49,3 +49,16 @@ def test_splice_reproduces_k10_board(tmp_path):
     assert r["nets_by_name"] and r["inserted"] == r["removed"] > 0
     a, b = sexpr.parse(K10.read_text(encoding="utf-8")), sexpr.parse(out.read_text(encoding="utf-8"))
     assert _copper(a) == _copper(b) and _rest(a) == _rest(b)
+
+
+def test_hatch_fill_becomes_solid_even_in_a_k9_file(tmp_path):
+    from pcbroute.io.downconvert import downconvert_file
+    src, dst = tmp_path / "a.kicad_pcb", tmp_path / "b.kicad_pcb"
+    src.write_text('(kicad_pcb (version 20241229) (gr_rect (start 0 0) (end 1 1) (fill hatch) (layer "Cmts.User")) '
+                   '(zone (net 1) (fill yes (thermal_gap 0.5))) (generated (uuid "g") (type tuning_pattern)) '
+                   '(image (at 1 1) (layer "F.SilkS") (data "AAAA")))')
+    r = downconvert_file(src, dst)
+    assert r["converted"] and r["engine_fixes"] == 3
+    t = dst.read_text()
+    assert "hatch" not in t and "(fill yes)" in t and "thermal_gap" in t
+    assert "tuning_pattern" not in t and "(image" not in t

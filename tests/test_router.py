@@ -1,0 +1,663 @@
+import json
+import time
+
+import pytest
+import torch
+
+from pcbroute.router import board as bmod
+from pcbroute.router.route import Router, write
+
+
+DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))]
+
+
+def _board(tmp_path):
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "t.kicad_pcb"
+    # A1 and A2 must connect; B1-B2 is a wall of net B straight between them on F.Cu
+    wall = pad("B1", 10, 3, "B", 2) + pad("B2", 10, 7, "B", 2) + \
+        '(footprint "W" (layer "F.Cu") (at 10 5) (property "Reference" "W1") (pad "1" smd rect (at 0 0) (size 1 9) (layers "F.Cu") (net 2 "B")))'
+    p.write_text(f'(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "B") '
+                 f'{pad("A1", 3, 5, "A", 1)} {pad("A2", 17, 5, "A", 1)} {wall} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2,
+                                           "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}]}}))
+    return p
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_router_goes_under_a_wall_with_vias(tmp_path, dev):
+    b = bmod.load(_board(tmp_path))
+    assert b.nets == ["A", "B"] and b.rules.clearance == 0.2
+    r = Router(b, 0.1, dev)
+    rep = r.run(iters=10, budget_s=60, log=lambda *_: None)
+    assert rep["unrouted"] == 0
+    segs, vias = r.items()
+    a = [s for s in segs if s[5] == "A"]
+    assert {s[4] for s in a} == {"F.Cu", "B.Cu"} and len([v for v in vias if v[2] == "A"]) == 2  # under the wall
+    out = tmp_path / "out.kicad_pcb"
+    write(b.path, out, segs, vias, b.rules)
+    assert out.read_text().count("(segment") == len(segs) and "(net 1)" in out.read_text()
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_plane_net_fans_out_to_vias_and_prefers_to_keep_off_the_plane(tmp_path, dev):
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    plane = '(zone (net 1) (net_name "GND") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    p = tmp_path / "p.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) '
+                 '(31 "B.Cu" signal)) (net 0 "") (net 1 "GND") (net 2 "S") '
+                 f'{pad("G1", 3, 5, "GND", 1)} {pad("G2", 17, 5, "GND", 1)} {pad("S1", 3, 8, "S", 2)} {pad("S2", 17, 8, "S", 2)} '
+                 f'{plane} {edge})')
+    b = bmod.load(p)
+    assert list(bmod.planes(b)) == ["GND"]
+    r = Router(b, 0.1, dev)
+    assert sum(1 for j in r.jobs if j.get("via_end")) == 2 and len(r.jobs) == 3  # 2 fan-outs + S1-S2
+    fan = [j for j in r.jobs if j.get("via_end")][0]
+    gx, gy = r.g.xy(*fan["dst"][:, 1:].T)
+    assert ((abs(gx - 3) > 0.5) | (abs(gy - 5) > 0.5)).all()  # no via inside a passive's 1 mm pad
+
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, vias = r.items()
+    assert len([v for v in vias if v[2] == "GND"]) == 2
+    assert all(s[4] != "In1.Cu" for s in segs)
+
+
+def test_same_net_vias_closer_than_the_hole_rule_merge():
+    from pcbroute.router.route import merge_vias
+    segs = [(0, 0, 1, 0, "F.Cu", "G", .2), (1.2, 0, 2, 0, "F.Cu", "G", .2), (1.2, 0, 1.2, 1, "B.Cu", "G", .15)]
+    vias = [(1, 0, "G"), (1.2, 0, "G"), (1.2, 0.2, "S"), (3, 0, "G")]
+    s, v = merge_vias(segs, vias, 0.55, 0.6)
+    assert v == [(1, 0, "G"), (1.2, 0.2, "S"), (3, 0, "G")]  # other nets and far vias stay
+    assert {x for x in s if x not in segs} == {(1.2, 0, 1, 0, "F.Cu", "G", .2), (1.2, 0, 1, 0, "B.Cu", "G", .15)}
+    assert merge_vias(segs, vias, 0.8, 0.25)[1] == vias  # 0.2 mm track, pads r 0.125 0.2 apart: no room, both stay
+    assert merge_vias([], [(1, 0, "G"), (1.2, 0, "G")], 0.55, 0.6)[1] == [(1, 0, "G"), (1.2, 0, "G")]  # no track ends: kept
+
+
+def test_slot_holes_custom_pad_offsets_and_plane_cuts(tmp_path):
+    p = tmp_path / "s.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal)) '
+                 '(net 0 "") (net 1 "GND") (net 2 "V")'
+                 '(footprint "M" (layer "F.Cu") (at 10 10) (property "Reference" "M1") '
+                 '(pad "" np_thru_hole oval (at 0 0) (size 1 2) (drill oval 1 2) (layers "*.Mask")) '
+                 '(pad "5" smd custom (at 3 0) (size 1 1) (layers "F.Cu") (net 1 "GND") '
+                 '(primitives (gr_poly (pts (xy 0 -0.5) (xy 2 -0.5) (xy 2 0.5) (xy 0 0.5)) (width 0))))'
+                 '(pad "6" thru_hole oval (at 0 5 90) (size 3 1.6) (drill 1 (offset -0.8 0)) (layers "*.Cu") (net 1 "GND"))'
+                 '(zone (net 0) (net_name "") (layer "F.Cu") (keepout (tracks not_allowed) (vias not_allowed)) '
+                 '(polygon (pts (xy 1 1) (xy 2 1) (xy 2 2)))))'
+                 '(zone (net 1) (net_name "GND") (layer "In1.Cu") (priority 0) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))'
+                 '(zone (net 2) (net_name "V") (layer "In1.Cu") (priority 1) (polygon (pts (xy 0 0) (xy 5 0) (xy 5 5) (xy 0 5)))))')
+    b = bmod.load(p)
+    slot, cus, off = b.pads
+    assert [round(v, 6) for v in (off.x, off.y, *off.hole_off)] == [10.0, 15.8, 0.0, -0.8]  # shape offset turns with the pad
+    assert len(b.keepouts) == 1  # a keep-out inside a footprint (stored in board coordinates)
+    assert slot.hole == (1.0, 2.0) and slot.npth
+    assert (cus.x, cus.w) == (13.75, 2.5)  # bbox -0.5..2 around the anchor at x=13: centre +0.75
+    assert [len(c) for _, _, c in bmod.planes(b)["GND"]] == [1]  # V's corner pour fills over the GND plane
+
+
+def test_mask_opening_stroke_widens_it(tmp_path):
+    p = tmp_path / "m.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (setup (solder_mask_min_width 0.1)) '
+                 '(gr_rect (start 0 0) (end 2 2) (layer "B.Mask") (stroke (width 0.15) (type solid)) (fill solid)) '
+                 '(gr_rect (start 3 0) (end 4 1) (layer "F.Mask") (width 0.2) (fill solid)) '
+                 '(footprint "TP" (layer "F.Cu") (at 8 8) (fp_text reference "TP1") '
+                 '(pad "1" smd circle (at 0 0) (size 0.8 0.8) (layers "F.Mask") (solder_mask_margin 0.05))))')
+    b = bmod.load(p)
+    assert [(s, w, o) for s, _, w, o in b.mask_openings] == [("B", 0.15, None), ("F", 0.2, None), ("F", 0.1, None)]
+    assert b.rules.mask_web == 0.1
+    assert [round(v, 6) for v in b.mask_openings[2][1][0]] == [7.6, 7.6]  # the mask-only pad's square
+
+
+def test_net_tie_copper_keeps_vias_out_and_lets_its_own_nets_in(tmp_path):
+    p = tmp_path / "n.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "G") (net 2 "H") '
+                 '(footprint "NetTie" (layer "F.Cu") (at 10 10 90) (fp_text reference "NT1") '
+                 '(fp_poly (pts (xy -0.5 -0.25) (xy 0.5 -0.25) (xy 0.5 0.25) (xy -0.5 0.25)) (stroke (width 0)) (fill solid) (layer "F.Cu")) '
+                 '(pad "1" smd circle (at -0.5 0 90) (size 0.5 0.5) (layers "F.Cu") (net 1 "G")) '
+                 '(pad "2" smd circle (at 0.5 0 90) (size 0.5 0.5) (layers "F.Cu") (net 2 "H"))) '
+                 '(footprint "R" (layer "F.Cu") (at 5 5) (fp_text reference "R1") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "G"))) '
+                 '(footprint "R" (layer "F.Cu") (at 15 15) (fp_text reference "R2") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "H"))))')
+    b = bmod.load(p)
+    (layer, poly, _, nets), = b.copper_shapes
+    assert layer == "F.Cu" and sorted(nets) == ["G", "H"] and [round(v, 6) for v in poly[0]] == [9.75, 10.5]
+    from pcbroute.router.grid import BLOCKED, Grid
+    g = Grid(b, 0.05)
+    G = g.net_id["G"]
+    assert g.owner_v[(0, *g.cell(10, 10))] == BLOCKED             # no via (hole) in the tie's copper
+    assert g.owner_t[(0, 0, *g.cell(10, 10.5))] == G           # G's pad (local -0.5, 0 turned 90) stays reachable for G
+    assert g.owner_t[(0, 0, *g.cell(10.6, 10))] == BLOCKED     # beside the copper, clear of both pads: no tracks
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_fine_pitch_pin_escapes_with_a_narrow_track(tmp_path, dev):
+    import numpy as np
+    pad = lambda ref, x, y, net, code, w, h: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                              f'(pad "1" smd rect (at 0 0) (size {w} {h}) (layers "F.Cu") (net {code} "{net}")))')
+    row = [("X", 1, 9.5, 5), ("Y", 2, 10.0, 10), ("Z", 3, 10.5, 15)]  # 0.3 mm pins at 0.5 mm pitch, 0.2 mm gaps
+    pads = " ".join(pad(f"U{c}", x, 10, n, c, 0.3, 1.5) + pad(f"T{c}", fx, 3, n, c, 1, 1) for n, c, x, fx in row)
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 15"), ("20 15", "0 15"), ("0 15", "0 0")])
+    p = tmp_path / "f.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "X") (net 2 "Y") '
+                 f'(net 3 "Z") {pads} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({
+        "board": {"design_settings": {"rules": {"min_track_width": 0.15}}},
+        "net_settings": {"classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}]}}))
+    b = bmod.load(p)
+    assert (b.rules.track, b.rules.neck) == (0.25, 0.15)
+    r = Router(b, 0.056, dev)
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, _ = r.items()
+    y = [s for s in segs if s[5] == "Y" and s[4] == "F.Cu"]
+    assert any(s[6] == 0.15 for s in y)
+    for x1, y1, x2, y2, _, _, w in y:  # exact clearance to the neighbour pins
+        t = np.linspace(0, 1, 200)
+        px, py = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+        for cx in (9.5, 10.5):
+            qx, qy = np.abs(px - cx) - 0.15, np.abs(py - 10) - 0.75
+            d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
+            assert d.min() - w / 2 >= 0.2 - 1e-6
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_zero_slack_pins_get_exact_staggered_escapes(tmp_path, dev):
+    import numpy as np
+    from pcbroute.router.escape import _seg_seg
+    # RP2040-style: 0.2 mm pins at 0.4 mm pitch, 0.2 mm clearance, 0.2 mm minimum width -> only the pin axis is legal
+    xs = [10 + (i - 3) * 0.4 for i in range(7)]
+    pins = " ".join(f'(pad "{i + 1}" smd rect (at {(i - 3) * 0.4:.1f} 0) (size 0.2 0.875) (layers "F.Cu") (net {i + 1} "N{i}"))'
+                    for i in range(7))
+    chip = f'(footprint "QFN" (layer "F.Cu") (at 10 10) (property "Reference" "U1") {pins} (pad "8" smd rect (at 0 2) (size 3 2) (layers "F.Cu")))'
+    far = " ".join(f'(footprint "R" (layer "F.Cu") (at {10 + (i - 3) * 1.5} 3) (property "Reference" "T{i}") '
+                   f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {i + 1} "N{i}")))' for i in range(7))
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 15"), ("20 15", "0 15"), ("0 15", "0 0")])
+    p = tmp_path / "q.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") '
+                 + " ".join(f'(net {i + 1} "N{i}")' for i in range(7)) + f' {chip} {far} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({
+        "board": {"design_settings": {"rules": {"min_track_width": 0.2}}},
+        "net_settings": {"classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}]}}))
+    b = bmod.load(p)
+    assert abs(b.rules.neck - 0.2) < 1e-9
+    r = Router(b, 0.056, dev)
+    assert len(r.g.escapes) == 7
+    assert r.run(iters=20, budget_s=120, log=lambda *_: None)["unrouted"] == 0
+    segs, _ = r.items()
+    for x in xs:  # each pin leaves from its centre
+        assert any((s[0], s[1]) == (x, 10) or (s[2], s[3]) == (x, 10) for s in segs if s[4] == "F.Cu")
+    pinpads = [(x, f"N{i}") for i, x in enumerate(xs)]
+    t = np.linspace(0, 1, 400)
+    for x1, y1, x2, y2, lay, net, w in segs:
+        if lay != "F.Cu":
+            continue
+        px, py = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+        for cx, n in pinpads:  # exact clearance to the other pins
+            if n != net:
+                qx, qy = np.abs(px - cx) - 0.1, np.abs(py - 10) - 0.4375
+                d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
+                assert d.min() - w / 2 >= 0.2 - 1e-6
+    f = [s for s in segs if s[4] == "F.Cu"]
+    for a in f:  # and between tracks of different nets
+        for c in f:
+            if a[5] < c[5]:
+                gap = _seg_seg(np.array(a[:2]), np.array(a[2:4]), np.array(c[:2]), np.array(c[2:4]))
+                assert gap - (a[6] + c[6]) / 2 >= 0.2 - 1e-6, (a, c)
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_search_does_not_start_on_a_blocked_source(tmp_path, dev):
+    # hard routing: a terminal cell inside another net's footprint must not be a free start
+    import numpy as np
+    from pcbroute.router import grid
+    g = Router(bmod.load(_board(tmp_path)), 0.1, dev).g
+    job = {"net": 0, "win": (0, 20, 0, 20), "src": np.array([[0, 5, 5]]), "dst": np.array([[0, 5, 15]])}
+    C, CV = torch.ones((1, g.L, 20, 20), device=dev), torch.full((1, 20, 20), 50.0, device=dev)
+    assert grid.search(g, [job], C, CV)[0] is not None
+    C[0, 0, 5, 5] = float("inf")
+    assert grid.search(g, [job], C, CV)[0] is None
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_cheap_through_hole_via_only_where_every_layer_is_free(tmp_path, dev):
+    # the search does not check the layer a via lands on; a via in an own through-hole pad costs ~nothing and
+    # skips the via rules, so it must not be offered where another net's footprint covers the pad on a layer
+    # (pico-ice: a GND via in a header pin left B.Cu inside /ICE_3's footprint)
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "h.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 '(footprint "J" (layer "F.Cu") (at 5 5) (property "Reference" "J1") (pad "1" thru_hole circle (at 0 0) '
+                 '(size 1.7 1.7) (drill 1) (layers "*.Cu") (net 1 "A"))) '
+                 '(footprint "R" (layer "F.Cu") (at 15 5) (property "Reference" "R1") (pad "1" smd rect (at 0 0) '
+                 f'(size 1 1) (layers "F.Cu") (net 1 "A"))) {edge})')
+    r = Router(bmod.load(p), 0.1, dev)
+    j, g = r.jobs[0], r.g
+    i0, _, j0, _ = j["win"]
+    ci, cj = g.cell(5, 5)
+    _, CV = r._costs([j], 1.0, hard=True)
+    assert CV[0, ci - i0, cj - j0] == 0.5
+    r.occ_t.view(g.L, g.H, g.W)[1, ci - 1:ci + 2, cj - 1:cj + 2] += 1  # another net's footprint on B.Cu only
+    r.occ_v.view(g.H, g.W)[ci - 1:ci + 2, cj - 1:cj + 2] += 1
+    _, CV = r._costs([j], 1.0, hard=True)
+    assert torch.isinf(CV[0, ci - i0, cj - j0]) and CV[0, ci - i0 + 4, cj - j0] == 0.5
+
+
+def test_scan_relaxation_matches_the_plain_one():
+    from pcbroute.router import grid, sweep
+    D = torch.full((3, 2, 70, 50), float("inf"), device="cuda" if torch.cuda.is_available() else "cpu")
+    if not sweep.available(D):
+        pytest.skip("needs CUDA + Triton")
+    g = torch.Generator(device=D.device).manual_seed(0)
+    C = torch.rand(D.shape, generator=g, device=D.device) * 5 + 1
+    C[torch.rand(D.shape, generator=g, device=D.device) < 0.25] = float("inf")
+    D[:, 0, 35, 25] = 0
+    step = {(dy, dx): C * ln for dy, dx, ln in grid.DIRS}  # (corner rule not needed: same steps both ways)
+    CV = torch.full((3, 1, 70, 50), 20.0, device=D.device)
+    a, b = D.clone(), D.clone()
+    na, nb = grid.relax(a, step, CV, 10_000, scan=False), grid.relax(b, step, CV, 10_000, scan=True)
+    assert torch.allclose(a, b, rtol=1e-5) and torch.isfinite(a).sum() > 1000 and nb < na
+
+
+def test_blocked_connection_rips_the_one_in_its_way(tmp_path):
+    # a keep-out wall with a one-track gap: Y can only pass through the gap; B fits through it or over the wall's
+    # top end. B is routed first (net order) and takes the gap; Y then rips B, and B goes over the top.
+    pad = lambda ref, x, y, net, code, s: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                           f'(pad "1" smd rect (at 0 0) (size {s} {s}) (layers "F.Cu") (net {code} "{net}")))')
+    wall = lambda y0, y1: (f'(zone (net 0) (net_name "") (layer "F.Cu") (keepout (tracks not_allowed) (vias not_allowed)) '  # noqa: E731
+                           f'(polygon (pts (xy 9.5 {y0}) (xy 10.5 {y0}) (xy 10.5 {y1}) (xy 9.5 {y1}))))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 20"), ("20 20", "0 20"), ("0 20", "0 0")])
+    p = tmp_path / "r.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "B") (net 2 "Y") '
+                 f'{pad("Y1", 5, 11, "Y", 2, 1)} {pad("Y2", 15, 11, "Y", 2, 1)} {pad("B1", 5, 12.5, "B", 1, 0.6)} '
+                 f'{pad("B2", 15, 12.5, "B", 1, 0.6)} {wall(0, 10.7)} {wall(11.3, 15)} {edge})')
+    r = Router(bmod.load(p), 0.05, "cpu")
+    blockers, orig = [], r._blockers
+    r._blockers = lambda j: blockers.append(r.b.nets[j["net"]]) or orig(j)
+    assert r.run(iters=0, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    assert blockers == ["Y"]
+    at_wall = {r.b.nets[j["net"]]: [r.g.xy(c[1], c[2])[1] for c in j["path"] if abs(r.g.xy(c[1], c[2])[0] - 10) < 0.03]
+               for j in r.jobs}
+    assert all(10.7 < y < 11.3 for y in at_wall["Y"]) and all(y > 15 for y in at_wall["B"])
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_netclass_clearance_is_kept_between_classes(tmp_path, dev):
+    import numpy as np
+    pad = lambda ref, x, y, net, code, s: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                           f'(pad "1" smd rect (at 0 0) (size {s} {s}) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 12"), ("20 12", "0 12"), ("0 12", "0 0")])
+    p = tmp_path / "c.kicad_pcb"
+    # HV runs from x=3 to 17 at y=5; D's pad sits 0.275 mm from HV's straight line: fine for Default, not for HV
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "D") '
+                 f'(net 2 "HV1") (net 3 "K") {pad("H1", 3, 5, "HV1", 2, 1)} {pad("H2", 17, 5, "HV1", 2, 1)} '
+                 f'{pad("D1", 10, 5.6, "D", 1, 0.4)} {pad("D2", 10, 9, "D", 1, 0.4)} {pad("K1", 2, 10, "K", 3, 0.4)} '
+                 f'{pad("K2", 4, 10, "K", 3, 0.4)} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}, {"name": "HV", "clearance": 0.5},
+                    {"name": "Old", "clearance": 0.3, "nets": ["K"]}],
+        "netclass_patterns": [{"netclass": "HV", "pattern": "HV*"}], "netclass_assignments": {"D": "Default"}}}))
+    b = bmod.load(p)
+    assert (b.rules.clearance, b.rules.clr("HV1"), b.rules.clr("D"), b.rules.clr("K")) == (0.2, 0.5, 0.2, 0.3)
+    r = Router(b, 0.05, dev)
+    assert r.g.classes == [0.2, 0.3, 0.5]
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, _ = r.items()
+    for x1, y1, x2, y2, _, n, w in (s for s in segs if s[5] == "HV1"):
+        t = np.linspace(0, 1, 400)
+        px, py = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+        qx, qy = np.abs(px - 10) - 0.2, np.abs(py - 5.6) - 0.2
+        d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
+        assert d.min() - w / 2 >= 0.5 - 1e-6
+
+
+def test_thermal_pad_fans_out_through_its_own_pad(tmp_path):
+    pins = " ".join(f'(pad "{k + 1}" smd rect (at {-1.6 if k < 4 else 1.6} {-0.75 + 0.5 * (k % 4)}) (size 0.6 0.25) '
+                    f'(layers "F.Cu") (net {k + 3} "S{k}"))' for k in range(8))
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "q.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) '
+                 '(31 "B.Cu" signal)) (net 0 "") (net 1 "GND") '
+                 f'(footprint "QFN" (layer "F.Cu") (at 10 5) (property "Reference" "U1") {pins} '
+                 '(pad "9" smd rect (at 0 0) (size 2 2) (layers "F.Cu") (net 1 "GND"))) '
+                 '(footprint "R" (layer "F.Cu") (at 3 5) (property "Reference" "R1") (pad "1" smd rect (at 0 0) (size 1 1) '
+                 '(layers "F.Cu") (net 1 "GND"))) '
+                 '(zone (net 1) (net_name "GND") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10)))) '
+                 f'{edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    ep = next(j for j in r.jobs if j.get("via_end") and r.b.pads[j["pads"][0]].num == "9")
+    gx, gy = r.g.xy(*ep["dst"][:, 1:].T)
+    assert ((abs(gx - 10) < 0.9) & (abs(gy - 5) < 0.9)).any()  # via-in-pad allowed in an IC's exposed pad
+
+
+def test_custom_pad_is_its_shapes_not_their_bounding_box(tmp_path):
+    p = tmp_path / "a.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "ANT") (net 2 "S") '
+                 '(footprint "AE" (layer "F.Cu") (at 10 10) (fp_text reference "AE1") '
+                 '(pad "1" smd custom (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net 1 "ANT") (options (anchor rect)) '
+                 '(primitives (gr_line (start 0 0) (end 5 0) (width 0.2)) (gr_line (start 5 0) (end 5 4) (width 0.2))))) '
+                 '(footprint "R" (layer "F.Cu") (at 2 2) (fp_text reference "R1") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "ANT"))) '
+                 '(footprint "R" (layer "F.Cu") (at 2 8) (fp_text reference "R2") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "S"))) '
+                 '(footprint "R" (layer "F.Cu") (at 18 18) (fp_text reference "R3") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "S"))))')
+    b = bmod.load(p)
+    ae = next(q for q in b.pads if q.ref == "AE1")
+    assert (round(ae.w, 6), round(ae.h, 6)) == (5.35, 4.35) and len(ae.prims) == 3
+    from pcbroute.router.grid import FREE, Grid
+    g = Grid(b, 0.05)
+    A = g.net_id["ANT"]
+    assert g.owner_t[(0, 0, *g.cell(11, 13))] == FREE   # inside the bounding box, far from the copper
+    assert g.owner_t[(0, 0, *g.cell(12.5, 10))] == A     # on the first line
+    assert g.owner_t[(0, 0, *g.cell(15, 12))] == A       # on the second
+
+
+def test_footprint_mask_opening_keeps_its_pad_reachable(tmp_path):
+    p = tmp_path / "o.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "V") (net 2 "W") '
+                 '(footprint "DFN" (layer "F.Cu") (at 10 10) (fp_text reference "U8") '
+                 '(pad "1" smd rect (at 0 0) (size 0.6 0.3) (layers "F.Cu") (net 1 "V")) '
+                 '(pad "2" smd rect (at 0 1) (size 0.6 0.3) (layers "F.Cu") (net 2 "W")) '
+                 '(fp_poly (pts (xy -0.5 -0.4) (xy 1.5 -0.4) (xy 1.5 0.4) (xy -0.5 0.4)) (layer "F.Mask") (width 0) (fill solid))) '
+                 '(footprint "R" (layer "F.Cu") (at 15 3) (fp_text reference "R2") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "W"))) '
+                 '(footprint "R" (layer "F.Cu") (at 15 15) (fp_text reference "R1") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "V"))))')
+    b = bmod.load(p)
+    assert [o for *_, o in b.mask_openings] == [("V",)]  # pad 2 (W) is outside this opening
+    from pcbroute.router.grid import BLOCKED, Grid
+    g = Grid(b, 0.05)
+    assert g.owner_t[(0, 0, *g.cell(10, 10))] == g.net_id["V"]  # the pad its opening exposes
+    assert g.owner_t[(0, 0, *g.cell(11.2, 10))] == g.net_id["V"]  # the opening's ring belongs to its pad's net
+    assert g.owner_t[(0, 0, *g.cell(10, 11))] != g.net_id["V"]      # (W's pad, outside it, is not V's)
+
+
+def test_plane_cut_by_a_track_gets_its_island_reconnected(tmp_path):
+    import numpy as np
+    tht = lambda ref, x, y: (f'(footprint "TP" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                             f'(pad "1" thru_hole circle (at 0 0) (size 1.5 1.5) (drill 0.8) (layers "*.Cu") (net 1 "GND")))')
+    smd = lambda ref, x, y: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                             f'(pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net 2 "S")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "k.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) '
+                 '(31 "B.Cu" signal)) (net 0 "") (net 1 "GND") (net 2 "S") '
+                 f'{tht("G1", 3, 5)} {tht("G2", 17, 5)} {tht("G3", 15, 2)} {smd("S1", 10, 0.6)} {smd("S2", 10, 9.4)} '
+                 '(zone (net 1) (net_name "GND") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10)))) '
+                 f'{edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    s = next(j for j in r.jobs if r.b.nets[j["net"]] == "S")
+    i0, i1 = r.g.cell(10, -1)[0], r.g.cell(10, 11)[0]
+    jc = r.g.cell(6, 5)[1]
+    s["path"] = np.array([[1, i, jc] for i in range(i0, i1)])  # S down In1 at x = 6: the GND plane cut in two
+    r._refresh({s["net"]})
+    n = len(r.jobs)
+    r._repair_planes(time.monotonic() - 1000, 60)  # over budget: G1 stays stranded, nothing is added or ripped
+    assert len(r.jobs) == n and s["path"] is not None
+    r._repair_planes(time.monotonic(), 60)
+    new = r.jobs[n:]
+    assert [r.b.pads[j["pads"][0]].ref for j in new] == ["G1"] and new[0]["path"] is not None  # G2 + G3: the main side
+
+
+def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
+    pad = lambda ref, x, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
+                                     f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    p = tmp_path / "d.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "D") (net 2 "POE1") (net 3 "GND") '
+                 + " ".join(pad(f"R{i}", 2 * i, n, c) for i, (n, c) in enumerate([("D", 1), ("D", 1), ("POE1", 2), ("POE1", 2), ("GND", 3), ("GND", 3)]))
+                 + ' (gr_text "AB\\nC" (at 10 10) (layer "F.Cu") (effects (font (size 1 1) (thickness 0.15)))))')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2}, {"name": "PoE", "clearance": 0.2}],
+        "netclass_patterns": [{"netclass": "PoE", "pattern": "POE*"}]}}))
+    p.with_suffix(".kicad_dru").write_text(
+        '(version 1)\n# PoE keeps away from the rest\n'
+        '(rule clearance_PoE (condition "A.NetClass == \'Default\' && B.NetClass == \'PoE\'") (constraint clearance (min 0.5mm)))\n'
+        '(rule "holes" (constraint hole_clearance (min 0.3mm)) (condition "A.NetName == \'GND\'"))\n'
+        '(rule relax (condition "A.NetName == \'D\'") (constraint clearance (min 2mil)))\n'
+        '(rule "via to track" (constraint clearance (min 0.25mm)) (condition "A.Type == \'via\' && B.Type == \'track\'"))\n'
+        '(rule tracks (constraint clearance (min 0.22mm)) (condition "A.Type == \'track\' && B.Type == A.Type"))\n'
+        '(rule vv (constraint hole_to_hole (min 0.5mm)) (condition "A.Type == \'via\' && B.Type == \'via\'"))\n')
+    b = bmod.load(p)
+    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.2, 0.3)
+    assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22} and b.rules.hole_to_hole == 0.5
+    (layer, poly, th, nets), = b.copper_shapes
+    xs, ys = [q[0] for q in poly], [q[1] for q in poly]
+    assert (layer, th, nets) == ("F.Cu", 0.15, ()) and (min(xs), max(xs)) == (9.0, 11.0) and (round(min(ys), 6), round(max(ys), 6)) == (8.4, 11.6)
+
+
+def test_via_keeps_the_minimum_annular_ring(tmp_path):
+    p = tmp_path / "v.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)))')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({
+        "board": {"design_settings": {"rules": {"min_via_annular_width": 0.15, "min_through_hole_diameter": 0.4}}},
+        "net_settings": {"classes": [{"name": "Default", "via_diameter": 0.6, "via_drill": 0.3}]}}))
+    r = bmod.load(p).rules
+    assert (r.via_drill, round(r.via_d, 6)) == (0.4, 0.7)  # 0.4 hole + 2 x 0.15 ring
+
+
+def test_outlines_with_arcs_are_read(tmp_path):
+    p = tmp_path / "ko.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) '
+                 '(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (keepout (tracks not_allowed) (vias not_allowed)) '
+                 '(polygon (pts (arc (start 9 10) (mid 10 9) (end 11 10)) (arc (start 11 10) (mid 10 11) (end 9 10))))))')
+    (lays, no_t, no_v, poly), = bmod.load(p).keepouts
+    xs, ys = [q[0] for q in poly], [q[1] for q in poly]
+    assert lays == ("F.Cu", "B.Cu") and no_t and len(poly) > 20 and (round(min(xs), 3), round(max(ys), 3)) == (9.0, 11.0)
+
+
+def test_review_fixes_footprints_planes_holes_and_stale_fills(tmp_path):
+    """Review points Q1, Q5, Q6, Q10 (docs/M10_REVIEW.md)."""
+    from pcbroute.router.grid import BLOCKED, Grid
+    from pcbroute.router.route import write
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "r.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) '
+                 '(31 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "B") (net 3 "C") '
+                 # a net tie with a blank reference, and another blank-reference part on net C
+                 '(footprint "NT" (layer "F.Cu") (at 5 5) (fp_text reference "") (net_tie_pad_groups "1, 2") '
+                 '(fp_poly (pts (xy -0.5 -0.25) (xy 0.5 -0.25) (xy 0.5 0.25) (xy -0.5 0.25)) (fill solid) (layer "F.Cu")) '
+                 '(pad "1" smd rect (at -0.5 0) (size 0.4 0.4) (layers "F.Cu") (net 1 "A")) '
+                 '(pad "2" smd rect (at 0.5 0) (size 0.4 0.4) (layers "F.Cu") (net 2 "B"))) '
+                 '(footprint "TP" (layer "F.Cu") (at 15 5) (fp_text reference "") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 3 "C"))) '
+                 '(footprint "TP" (layer "F.Cu") (at 3 8) (fp_text reference "TP2") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A"))) '
+                 # a plated pad with copper on the outer layers only
+                 '(footprint "J" (layer "F.Cu") (at 10 8) (fp_text reference "J1") '
+                 '(pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 1) (layers "F.Cu" "B.Cu") (net 3 "C"))) '
+                 # a GND-less plane on In1 for net A, and a keep-out without pour over part of it
+                 '(zone (net 1) (net_name "A") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))) '
+                 '(filled_polygon (layer "In1.Cu") (pts (xy 0 0) (xy 20 0) (xy 20 10)))) '
+                 '(zone (net 0) (net_name "") (layer "In1.Cu") (keepout (tracks allowed) (vias allowed) (copperpour not_allowed)) '
+                 '(polygon (pts (xy 12 0) (xy 20 0) (xy 20 10) (xy 12 10)))) '
+                 f'{edge})')
+    b = bmod.load(p)
+    assert sorted(b.copper_shapes[0][3]) == ["A", "B"]  # the tie's own nets only, not C from the other blank ref
+    g = Grid(b, 0.1)
+    assert g.owner_t[(0, 1, *g.cell(10, 8))] == BLOCKED      # In1 has no pad copper: the plated hole still guards it
+    assert g.plane_layers[g.net_id["A"]][1][g.cell(16, 5)] == False  # noqa: E712  no pour inside the keep-out
+    assert g.plane_layers[g.net_id["A"]][1][g.cell(6, 5)] == True    # noqa: E712
+    r = Router(b, 0.1, "cpu")
+    paths = [j["path"] for j in r.jobs]
+    r._repair_planes(time.monotonic() - 1000, 60)  # over budget: nothing may change
+    assert [j["path"] for j in r.jobs] == paths
+    out = tmp_path / "o.kicad_pcb"
+    write(p, out, [], [], b.rules)
+    assert "filled_polygon" not in out.read_text() and "(zone" in out.read_text()
+
+
+def test_quality_metrics_compare_with_the_designer(tmp_path):
+    from pcbroute.router.route import design_stats
+    p = _board(tmp_path)
+    t = p.read_text()
+    p.write_text(t[:t.rfind(")")] + ' (segment (start 3 5) (end 7 5) (width 0.25) (layer "F.Cu") (net 1)) '
+                 '(arc (start 7 5) (mid 8 6) (end 9 5) (width 0.25) (layer "F.Cu") (net 1)) '
+                 '(via (at 9 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1)))')
+    d = design_stats(p)
+    assert d["vias"] == 1 and abs(d["length_mm"] - (4 + 3.14159)) < 0.05  # a 4 mm segment + a half circle of r 1
+    assert d["width"] == {"A": 0.25}
+    b = bmod.load(p)
+    r = Router(b, 0.1, "cpu")
+    r.run(iters=10, budget_s=60, log=lambda *_: None)
+    q = r.quality(*r.items())
+    assert q["vias"] == 2 and 13 < q["length_mm"] < 25 and q["neck_share"] == 0 and q["netclass_wider"] == []
+
+
+def test_copper_in_a_non_tie_footprint_is_no_nets_and_edge_defaults_to_kicads(tmp_path):
+    p = tmp_path / "sj.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "B") '
+                 '(footprint "SolderJumper" (layer "F.Cu") (at 10 10) (fp_text reference "SJ1") '
+                 '(fp_poly (pts (xy -0.2 -0.5) (xy 0.2 -0.5) (xy 0.2 0.5) (xy -0.2 0.5)) (fill solid) (layer "F.Cu")) '
+                 '(pad "1" smd rect (at -0.6 0) (size 0.4 1) (layers "F.Cu") (net 1 "A")) '
+                 '(pad "2" smd rect (at 0.6 0) (size 0.4 1) (layers "F.Cu") (net 2 "B"))))')
+    b = bmod.load(p)
+    assert b.copper_shapes[0][3] == () and b.rules.edge == 0.5
+
+
+def test_same_net_vias_keep_the_hole_rule_while_routing():
+    import numpy as np
+    from pcbroute.router.route import Router
+    r = Router.__new__(Router)  # only the hole helpers: no board needed
+    r.dev, n, hole = "cpu", 4, 3.5
+    yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
+    r.hole_off = np.stack(np.nonzero((xx * xx + yy * yy < hole * hole) & ((xx != 0) | (yy != 0))), 1) - n
+    r.hole_r2, r.tht_np = hole * hole, np.full((20, 20), -1)
+    r.occ_t, r.occ_v = torch.zeros(2 * 20 * 20), torch.zeros(20 * 20)
+    r.g = type("G", (), {"H": 20, "W": 20})()
+    job = lambda i, j: {"net": 0, "win": (0, 20, 0, 20), "path": np.array([[0, i, j], [1, i, j]]), "via_end": False}  # noqa: E731
+    a, d, c = job(5, 5), job(5, 5), job(5, 12)  # a and d share one via; c is far
+    r.by_net, r.jobs = {0: [a, d, c]}, [a, d, c]
+    assert [len(x) for x in r.all_conflicts()] == [0, 0, 0]
+    c["path"] = np.array([[0, 5, 7], [1, 5, 7]])  # c's via 2 cells from the shared one
+    assert all(len(x) for x in r.all_conflicts())
+    near = {tuple(x) for x in r._same_net_holes(c).tolist()}
+    assert (5, 6) in near and (5, 5) not in near  # beside the shared via, but the via cell itself may be reused
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_power_netclass_runs_wide_and_keeps_clearance(tmp_path, dev):
+    import numpy as np
+    pad = lambda ref, x, y, net, code, s: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                           f'(pad "1" smd rect (at 0 0) (size {s} {s}) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 12"), ("20 12", "0 12"), ("0 12", "0 0")])
+    p = tmp_path / "w.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "D") (net 2 "VBUS") '
+                 f'{pad("P1", 3, 6, "VBUS", 2, 1.5)} {pad("P2", 17, 6, "VBUS", 2, 1.5)} {pad("D1", 10, 6.75, "D", 1, 0.5)} '
+                 f'{pad("D2", 10, 10, "D", 1, 0.5)} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}, {"name": "Power", "clearance": 0.2, "track_width": 0.8}],
+        "netclass_patterns": [{"netclass": "Power", "pattern": "VBUS"}]}}))
+    b = bmod.load(p)
+    assert b.rules.net_width == {"VBUS": 0.8}
+    r = Router(b, 0.05, dev)
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, _ = r.items()
+    v = [s for s in segs if s[5] == "VBUS"]
+    assert max(s[6] for s in v) == 0.8
+    # D1's edge is 0.5 from VBUS's straight line: a 0.8 mm track must detour or narrow there
+    for x1, y1, x2, y2, _, _, w in v:  # exact clearance to D1 at the width each piece really has
+        t = np.linspace(0, 1, 400)
+        px, py = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+        qx, qy = np.abs(px - 10) - 0.25, np.abs(py - 6.75) - 0.25
+        d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
+        assert d.min() - w / 2 >= 0.2 - 1e-6
+
+
+def test_improve_pass_shortens_a_detour(tmp_path):
+    import numpy as np
+    pad = lambda ref, x, y: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                             f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "i.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 f'{pad("A1", 3, 5)} {pad("A2", 10, 5)} {pad("A3", 17, 5)} {edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    assert r.run(iters=5, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    j = next(x for x in r.jobs if {r.b.pads[q].ref for q in x["pads"]} == {"A1", "A2"})
+    a, c = j["path"][0], j["path"][-1]
+    top = r.g.cell(0, 8)[0]  # a detour up to y = 8 and back
+    up = [[0, i, a[2]] for i in range(a[1], top - 1, -1 if top < a[1] else 1)]
+    across = [[0, top, x] for x in range(a[2], c[2] + 1)] if c[2] >= a[2] else [[0, top, x] for x in range(a[2], c[2] - 1, -1)]
+    down = [[0, i, c[2]] for i in range(top, c[1] + 1)] if c[1] >= top else [[0, i, c[2]] for i in range(top, c[1] - 1, -1)]
+    j["path"] = np.array(up + across[1:] + down[1:])
+    r._refresh({j["net"]})
+    detour = r._cost(j["path"], j)
+    assert r._improve(time.monotonic(), 60) >= 1 and r._cost(j["path"], j) < detour - 20
+
+
+def test_plane_fill_reads_kicads_islands(tmp_path):
+    from pcbroute.router.route import plane_fill
+    p = tmp_path / "f.kicad_pcb"
+    pad = lambda ref, x: (f'(footprint "R" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
+                          f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND")))')
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal)) '
+                 f'(net 0 "") (net 1 "GND") {pad("R1", 2)} {pad("R2", 8)} '
+                 '(gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts")) '
+                 '(zone (net 1) (net_name "GND") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))) '
+                 '(filled_polygon (layer "In1.Cu") (pts (xy 0 0) (xy 6 0) (xy 6 10) (xy 0 10))) '
+                 '(filled_polygon (layer "In1.Cu") (pts (xy 8 0) (xy 10 0) (xy 10 10) (xy 8 10)))))')
+    assert plane_fill(p) == {"GND@In1.Cu": {"main": 0.6, "islands": 2}}
+
+
+def _net_split(r, k) -> bool:
+    """True if net k's pads are not all joined by its paths (grid terms: 8-neighbours per layer, vias, THT pads)."""
+    import numpy as np
+    from scipy import ndimage
+    g, jobs = r.g, r.by_net[k]
+    P = np.concatenate([g.pad_cells[q] for j in jobs for q in set(j["pads"])] + [j["path"] for j in jobs])
+    m = np.zeros((g.L, g.H, g.W), bool)
+    m[P[:, 0], P[:, 1], P[:, 2]] = True
+    labs, off = [], 0
+    for l in range(g.L):
+        lab, n = ndimage.label(m[l], structure=np.ones((3, 3), int))
+        labs.append(np.where(lab > 0, lab + off, 0))
+        off += n
+    lab, parent = np.stack(labs), list(range(off + 1))
+
+    def find(x):
+        while parent[x] != x:
+            x = parent[x]
+        return x
+    for j in jobs:
+        for v in r._vias(j):
+            ids = [int(x) for x in lab[:, v[1], v[2]] if x > 0]
+            for x in ids[1:]:
+                parent[find(x)] = find(ids[0])
+    return len({find(int(lab[tuple(g.pad_cells[q][0])])) for j in jobs for q in j["pads"]}) > 1
+
+
+def test_improve_pass_keeps_every_net_connected(tmp_path):
+    pad = lambda ref, x, y: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                             f'(pad "1" smd rect (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "A")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 20"), ("20 20", "0 20"), ("0 20", "0 0")])
+    p = tmp_path / "s.kicad_pcb"
+    pts = [(10, 10), (3, 4), (17, 4), (3, 16), (17, 16)]  # a star: MST edges meet at the middle pad, Steiner can do better
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 + " ".join(pad(f"A{i}", x, y) for i, (x, y) in enumerate(pts)) + f" {edge})")
+    r = Router(bmod.load(p), 0.1, "cpu")
+    rep = r.run(iters=10, budget_s=120, log=lambda *_: None)
+    assert rep["unrouted"] == 0 and rep["improved"] >= 1
+    assert not any(_net_split(r, k) for k in r.by_net)
+
+
+def test_window_grows_when_the_only_way_is_outside_it(tmp_path):
+    # A1-A2 across a keep-out wall whose only gap (y 17.5-19) lies far outside A's first window (y ~2-8)
+    pad = lambda ref, x: (f'(footprint "R" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
+                          f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A")))')
+    wall = ('(zone (net 0) (net_name "") (layer "F.Cu") (keepout (tracks not_allowed) (vias not_allowed)) '
+            '(polygon (pts (xy 9.5 0) (xy 10.5 0) (xy 10.5 17.5) (xy 9.5 17.5))))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 20"), ("20 20", "0 20"), ("0 20", "0 0")])
+    p = tmp_path / "g.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "A") '
+                 f'{pad("A1", 4)} {pad("A2", 16)} {wall} {edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    assert r.run(iters=10, budget_s=120, log=lambda *_: None)["unrouted"] == 0 and r.jobs[0].get("grown", 0) >= 1

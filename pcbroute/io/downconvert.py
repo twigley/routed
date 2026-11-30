@@ -23,6 +23,8 @@ from .sexpr import Node
 K9_VERSION = "20241229"
 DROP_HEADS = {"duplicate_pad_numbers_are_jumpers", "jumper_pad_groups", "units", "point"}  # K10-only footprint data
 VIA_PROTECTION = {"covering", "plugging", "capping", "filling"}  # K10 via-protection settings (setup + per via)
+HATCH_FILLS = {"hatch", "reverse_hatch", "cross_hatch"}  # graphic fills newer KiCad writes even into K9-version files
+ENGINE_DROP = {"generated", "image"}  # tuning patterns, bitmaps: the engine fails to load them ("Failed to read image data")
 
 
 def _walk(n: Node, parent: Node | None, fn):
@@ -96,8 +98,28 @@ def downconvert_tree(root: Node) -> tuple[Node, dict[str, int]]:
     return root, names
 
 
+def engine_compat(root: Node) -> int:
+    """Newer data the 9.0.8 engine cannot read, in any file version: graphic `(fill hatch)` -> `(fill yes)` (it
+    parses yes / no / solid / none); length-tuning `(generated ...)` objects and `(image ...)` bitmaps dropped
+    (metadata and pictures, nothing the router uses). Returns the number of items changed."""
+    fixed = 0
+
+    def fix(n: Node, parent):
+        nonlocal fixed
+        if n.head == "fill" and len(n) == 2 and n[1] in HATCH_FILLS:
+            n[1], fixed = "yes", fixed + 1
+        for c in [c for c in n[1:] if isinstance(c, Node) and c.head in ENGINE_DROP]:
+            n.remove(c)
+            fixed += 1
+
+    _walk(root, None, fix)
+    return fixed
+
+
 def downconvert_file(src: Path, dst: Path) -> dict:
     text = Path(src).read_text(encoding="utf-8")
-    root, names = downconvert_tree(sexpr.parse(text))
+    root = sexpr.parse(text)
+    fixed = engine_compat(root)
+    root, names = downconvert_tree(root)
     Path(dst).write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
-    return {"converted": bool(names), "nets": max(len(names) - 1, 0)}
+    return {"converted": bool(names) or fixed > 0, "nets": max(len(names) - 1, 0), "engine_fixes": fixed}

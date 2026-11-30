@@ -1,0 +1,459 @@
+"""Board model for pcbroute's own router, read from the KiCad file alone (our s-expression parser, no KiCad).
+
+Pads with their real shape, absolute rotation and copper layers; holes; the Edge.Cuts outline as segments;
+keep-out areas; the clearance / track / via rules. KiCad 6-10 files (net references by code or by name).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from matplotlib.path import Path as MplPath
+
+from ..constraints.engine import wildcard
+from ..io import sexpr
+from ..place.footprints import _arc
+from ..place.placer import local_to_board
+
+
+@dataclass
+class Pad:
+    ref: str
+    num: str
+    net: str
+    x: float
+    y: float
+    w: float
+    h: float
+    angle: float            # absolute orientation, degrees (KiCad stores pad angles in board coordinates)
+    rr: float               # corner radius, mm (circle / oval: half the short side)
+    layers: tuple[str, ...]  # copper layers
+    drill: float = 0.0      # hole diameter (0 = SMD)
+    npth: bool = False
+    clearance: float = 0.0  # local override (pad, else footprint), 0 = the rules'
+    hole: tuple[float, float] = (0.0, 0.0)  # drill w, h in the pad's frame (an oval drill is a slot)
+    hole_off: tuple[float, float] = (0.0, 0.0)  # hole centre - copper centre, board frame (shape offsets)
+    # custom pads: the shapes whose union is the copper, in the pad's frame around (x, y): ("poly", points, width)
+    # filled polygon, ("path", points, width) a line / arc of that width, ("disk", (cx, cy, r), width)
+    prims: tuple = ()
+    fp: int = -1            # index of its footprint (references can repeat: blank, REF**)
+
+
+@dataclass
+class Rules:
+    clearance: float = 0.2
+    track: float = 0.25
+    neck: float = 0.25      # narrower track allowed where the full width does not fit (fine-pitch pads)
+    via_d: float = 0.6
+    via_drill: float = 0.3
+    edge: float = 0.5       # copper to board edge; KiCad's default when the project sets none
+    hole_clearance: float = 0.25
+    hole_to_hole: float = 0.25
+    mask_web: float = 0.0   # board setup solder_mask_min_width: copper this close to a mask opening bridges it
+    mask_exp: float = 0.0   # board setup pad_to_mask_clearance: openings grow by this (KiCad does it for drawn ones too)
+    zone_min: float = 0.0   # the pours' largest min_thickness: necks thinner than this do not fill
+    net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where above `clearance`
+    pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
+    net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
+
+    def clr(self, net: str) -> float:
+        return max(self.clearance, self.net_clr.get(net, 0.0))
+
+    def pair(self, a: str, b: str) -> float:
+        """A custom rule's clearance between item types (track, via, pad), 0 if none."""
+        return self.pair_clr.get("/".join(sorted((a, b))), 0.0)
+
+
+@dataclass
+class Board:
+    path: Path
+    copper: list[str]
+    pads: list[Pad]
+    edges: list[tuple[float, float, float, float]]                 # outline segments x1, y1, x2, y2
+    keepouts: list[tuple[tuple[str, ...], bool, bool, list]]       # (layers, no tracks, no vias, polygon)
+    rules: Rules
+    nets: list[str] = field(default_factory=list)                  # routable nets (>= 2 pads), sorted
+    zones: list[tuple[str, tuple[str, ...], list, float]] = field(default_factory=list)  # pours: (net, layers, outline, priority)
+    # ("F" / "B", polygon, stroke width, nets whose pads it exposes: None = none, a drawn opening or bare test point)
+    mask_openings: list[tuple[str, list, float, tuple | None]] = field(default_factory=list)
+    # copper drawn as graphics (net ties, logos, antennas): (layer, polygon, stroke width, nets that may touch it)
+    copper_shapes: list[tuple[str, list, float, tuple[str, ...]]] = field(default_factory=list)
+    no_pour: list[tuple[tuple[str, ...], list]] = field(default_factory=list)  # keep-outs without copper pour: (layers, outline)
+
+
+def _f(n, i=1, default=0.0):
+    return float(n[i]) if n is not None and len(n) > i else default
+
+
+def _pts(pts) -> list[tuple[float, float]]:
+    """A (pts ...) outline in order: xy points, and (arc (start) (mid) (end)) entries sampled (KiCad 7+ outlines)."""
+    out = []
+    for c in (pts.children() if pts is not None else []):
+        if c.head == "xy":
+            out.append((_f(c, 1), _f(c, 2)))
+        elif c.head == "arc":
+            pt = lambda k: (_f(c.child(k), 1), _f(c.child(k), 2))  # noqa: E731
+            out += _arc(pt("start"), pt("mid"), pt("end"))
+    return out
+
+
+def _layers(node, copper: list[str]) -> tuple[str, ...]:
+    if node is None:
+        return ()
+    out = []
+    for name in (sexpr.unquote(x) for x in node[1:]):
+        if name in ("*.Cu", "F&B.Cu"):
+            out += copper if name == "*.Cu" else [copper[0], copper[-1]]
+        elif name in copper:
+            out.append(name)
+    return tuple(dict.fromkeys(out))
+
+
+def _net(node, codes: dict[str, str]) -> str:
+    n = node.child("net")
+    if n is None or len(n) < 2:
+        return ""
+    if len(n) > 2:                       # K9 pad: (net 5 "NAME")
+        return sexpr.unquote(n[2])
+    v = sexpr.unquote(n[1])
+    return codes.get(v, v) if n[1].isdigit() else v   # K9 copper: (net 5); K10: (net "NAME")
+
+
+def _pad(fp, p, codes, copper, ref) -> Pad | None:
+    kind, shape = p[2], p[3]
+    at, size = p.child("at"), p.child("size")
+    fx, fy = _f(fp.child("at"), 1), _f(fp.child("at"), 2)
+    frot = _f(fp.child("at"), 3)
+    dx, dy = local_to_board(_f(at, 1), _f(at, 2), frot, False)  # bottom footprints are stored mirrored already
+    w, h = _f(size, 1), _f(size, 2, _f(size, 1))
+    drill = p.child("drill")
+    off = drill.child("offset") if drill is not None else None
+    sx, sy = (_f(off, 1), _f(off, 2)) if off is not None else (0.0, 0.0)  # copper shape off the hole, pad frame
+    prims = []
+    if shape == "custom":  # the union of the anchor and the primitives; w x h = their bounding box
+        opt = p.child("options")
+        anchor = sexpr.unquote(opt.child("anchor")[1]) if opt is not None and opt.child("anchor") is not None else "rect"
+        prims.append(("disk", (0.0, 0.0, w / 2), 0.0) if anchor == "circle" else
+                     ("poly", [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)], 0.0))
+        prim = p.child("primitives")
+        for g in (prim.children() if prim is not None else []):
+            pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
+            st = g.child("stroke")
+            gw = _f((st if st is not None else g).child("width"))
+            if g.head in ("gr_poly", "gr_curve") and g.child("pts") is not None:
+                q = _pts(g.child("pts"))
+                prims.append(("poly" if g.head == "gr_poly" and len(q) >= 3 else "path", q, gw))
+            elif g.head == "gr_line":
+                prims.append(("path", [pt("start"), pt("end")], gw))
+            elif g.head == "gr_arc":
+                prims.append(("path", _arc(pt("start"), pt("mid"), pt("end")), gw))
+            elif g.head == "gr_rect":
+                (x0, y0), (x1, y1) = pt("start"), pt("end")
+                prims.append(("poly", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], gw))
+            elif g.head == "gr_circle":
+                (cx, cy), (ex, ey) = pt("center"), pt("end")
+                prims.append(("disk", (cx, cy, math.hypot(ex - cx, ey - cy)), gw))  # shortcut: rings count as filled
+        xs, ys = [], []
+        for k, q, gw in prims:
+            pts = [(q[0] - q[2], q[1] - q[2]), (q[0] + q[2], q[1] + q[2])] if k == "disk" else q
+            xs += [x + s * gw / 2 for x, _ in pts for s in (-1, 1)]
+            ys += [y + s * gw / 2 for _, y in pts for s in (-1, 1)]
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2  # primitives can reach further one way
+        sx, sy = sx + cx, sy + cy
+        prims = [(k, (q[0] - cx, q[1] - cy, q[2]) if k == "disk" else [(x - cx, y - cy) for x, y in q], gw)
+                 for k, q, gw in prims]
+    ox, oy = local_to_board(sx, sy, _f(at, 3), False)
+    rr = 0.0
+    if shape in ("circle", "oval"):
+        rr = min(w, h) / 2
+    elif shape == "roundrect":
+        rr = _f(p.child("roundrect_rratio"), 1, 0.25) * min(w, h)
+    dd = 0.0
+    if drill is not None:
+        vals = [x for x in drill[1:] if not isinstance(x, sexpr.Node) and x != "oval"]
+        dd = min(float(v) for v in vals) if vals else 0.0
+        hole = (float(vals[0]), float(vals[1])) if len(vals) > 1 else (dd, dd)
+    local = max(_f(n.child(h)) for n in (p, fp) for h in ("clearance", "local_clearance"))
+    return Pad(ref, sexpr.unquote(p[1]), _net(p, codes), fx + dx + ox, fy + dy + oy, w, h, _f(at, 3), rr,
+               _layers(p.child("layers"), copper) if kind != "np_thru_hole" else (), dd, kind == "np_thru_hole", local,
+               hole if dd else (0.0, 0.0), (-ox, -oy), tuple(prims))
+
+
+def _outline_segments(items, tf=lambda x, y: (x, y)) -> list[tuple[float, float, float, float]]:
+    segs = []
+    for g in items:
+        if g.head not in ("gr_line", "gr_arc", "gr_rect", "gr_circle", "gr_poly", "fp_line", "fp_arc", "fp_rect",
+                          "fp_circle", "fp_poly"):
+            continue
+        lay = g.child("layer")
+        if lay is None or sexpr.unquote(lay[1]) != "Edge.Cuts":
+            continue
+        pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
+        kind = g.head[3:]
+        if kind == "line":
+            poly = [pt("start"), pt("end")]
+        elif kind == "arc":
+            poly = _arc(pt("start"), pt("mid"), pt("end"))
+        elif kind == "rect":
+            (x0, y0), (x1, y1) = pt("start"), pt("end")
+            poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        elif kind == "circle":
+            (cx, cy), (ex, ey) = pt("center"), pt("end")
+            r = math.hypot(ex - cx, ey - cy)
+            poly = [(cx + r * math.cos(a * math.pi / 32), cy + r * math.sin(a * math.pi / 32)) for a in range(65)]
+        else:
+            pts = g.child("pts")
+            poly = _pts(pts)
+            poly += poly[:1]
+        poly = [tf(x, y) for x, y in poly]
+        segs += [(a[0], a[1], b[0], b[1]) for a, b in zip(poly, poly[1:])]
+    return segs
+
+
+def _shapes(items, layers, tf=lambda x, y: (x, y)) -> list[tuple[str, list, float]]:
+    """Rectangles / polygons / circles drawn on one of `layers`, as (layer, polygon, stroke width); the stroke
+    widens them by half its width. shortcut: outlines count as filled and lines / arcs are skipped; add them if a
+    board draws copper that way."""
+    out = []
+    for g in items:
+        lay = g.child("layer")
+        name = sexpr.unquote(lay[1]) if lay is not None else None
+        if name not in layers or g.head[3:] not in ("rect", "poly", "circle"):
+            continue
+        pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
+        if g.head[3:] == "rect":
+            (x0, y0), (x1, y1) = pt("start"), pt("end")
+            poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        elif g.head[3:] == "circle":
+            (cx, cy), (ex, ey) = pt("center"), pt("end")
+            r = math.hypot(ex - cx, ey - cy)
+            poly = [(cx + r * math.cos(a * math.pi / 16), cy + r * math.sin(a * math.pi / 16)) for a in range(32)]
+        else:
+            pts = g.child("pts")
+            poly = _pts(pts)
+        if len(poly) >= 3:
+            st = g.child("stroke")
+            out.append((name, [tf(x, y) for x, y in poly], _f((st if st is not None else g).child("width"))))
+    return out
+
+
+def _net_classes(ns: dict, nets) -> dict[str, set]:
+    """Net -> its netclasses: the class's own net list (KiCad 6), netclass_assignments and netclass_patterns
+    (wildcards); a net in none is Default."""
+    member: dict[str, set] = {}
+    for c in ns.get("classes", []):
+        for n in c.get("nets") or []:
+            member.setdefault(n, set()).add(c.get("name"))
+    for n, v in (ns.get("netclass_assignments") or {}).items():
+        member.setdefault(n, set()).update([v] if isinstance(v, str) else v or [])
+    pats = [(wildcard(q.get("pattern", "")), q.get("netclass")) for q in ns.get("netclass_patterns") or []]
+    for n in nets:
+        member.setdefault(n, set()).update(c for rx, c in pats if rx.match(n))
+        member[n] = member[n] or {"Default"}
+    return member
+
+
+def _net_clearances(ns: dict, member: dict[str, set], base: float) -> dict[str, float]:
+    """Net -> its netclass clearance where above base; a net in several classes takes the largest."""
+    clr = {c.get("name"): c.get("clearance") or 0.0 for c in ns.get("classes", [])}
+    out = {n: max(clr.get(c, 0.0) for c in cs) for n, cs in member.items() if cs}
+    return {n: v for n, v in out.items() if v > base}
+
+
+_UNIT = {"mm": 1.0, "mil": 0.0254, "um": 0.001, "in": 25.4}
+
+
+def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
+    """Custom rules (.kicad_dru), the part that makes clearances larger. A clearance rule raises the nets its
+    condition names (by NetClass / NetName / Net) to its minimum; if it names nets on both sides (A and B), only
+    the smaller side (a pair keeps the larger of its two clearances). A hole_clearance rule raises the board's.
+    shortcut: conditions are scanned for names, not evaluated; relaxations and rules naming no nets (areas,
+    courtyards) are ignored, which is stricter than KiCad or misses a rule; evaluate them if a board needs it."""
+    if not path.exists():
+        return
+    text = "\n".join(x for x in path.read_text(encoding="utf-8").splitlines() if not x.lstrip().startswith("#"))
+    for rule in sexpr.parse("(dru " + text + ")").children("rule"):
+        cond = " ".join(sexpr.unquote(c[1]) for c in rule.children("condition") if len(c) > 1)
+        for con in rule.children("constraint"):
+            mn = con.child("min")
+            m = re.fullmatch(r"([-\d.]+)\s*(mm|mil|um|in)?", sexpr.unquote(mn[1])) if mn is not None and len(mn) > 1 else None
+            if m is None:
+                continue
+            v = float(m[1]) * _UNIT[m[2] or "mm"]
+            if con[1] == "hole_clearance":
+                r.hole_clearance = max(r.hole_clearance, v)
+            elif con[1] == "hole_to_hole":
+                r.hole_to_hole = max(r.hole_to_hole, v)
+            elif con[1] == "clearance":
+                side: dict[str, set] = {"A": set(), "B": set()}
+                for ab, what, name in re.findall(r"([AB])\.(NetClass|NetName|Net)\s*==\s*'([^']*)'", cond):
+                    rx = wildcard(name)
+                    side[ab] |= {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
+                hit = min((s for s in side.values() if s), key=len) if side["A"] and side["B"] else side["A"] | side["B"]
+                for n in hit:
+                    if v > r.clr(n):
+                        r.net_clr[n] = v
+                if not hit:  # by item type: "A.Type == 'via' && B.Type == 'track'", or one type against all
+                    kinds = {"track": "track", "arc": "track", "via": "via", "micro via": "via", "pad": "pad"}
+                    ty = {ab: {kinds[x.lower()] for a2, x in re.findall(r"([AB])\.Type\s*==\s*'([^']*)'", cond)
+                               if a2 == ab and x.lower() in kinds} for ab in "AB"}
+                    if re.search(r"B\.Type\s*==\s*A\.Type", cond):
+                        ty["B"] = set(ty["A"])
+                    a_, b_ = ty["A"] or ({"track", "via", "pad"} if ty["B"] else set()), ty["B"] or {"track", "via", "pad"}
+                    for x in a_:
+                        for y in b_:
+                            if x != "pad" or y != "pad":
+                                key = "/".join(sorted((x, y)))
+                                r.pair_clr[key] = max(r.pair_clr.get(key, 0.0), v)
+
+
+def _text_box(g) -> tuple[list, float] | None:
+    """Text drawn on a copper layer, as no-net copper: its rotated box. shortcut: the extent is estimated from the
+    font size (stroke font ~1 em a character, 1.6 em a line), generous on purpose."""
+    at, eff = g.child("at"), g.child("effects")
+    font = eff.child("font") if eff is not None else None
+    size = font.child("size") if font is not None else None
+    h, w = (_f(size, 1, 1.0), _f(size, 2, 1.0)) if size is not None else (1.0, 1.0)
+    th = _f(font.child("thickness"), 1, 0.15) if font is not None and font.child("thickness") is not None else 0.15
+    lines = g[1][1:-1].split("\\n") if g[1].startswith('"') else [g[1]]
+    W, H = max(len(x) for x in lines) * w, len(lines) * h * 1.6
+    just = {sexpr.unquote(x) for x in (eff.child("justify") or [])[1:]} if eff is not None else set()
+    x0 = 0.0 if "left" in just else -W if "right" in just else -W / 2
+    if "mirror" in just:
+        x0 = -x0 - W
+    y0 = 0.0 if "top" in just else -H if "bottom" in just else -H / 2
+    ax, ay, a = _f(at, 1), _f(at, 2), _f(at, 3)
+    box = [local_to_board(x, y, a, False) for x, y in ((x0, y0), (x0 + W, y0), (x0 + W, y0 + H), (x0, y0 + H))]
+    return [(ax + dx, ay + dy) for dx, dy in box], th
+
+
+def _rules(pro: Path) -> Rules:
+    """One track width / via for every net; clearance per netclass (Default, raised by the board minimum)."""
+    r = Rules()
+    if not pro.exists():
+        return r
+    d = json.loads(pro.read_text(encoding="utf-8"))
+    mins = d.get("board", {}).get("design_settings", {}).get("rules", {})
+    classes = d.get("net_settings", {}).get("classes", [])
+    default = next((c for c in classes if c.get("name") == "Default"), classes[0] if classes else {})
+    # shortcut: Default widths for all nets (power widths: milestone 2)
+    r.clearance = max(default.get("clearance") or 0, mins.get("min_clearance") or 0, 0.05)
+    # shortcut: netclass widths are KiCad's interactive defaults, DRC only enforces the board minimums; one width
+    # for all nets, at most 0.25 mm so tracks leave fine-pitch pads. Power widths + neck-down: milestone 2
+    r.track = max(min(default.get("track_width") or 0.25, 0.25), mins.get("min_track_width") or 0)
+    # the board's minimum width, never below 0.127 mm (5 mil: every fab's standard process; a minimum of 0 is unset)
+    r.neck = min(r.track, max(mins.get("min_track_width") or 0, 0.127))
+    vd, vh = default.get("via_diameter") or 0.6, default.get("via_drill") or 0.3
+    ring = mins.get("min_via_annular_width") or 0
+    if vd > 0.6 and (mins.get("min_via_diameter") or 0) <= 0.6 and (mins.get("min_through_hole_diameter") or 0) <= 0.3 \
+            and ring <= 0.15:
+        vd, vh = 0.6, 0.3  # smaller than a 1 mm default via, still within every minimum
+    r.via_d = max(vd, mins.get("min_via_diameter") or 0)
+    r.via_drill = max(vh, mins.get("min_through_hole_diameter") or 0)
+    r.via_d = max(r.via_d, r.via_drill + 2 * ring)  # the annular ring minimum
+    r.edge = mins.get("min_copper_edge_clearance") or r.edge
+    r.hole_clearance = mins.get("min_hole_clearance") or r.hole_clearance
+    r.hole_to_hole = mins.get("min_hole_to_hole") or r.hole_to_hole
+    return r
+
+
+def load(path: Path) -> Board:
+    path = Path(path)
+    root = sexpr.parse(path.read_text(encoding="utf-8"))
+    copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
+    copper = [copper[0]] + sorted(copper[1:-1], key=lambda s: int(s[2:-3])) + [copper[-1]] if len(copper) > 2 else copper
+    codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    MASK = ("F.Mask", "B.Mask")
+    setup = root.child("setup")
+    mask_exp = _f(setup.child("pad_to_mask_clearance") if setup is not None else None)
+    pads, edges = [], _outline_segments(root.children())
+    masks, cu = [(*s, None) for s in _shapes(root.children(), MASK)], [(*s, ()) for s in _shapes(root.children(), copper)]
+    for fi, fp in enumerate(root.children("footprint")):
+        ref = next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"),
+                   next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))  # KiCad 6/7
+        for p in fp.children("pad"):
+            pd = _pad(fp, p, codes, copper, ref)
+            if pd is not None:
+                pd.fp = fi
+                pads.append(pd)
+            lays = [sexpr.unquote(x) for x in (p.child("layers") or [])[1:]]
+            if pd is not None and not pd.layers and not pd.npth:  # a mask-only pad (bare test point): a mask opening
+                exp = _f(p.child("solder_mask_margin"), 1, mask_exp)
+                corners = [local_to_board(sx * pd.w / 2, sy * pd.h / 2, pd.angle, False) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                for side in {"F.Mask": "F", "B.Mask": "B", "*.Mask": "FB"}.get(next((x for x in lays if x.endswith("Mask")), ""), ""):
+                    masks.append((f"{side}.Mask", [(pd.x + a, pd.y + b) for a, b in corners], 2 * exp, None))
+        fx, fy, frot = _f(fp.child("at"), 1), _f(fp.child("at"), 2), _f(fp.child("at"), 3)
+        tf = lambda x, y: tuple(a + b for a, b in zip((fx, fy), local_to_board(x, y, frot, False)))  # noqa: E731
+        edges += _outline_segments(fp.children(), tf)
+        mine = [q for q in pads if q.fp == fi and q.net]
+        tie = fp.child("net_tie_pad_groups") is not None or "nettie" in sexpr.unquote(fp[1]).lower()
+        own = tuple({q.net for q in mine}) if tie else ()  # a net tie's copper joins its pads' nets; other copper is no net's
+        for s in _shapes(fp.children(), MASK, tf):  # a footprint's opening exposes the pads inside it
+            inside = MplPath(s[1]).contains_points([(q.x, q.y) for q in mine]) if mine else []
+            masks.append((*s, tuple({q.net for q, ok in zip(mine, inside) if ok})))
+        cu += [(*s, own) for s in _shapes(fp.children(), copper, tf)]
+    keepouts, zones, no_pour = [], [], []
+    for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
+        k = z.child("keepout")
+        if k is None:
+            poly = z.child("polygon")
+            pts = poly.child("pts") if poly is not None else None
+            nn = z.child("net_name")
+            net = sexpr.unquote(nn[1]) if nn is not None else _net(z, codes)
+            if pts is not None and net:
+                zones.append((net, _layers(z.child("layer") or z.child("layers"), copper),
+                              _pts(pts), _f(z.child("priority"))))
+            continue
+        no = {sexpr.unquote(c[0] if not isinstance(c, str) else c): (c[1] if len(c) > 1 else "") for c in k.children()}
+        poly = z.child("polygon")
+        pts = poly.child("pts") if poly is not None else None
+        if pts is None:
+            continue
+        keepouts.append((_layers(z.child("layer") or z.child("layers"), copper), no.get("tracks") == "not_allowed",
+                         no.get("vias") == "not_allowed", _pts(pts)))
+        if no.get("copperpour") == "not_allowed":
+            no_pour.append((_layers(z.child("layer") or z.child("layers"), copper), _pts(pts)))
+    count: dict[str, int] = {}
+    for p in pads:
+        if p.net and p.layers:
+            count[p.net] = count.get(p.net, 0) + 1
+    rules = _rules(path.with_suffix(".kicad_pro"))
+    ns = json.loads(path.with_suffix(".kicad_pro").read_text(encoding="utf-8")).get("net_settings", {}) \
+        if path.with_suffix(".kicad_pro").exists() else {}
+    member = _net_classes(ns, {p.net for p in pads if p.net})
+    rules.net_clr = _net_clearances(ns, member, rules.clearance)
+    # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
+    widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
+    rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs)) > rules.track + 1e-9}
+    _dru(path.with_suffix(".kicad_dru"), member, rules)
+    for g in root.children("gr_text"):
+        lay = g.child("layer")
+        if lay is not None and sexpr.unquote(lay[1]) in copper:
+            poly, th = _text_box(g)
+            cu.append((sexpr.unquote(lay[1]), poly, th, ()))
+    rules.mask_exp = mask_exp
+    rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone") if z.child("keepout") is None] or [0.0])
+    rules.mask_web = _f(setup.child("solder_mask_min_width") if setup is not None else None)
+    return Board(path, copper, pads, edges, keepouts, rules,
+                 sorted(n for n, c in count.items() if c >= 2), zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
+                 no_pour=no_pour)
+
+
+def planes(b: Board, share: float = 0.4) -> dict[str, list[tuple[str, list, list]]]:
+    """Inner-layer pours covering at least `share` of the board's bounding box: net -> [(layer, outline, cuts)],
+    cuts = outlines of other nets' pours on that layer with a higher priority (they fill there, not the plane)."""
+    xs = [e[i] for e in b.edges for i in (0, 2)] or [p.x for p in b.pads]
+    ys = [e[i] for e in b.edges for i in (1, 3)] or [p.y for p in b.pads]
+    area = max((max(xs) - min(xs)) * (max(ys) - min(ys)), 1e-9)
+    out: dict[str, list] = {}
+    for net, layers, poly, prio in b.zones:
+        a = abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]))) / 2
+        for l in layers:
+            if l not in (b.copper[0], b.copper[-1]) and a >= share * area:
+                cuts = [q for n, ls, q, pr in b.zones if n != net and l in ls and pr > prio]
+                out.setdefault(net, []).append((l, poly, cuts))
+    return out

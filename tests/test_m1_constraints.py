@@ -180,3 +180,11 @@ def test_kicad10_drc_reads_written_rules(tmp_path):
     shutil.copy(w0["board"], w1["board"])
     errs = drc_kicad.run_drc(w1["board"]).errors
     assert any(v["type"] == "clearance" and "prt_keepaway" in v["description"] for v in errs), errs
+
+
+def test_drop_rules_the_engine_cannot_parse():
+    from pcbroute.constraints.writeback import drop_rules
+    dru = ('(version 1)\n(rule "Silk" (layer "?.Silkscreen") (constraint text_height (min 1mm)))\n'
+           '(rule "BGA" (condition "A.intersectsCourtyard(\'U1\')") (constraint clearance (min 0.1mm)))\n')
+    out = drop_rules(dru, "?.")
+    assert "Silkscreen" not in out and '(rule "BGA"' in out and "intersectsCourtyard('U1')" in out

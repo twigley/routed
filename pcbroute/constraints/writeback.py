@@ -46,6 +46,26 @@ def netclasses_for(specs: dict[str, RouteSpec], priority: int) -> tuple[list[dic
     return classes, patterns
 
 
+def drop_rules(dru: str, token: str) -> str:
+    """The user's rules minus every (rule ...) containing token: the 9.0.8 engine rejects newer layer names such as
+    "?.Silkscreen" (JLCPCB's template) and then loads no rules at all. Those are silkscreen / text rules."""
+    out, i = [], 0
+    for m in re.finditer(r"\(rule\b", dru):
+        if m.start() < i:
+            continue
+        depth, q, j = 0, False, m.start()
+        for j in range(m.start(), len(dru)):  # matching paren, ignoring parens inside "strings"
+            ch = dru[j]
+            q = (not q) if ch == '"' else q
+            depth += (ch == "(") - (ch == ")") if not q else 0
+            if depth == 0:
+                break
+        if token in dru[m.start():j + 1]:
+            out.append(dru[i:m.start()])
+            i = j + 1
+    return "".join(out) + dru[i:]
+
+
 def dru_rules(rules: list[dict]) -> str:
     out = []
     for r in rules:
@@ -90,7 +110,7 @@ def write_working_copy(board: Path, specs: dict[str, RouteSpec], rules: list[dic
     wb.with_suffix(".kicad_pro").write_text(json.dumps(pro, indent=2), encoding="utf-8")
 
     dru_src = board.with_suffix(".kicad_dru")
-    user_dru = dru_src.read_text(encoding="utf-8") if dru_src.exists() else "(version 1)\n"
+    user_dru = drop_rules(dru_src.read_text(encoding="utf-8"), "?.") if dru_src.exists() else "(version 1)\n"
     ours = dru_rules(rules)
     (work / wb.with_suffix(".kicad_dru").name).write_text(
         user_dru.rstrip() + ("\n\n# --- pcbroute derived rules ---\n" + ours + "\n" if ours else "\n"),

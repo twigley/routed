@@ -3,6 +3,11 @@
 Status: open / doing / done (date) / parked. Most valuable first within each group.
 
 ## Placement (schematic in)
+**Caveat (2026-11-29):** the dual_smd "hand" layout used as the reference below was itself laid out by Claude
+in an earlier session, not by a human, and never fully routed. Rules derived from it (gate resistors at the
+gate, amps at the shunt, drivers under the FETs) match standard practice on their own, but its numbers are no
+target. Next: judge changes on human-designed, fully routed boards (KiCad demos with schematic + layout).
+
 0. **Schematic placement still routes worse than the hand placement** — open, most valuable (2026-11-29):
    dual_smd 76 vs 54.5 unrouted over 6 runs on two machines (hand: 53-56 every time). Escape room and stacking
    are not the cause (A/B below). Found so far by comparing part by part with the hand board:
@@ -79,6 +84,10 @@ Status: open / doing / done (date) / parked. Most valuable first within each gro
 8d. **Worker count on hyperthreaded CPUs** — done (2026-11-29): the default was threads - 1; with candidates
    time-boxed, 15 workers on 8 cores left 26 unrouted where 7 workers left 14 (stickhub, same placement). Now
    physical cores - 1. the 3070 machine stickhub_2s rerun: 38.0 -> 17.3 unrouted (laptop: 15.0).
+8e. **`pcbroute auto board.kicad_pcb` treated stale pour fills as obstacles** — done (2026-11-29): only the
+   schematic path turned pour refill on, so `place` then `auto` on the placed board routed 106 unrouted where
+   the one-step run got 60 (same board). `auto` now refills on board input too (`PCBROUTE_REFILL_POURS=0`
+   keeps PCBWorld's protocol).
 9. Dense boards stay incomplete (dual_smd hand placement 76 %, stickhub two-sided) — open. More threads do
    not help (8d); more physical cores or time per candidate should.
 10. Claude planner rounds in routing do no harm but have not improved a result yet — doing (2026-11-28): its
@@ -87,6 +96,35 @@ Status: open / doing / done (date) / parked. Most valuable first within each gro
 10b. **Revision rounds after the first rarely help** — open (2026-11-29): round 0 was best in 58 of 84
     attempts. Spending that time on more fresh first-round candidates (other seeds / orders) may do better;
     needs an A/B.
+
+## Own router (M10, docs/M10_REPORT.md)
+- **Prototype** — doing (2026-11-29): `python -m pcbroute.router.route` — our board reader, GPU raster and
+  batched negotiated-congestion search, KiCad DRC as referee. First boards fully routed and DRC-clean where
+  KiCad's router was not (olimex-rvpc: 0 unconnected in 44 s vs 6 unrouted + 3 DRV in 10 min).
+- Found in the pilot (KiCad's router on 22 designer placements, 10 min): 1 of 18 loadable boards routed clean,
+  6-826 connections left on the rest; most connections never attempted on big boards (HackRF: 0 vias).
+- 16-board runs (2026-11-30): first run fewer unconnected than KiCad's router on 10 of 15, with routing errors
+  the designers do not have; every error type traced and fixed (M10_REPORT); fine-pitch pins neck down; CUDA
+  search uses Triton scans (10-36x); legalisation rips up blockers. Fourth run: as few or fewer unconnected than
+  KiCad on all 16 (HackRF 44 vs 826, bluescsi 3 vs 66), routing errors down to causes fixed since. rt9: 9 of 16
+  fully routed, the rest 1-30 left (KiCad: 6-826), routing errors 0 but 1 (M10_REPORT).
+- Broad corpus run (111 designer-routed boards, stopped at 68): 42 fully routed and clean.
+  **Exact pin escapes** for zero-slack fine pitch — done (2026-11-30, `router/escape.py`): the three RP2040
+  boards went from 33-45 unconnected with clearance errors to 1-6 unconnected with none (M10_REVIEW, Q9).
+  Custom-rule conditions are scanned for names, not evaluated (relaxations ignored).
+- External review (docs/M10_REVIEW.md): bug fixes, quality metrics, per-netclass widths, scan / sync work,
+  Steiner improvement pass, window growth, escapes done; FreeRouting baseline run (it finishes 8 of 16 pilot
+  boards in 300 s; on those, as many unconnected as ours on 4 (all 0) and more on 4). Open there: CPU A* for small batches (P3), preferred
+  directions (M1), per-class occupancy (Q8), small outer-layer pours split by our tracks (moteus +3V).
+- Open, router: one track width / via for every net (width capped at 0.25 mm) plus one neck width (clearance is
+  per netclass since rt7); power widths; pours / inner planes (connections through a plane, not tracks; a fan-out can
+  find no via spot within 2.5 mm: mikoto C22); blind / buried / micro vias (through only); diff pairs and
+  length matching; custom pads as bounding boxes; the negotiation does not always settle (rvpc: 2 connections
+  conflict for 40 rounds, then the one-by-one pass); negotiation on the densest boards (pico-ice 21 left,
+  FPGA-to-header channel); net ties placed against other
+  pads (moteus Kelvin shunts: 0.254 mm pads 0.254 mm apart, inside each other's clearance) cannot be reached
+  legally, the designer's own board has shorts there (33 of moteus's connections); short dangling stubs on
+  inner layers inside a net's own THT pads (mp2-esc: 10 warnings; likely pads without inner copper).
 
 ## Standards and good practice
 - **Fab profiles** — done (2026-11-29): JLCPCB (default) / PCBWay standard minimums from their capability pages
@@ -97,6 +135,15 @@ Status: open / doing / done (date) / parked. Most valuable first within each gro
   `+48V`-style net names. Open: B1 on inner layers and A6 at component leads (needs per-layer DRU rules; B2
   everywhere is conservative inside, slightly loose at leads 16-30 V); the table is single-sourced
   (protoexpress.com), cross-check against the standard itself.
+- **Practice limits from human boards** — done (2026-11-29): 122 public, openly licensed KiCad projects
+  (`.work/corpus`, manifest with sources / commits / licences; 111 fully routed by KiCad DRC). Run over them,
+  the dual_smd-tuned checks flagged 60 of 122 human designs, mostly detection bugs, now fixed: crystal checks
+  ran on case / supply pins (10168 bogus load-cap hits), decoupling asked "is each cap near an IC" instead of
+  "does each IC power pin have a cap" (caps at connectors), bulk caps have no distance rule, buck pins are found
+  by name (SW / LX / VIN / FB) instead of by shape (an RP2350 ADC divider was a "feedback divider"), connectors
+  and FETs are not chips. Limits are now the 90th percentile of the human boards (practice.LIMIT); 35 of 111
+  human boards have a breach (median 0). Open: shunt limit rests on 4 boards; the decoupling tail (p95 11.6 mm)
+  still mixes in pins whose cap legitimately sits elsewhere.
 - **Good-practice score** — done (2026-11-29): `practice` in report.json and the suite summary (must / should).
   Placement distances (decoupling, crystal, Kelvin shunt, buck input cap / inductor / feedback) with limits set
   so the dual_smd designer's board passes (0 should). Open: post-route checks (sense traces joining the shunt
@@ -109,6 +156,10 @@ Status: open / doing / done (date) / parked. Most valuable first within each gro
   side is the next thing to try (not every decoupling cap: under-the-IC on the far side is normal practice).
 
 ## Benchmarking
+- **Broad corpus** — doing (2026-11-29): 122 human designs (2-12 layers, 5-1213 parts, 14 application
+  groups) to judge changes on instead of dual_smd; footprint libraries (submodules) being fetched. Next: router
+  test (rip the designer's copper, re-route their placement) and placement test (outline + connectors / holes
+  pinned, place from the schematic) per board, short budgets.
 - **Repeatable A/B suite** — done (2026-11-29), results in docs/M9_REPORT.md: `python -m pcbroute.bench.suite examples/bench/m9_suite.yaml
   out/` — demos + dual_smd (schematic and hand placement), 3 seeds, escape-room and stacking A/B; results in
   out/results.jsonl + summary.md. Runs from a frozen git worktree so code edits cannot leak into it.
