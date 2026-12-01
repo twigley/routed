@@ -217,7 +217,7 @@ def _outline_segments(items, tf=lambda x, y: (x, y)) -> list[tuple[float, float,
     return segs
 
 
-def _shapes(items, layers, tf=lambda x, y: (x, y)) -> list[tuple[str, list, float]]:
+def _shapes(items, layers, tf=lambda x, y: (x, y), codes=None) -> list[tuple]:
     """Rectangles / polygons / circles / lines / arcs drawn on one of `layers`, as (layer, polygon, stroke width);
     the stroke widens them by half its width. A line or an arc is a zero-area outline traced there and back (its
     stroke is all there is: sf-motion draws mask openings as lines). shortcut: closed outlines count as filled."""
@@ -244,6 +244,8 @@ def _shapes(items, layers, tf=lambda x, y: (x, y)) -> list[tuple[str, list, floa
         if len(poly) >= 3:
             st = g.child("stroke")
             out.append((name, [tf(x, y) for x, y in poly], _f((st if st is not None else g).child("width"))))
+            if codes is not None:  # (and the shape's own net, if it has one: KiCad 9 lets board shapes carry a net)
+                out[-1] += ((_net(g, codes) or None) if g.child("net") is not None else None,)
     return out
 
 
@@ -382,7 +384,8 @@ def load(path: Path) -> Board:
     setup = root.child("setup")
     mask_exp = _f(setup.child("pad_to_mask_clearance") if setup is not None else None)
     pads, edges = [], _outline_segments(root.children())
-    masks, cu = [(*s, None) for s in _shapes(root.children(), MASK)], [(*s, ()) for s in _shapes(root.children(), copper)]
+    bm, bc = _shapes(root.children(), MASK, codes=codes), _shapes(root.children(), copper, codes=codes)
+    masks, cu = [(*s[:3], None) for s in bm], [(*s[:3], ()) for s in bc]
     n_masks, n_cu = len(masks), len(cu)  # (board-level ones: their nets once the pads are known, below)
     for fi, fp in enumerate(root.children("footprint")):
         ref = next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"),
@@ -413,8 +416,8 @@ def load(path: Path) -> Board:
     def under(poly):  # a board-level shape over pads of one net only: that net's (a pad drawn larger, i3cblaster)
         hit = {q.net for q, ok in zip(netted, MplPath(poly).contains_points([(q.x, q.y) for q in netted])) if ok} if netted else set()
         return tuple(hit) if len(hit) == 1 else ()
-    masks[:n_masks] = [(lay, poly, sw, under(poly) or None) for lay, poly, sw, _ in masks[:n_masks]]
-    cu[:n_cu] = [(lay, poly, sw, under(poly)) for lay, poly, sw, _ in cu[:n_cu]]
+    masks[:n_masks] = [(lay, poly, sw, (net,) if net else under(poly) or None) for lay, poly, sw, net in bm]
+    cu[:n_cu] = [(lay, poly, sw, (net,) if net else under(poly)) for lay, poly, sw, net in bc]
     keepouts, zones, no_pour = [], [], []
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
         k = z.child("keepout")
@@ -454,6 +457,9 @@ def load(path: Path) -> Board:
         if lay is not None and sexpr.unquote(lay[1]) in copper:
             poly, th = _text_box(g)
             cu.append((sexpr.unquote(lay[1]), poly, th, ()))
+        elif lay is not None and sexpr.unquote(lay[1]) in MASK:  # text on a mask layer opens it (eurorack-pmod's URL)
+            poly, th = _text_box(g)
+            masks.append((sexpr.unquote(lay[1]), poly, th, None))
     rules.mask_exp = mask_exp
     rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone") if z.child("keepout") is None] or [0.0])
     rules.mask_web = _f(setup.child("solder_mask_min_width") if setup is not None else None)

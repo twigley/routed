@@ -791,3 +791,28 @@ def test_full_circle_arc_is_a_circle():
     assert len(pts) > 8 and all(abs(math.dist(p, (124.0, 81.25)) - 3.0) < 1e-9 for p in pts)
     xs = [p[0] for p in pts]
     assert min(xs) == 121.0 and abs(max(xs) - 127.0) < 1e-9
+
+
+def test_plated_hole_clearance_mask_text_and_netted_shapes(tmp_path):
+    from pcbroute.router.grid import BLOCKED, FREE, Grid
+    p = tmp_path / "h.kicad_pcb"
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (39 "F.Mask" user)) (net 0 "") '
+                 '(net 1 "A") (net 2 "GND") '
+                 # a plated pad barely wider than its drill (cm5-minima's USB shield pins)
+                 '(footprint "J" (layer "F.Cu") (at 5 5) (fp_text reference "J1") (pad "1" thru_hole circle (at 0 0) '
+                 '(size 1.05 1.05) (drill 1) (layers "*.Cu") (net 1 "A"))) '
+                 '(footprint "J" (layer "F.Cu") (at 15 5) (fp_text reference "J2") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A"))) '
+                 '(gr_text "URL" (at 10 2) (layer "F.Mask") (effects (font (size 1 1) (thickness 0.15)))) '
+                 '(gr_poly (pts (xy 8 7) (xy 12 7) (xy 12 9) (xy 8 9)) (stroke (width 0.1) (type solid)) (fill yes) (layer "F.Cu") (net 2)) '
+                 f'{edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"board": {"design_settings": {"rules": {"min_hole_clearance": 0.4}}},
+                                                       "net_settings": {"classes": [{"name": "Default", "clearance": 0.1, "track_width": 0.2}]}}))
+    b = bmod.load(p)
+    assert any(m[0] == "F" for m in b.mask_openings)  # the text opens the mask
+    assert [c[3] for c in b.copper_shapes] == [("GND",)]  # the polygon's own net
+    g = Grid(b, 0.05)
+    i, j = g.cell(5 + 0.5 + 0.3, 5)  # 0.3 from the hole: outside the pad and its copper clearance, inside the hole clearance
+    assert g.owner_t[0, 0, i, j] == g.net_id["A"]  # its own net may come close, other nets may not
+    assert BLOCKED != g.net_id["A"] != FREE

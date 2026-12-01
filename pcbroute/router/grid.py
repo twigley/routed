@@ -227,9 +227,11 @@ class Grid:
                 hc = max(r.hole_clearance, p.clearance)
                 hv = p.drill / 2 + max(r.hole_to_hole + r.via_drill / 2, hc + r.via_d / 2 if p.npth else 0) + half
                 self._hole_all(ov, p, hv - p.drill / 2)
-                bare = range(L) if p.npth else [l for l in range(L) if l not in li]  # layers with no pad copper
-                self._hole_all(ot, p, hc + r.track / 2 + half, bare)
-                self._hole_all(on, p, hc + r.track / 2 + half, bare)
+                # every layer, for other nets (a plated pad barely wider than its drill: copper clearance alone lets
+                # a track nearer the hole than the hole clearance; cm5-minima's USB shield pins)
+                keep = None if p.npth else k
+                self._hole_all(ot, p, hc + r.track / 2 + half, None, keep)
+                self._hole_all(on, p, hc + r.track / 2 + half, None, keep)
                 if p.npth:
                     for o, R in ((ot, Rt), (on, Rt), (ov, Rv)):  # a local clearance counts from the pad's shape
                         sl, d = self._sdf(p, R)
@@ -295,13 +297,17 @@ class Grid:
             return None, None
         return sl, pad_dist(p, px, py)
 
-    def _hole_all(self, owner, p: Pad, R, layers=None):
-        """Cells within R of the pad's drill (round, or a slot), on every layer (or the given ones)."""
+    def _hole_all(self, owner, p: Pad, R, layers=None, keep=None):
+        """Cells within R of the pad's drill (round, or a slot), on every layer (or the given ones), blocked; with
+        `keep` (the pad's own net) claimed for it instead, like pad copper: its net may come close, others not."""
         hw, hh = p.hole
         sl, d = self._sdf(replace(p, x=p.x + p.hole_off[0], y=p.y + p.hole_off[1], w=hw, h=hh, rr=min(hw, hh) / 2, prims=()), R)
         if sl is not None:
             for l in range(owner.shape[0]) if layers is None else layers:
-                owner[l][sl][d < R] = BLOCKED
+                if keep is None:
+                    owner[l][sl][d < R] = BLOCKED
+                else:
+                    _claim(owner[l], sl, d < R, keep)
 
     def _near(self, poly, R: float):
         """Cells inside the polygon or within R (+ a cell) of it, over the polygon's own box: (window slices, mask)."""
