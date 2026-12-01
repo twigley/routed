@@ -61,6 +61,17 @@ must equal the one before the changes. All four stayed identical through every s
 - Not done yet: batch packing by aspect ratio and convergence checks every K rounds (they change which
   rounds / batches run: A/B), the fused cost kernel, coarse-to-fine for board-sized windows.
 
+## Negotiation stops on a stall, not at 100 rounds (2026-12-01)
+The owner: 100 % routed is the goal; a time limit only bounds tests, and the time should not go on connections
+that cannot be had. The fixed 100-round cap stopped the dual ESC board at 3 unconnected after 26 of 300 s, while
+it was still improving (best 6 -> 5 at round 69, 3 at 196 after 127 flat rounds, 0 at 256). Now negotiation runs
+until no new best (conflicted + failed) for max(100, twice the round the best came), or 80 % of the budget; 2000
+rounds is only a safety cap. On the 12 boards that hit the old cap (300 s): fully routed 3 -> 5 (buspirate 5 -> 0,
+machdyne-werkzeug 4 -> 0, dual ESC 3 -> 0), unconnected 82 -> 65 (imu-array 6 -> 3, ottercast 27 -> 24,
+m2-pcie 4 -> 3; lpddr4 0 -> 1, pico-ice 15 -> 16), routing errors no worse; the longest runs take about twice as
+long, within budget. Tried and dropped: legalising from the best round instead of the last (total unchanged at
+65: the fewest conflicts is not the easiest start for legalisation).
+
 ## The review (verbatim)
 ## 1. Diagnosis: What the Profiles Actually Tell Us
 

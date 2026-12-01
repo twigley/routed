@@ -1,6 +1,6 @@
 """pcbroute's own router (prototype, milestone 1): negotiated-congestion routing on the GPU.
 
-    python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda] [--iters 100] [--no-drc]
+    python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda] [--iters N] [--no-drc]
 
 Every net becomes 2-pin connections (minimum spanning tree over its pads). Each iteration routes the
 connections in batched GPU searches (grid.search); a cell inside another net's footprint (its track centre
@@ -34,6 +34,7 @@ from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
 from .quality import _pairs, _power
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
+PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 
 
@@ -560,11 +561,11 @@ class Router:
                     out[id(vv[x][0])] = np.concatenate([out[id(vv[x][0])], vv[x][1][None]])
         return [out[id(j)] for j in self.jobs]
 
-    def run(self, iters: int = 100, budget_s: float = 600.0, log=print) -> dict:
+    def run(self, iters: int = 2000, budget_s: float = 600.0, log=print) -> dict:
         t0 = time.monotonic()
         todo = list(self.jobs)
         pres, hist_inc = 0.5, 0.4
-        rounds = []
+        rounds, best, best_at = [], None, 0  # fewest conflicted + failed so far, and the round it came
         for it in range(iters):
             n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
             if it == 0:  # (later rounds: route_batch refreshed after each batch)
@@ -581,7 +582,14 @@ class Router:
             ids = {id(j) for j in bad}
             todo = bad + [j for j in failed if id(j) not in ids]
             grown = [j for j in failed if self._grow(j)]  # no way at all inside its window: look further
+            if best is None or len(bad) + len(failed) < best:
+                best, best_at = len(bad) + len(failed), it
             if (not bad and not grown) or time.monotonic() - t0 > budget_s * 0.8:
+                break
+            # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
+            # long flat stretches (the dual ESC board: 127 rounds from 5 left to 3, 0 at round 256), so the
+            # patience grows with the run; what never improves is left to legalisation, not the whole budget
+            if it - best_at > max(PATIENCE, 2 * best_at):
                 break
             pres = min(pres * 1.6, 1000.0)  # capped (VPR's max_pres_fac): beyond it float32 path costs lose unit steps
         # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
@@ -1035,7 +1043,8 @@ def main(argv=None) -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--pitch", type=float)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    ap.add_argument("--iters", type=int, default=100, help="negotiation rounds at most (the budget also stops it)")
+    ap.add_argument("--iters", type=int, default=2000, help="negotiation rounds at most (a safety cap: the router stops "
+                    "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")
     ap.add_argument("--no-drc", action="store_true")
     a = ap.parse_args(argv)
