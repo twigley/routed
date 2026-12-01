@@ -174,11 +174,14 @@ class Grid:
                 # end cells at least half a track inside the pad (else the track's round end pokes out of it into
                 # a neighbour's clearance); small pads: their deepest cells
                 deep = min(-r.neck / 2, float(d.min()) + pitch) if d.size else 0.0
-                ii, jj = np.nonzero(d <= deep)
-                ii, jj = ii + sl[0].start, jj + sl[1].start
-                for l in li:
-                    ok = on[l, ii, jj] == k
-                    cells.append(np.stack([np.full(ok.sum(), l), ii[ok], jj[ok]], 1))
+                for inside in (deep, 0.0):  # deep cells, else any legal cell on the pad (sethernet: a pad half under a
+                    ii, jj = np.nonzero(d <= inside)  # keep-out, whose centre is too near it for a track to start)
+                    ii, jj = ii + sl[0].start, jj + sl[1].start
+                    for l in li:
+                        ok = on[l, ii, jj] == k
+                        cells.append(np.stack([np.full(ok.sum(), l), ii[ok], jj[ok]], 1))
+                    if sum(len(c) for c in cells):
+                        break
             cells = np.concatenate(cells) if cells else np.zeros((0, 3), np.int64)
             if not len(cells) and k >= 0:  # no legal cell centre inside a tiny pad: its centre cell, opened for its net
                 i, j = self.cell(p.x, p.y)

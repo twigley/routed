@@ -816,3 +816,22 @@ def test_plated_hole_clearance_mask_text_and_netted_shapes(tmp_path):
     i, j = g.cell(5 + 0.5 + 0.3, 5)  # 0.3 from the hole: outside the pad and its copper clearance, inside the hole clearance
     assert g.owner_t[0, 0, i, j] == g.net_id["A"]  # its own net may come close, other nets may not
     assert BLOCKED != g.net_id["A"] != FREE
+
+
+def test_pad_half_under_a_keepout_is_reached_outside_it(tmp_path):
+    # sethernet: a connector pad half under a tracks-not-allowed keep-out; its centre is too near the keep-out for a
+    # track to start there, so the route must start on the pad's part outside it
+    p = tmp_path / "k.kicad_pcb"
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    pad = lambda ref, x, y, w, h: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                   f'(pad "1" smd rect (at 0 0) (size {w} {h}) (layers "F.Cu") (net 1 "A")))')
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 f'{pad("P1", 5, 5.05, 0.3, 0.5)} {pad("P2", 15, 2, 1, 1)} '
+                 '(zone (net 0) (net_name "") (layer "F.Cu") (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour allowed)) '
+                 '(polygon (pts (xy 0 5.05) (xy 20 5.05) (xy 20 10) (xy 0 10)))) ' + edge + ')')
+    b = bmod.load(p)
+    r = Router(b, 0.05, "cpu")
+    q = next(i for i, x in enumerate(b.pads) if x.ref == "P1")
+    ys = [r.g.xy(c[1], c[2])[1] for c in r.g.pad_cells[q]]
+    assert ys and max(ys) <= 5.05 - 0.125 + 1e-9  # every start cell keeps half a track out of the keep-out

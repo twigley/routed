@@ -3,7 +3,7 @@
     python -m pcbroute.bench.pool <corpus>/manifest.json --n 30 [--seed 1] [--exclude slug ...] [--exclude-file f]
                                   [--heldout]   (draw from the held-out set instead: milestones only)
 
-Designer-routed boards only. Strata = category x copper layers (2, 4, 6+) x size (footprints: <50, <200, more);
+Designer-routed boards with their project file only (no .kicad_pro: the board's rules are unknown). Strata = category x copper layers (2, 4, 6+) x size (footprints: <50, <200, more);
 the draw takes one board from each stratum in turn (a seeded shuffle within each), so a small set still covers
 FPGA, power, RF, keyboards, big and small boards. Prints the slugs, one line, space-separated.
 """
@@ -28,7 +28,8 @@ def draw(manifest: list[dict], n: int, seed: int = 1, exclude: set[str] = frozen
     rng = random.Random(seed)
     groups = defaultdict(list)
     for e in sorted(manifest, key=lambda e: e["slug"]):
-        if e.get("looks_routed") and e["slug"] not in exclude:
+        if e.get("looks_routed") and e["slug"] not in exclude and "no " + e.get("local_pcb", "")[:-10].rsplit("/", 1)[-1] + ".kicad_pro" not in e.get("notes", ""):
+            # (and has its project file: without it KiCad's DRC judges by defaults the designer never used)
             groups[stratum(e)].append(e["slug"])
     order = sorted(groups)
     rng.shuffle(order)
