@@ -425,10 +425,12 @@ def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
         '(rule "via to track" (constraint clearance (min 0.25mm)) (condition "A.Type == \'via\' && B.Type == \'track\'"))\n'
         '(rule tracks (constraint clearance (min 0.22mm)) (condition "A.Type == \'track\' && B.Type == A.Type"))\n'
         '(rule vv (constraint hole_to_hole (min 0.5mm)) (condition "A.Type == \'via\' && B.Type == \'via\'"))\n'
-        '(rule "Track-edge clearance" (condition "A.Type == \'Track\'") (constraint edge_clearance (min 0.8mm)))\n')
+        '(rule "Track-edge clearance" (condition "A.Type == \'Track\'") (constraint edge_clearance (min 0.8mm)))\n'
+        '(rule pad_clearance (condition "A.Pad_Type == \'SMD\'") (constraint clearance (min 0.27mm)))\n')
     b = bmod.load(p)
     assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.2, 0.3)
-    assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22} and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5)
+    assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22, "pad/track": 0.27, "pad/via": 0.27} \
+        and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5; zynq-som-pinguz: SMD pads 0.127)
     (layer, poly, th, nets), = b.copper_shapes
     xs, ys = [q[0] for q in poly], [q[1] for q in poly]
     assert (layer, th, nets) == ("F.Cu", 0.15, ()) and (min(xs), max(xs)) == (9.0, 11.0) and (round(min(ys), 6), round(max(ys), 6)) == (8.4, 11.6)
@@ -470,7 +472,7 @@ def test_review_fixes_footprints_planes_holes_and_stale_fills(tmp_path):
                  '(pad "2" smd rect (at 0.5 0) (size 0.4 0.4) (layers "F.Cu") (net 2 "B"))) '
                  '(footprint "TP" (layer "F.Cu") (at 15 5) (fp_text reference "") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 3 "C"))) '
                  '(footprint "TP" (layer "F.Cu") (at 3 8) (fp_text reference "TP2") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A"))) '
-                 # a plated pad with copper on the outer layers only
+                 # a plated pad that lists the outer layers only
                  '(footprint "J" (layer "F.Cu") (at 10 8) (fp_text reference "J1") '
                  '(pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 1) (layers "F.Cu" "B.Cu") (net 3 "C"))) '
                  # a GND-less plane on In1 for net A, and a keep-out without pour over part of it
@@ -482,7 +484,8 @@ def test_review_fixes_footprints_planes_holes_and_stale_fills(tmp_path):
     b = bmod.load(p)
     assert sorted(b.copper_shapes[0][3]) == ["A", "B"]  # the tie's own nets only, not C from the other blank ref
     g = Grid(b, 0.1)
-    assert g.owner_t[(0, 1, *g.cell(10, 8))] == BLOCKED      # In1 has no pad copper: the plated hole still guards it
+    j1 = next(q for q in b.pads if q.ref == "J1")
+    assert "In1.Cu" in j1.layers and g.owner_t[(0, 1, *g.cell(10, 8))] == g.net_id["C"]  # plated: copper on every layer (KiCad)
     assert g.plane_layers[g.net_id["A"]][1][g.cell(16, 5)] == False  # noqa: E712  no pour inside the keep-out
     assert g.plane_layers[g.net_id["A"]][1][g.cell(6, 5)] == True    # noqa: E712
     r = Router(b, 0.1, "cpu")
@@ -778,3 +781,13 @@ def test_board_shape_over_one_nets_pad_is_that_nets(tmp_path):
     b = bmod.load(p)
     assert [s[3] for s in b.copper_shapes] == [("A",)] and {s[3] for s in b.mask_openings} == {("A",)}
     assert Router(b, 0.1, "cpu").run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+
+
+def test_full_circle_arc_is_a_circle():
+    # quiver-fc's round keep-outs are one arc with start == end: they read as a 6 mm line, and tracks crossed them
+    import math
+    from pcbroute.place.footprints import _arc
+    pts = _arc((121.0, 81.25), (127.0, 81.25), (121.0, 81.25))
+    assert len(pts) > 8 and all(abs(math.dist(p, (124.0, 81.25)) - 3.0) < 1e-9 for p in pts)
+    xs = [p[0] for p in pts]
+    assert min(xs) == 121.0 and abs(max(xs) - 127.0) < 1e-9

@@ -109,8 +109,13 @@ def _points(item) -> list[tuple[float, float]]:
 
 
 def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
-    """Sample the circular arc a -> m -> b."""
+    """Sample the circular arc a -> m -> b. a == b is a full circle (a and m opposite ends of a diameter: KiCad
+    writes round outlines that way)."""
     (ax, ay), (mx, my), (bx, by) = a, m, b
+    if math.hypot(ax - bx, ay - by) < 1e-9 and math.hypot(ax - mx, ay - my) > 1e-9:
+        ux, uy, r = (ax + mx) / 2, (ay + my) / 2, math.hypot(ax - mx, ay - my) / 2
+        t0 = math.atan2(ay - uy, ax - ux)
+        return [(ux + r * math.cos(t0 + 2 * math.pi * k / n), uy + r * math.sin(t0 + 2 * math.pi * k / n)) for k in range(n + 1)]
     d = 2 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my))
     if abs(d) < 1e-12:
         return [a, m, b]

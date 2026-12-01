@@ -179,7 +179,10 @@ def _pad(fp, p, codes, copper, ref) -> Pad | None:
         hole = (float(vals[0]), float(vals[1])) if len(vals) > 1 else (dd, dd)
     local = max(_f(n.child(h)) for n in (p, fp) for h in ("clearance", "local_clearance"))
     return Pad(ref, sexpr.unquote(p[1]), _net(p, codes), fx + dx + ox, fy + dy + oy, w, h, _f(at, 3), rr,
-               _layers(p.child("layers"), copper) if kind != "np_thru_hole" else (), dd, kind == "np_thru_hole", local,
+               # a plated through-hole pad is copper on every layer whatever its list says (KiCad's DRC: scalenode-cm4's
+               # spacer pads list B.Cu only, and a track on F.Cu across one is a short)
+               tuple(copper) if kind == "thru_hole" else _layers(p.child("layers"), copper) if kind != "np_thru_hole" else (),
+               dd, kind == "np_thru_hole", local,
                hole if dd else (0.0, 0.0), (-ox, -oy), tuple(prims))
 
 
@@ -307,6 +310,8 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                     kinds = {"track": "track", "arc": "track", "via": "via", "micro via": "via", "pad": "pad"}
                     ty = {ab: {kinds[x.lower()] for a2, x in re.findall(r"([AB])\.Type\s*==\s*'([^']*)'", cond)
                                if a2 == ab and x.lower() in kinds} for ab in "AB"}
+                    for ab in re.findall(r"([AB])\.Pad_Type\s*==", cond):  # (any pad type: SMD rules raise all pads)
+                        ty[ab].add("pad")
                     if re.search(r"B\.Type\s*==\s*A\.Type", cond):
                         ty["B"] = set(ty["A"])
                     a_, b_ = ty["A"] or ({"track", "via", "pad"} if ty["B"] else set()), ty["B"] or {"track", "via", "pad"}
