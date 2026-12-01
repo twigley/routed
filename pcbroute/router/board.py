@@ -215,17 +215,20 @@ def _outline_segments(items, tf=lambda x, y: (x, y)) -> list[tuple[float, float,
 
 
 def _shapes(items, layers, tf=lambda x, y: (x, y)) -> list[tuple[str, list, float]]:
-    """Rectangles / polygons / circles drawn on one of `layers`, as (layer, polygon, stroke width); the stroke
-    widens them by half its width. shortcut: outlines count as filled and lines / arcs are skipped; add them if a
-    board draws copper that way."""
+    """Rectangles / polygons / circles / lines / arcs drawn on one of `layers`, as (layer, polygon, stroke width);
+    the stroke widens them by half its width. A line or an arc is a zero-area outline traced there and back (its
+    stroke is all there is: sf-motion draws mask openings as lines). shortcut: closed outlines count as filled."""
     out = []
     for g in items:
         lay = g.child("layer")
         name = sexpr.unquote(lay[1]) if lay is not None else None
-        if name not in layers or g.head[3:] not in ("rect", "poly", "circle"):
+        if name not in layers or g.head[3:] not in ("rect", "poly", "circle", "line", "arc"):
             continue
         pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
-        if g.head[3:] == "rect":
+        if g.head[3:] in ("line", "arc"):
+            run = [pt("start"), pt("end")] if g.head[3:] == "line" else _arc(pt("start"), pt("mid"), pt("end"))
+            poly = run + run[::-1]
+        elif g.head[3:] == "rect":
             (x0, y0), (x1, y1) = pt("start"), pt("end")
             poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         elif g.head[3:] == "circle":

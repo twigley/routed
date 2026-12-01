@@ -32,14 +32,23 @@ _OK: bool | None = None
 if triton is not None:
     @triton.jit
     def _scan_vertical(D, Wt, Flag, H, W, NL, dy: tl.constexpr, dx: tl.constexpr, BLOCK: tl.constexpr):
-        """Moves (dy, dx) with dy = +-1: lanes are columns (dx = 0) or diagonals, walking row by row. Sets Flag
-        if any distance went down."""
+        """Moves (dy, dx) with dy = +-1: lanes are columns (dx = 0) or diagonals, walking row by row. Wt: the cost
+        of entering each cell; a diagonal step costs sqrt 2 times that, and only if both cells beside it are
+        passable (no corner cutting). Sets Flag if any distance went down."""
         plane = tl.program_id(0).to(tl.int64)
-        lane = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+        b0 = tl.program_id(1) * BLOCK
+        lane = b0 + tl.arange(0, BLOCK)
         base = plane * H * W
         prev = tl.full((BLOCK,), float("inf"), tl.float32)
         chg = tl.zeros((BLOCK,), tl.int32)
-        for t in range(0, H):
+        t0, t1 = 0, H  # diagonals: only the steps where some lane of this block is inside the window
+        if dx == 1:  # col = lane - (H - 1) + t
+            t0 = tl.maximum(0, H - 1 - (b0 + BLOCK - 1))
+            t1 = tl.minimum(H, H - 1 - b0 + W)
+        elif dx == -1:  # col = lane - t
+            t0 = tl.maximum(0, b0 - W + 1)
+            t1 = tl.minimum(H, b0 + BLOCK)
+        for t in range(t0, t1):
             if dy == 1:
                 i = t
             else:
@@ -53,16 +62,37 @@ if triton is not None:
             ok = (lane < NL) & (col >= 0) & (col < W)
             off = base + i * W + col
             w = tl.load(Wt + off, mask=ok, other=float("inf"))
+            if dx != 0:  # the cells beside the diagonal step: (i - dy, col) and (i, col - dx)
+                a = tl.load(Wt + base + (i - dy) * W + col, mask=ok & (i - dy >= 0) & (i - dy < H), other=float("inf"))
+                c = tl.load(Wt + base + i * W + (col - dx), mask=ok & (col - dx >= 0) & (col - dx < W), other=float("inf"))
+                w = tl.where((a < float("inf")) & (c < float("inf")), w * 1.4142135623730951, float("inf"))
             d0 = tl.load(D + off, mask=ok, other=float("inf"))
             d = tl.minimum(d0, prev + w)
-            chg = chg | (d < d0).to(tl.int32)
-            tl.store(D + off, d, mask=ok)
+            lower = d < d0
+            chg = chg | lower.to(tl.int32)
+            tl.store(D + off, d, mask=ok & lower)  # (most cells settle after a few rounds: no write)
             prev = d
         tl.atomic_max(Flag, tl.max(chg, axis=0))
 
     @triton.jit
-    def _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, dy: tl.constexpr, dx: tl.constexpr, ln: tl.constexpr, best, nxt):
-        """Candidate predecessor (i - dy, j - dx) on layer l: keep it if D there + the step into here is lower."""
+    def _via(D, CV, HW, L: tl.constexpr, BLOCK: tl.constexpr):
+        """Through vias, in place: each cell on every layer takes min(itself, the best layer here + the via cost)."""
+        b = tl.program_id(0).to(tl.int64)
+        offs = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+        ok = offs < HW
+        base = b * L * HW
+        m = tl.full((BLOCK,), float("inf"), tl.float32)
+        for l in tl.static_range(L):
+            m = tl.minimum(m, tl.load(D + base + l * HW + offs, mask=ok, other=float("inf")))
+        m = m + tl.load(CV + b * HW + offs, mask=ok, other=float("inf"))
+        for l in tl.static_range(L):
+            d = tl.load(D + base + l * HW + offs, mask=ok, other=float("inf"))
+            tl.store(D + base + l * HW + offs, m, mask=ok & (m < d))
+
+    @triton.jit
+    def _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, dy: tl.constexpr, dx: tl.constexpr, ln: tl.constexpr, best, nxt, pdy, pdx, tie):
+        """Candidate predecessor (i - dy, j - dx) on layer l: keep it if D there + the step into here is lower; the
+        last step's direction gets `tie` off, so near-equal predecessors keep a straight run."""
         pi, pj = i - dy, j - dx
         ok = (pi >= 0) & (pi < Hb) & (pj >= 0) & (pj < Wb)
         if dy != 0 and dx != 0:  # no corner cutting: both orthogonal cells passable
@@ -71,11 +101,12 @@ if triton is not None:
             ok = ok & (a < float("inf")) & (c < float("inf"))
         idx = l * HW + pi * Wb + pj
         val = tl.load(Db + idx, mask=ok, other=float("inf")) + ln * cc
+        val = tl.where((pdy == dy) & (pdx == dx), val - tie, val)
         better = ok & (val < best)
         return tl.where(better, val, best), tl.where(better, idx, nxt)
 
     @triton.jit
-    def _trace(D, C, CV, start, out, n_out, Hb, Wb, MAXLEN, L: tl.constexpr):
+    def _trace(D, C, CV, start, out, n_out, Hb, Wb, MAXLEN, TIE, L: tl.constexpr):
         """One program per job: from its target cell, step to the predecessor with the lowest D + step cost until
         a source (D = 0) or no strictly closer cell; cells (flat l, i, j) into out[b], their count into n_out[b]."""
         b = tl.program_id(0).to(tl.int64)
@@ -86,6 +117,8 @@ if triton is not None:
         tl.store(out + b * MAXLEN, cur)
         n = 1
         go = (here > 0) & (here < float("inf"))
+        pdy = cur - cur  # the last step's direction (0, 0: none yet, or a via); int64 like the indices
+        pdx = cur - cur
         while go & (n < MAXLEN):
             l = cur // HW
             rem = cur % HW
@@ -94,14 +127,15 @@ if triton is not None:
             cc = tl.load(Cb + cur)
             best = float("inf")
             nxt = cur
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 0, 1, 1.0, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 0, -1, 1.0, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 1, 0, 1.0, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, -1, 0, 1.0, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 1, 1, 1.4142135623730951, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 1, -1, 1.4142135623730951, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, -1, 1, 1.4142135623730951, best, nxt)
-            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, -1, -1, 1.4142135623730951, best, nxt)
+            tie = TIE * (here + 1.0)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 0, 1, 1.0, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 0, -1, 1.0, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 1, 0, 1.0, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, -1, 0, 1.0, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 1, 1, 1.4142135623730951, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, 1, -1, 1.4142135623730951, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, -1, 1, 1.4142135623730951, best, nxt, pdy, pdx, tie)
+            best, nxt = _pred(Db, Cb, l, i, j, cc, Hb, Wb, HW, -1, -1, 1.4142135623730951, best, nxt, pdy, pdx, tie)
             cv = tl.load(CVb + rem)
             for ol in tl.static_range(L):
                 val = tl.load(Db + ol * HW + rem) + cv
@@ -109,6 +143,9 @@ if triton is not None:
                 best = tl.where(better, val, best)
                 nxt = tl.where(better, ol * HW + rem, nxt)
             now = tl.load(Db + nxt)
+            same = (nxt // HW) == l
+            pdy = tl.where(same, i - (nxt % HW) // Wb, 0)
+            pdx = tl.where(same, j - (nxt % HW) % Wb, 0)
             tl.store(out + b * MAXLEN + n, nxt)
             n += 1
             go = (now > 0) & (now < here)
@@ -117,12 +154,19 @@ if triton is not None:
         tl.store(n_out + b, n)
 
 
+def via(D: torch.Tensor, CV: torch.Tensor) -> None:
+    """The via step of a round (see _via): D (B, L, H, W), CV (B, H, W) contiguous float32."""
+    B, L, H, W = D.shape
+    _via[(B, triton.cdiv(H * W, 1024))](D, CV, H * W, L, BLOCK=1024)
+
+
 def trace(D: torch.Tensor, C: torch.Tensor, CV: torch.Tensor, start: torch.Tensor, maxlen: int):
     """Backtrace of every job at once (see _trace): (cells (B, maxlen) int64 flat in (L, H, W), counts (B,))."""
     B, L, H, W = D.shape
     out = torch.empty((B, maxlen), dtype=torch.int64, device=D.device)
     n = torch.empty((B,), dtype=torch.int64, device=D.device)
-    _trace[(B,)](D, C.contiguous(), CV.contiguous(), start.contiguous(), out, n, H, W, maxlen, L)
+    from .grid import TIE
+    _trace[(B,)](D, C.contiguous(), CV.contiguous(), start.contiguous(), out, n, H, W, maxlen, TIE, L)
     return out, n
 
 
@@ -133,7 +177,7 @@ def available(D: torch.Tensor) -> bool:
     if _OK is None:  # one trial launch: no compiler, an unsupported GPU ... -> the plain relaxation
         try:
             t = torch.zeros((1, 1, 2, 2), device=D.device)
-            relax(t, {(1, 0): t.clone(), (0, 1): t.clone(), (0, -1): t.clone()}, torch.zeros(1, dtype=torch.int32, device=D.device), {})
+            relax(t, t.clone(), torch.zeros(1, dtype=torch.int32, device=D.device), {})
             _OK = True
         except Exception as e:  # noqa: BLE001
             warnings.warn(f"Triton scans unavailable, using the plain relaxation: {e}")
@@ -141,19 +185,21 @@ def available(D: torch.Tensor) -> bool:
     return _OK
 
 
-def relax(D: torch.Tensor, step: dict, flag: torch.Tensor, cache: dict) -> None:
-    """One round, in place. D (B, L, H, W) contiguous float32; step[(dy, dx)] same shape: cost of entering a cell
-    from (i - dy, j - dx). flag (1,) int32 is set if any distance went down. Horizontal moves run on a transposed
-    copy through the vertical kernel (coalesced: lanes walk adjacent columns); cache keeps the transposed costs."""
+def relax(D: torch.Tensor, C: torch.Tensor, flag: torch.Tensor, cache: dict) -> None:
+    """One round, in place. D (B, L, H, W) contiguous float32; C same shape: the cost of entering each cell (inf:
+    impassable); the kernel derives each direction's step (x sqrt 2 diagonally, no corner cutting). flag (1,)
+    int32 is set if any distance went down. Horizontal moves run on a transposed copy through the vertical kernel
+    (coalesced: lanes walk adjacent columns); cache keeps the transposed costs and buffer."""
     B, L, H, W = D.shape
     P = B * L
     if "T" not in cache:
-        cache["T"] = {dx: step[(0, dx)].transpose(-1, -2).contiguous() for dx in (1, -1)}
-    Dt = D.transpose(-1, -2).contiguous()
-    for dx, Wt in cache["T"].items():  # (0, dx) in D is (dx, 0) in Dt: H and W swap
-        _scan_vertical[(P, triton.cdiv(H, BLOCK))](Dt, Wt, flag, W, H, H, dx, 0, BLOCK=BLOCK)
+        cache["T"] = C.transpose(-1, -2).contiguous()
+        cache["Dt"] = torch.empty_like(cache["T"])
+    Dt, Ct = cache["Dt"], cache["T"]
+    Dt.copy_(D.transpose(-1, -2))
+    for dx in (1, -1):  # (0, dx) in D is (dx, 0) in Dt: H and W swap
+        _scan_vertical[(P, triton.cdiv(H, BLOCK))](Dt, Ct, flag, W, H, H, dx, 0, BLOCK=BLOCK)
     D.copy_(Dt.transpose(-1, -2))
-    for (dy, dx), Wt in step.items():
-        if dy:
-            nl = W + H - 1 if dx else W
-            _scan_vertical[(P, triton.cdiv(nl, BLOCK))](D, Wt.contiguous(), flag, H, W, nl, dy, dx, BLOCK=BLOCK)
+    for dy, dx in ((1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        nl = W + H - 1 if dx else W
+        _scan_vertical[(P, triton.cdiv(nl, BLOCK))](D, C, flag, H, W, nl, dy, dx, BLOCK=BLOCK)

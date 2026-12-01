@@ -31,6 +31,10 @@ from ..place.footprints import _arc
 from . import board as bmod
 from . import grid as gridmod
 from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
+from .quality import _pairs, _power
+
+POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
+PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 
 
 def _mst(pts: list[tuple[float, float]]) -> list[tuple[int, int]]:
@@ -108,9 +112,15 @@ class Router:
         self.k_pad = max(int(k["via_via"].shape[-1]) for k in self.kern)
         self.koff = [{name: _offsets(K) for name, K in k.items()} for k in self.kern]
         self._e, self._wkern = e, {}
-        self.width = [r.net_width.get(n, r.track) for n in b.nets]  # a wider netclass width where one is set
+        # a wider netclass width where one is set; supply / ground nets with none: twice the track width, at least
+        # 0.5 mm, at most 1 mm (no currents are known; the corpus designers run supplies 0.5-2 mm)
+        self.width = [r.net_width.get(n) or (min(max(POWER_WIDTH * r.track, 0.5), 1.0) if _power(n) else r.track) for n in b.nets]
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
-        self.k_pad += 2 * max(self.extra, default=0)
+        # how far the widening pass keeps a wide track from others' footprints: its footprint reaches w +
+        # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
+        self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
+        self.extra_cost = [math.ceil((w - r.track) / p - 1e-9) if w > r.track else 0 for w in self.width]
+        self.k_pad += 2 * max(self.extra_cost, default=0)
         hole = (r.via_drill + r.hole_to_hole + 0.01) / p  # same-net vias: closer than this breaks hole-to-hole
         n = int(math.ceil(hole))
         yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
@@ -194,19 +204,51 @@ class Router:
         bad = F.pad((~full).float(), (e, e, e, e), value=1.0)
         return F.max_pool2d(bad, 2 * e + 1, 1) <= 0
 
-    def _levels(self, k: int, p: np.ndarray) -> np.ndarray:
-        """Per path cell: 0 only the neck width fits, 1 the normal width, 2 the net's own wider width."""
-        g, e = self.g, self.extra[k]
-        o = g.owner_t[g.net_cls[k]]
-        pl, pi, pj = (torch.as_tensor(p[:, x]) for x in range(3))
-        v = o[pl, pi, pj]
-        lev = ((v == FREE) | (v == k)).cpu().numpy().astype(np.int8)
-        if e and lev.any():
-            i0, j0 = max(0, int(p[:, 1].min()) - e), max(0, int(p[:, 2].min()) - e)
-            win = o[:, i0:int(p[:, 1].max()) + e + 1, j0:int(p[:, 2].max()) + e + 1]
-            wide = self._wide_ok((win == FREE) | (win == k), e)[pl, pi - i0, pj - j0].cpu().numpy()
-            lev = np.where((lev == 1) & wide, 2, lev).astype(np.int8)
+    def _levels(self, k: int, p: np.ndarray, wide=None) -> np.ndarray:
+        """Per path cell: 0 only the neck width fits, 1 the normal width, 2 the net's own wider width (only where
+        the widening pass found room: `wide`, a (path, mask) pair for this very path)."""
+        return self._levels_t(k, p, torch.as_tensor(p, device=self.dev), wide).cpu().numpy()
+
+    def _levels_t(self, k: int, p: np.ndarray, Pt: torch.Tensor, wide=None) -> torch.Tensor:
+        """_levels on the GPU, for the path `p` already there as Pt."""
+        o = self.g.owner_t[self.g.net_cls[k]]
+        v = o[Pt[:, 0], Pt[:, 1], Pt[:, 2]]
+        lev = ((v == FREE) | (v == k)).to(torch.int8)
+        if wide is not None and wide[0] is p:
+            lev = torch.where((lev == 1) & torch.as_tensor(wide[1], device=self.dev), 2, lev).to(torch.int8)
         return lev
+
+    def _widen(self) -> int:
+        """Nets with a wider width (a netclass, or supplies) route at the normal width; here they widen wherever
+        the wide track fits: room in the raster, and outside every other net's footprint grown by the extra width
+        (a footprint covers others at the normal width, so the grown one keeps the wide track clear of them and
+        theirs). Net by net, footprints refreshed in between, so two wide nets see each other. Returns cells."""
+        g, n, L = self.g, 0, self.g.L
+        for k in sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}):
+            e, d = self.extra[k], self.extra_cost[k]
+            for j in self.by_net.get(k, []):
+                P = j["path"]
+                if P is None or not len(P):
+                    continue
+                m = d + e + 1
+                i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
+                j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
+                others = self.occ_t.view(L, g.H, g.W)[:, i0:i1, j0:j1].clone()
+                f = self.foot.get(k)
+                if f is not None:  # our own net's footprint is no obstacle
+                    l_, rem = f[0] // (g.H * g.W), f[0] % (g.H * g.W)
+                    ii, jj = rem // g.W - i0, rem % g.W - j0
+                    q = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
+                    others[l_[q], ii[q], jj[q]] -= 1
+                free = F.max_pool2d(others.clamp(min=0)[None], 2 * d + 1, 1, d)[0] <= 0
+                o = g.owner_t[g.net_cls[k], :, i0:i1, j0:j1]
+                ok = self._wide_ok(((o == FREE) | (o == k)) & free, e)
+                mask = ok[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].cpu().numpy()
+                j["wide"] = (P, mask)
+                n += int(mask.sum())
+            self._refresh({k})
+        return n
+
 
     def _wide_kernels(self, ci: int, w: float):
         """Footprint offsets for a track of width w (wider than normal): tracks, then vias, of other nets."""
@@ -223,6 +265,8 @@ class Router:
         fs = [self._job_foot(j) for j in self.by_net.get(k, []) if j["path"] is not None]
         if not fs:
             return None
+        if len(fs) == 1:  # (already unique and sorted)
+            return fs[0]
         return torch.unique(torch.cat([f[0] for f in fs])), torch.unique(torch.cat([f[1] for f in fs]))
 
     def _job_foot(self, j):
@@ -233,8 +277,8 @@ class Router:
             return c[1]
         g, k, P = self.g, j["net"], j["path"]
         O, HW = self.koff[g.net_cls[k]], g.H * g.W
-        lv = torch.as_tensor(self._levels(k, P), device=self.dev)
         Pt = torch.as_tensor(P, device=self.dev)
+        lv = self._levels_t(k, P, Pt, j.get("wide"))
         Vt = torch.as_tensor(self._vias(j), device=self.dev).reshape(-1, 3)
 
         def dil(cells, off, layers):  # flat cells of cells + offsets: on each cell's layer, every layer, or (H, W)
@@ -261,7 +305,72 @@ class Router:
         self._refresh_nets(nets)
         self.prof["foot_s"] += time.monotonic() - t0
 
+    def _prefetch_foot(self, jobs) -> None:
+        """Footprints of many connections at once (the same cells as _job_foot): per group of connections with the
+        same kernels, one dilation and one sort over (connection, cell) keys, instead of a few small operations and
+        host syncs per connection. Fills each connection's cache."""
+        g = self.g
+        todo = [j for j in jobs if j["path"] is not None and not (j.get("_foot") is not None and j["_foot"][0] is j["path"])]
+        if len(todo) < 2:
+            return
+        HW, NT = g.H * g.W, g.L * g.H * g.W
+        groups: dict = {}
+        for j in todo:
+            k = j["net"]
+            groups.setdefault((int(g.net_cls[k]), self.width[k] if self.extra[k] else None), []).append(j)
+        for (ci, width), js in groups.items():
+            m = max(len(o) for o in self.koff[ci].values()) * (g.L if width is None else 2 * g.L)
+            chunk, cells = [], 0
+            for j in js:  # (bounded memory: about 8M (connection, cell) keys per chunk)
+                chunk.append(j)
+                cells += len(j["path"]) + len(self._vias(j)) * g.L
+                if cells * m > 8_000_000:
+                    self._foot_group(chunk, ci, width, HW, NT)
+                    chunk, cells = [], 0
+            if chunk:
+                self._foot_group(chunk, ci, width, HW, NT)
+
+    def _foot_group(self, js, ci, width, HW, NT) -> None:
+        g, dev, O = self.g, self.dev, self.koff[ci]
+        n = torch.as_tensor([len(j["path"]) for j in js], device=dev)
+        jid = torch.repeat_interleave(torch.arange(len(js), device=dev), n)
+        Pt = torch.as_tensor(np.concatenate([j["path"] for j in js]), device=dev)
+        v = g.owner_t[ci][Pt[:, 0], Pt[:, 1], Pt[:, 2]]
+        net = torch.as_tensor([j["net"] for j in js], device=dev)[jid]
+        lv = ((v == FREE) | (v == net)).to(torch.int8)
+        wide = [j["wide"][1] if j.get("wide") is not None and j["wide"][0] is j["path"] else np.zeros(len(j["path"]), bool) for j in js]
+        lv = torch.where((lv == 1) & torch.as_tensor(np.concatenate(wide), device=dev), 2, lv)
+        V = [self._vias(j) for j in js]
+        Vt = torch.as_tensor(np.concatenate(V).reshape(-1, 3), device=dev)
+        vid = torch.repeat_interleave(torch.arange(len(js), device=dev), torch.as_tensor([len(x) for x in V], device=dev))
+
+        def dil(cells, cid, off, layers):  # keys (connection, cell) of cells + offsets, as in _job_foot
+            m = len(off)
+            ij = (cells[:, None, 1:] + off[None]).reshape(-1, 2)
+            ok = (ij[:, 0] >= 0) & (ij[:, 0] < g.H) & (ij[:, 1] >= 0) & (ij[:, 1] < g.W)
+            flat = ij[:, 0] * g.W + ij[:, 1]
+            c = cid.repeat_interleave(m)
+            if layers == "own":
+                return (c * NT + cells[:, 0].repeat_interleave(m) * HW + flat)[ok]
+            if layers == "all":
+                return (c[ok][None] * NT + torch.arange(g.L, device=dev)[:, None] * HW + flat[ok][None]).reshape(-1)
+            return (c * HW + flat)[ok]
+        ft = [dil(Pt[lv == 0], jid[lv == 0], O["neck"], "own"), dil(Pt[lv == 1], jid[lv == 1], O["track"], "own"),
+              dil(Vt, vid, O["track_via"], "all")]
+        fv = [dil(Pt[lv <= 1], jid[lv <= 1], O["via_track"], None), dil(Vt, vid, O["via_via"], None)]
+        if width is not None:
+            kw, kwv = self._wide_kernels(ci, width)
+            ft.append(dil(Pt[lv == 2], jid[lv == 2], kw, "own"))
+            fv.append(dil(Pt[lv == 2], jid[lv == 2], kwv, None))
+        out = []
+        for keys, N in ((torch.unique(torch.cat(ft)), NT), (torch.unique(torch.cat(fv)), HW)):
+            sizes = torch.bincount(keys // N, minlength=len(js)).tolist()
+            out.append(torch.split(keys % N, sizes))
+        for j, a, b in zip(js, *out):
+            j["_foot"] = (j["path"], (a, b))
+
     def _refresh_nets(self, nets):
+        self._prefetch_foot([j for k in nets for j in self.by_net.get(k, [])])
         for k in nets:
             old = self.foot.pop(k, None)
             if old is not None:
@@ -274,7 +383,7 @@ class Router:
                 self.occ_v.index_add_(0, f[1], torch.ones_like(f[1], dtype=torch.float))
 
     # --- one batch of searches
-    def _costs(self, jobs, pres: float, hard: bool):
+    def _costs(self, jobs, pres: float, hard: bool, couple: bool = False):
         g, B, L = self.g, len(jobs), self.g.L
         Hb = max(j["win"][1] - j["win"][0] for j in jobs)
         Wb = max(j["win"][3] - j["win"][2] for j in jobs)
@@ -301,7 +410,7 @@ class Router:
                         tgt[l_[m], ii[m], jj[m]] -= 1
                     else:
                         tgt[ii[m], jj[m]] -= 1
-            d = math.ceil((g.classes[ci] - g.classes[0]) / g.pitch - 1e-9) + self.extra[k]
+            d = math.ceil((g.classes[ci] - g.classes[0]) / g.pitch - 1e-9)  # (wide nets route at the normal width: _widen)
             if d > 0:  # a larger clearance (or a wider track) than the others' footprints assume: widen them
                 others_t = F.max_pool2d(others_t, 2 * d + 1, 1, d)
                 others_v = F.max_pool2d(others_v[None], 2 * d + 1, 1, d)[0]
@@ -315,6 +424,16 @@ class Router:
             if self.extra[k]:  # a wider net: its own width x1, the normal width x1.5, the neck x2
                 fac = torch.where(self._wide_ok(full, self.extra[k]), 1.0, torch.where(full, 1.5, 2.0))
             ct = (1 + self.hist[:, i0:i1, j0:j1]) * (1 + pres * others_t.clamp(min=0)) * fac * g.layer_cost[:, None, None]
+            pk = self.follow.get(k) if couple else None
+            if pk is not None and pk in self.foot:  # a pair's second net: cheaper right beside its partner's tracks
+                f = self.foot[pk][0]
+                fl, fr = f // (g.H * g.W), f % (g.H * g.W)
+                fi, fj = fr // g.W - i0, fr % g.W - j0
+                q = (fi >= 0) & (fi < h) & (fj >= 0) & (fj < w)
+                fm = torch.zeros((g.L, h, w), device=self.dev)
+                fm[fl[q], fi[q], fj[q]] = 1.0
+                band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
+                ct = torch.where(band, ct * PAIR_BONUS, ct)
             cv = self.via_cost * (1 + pres * others_v.clamp(min=0))
             C[b, :, :h, :w] = torch.where(ok_t, ct, INF)
             # own THT pad: ~free, where a track may sit on every layer (the search does not check the layer a via lands
@@ -326,7 +445,8 @@ class Router:
                 CV[b, near[:, 0], near[:, 1]] = INF
         return C, CV
 
-    def route_batch(self, jobs, pres: float, hard: bool = False, max_cells: int = 24_000_000, apart: bool = False):
+    def route_batch(self, jobs, pres: float, hard: bool = False, max_cells: int = 24_000_000, apart: bool = False,
+                    couple: bool = False):
         """Route jobs in batches of similar window size (bounded memory). apart: a batch only holds connections
         whose windows (+ a footprint) do not overlap, and the occupancy is refreshed after each batch, so
         connections that can meet see each other's new paths, as in sequential PathFinder; the GPU still runs the
@@ -347,7 +467,7 @@ class Router:
         out = 0
         for batch, _, _ in batches:
             t0 = time.monotonic()
-            C, CV = self._costs(batch, pres, hard)
+            C, CV = self._costs(batch, pres, hard, couple)
             t1 = time.monotonic()
             res = search(self.g, batch, C, CV)
             self.prof["costs_s"] += t1 - t0
@@ -373,19 +493,32 @@ class Router:
         if not cand:
             return []
 
-        def mask(idx, n):
-            z = torch.zeros(n, dtype=torch.bool, device=self.dev)
-            z[idx] = True
+        HW = g.H * g.W
+        rows = torch.cat([jt % HW // g.W, jv // g.W, pt % HW // g.W, pv // g.W])
+        cols = torch.cat([jt % g.W, jv % g.W, pt % g.W, pv % g.W])
+        i0, i1, j0, j1 = (int(x) for x in torch.stack([rows.min(), rows.max() + 1, cols.min(), cols.max() + 1]).tolist())
+        h, w = i1 - i0, j1 - j0  # everything of j's lies in this box: masks over it, not the board
+
+        def local(idx, layered):  # flat board cells -> flat cells of the box (-1: outside it)
+            r, c = idx % HW // g.W - i0, idx % g.W - j0
+            inside = (r >= 0) & (r < h) & (c >= 0) & (c < w)
+            f = (idx // HW * h * w if layered else 0) + r * w + c
+            return torch.where(inside, f, -1)
+
+        def mask(idx, layered):
+            z = torch.zeros((g.L if layered else 1) * h * w + 1, dtype=torch.bool, device=self.dev)  # last: outside
+            z[local(idx, layered)] = True
+            z[-1] = False
             return z
-        nt, nv = g.L * g.H * g.W, g.H * g.W
-        Jt, Jv, Pt, Pv = mask(jt, nt), mask(jv, nv), mask(pt, nt), mask(pv, nv)
-        who, hit = [], []
-        for x, v in enumerate(cand):
-            (vt, vv), (qt, qv) = self._job_foot(v), self._flat(v)
-            for M, cells in ((Pt, vt), (Pv, vv), (Jt, qt), (Jv, qv)):  # our path in its footprint, its path in ours
-                hit.append(M[cells])
-                who.append(torch.full((len(cells),), x, device=self.dev))
-        n = torch.zeros(len(cand), device=self.dev).index_add_(0, torch.cat(who), torch.cat(hit).float())
+        Jt, Jv, Pt, Pv = mask(jt, True), mask(jv, False), mask(pt, True), mask(pv, False)
+        parts = [(self._job_foot(v), self._flat(v)) for v in cand]
+        n = torch.zeros(len(cand), device=self.dev)
+        for M, pick, layered in ((Pt, lambda f: f[0][0], True), (Pv, lambda f: f[0][1], False),  # our path in its
+                                 (Jt, lambda f: f[1][0], True), (Jv, lambda f: f[1][1], False)):  # footprint, its path in ours
+            cells = [pick(f) for f in parts]
+            who = torch.repeat_interleave(torch.arange(len(cand), device=self.dev),
+                                          torch.as_tensor([len(c) for c in cells], device=self.dev))
+            n.index_add_(0, who, M[local(torch.cat(cells), layered)].float())
         return [v for v, y in zip(cand, (n > 0).tolist()) if y]
 
     def _same_net_holes(self, j):
@@ -434,7 +567,8 @@ class Router:
         rounds = []
         for it in range(iters):
             n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
-            self._refresh({j["net"] for j in todo})
+            if it == 0:  # (later rounds: route_batch refreshed after each batch)
+                self._refresh({j["net"] for j in todo})
             cs = self.all_conflicts()
             bad = [j for j, c in zip(self.jobs, cs) if len(c)]
             if bad:
@@ -471,12 +605,124 @@ class Router:
                     queue.append(v)
                 self._refresh({v["net"] for v in victims})
             self._refresh({j["net"]})
+        coupled = self._couple(t0, budget_s)
+        tuned = self._tune_pairs(t0, budget_s)
         improved = self._improve(t0, budget_s)
         self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
+        widened = self._widen()
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                "improved": improved, "profile": prof}
+                "improved": improved, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
+
+    # --- after routing: differential pairs side by side
+    def _couple(self, t0: float, budget_s: float) -> int:
+        """Each pair's second net (N of P / N, by name) re-routes hard with cells right beside its partner's
+        tracks at half cost, so it runs alongside at the closest legal spacing where that is not much longer.
+        Kept if it costs at most 1.5x the old route (length + vias). Returns how many moved."""
+        moved = 0
+        for n, p in self.follow.items():
+            for j in self.by_net.get(n, []):
+                if time.monotonic() - t0 > budget_s:
+                    return moved
+                if j["path"] is None or j.get("via_end") or p not in self.foot:
+                    continue
+                old, old_cost = j["path"], self._cost(j["path"], j)
+                j["path"] = None
+                self._refresh({n})
+                self.route_batch([j], 0.0, hard=True, couple=True)
+                if j["path"] is None or self._cost(j["path"], j) > 1.5 * old_cost:
+                    j["path"] = old
+                else:
+                    moved += 1
+                self._refresh({n})
+        return moved
+
+    def _net_cells(self, k: int) -> float:
+        """A net's track length in cells (diagonal steps sqrt 2), over all its connections."""
+        out = 0.0
+        for j in self.by_net.get(k, []):
+            p = j["path"]
+            if p is not None and len(p) > 1:
+                d = np.abs(np.diff(p, axis=0))
+                same = d[:, 0] == 0
+                out += float(np.where(d[same, 1:].sum(1) == 2, SQ2, d[same, 1:].sum(1)).sum())
+        return out
+
+    def _tune_pairs(self, t0: float, budget_s: float, tol_mm: float = 0.1) -> int:
+        """Equal lengths inside each pair (designers tune P / N to within 0.1 mm): the shorter net gets
+        rectangular bumps (out k cells, along a few, back k) on its longest straight run, either side, where every
+        new cell is free for it (hard) and no conflict results; each bump adds 2k steps. Returns pairs tuned."""
+        g, tuned = self.g, 0
+        for n, p in self.follow.items():
+            if time.monotonic() - t0 > budget_s:
+                break
+            for _ in range(8):  # a few bumps at most per pair
+                ln, lp = self._net_cells(n), self._net_cells(p)
+                if abs(ln - lp) * g.pitch <= tol_mm or not ln or not lp:
+                    break
+                k_net = n if ln < lp else p
+                jobs = [j for j in self.by_net.get(k_net, []) if j["path"] is not None and not j.get("via_end")]
+                if not jobs or not self._bump(max(jobs, key=lambda j: len(j["path"])), abs(ln - lp)):
+                    break
+            if abs(self._net_cells(n) - self._net_cells(p)) * g.pitch <= tol_mm:
+                tuned += 1
+        return tuned
+
+    def _bump(self, j, missing: float) -> bool:
+        """One bump on j's longest straight run adding about `missing` cells of length (at most 1 mm out)."""
+        g, P = self.g, j["path"]
+        step = np.diff(P, axis=0)
+        same = step[:, 0] == 0
+        best, run = (0, 0, 0), (0, 0)  # longest run of one direction: (length, start, end) in path indices
+        for t in range(1, len(step) + 1):
+            if t < len(step) and same[t] and same[t - 1] and (step[t] == step[t - 1]).all():
+                continue
+            a = run[0]
+            if same[a] and t - a > best[0]:
+                best = (t - a, a, t)
+            run = (t, t)
+        length, a, b = best
+        along = 4  # cells between the bump's legs
+        if length < along + 4:
+            return False
+        d = step[a, 1:]
+        unit = SQ2 if abs(d).sum() == 2 else 1.0
+        k = int(min(round(missing / (2 * unit)), round(1.0 / (g.pitch * unit))))
+        if k < 1:
+            return False
+        C, _ = self._costs([j], 0.0, True)
+        i0, _, j0, _ = j["win"]
+        before = sum(len(c) for c in self.all_conflicts())
+        Cn = C[0].cpu().numpy()
+        mid = a + (length - along) // 2
+        for perp in (np.array([d[1], -d[0]]), np.array([-d[1], d[0]])):
+            start = P[mid]
+            new = [start[1:] + perp * s for s in range(1, k + 1)]
+            new += [new[-1] + d * s for s in range(1, along + 1)]
+            new += [new[-1] - perp * s for s in range(1, k)]
+            cells = np.array([[start[0], *c] for c in new])
+            ii, jj = cells[:, 1] - i0, cells[:, 2] - j0
+            if (ii < 0).any() or (jj < 0).any() or (ii >= Cn.shape[1]).any() or (jj >= Cn.shape[2]).any():
+                continue
+            if not np.isfinite(Cn[start[0], ii, jj]).all():
+                continue
+            if abs(perp).sum() == 2:  # diagonal steps: no corner cutting (both orthogonal cells free)
+                seq = np.concatenate([[start[1:]], new, [P[mid + along][1:]]])
+                corners = [(q[0], r[1]) for q, r in zip(seq, seq[1:])] + [(r[0], q[1]) for q, r in zip(seq, seq[1:])]
+                ci = np.array(corners) - [i0, j0]
+                if (ci < 0).any() or (ci[:, 0] >= Cn.shape[1]).any() or (ci[:, 1] >= Cn.shape[2]).any() or \
+                        not np.isfinite(Cn[start[0], ci[:, 0], ci[:, 1]]).all():
+                    continue
+            old = P
+            j["path"] = np.concatenate([P[:mid + 1], cells, P[mid + along:]])
+            self._refresh({j["net"]})
+            if sum(len(c) for c in self.all_conflicts()) > before:
+                j["path"] = old
+                self._refresh({j["net"]})
+                continue
+            return True
+        return False
 
     # --- after routing: shorter ways, joining the net's own copper (Steiner points)
     def _cost(self, p: np.ndarray, j) -> float:
@@ -493,6 +739,8 @@ class Router:
         got better."""
         better = 0
         for k, jobs in self.by_net.items():
+            if k in self.follow or k in self.follow.values():  # pairs: coupled and tuned already; a shortcut would undo it
+                continue
             pairs = [j for j in jobs if not j.get("via_end") and j["pads"][0] != j["pads"][1]]
             if len(pairs) < 2 or any(j["path"] is None for j in pairs):
                 continue
@@ -645,7 +893,7 @@ class Router:
                 continue
             net = self.b.nets[j["net"]]
             vias |= {(*g.xy(c[1], c[2]), net) for c in self._vias(j)}
-            lv, wk = (self._levels(j["net"], p) if len(p) else []), self.width[j["net"]]
+            lv, wk = (self._levels(j["net"], p, j.get("wide")) if len(p) else []), self.width[j["net"]]
             run = None  # [first cell, last cell, step, width]
             for t in range(1, len(p) + 1):
                 step = tuple(p[t][1:] - p[t - 1][1:]) if t < len(p) and p[t][0] == p[t - 1][0] else None
@@ -829,6 +1077,8 @@ def main(argv=None) -> int:
                             "routing_by_type": {t: sum(1 for v in ours if v.get("type") == t) for t in {v.get("type") for v in ours}}}
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
+        from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
+        rep["quality"]["score"] = {"designer": score(a.board, d0["width"]), "ours": score(dst, d0["width"])}
     (a.out / "report.json").write_text(json.dumps(rep, indent=1))
     print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
     return 0

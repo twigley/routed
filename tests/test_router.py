@@ -258,10 +258,12 @@ def test_scan_relaxation_matches_the_plain_one():
     C = torch.rand(D.shape, generator=g, device=D.device) * 5 + 1
     C[torch.rand(D.shape, generator=g, device=D.device) < 0.25] = float("inf")
     D[:, 0, 35, 25] = 0
-    step = {(dy, dx): C * ln for dy, dx, ln in grid.DIRS}  # (corner rule not needed: same steps both ways)
+    pp = torch.nn.functional.pad(torch.isfinite(C), (1, 1, 1, 1), value=False)  # the corner rule, as grid.search
+    ok = {(dy, dx): pp[..., 1 - dy:71 - dy, 1:51] & pp[..., 1:71, 1 - dx:51 - dx] for dy, dx, _ in grid.DIRS[4:]}
+    step = {(dy, dx): C if not (dy and dx) else torch.where(ok[(dy, dx)], ln * C, float("inf")) for dy, dx, ln in grid.DIRS}
     CV = torch.full((3, 1, 70, 50), 20.0, device=D.device)
     a, b = D.clone(), D.clone()
-    na, nb = grid.relax(a, step, CV, 10_000, scan=False), grid.relax(b, step, CV, 10_000, scan=True)
+    na, nb = grid.relax(a, step, CV, 10_000, scan=False), grid.relax(b, C, CV, 10_000, scan=True)  # scans: C itself
     assert torch.allclose(a, b, rtol=1e-5) and torch.isfinite(a).sum() > 1000 and nb < na
 
 
@@ -661,3 +663,100 @@ def test_window_grows_when_the_only_way_is_outside_it(tmp_path):
                  f'{pad("A1", 4)} {pad("A2", 16)} {wall} {edge})')
     r = Router(bmod.load(p), 0.1, "cpu")
     assert r.run(iters=10, budget_s=120, log=lambda *_: None)["unrouted"] == 0 and r.jobs[0].get("grown", 0) >= 1
+
+
+def test_quality_score_reads_pairs_reference_power_and_shape(tmp_path):
+    from pcbroute.router.quality import score
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net {code} "{net}")))')
+    seg = lambda x1, y1, x2, y2, w, code: (f'(segment (start {x1} {y1}) (end {x2} {y2}) (width {w}) (layer "F.Cu") '  # noqa: E731
+                                           f'(net {code}))')
+    pads = " ".join([pad("A1", 2, 5, "D_P", 1), pad("A2", 18, 5, "D_P", 1), pad("B1", 2, 5.4, "D_N", 2), pad("B2", 18, 5.4, "D_N", 2),
+                     pad("S1", 2, 2, "SIG", 3), pad("S2", 7, 2, "SIG", 3), pad("V1", 2, 8, "+5V", 4), pad("V2", 18, 8, "+5V", 4)])
+    stairs = " ".join(seg(2 + k * 0.2, 2 + (k % 2) * 0.2, 2.2 + k * 0.2, 2 + ((k + 1) % 2) * 0.2, 0.2, 3) for k in range(25))
+    tracks = seg(2, 5, 18, 5, 0.2, 1) + seg(2, 5.4, 18, 5.4, 0.2, 2) + stairs + seg(2, 8, 18, 8, 0.25, 4)
+    gnd = ('(zone (net 5) (net_name "GND") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))) '
+           '(filled_polygon (layer "B.Cu") (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "q.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "D_P") '
+                 f'(net 2 "D_N") (net 3 "SIG") (net 4 "+5V") (net 5 "GND") {pads} {tracks} {gnd} {edge})')
+    q = score(p, {"+5V": 0.5})
+    assert q["pairs"]["n"] == 1 and q["pairs"]["coupled"] == 1.0 and q["pairs"]["mismatch_mm"] == 0.0
+    assert q["reference"]["covered"] == 1.0 and q["reference"]["on_plane_layers"] == 0.0
+    assert q["power_width_ratio"] == 0.5
+    assert q["shape"]["short_share"] > 0.8 and q["shape"]["sharp_per_100mm"] == 0  # the staircase: tiny pieces (90-degree turns)
+
+
+def test_pool_draw_spans_strata_and_is_seeded():
+    from pcbroute.bench.pool import draw, stratum
+    m = [{"slug": f"{c}{k}", "category": c, "copper_layers": layers, "footprints": fps, "looks_routed": True}
+         for c, layers, fps in [("fpga", 6, 300), ("power", 2, 30), ("rf", 4, 120)] for k in range(5)]
+    m.append({"slug": "unrouted", "category": "power", "copper_layers": 2, "footprints": 30, "looks_routed": False})
+    a = draw(m, 3, seed=7)
+    assert len({stratum(next(e for e in m if e["slug"] == s)) for s in a}) == 3  # one from each stratum first
+    assert a == draw(m, 3, seed=7) and "unrouted" not in draw(m, 20)
+    assert "fpga0" not in draw(m, 20, exclude={"fpga0"}) and len(draw(m, 20)) == 15
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_pair_runs_side_by_side_and_lengths_match(tmp_path, dev):
+    from pcbroute.router.quality import score
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 12"), ("20 12", "0 12"), ("0 12", "0 0")])
+    p = tmp_path / "d.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "USB_P") '
+                 f'(net 2 "USB_N") {pad("P1", 2, 5, "USB_P", 1)} {pad("P2", 18, 5, "USB_P", 1)} {pad("N1", 2, 7, "USB_N", 2)} '
+                 f'{pad("N2", 18, 7, "USB_N", 2)} {edge})')
+    b = bmod.load(p)
+    r = Router(b, 0.1, dev)
+    assert r.follow == {r.g.net_id["USB_N"]: r.g.net_id["USB_P"]}
+    rep = r.run(iters=10, budget_s=120, log=lambda *_: None)
+    assert rep["unrouted"] == 0 and rep["coupled"] == 1 and rep["tuned"] == 1
+    assert not any(len(c) for c in r.all_conflicts())
+    segs, vias = r.items()
+    out = tmp_path / "out.kicad_pcb"
+    write(p, out, segs, vias, b.rules)
+    q = score(out)
+    assert q["pairs"]["coupled"] > 0.6 and q["pairs"]["mismatch_mm"] <= 0.1
+
+
+def test_mask_opening_drawn_as_a_line_blocks_other_nets(tmp_path):
+    # sf-motion draws solder-mask openings as lines: a track under one is exposed and bridges other nets' copper
+    p = tmp_path / "m.kicad_pcb"
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (39 "F.Mask" user)) (net 0 "") '
+                 f'(net 1 "A") {pad("A1", 3, 5, "A", 1)} {pad("A2", 17, 5, "A", 1)} '
+                 '(gr_line (start 10 0.5) (end 10 9.5) (stroke (width 1) (type solid)) (layer "F.Mask")) ' + edge + ')')
+    b = bmod.load(p)
+    assert any(s[0] == "F" for s in b.mask_openings)
+    r = Router(b, 0.1, "cpu")
+    i, j = r.g.cell(10, 5)
+    assert r.g.owner_t[0, 0, i, j] == -2  # BLOCKED on F.Cu under the line
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, vias = r.items()
+    assert all(not (min(s[0], s[2]) < 10.6 and max(s[0], s[2]) > 9.4) for s in segs if s[4] == "F.Cu")  # crosses on B.Cu
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_batched_footprints_equal_one_by_one(tmp_path, dev):
+    b = bmod.load(_board(tmp_path))
+    r = Router(b, 0.1, dev)
+    r.run(iters=5, budget_s=60, log=lambda *_: None)
+    live = [j for j in r.jobs if j["path"] is not None]
+    one = []
+    for j in live:
+        j.pop("_foot", None)
+        one.append(r._job_foot(j))
+    for j in live:
+        j.pop("_foot", None)
+    r._prefetch_foot(live + live)  # (twice the same: no harm)
+    for j, (a, c) in zip(live, one):
+        x, y = j["_foot"][1]
+        assert torch.equal(x, a) and torch.equal(y, c)

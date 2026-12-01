@@ -14,6 +14,7 @@ place); paths are traced back for the whole batch in lockstep.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -29,8 +30,13 @@ from .board import planes as bmod_planes
 FREE, BLOCKED = -1, -2
 STATS = {"relax_iters": 0, "batches": 0, "cells": 0}  # search() totals, for profiling
 INF = float("inf")
+OUTER_POUR_COST = 1.5  # a track cell on the one outer layer with a large ground pour
+GROUND = re.compile(r"GND|VSS", re.I)
 PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus: pico-ice runs 1/3 of its tracks on one)
 SQ2 = math.sqrt(2.0)
+GRAPHS = True  # replay each search's rounds as a CUDA graph
+_POOL = None
+TIE = 1e-5  # relative: predecessors this close to the best count as equal in the backtrace (float sums differ by order)
 DIRS = [(0, 1, 1.0), (0, -1, 1.0), (1, 0, 1.0), (-1, 0, 1.0), (1, 1, SQ2), (1, -1, SQ2), (-1, 1, SQ2), (-1, -1, SQ2)]
 
 
@@ -90,6 +96,16 @@ def pad_dist(p: Pad, px, py):
     return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rr
 
 
+def _poly_area(q) -> float:
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(q, q[1:] + q[:1]))) / 2
+
+
+def _box_area(b: Board) -> float:
+    xs = [e[i] for e in b.edges for i in (0, 2)] or [p.x for p in b.pads]
+    ys = [e[i] for e in b.edges for i in (1, 3)] or [p.y for p in b.pads]
+    return max((max(xs) - min(xs)) * (max(ys) - min(ys)), 1e-9)
+
+
 def margin(pitch: float, R: float) -> float:
     """A segment between two legal cell centres (no corner cutting) comes at most pitch^2 / (8 R) closer to an
     obstacle than its ends; cell legality uses exact distances, so that bound + 0.01 mm is the margin."""
@@ -118,6 +134,15 @@ class Grid:
         for polys in planes.values():
             for layer, _, _ in polys:
                 self.layer_cost[board.copper.index(layer)] = PLANE_COST
+        # an outer layer that carries a large ground pour (2-layer boards: the return path of the other side's
+        # signals) costs a little more for signals, so they keep it whole where the other side has room; when both
+        # outer layers carry one, neither is preferred
+        area = _box_area(board)
+        poured = [l for l in (0, L - 1) if L > 1 and any(
+            board.copper[l] in lays and GROUND.search(net or "") and _poly_area(poly) >= 0.4 * area
+            for net, lays, poly, _ in board.zones)]
+        if len(poured) == 1:
+            self.layer_cost[poured[0]] = torch.maximum(self.layer_cost[poured[0]], torch.tensor(OUTER_POUR_COST, device=device))
         self.plane_mask: dict[int, torch.Tensor] = {}  # vias of a plane's net land inside its outline
         self.plane_layers: dict[int, dict[int, np.ndarray]] = {}  # net -> {layer: its pour outline}
         for net, polys in planes.items():
@@ -169,11 +194,12 @@ class Grid:
         for (sl, d, li, k), p in zip(inside_pad, board.pads):
             if sl is not None and k >= 0 and p.drill and len(li) == L:
                 tht[sl][d <= 0] = k
-        self.tht = torch.as_tensor(tht, device=device)
+        self.tht = torch.as_tensor(tht.astype(np.int16 if len(board.nets) < 32000 else np.int32), device=device)
         # (classes, L, H, W) / (classes, H, W)
-        self.owner_t = torch.as_tensor(np.stack([b[0] for b in built]), device=device)
-        self.owner_n = torch.as_tensor(np.stack([b[1] for b in built]), device=device)
-        self.owner_v = torch.as_tensor(np.stack([_combine(b[2]) for b in built]), device=device)
+        small = np.int16 if len(board.nets) < 32000 else np.int32  # (net ids, FREE, BLOCKED: half the memory)
+        self.owner_t = torch.as_tensor(np.stack([b[0] for b in built]).astype(small), device=device)
+        self.owner_n = torch.as_tensor(np.stack([b[1] for b in built]).astype(small), device=device)
+        self.owner_v = torch.as_tensor(np.stack([_combine(b[2]) for b in built]).astype(small), device=device)
 
     def _raster(self, cl: float):
         """(track, narrow track, via) owner maps for routing nets of clearance cl."""
@@ -288,6 +314,12 @@ class Grid:
             return None, None
         pts = np.stack(np.broadcast_arrays(px, py), -1).reshape(-1, 2)
         inside = MplPath(poly).contains_points(pts).reshape(py.shape[0], px.shape[1])
+        for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):  # the outline too (a line has no inside)
+            t = np.linspace(0, 1, max(2, int(math.hypot(x1 - x0, y1 - y0) / (self.pitch / 2)) + 2))
+            ii = np.rint((y0 + t * (y1 - y0) - self.y0) / self.pitch).astype(int) - sl[0].start
+            jj = np.rint((x0 + t * (x1 - x0) - self.x0) / self.pitch).astype(int) - sl[1].start
+            k = (ii >= 0) & (ii < inside.shape[0]) & (jj >= 0) & (jj < inside.shape[1])
+            inside[ii[k], jj[k]] = True
         return sl, ndimage.binary_dilation(inside, structure=_disk_np(R / self.pitch + 1)) if inside.any() else inside
 
     def _poly(self, poly):
@@ -331,25 +363,51 @@ class Grid:
 def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
     """Relax D (B, L, H, W) in place to the fixed point; returns the rounds used. scan: directional scans on
     CUDA (sweep.py, one round covers whole straight runs), else one cell per round over shifted tensors.
-    tgt (B, L, H, W): with scans, stop once every job's best target distance is finite and has not changed for
-    two rounds (the rest of the window may still be settling; the traced path is valid, rarely not the best)."""
+    tgt (B, T) flat target cells per job (padded by repeats): with scans, stop once every job's best target distance
+    is finite and has not changed for two rounds (the rest of the window may still be settling; the traced path is
+    valid, rarely not the best)."""
     B, L, Hb, Wb = D.shape
     if scan:  # one host read per round: did any scan lower a distance, and have the targets held
         flag, cache = torch.zeros(1, dtype=torch.int32, device=D.device), {}
-        best, stable = None, 0
-        for it in range(max_iter):
+        cv = CVb.reshape(B, Hb, Wb).contiguous()
+        res = torch.zeros(2, dtype=torch.bool, device=D.device)  # (changed, targets held)
+        prev = torch.full((B,), float("nan"), device=D.device)  # (nan: nothing held before the first round)
+
+        def one_round():
             if L > 1:  # vias first, so "the scans changed nothing" means a fixed point
-                torch.minimum(D, D.amin(1, keepdim=True) + CVb, out=D)
+                sweep.via(D, cv)
             flag.zero_()
-            sweep.relax(D, step, flag, cache)
+            sweep.relax(D, step, flag, cache)  # (scans: `step` is the cost tensor C itself)
+            res[0] = flag[0] > 0
+            if tgt is not None:
+                now = D.view(B, -1).gather(1, tgt).amin(1)  # (a gather of the targets, not a full-size pass)
+                res[1] = (now == prev).all() & torch.isfinite(now).all()
+                prev.copy_(now)
+        stable, graph = 0, None
+        for it in range(max_iter):
+            if graph is not None:
+                graph.replay()
+            else:
+                one_round()
+                if it == 2 and GRAPHS:  # a search still going after 3 rounds: record one round, replay it (no
+                    global _POOL      # per-launch Python); one memory pool for every recorded round
+                    try:  # (capture_begin / end directly: torch.cuda.graph() also syncs, garbage-collects and
+                        _POOL = _POOL or torch.cuda.graph_pool_handle()  # empties the cache on every capture)
+                        graph, side = torch.cuda.CUDAGraph(), torch.cuda.Stream()
+                        side.wait_stream(torch.cuda.current_stream())
+                        with torch.cuda.stream(side):
+                            graph.capture_begin(pool=_POOL)
+                            one_round()
+                            graph.capture_end()
+                        torch.cuda.current_stream().wait_stream(side)
+                    except Exception:  # noqa: BLE001  (capture unsupported here: launch round by round)
+                        graph = None
+            changed, held = res.tolist()
             if tgt is None:
-                if not flag.item():
+                if not changed:
                     break
                 continue
-            now = torch.where(tgt, D, INF).amin((1, 2, 3))
-            held = (now == best).all() & torch.isfinite(now).all() if best is not None else torch.zeros((), dtype=torch.bool, device=D.device)
-            changed, held = torch.stack([flag[0] > 0, held]).tolist()
-            stable, best = (stable + 1 if held else 0), now
+            stable = stable + 1 if held else 0
             if not changed or stable >= 2:
                 break
         return it + 1
@@ -384,17 +442,23 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         s, t = torch.as_tensor(j["src"], device=dev), torch.as_tensor(j["dst"], device=dev)
         D[b, s[:, 0], s[:, 1] - i0, s[:, 2] - j0] = 0.0
         tgt[b, t[:, 0], t[:, 1] - i0, t[:, 2] - j0] = True
-    passable = torch.isfinite(C)
-    D.masked_fill_(~passable, INF)  # a blocked source is no start (hard routing: a pad cell in another net's footprint)
-    pp = F.pad(passable, (1, 1, 1, 1), value=False)
-    diag_ok = {}
-    for dy, dx, _ in DIRS[4:]:  # entering (i, j) from (i-dy, j-dx): (i-dy, j) and (i, j-dx) must be passable too
-        diag_ok[(dy, dx)] = pp[..., 1 - dy:1 - dy + Hb, 1:1 + Wb] & pp[..., 1:1 + Hb, 1 - dx:1 - dx + Wb]
+    D.masked_fill_(~torch.isfinite(C), INF)  # a blocked source is no start (hard routing: a pad cell in another net's footprint)
     max_iter = max_iter or 4 * (Hb + Wb) * L
-    step = {(dy, dx): (C if not (dy and dx) else torch.where(diag_ok[(dy, dx)], ln * C, INF)) for dy, dx, ln in DIRS}
     CVb = CV[:, None]
     scan = sweep.available(D)
-    STATS["relax_iters"] += relax(D, step, CVb, max_iter, scan, tgt)
+    diag_ok = {}
+    if scan:  # the kernels derive each direction's step from C (no per-direction copies: memory)
+        step = C
+    else:
+        pp = F.pad(torch.isfinite(C), (1, 1, 1, 1), value=False)
+        for dy, dx, _ in DIRS[4:]:  # entering (i, j) from (i-dy, j-dx): (i-dy, j) and (i, j-dx) must be passable too
+            diag_ok[(dy, dx)] = pp[..., 1 - dy:1 - dy + Hb, 1:1 + Wb] & pp[..., 1:1 + Hb, 1 - dx:1 - dx + Wb]
+        step = {(dy, dx): (C if not (dy and dx) else torch.where(diag_ok[(dy, dx)], ln * C, INF)) for dy, dx, ln in DIRS}
+    T = max(len(j["dst"]) for j in jobs)
+    tgt_idx = torch.stack([torch.cat([f, f[:1].expand(T - len(f))]) for f in (
+        torch.as_tensor(j["dst"][:, 0] * Hb * Wb + (j["dst"][:, 1] - j["win"][0]) * Wb + j["dst"][:, 2] - j["win"][2], device=dev)
+        for j in jobs)])
+    STATS["relax_iters"] += relax(D, step, CVb, max_iter, scan, tgt_idx)
     STATS["batches"] += 1
     STATS["cells"] += B * L * Hb * Wb
     # trace back, all jobs in lockstep
@@ -409,7 +473,8 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         maxlen = 8 * (Hb + Wb) * L
         cells, n = sweep.trace(D, C, CV, cur, maxlen)
         at_src = Df.gather(1, cells.gather(1, (n - 1)[:, None]))[:, 0] == 0
-        cells, n, okn = cells.cpu().numpy(), n.cpu().numpy(), (ok & at_src).cpu().numpy()
+        n, okn = n.cpu().numpy(), (ok & at_src).cpu().numpy()
+        cells = cells[:, :max(int(n.max()), 1)].cpu().numpy()  # (only the walked part of the buffer)
         out = []
         for b, j in enumerate(jobs):
             seq = cells[b, :n[b]]
@@ -422,6 +487,7 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
     steps = [cur.clone()]
     active = ok & (Df.gather(1, cur[:, None])[:, 0] > 0)
     bi = torch.arange(B, device=dev)
+    prev = torch.full((B,), -1, dtype=torch.long, device=dev)  # direction of the last step (index into DIRS), -1 none
     for _ in range(Hb * Wb):
         if not bool(active.any()):
             break
@@ -429,7 +495,8 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         i, j = rem // Wb, rem % Wb
         cands, costs = [], []
         here = Df.gather(1, cur[:, None])[:, 0]
-        for dy, dx, ln in DIRS:
+        tie = TIE * (here.clamp(max=1e30) + 1)  # near-equal predecessors: keep the direction (straight runs, no staircase)
+        for d, (dy, dx, ln) in enumerate(DIRS):
             pi, pj = i - dy, j - dx
             valid = (pi >= 0) & (pi < Hb) & (pj >= 0) & (pj < Wb)
             if dy and dx:
@@ -437,7 +504,7 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
             idx = torch.where(valid, l * HW + pi.clamp(0, Hb - 1) * Wb + pj.clamp(0, Wb - 1), cur)
             val = Df.gather(1, idx[:, None])[:, 0] + ln * Cf.gather(1, cur[:, None])[:, 0]
             cands.append(idx)
-            costs.append(torch.where(valid, val, INF))
+            costs.append(torch.where(valid, val - torch.where(prev == d, tie, 0.0), INF))
         for ol in range(L):
             idx = ol * HW + rem
             val = Df.gather(1, idx[:, None])[:, 0] + CVf.gather(1, rem[:, None])[:, 0]
@@ -446,6 +513,7 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         costs_t, cands_t = torch.stack(costs, 1), torch.stack(cands, 1)
         k = costs_t.argmin(1)
         nxt = cands_t[bi, k]
+        prev = torch.where(k < len(DIRS), k, -1)
         cur = torch.where(active, nxt, cur)
         steps.append(cur.clone())
         now = Df.gather(1, cur[:, None])[:, 0]

@@ -308,3 +308,83 @@ Right now you are stalling the CUDA command queue constantly:
 4. **Same-net Steiner sharing**: Allowing connections of a multi-pin net to connect to any already-routed cell of that net (not just the original MST pad pair) will cut wirelength and congestion, especially on bus/power/clock nets.
 5. **WSL2 kernel-launch tax**: WSL2 adds measurable CUDA launch latency compared to native Linux. Because your current `relax()` and `_job_foot()` are launch- and sync-heavy, you are paying a hidden WSL2 tax on top of the sync stalls. Worth benchmarking one board on native Linux if you haven't already.
 6. **Bridging to Placement (Milestone 6)**: If you plan to build a placer next, don't couple it to the fine-grid detailed router — it will be far too slow for a placement inner loop. A 4×–8× coarse global router (which you already want for speed anyway) is the exact congestion estimator a placer needs.
+## Quality beyond DRC (2026-12-01)
+The owner's point: speed only matters if the routing is good, and DRC only says a board is legal. So a scorer
+(`router/quality.py`) now reads any routed board file (ours, the designer's, FreeRouting's) and reports:
+differential pairs (share run side by side, P/N length mismatch), return paths (signal length with a pour on an
+adjacent layer; signal length on plane layers), power (our width over the designer's per net; decoupling path
+from each capacitor to the nearest IC pin of its supply), numbered buses (skew), and shape (segments per 10 mm,
+short pieces, corners sharper than 90 degrees). Every report.json has it, ours and the designer's side by side,
+and the FreeRouting harness scores its boards the same way.
+
+**First comparison (rt18, 10 boards both routers finished):**
+- pairs side by side: designer 0.41-0.92, ours 0.00-0.24, FreeRouting 0.00-0.38. Neither router paired.
+- signal on plane layers: designer 0-28 %, ours 0-5 %, FreeRouting 50-61 % (it cuts its planes up).
+- power: on boards with no power netclass we ran supplies at signal width (width ratio 0.4-0.8 of the
+  designer's), as did FreeRouting.
+- decoupling path: ours usually the shortest of the three.
+- shape: ours 10-24 segments per 10 mm, designer 4-10, FreeRouting 2-7: a grid staircase.
+
+**What changed, and what it did (round-capped or 300 s runs, no new routing errors):**
+- *Staircase:* the backtrace now treats predecessors within 1e-5 (relative) as tied and keeps the last
+  direction: equal-cost grid paths differ only in float rounding, which made them zigzag. Segments per 10 mm
+  roughly halved (rvpc 10.5 -> 4.7, designer 4.6; mp2-esc 14.5 -> 6.8; veml7700 13.3 -> 7.5); unconnected
+  unchanged or better (hackrf 3 -> 2 in a round-capped A/B).
+- *Power:* supply / ground nets the board gives no wider netclass get twice the track width (at least 0.5 mm,
+  at most 1 mm). They route at the normal width and widen afterwards wherever the wide track fits (raster room,
+  and outside every other net's footprint grown by the extra width, so no conflict can result). Routing them
+  wide from the start cost connections on dense boards (hackrf 3 -> 6); widening afterwards costs none (hackrf
+  2, redboard 0). Width ratio: aioc 0.81 -> 0.88, otter 0.82 -> 0.89, bluescsi 0.67 -> 0.83, hackrf 0.52.
+  Found on the way: a wide net widened the others' footprints by half its extra width, while its own footprint
+  reached the full width; legalisation then left conflicts it could not settle (otter: a via 0.07 mm from a
+  pad). Fixed by the after-widening design.
+- *Differential pairs:* pairs by name (_P/_N, +/-, DP/DM; not supplies). After legalisation the second net
+  re-routes hard with cells right beside its partner at half cost (kept if at most 1.5x its old cost), then the
+  shorter of the two gets rectangular bumps until the lengths differ by at most 0.1 mm (the designers' tuning
+  patterns in the corpus mostly target exactly this: in-pair skew within +-0.1 mm). Pairs coupled: mp2-esc
+  0.10 -> 0.68 (designer 0.92), redboard 0.24 -> 0.74 (0.73), hackrf 0.18 -> 0.53 (0.69), torvalds 0 -> 0.42
+  (0.41), otter 0.03 -> 0.18 (0.71). P/N mismatch: redboard 0.02 mm (designer 0.76), otter 0.04, hackrf 0.24.
+- *Return paths:* on a 2-layer board with a large ground pour on one side only (33 of 130 two-layer corpus
+  boards), that side costs signals 1.5x, so they keep the pour whole where the other side has room. On 8 such
+  boards (300 s each) the share of signal length over a return pour rose on every one (adsbee 0.60 -> 0.82,
+  designer 0.92; mobile-whip 0.52 -> 0.75 / 0.78; msxpi 0.28 -> 0.49 / 0.54; rx 0.17 -> 0.33 / 0.42), for about
+  1 % more length and a few vias.
+- *Found by the grown corpus:* sf-motion draws solder-mask openings as lines; lines and arcs were skipped as
+  shapes, so our tracks ran under them (19 mask bridges -> 0). Lines and arcs now count (as zero-area outlines,
+  rasterised along their edges), on mask and copper layers.
+- *Tried and dropped:* a geometric straightening pass after routing (one or two 0 / 45 / 90-degree pieces through
+  free cells). It saved only 1-6 % of segments on top of the trace fix and first broke Steiner attachments
+  (connections ending on a moved track: aioc 2 -> 7 unconnected until guarded). Not worth a stage.
+- Still open: a real pair router (pairs routed together from the start, the designer's gap); shape (we are
+  still 1.3-2x the designer's segments per 10 mm, mostly short pieces at pads and width changes); small outer pours split by wider tracks (aioc +1 unconnected); bus length targets from the
+  designers' tuning patterns (only 2 corpus boards state length rules).
+
+## Corpus grown (2026-12-01)
+The owner: a larger pool to draw from, so key issues are not missed. The same tools and checks as before
+(text only, nothing downloaded executed; open licences; KiCad 6+; designer-routed; at most two boards per
+repo), from the earlier GitHub search plus 49 new searches aimed at FPGA, DDR, PCIe, USB 3, HDMI, BGA, 6-8
+layers, RF, motor, power and audio: 122 -> 282 boards (279 designer-routed). `python -m pcbroute.bench.pool
+manifest.json --n 30 --seed N` draws a set across category x layers x size; the 25 held-out boards
+(`bench/heldout.txt`) are excluded unless `--heldout` is given.
+
+**40-board check (2026-12-01):** a stratified draw from the grown corpus (`pool.py --n 40 --seed 2`, held-out
+excluded), each board routed at 300 s with the rt18 code and with the current code, KiCad DRC and the scorer.
+
+| | rt18 | now | designer |
+|---|---|---|---|
+| fully routed and DRC-clean | 21 / 40 | 23 / 40 | |
+| unconnected, total | 1835 | 1732 | |
+| routing errors, total (boards) | 256 (4) | 158 (5) | |
+| pairs side by side | 0.12 | 0.35 | 0.70 |
+| P / N mismatch, mm | 6.98 | 2.14 | 1.65 |
+| return path covered | 0.60 | 0.64 | 0.69 |
+| signal on plane layers | 0.039 | 0.037 | 0.086 |
+| power width / designer's | 0.75 | 0.86 | 0.95 |
+| decoupling path, mm (median) | 13.1 | 12.7 | 15.0 |
+| segments per 10 mm | 14.6 | 8.8 | 6.1 |
+| short pieces (share) | 0.66 | 0.45 | 0.31 |
+| length / designer's | 0.83 | 0.83 | 1 |
+| vias / designer's | 0.88 | 0.91 | 1 |
+
+Worse on 5 boards (logged, to trace): imu-array-sensor 1 -> 6 unconnected, machdyne-werkzeug 1 -> 4, buspirate
+3 -> 5, cm4-baseboard 27 -> 37, quiver-main 0 -> 1 routing error (its unconnected 265 -> 138).
