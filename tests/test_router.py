@@ -187,11 +187,14 @@ def test_zero_slack_pins_get_exact_staggered_escapes(tmp_path, dev):
     b = bmod.load(p)
     assert abs(b.rules.neck - 0.2) < 1e-9
     r = Router(b, 0.056, dev)
-    assert len(r.g.escapes) == 7
+    inner = {q for q, pd in enumerate(b.pads) if pd.ref == "U1" and pd.num in "23456"}  # (the row's end pins
+    assert inner <= set(r.g.escapes)  # have a legal cell on their open side: no escape needed)
     assert r.run(iters=20, budget_s=120, log=lambda *_: None)["unrouted"] == 0
     segs, _ = r.items()
-    for x in xs:  # each pin leaves from its centre
-        assert any((s[0], s[1]) == (x, 10) or (s[2], s[3]) == (x, 10) for s in segs if s[4] == "F.Cu")
+    for i, x in enumerate(xs):  # every pin is reached: a track ends on its pad, an escaped one at its centre
+        on_pad = [s for s in segs if s[4] == "F.Cu" and s[5] == f"N{i}" and any(
+            abs(px - x) <= 0.1 + 1e-9 and abs(py - 10) <= 0.4375 + 1e-9 for px, py in (s[:2], s[2:4]))]
+        assert on_pad and (i in (0, 6) or any((x, 10) in (s[:2], s[2:4]) for s in on_pad))
     pinpads = [(x, f"N{i}") for i, x in enumerate(xs)]
     t = np.linspace(0, 1, 400)
     for x1, y1, x2, y2, lay, net, w in segs:
