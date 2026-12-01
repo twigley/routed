@@ -34,6 +34,7 @@ from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
 from .quality import _pairs, _power
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
+RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 
@@ -605,7 +606,7 @@ class Router:
             if j["path"] is None:
                 self.route_batch([j], pres)
                 victims = self._blockers(j) if j["path"] is not None else []
-                if any(ripped.get(id(v), 0) >= 3 for v in victims):  # (no victims: the soft path is legal)
+                if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
                     j["path"] = None
                 for v in victims if j["path"] is not None else []:
                     v["path"] = None

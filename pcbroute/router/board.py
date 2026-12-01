@@ -273,7 +273,8 @@ _UNIT = {"mm": 1.0, "mil": 0.0254, "um": 0.001, "in": 25.4}
 def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
     """Custom rules (.kicad_dru), the part that makes clearances larger. A clearance rule raises the nets its
     condition names (by NetClass / NetName / Net) to its minimum; if it names nets on both sides (A and B), only
-    the smaller side (a pair keeps the larger of its two clearances). A hole_clearance rule raises the board's.
+    the smaller side (a pair keeps the larger of its two clearances). A hole_clearance, hole_to_hole or
+    edge_clearance rule raises the board's.
     shortcut: conditions are scanned for names, not evaluated; relaxations and rules naming no nets (areas,
     courtyards) are ignored, which is stricter than KiCad or misses a rule; evaluate them if a board needs it."""
     if not path.exists():
@@ -291,6 +292,8 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 r.hole_clearance = max(r.hole_clearance, v)
             elif con[1] == "hole_to_hole":
                 r.hole_to_hole = max(r.hole_to_hole, v)
+            elif con[1] == "edge_clearance":  # (cm4-baseboard: tracks 0.4 mm from the edge; raised for all our copper)
+                r.edge = max(r.edge, v)
             elif con[1] == "clearance":
                 side: dict[str, set] = {"A": set(), "B": set()}
                 for ab, what, name in re.findall(r"([AB])\.(NetClass|NetName|Net)\s*==\s*'([^']*)'", cond):
@@ -375,6 +378,7 @@ def load(path: Path) -> Board:
     mask_exp = _f(setup.child("pad_to_mask_clearance") if setup is not None else None)
     pads, edges = [], _outline_segments(root.children())
     masks, cu = [(*s, None) for s in _shapes(root.children(), MASK)], [(*s, ()) for s in _shapes(root.children(), copper)]
+    n_masks, n_cu = len(masks), len(cu)  # (board-level ones: their nets once the pads are known, below)
     for fi, fp in enumerate(root.children("footprint")):
         ref = next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"),
                    next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))  # KiCad 6/7
@@ -399,6 +403,13 @@ def load(path: Path) -> Board:
             inside = MplPath(s[1]).contains_points([(q.x, q.y) for q in mine]) if mine else []
             masks.append((*s, tuple({q.net for q, ok in zip(mine, inside) if ok})))
         cu += [(*s, own) for s in _shapes(fp.children(), copper, tf)]
+    netted = [q for q in pads if q.net]
+
+    def under(poly):  # a board-level shape over pads of one net only: that net's (a pad drawn larger, i3cblaster)
+        hit = {q.net for q, ok in zip(netted, MplPath(poly).contains_points([(q.x, q.y) for q in netted])) if ok} if netted else set()
+        return tuple(hit) if len(hit) == 1 else ()
+    masks[:n_masks] = [(lay, poly, sw, under(poly) or None) for lay, poly, sw, _ in masks[:n_masks]]
+    cu[:n_cu] = [(lay, poly, sw, under(poly)) for lay, poly, sw, _ in cu[:n_cu]]
     keepouts, zones, no_pour = [], [], []
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
         k = z.child("keepout")

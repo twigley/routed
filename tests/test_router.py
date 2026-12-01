@@ -424,10 +424,11 @@ def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
         '(rule relax (condition "A.NetName == \'D\'") (constraint clearance (min 2mil)))\n'
         '(rule "via to track" (constraint clearance (min 0.25mm)) (condition "A.Type == \'via\' && B.Type == \'track\'"))\n'
         '(rule tracks (constraint clearance (min 0.22mm)) (condition "A.Type == \'track\' && B.Type == A.Type"))\n'
-        '(rule vv (constraint hole_to_hole (min 0.5mm)) (condition "A.Type == \'via\' && B.Type == \'via\'"))\n')
+        '(rule vv (constraint hole_to_hole (min 0.5mm)) (condition "A.Type == \'via\' && B.Type == \'via\'"))\n'
+        '(rule "Track-edge clearance" (condition "A.Type == \'Track\'") (constraint edge_clearance (min 0.8mm)))\n')
     b = bmod.load(p)
     assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.2, 0.3)
-    assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22} and b.rules.hole_to_hole == 0.5
+    assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22} and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5)
     (layer, poly, th, nets), = b.copper_shapes
     xs, ys = [q[0] for q in poly], [q[1] for q in poly]
     assert (layer, th, nets) == ("F.Cu", 0.15, ()) and (min(xs), max(xs)) == (9.0, 11.0) and (round(min(ys), 6), round(max(ys), 6)) == (8.4, 11.6)
@@ -760,3 +761,20 @@ def test_batched_footprints_equal_one_by_one(tmp_path, dev):
     for j, (a, c) in zip(live, one):
         x, y = j["_foot"][1]
         assert torch.equal(x, a) and torch.equal(y, c)
+
+
+def test_board_shape_over_one_nets_pad_is_that_nets(tmp_path):
+    # i3cblaster draws rectangles on B.Cu and both masks around each header pin (pads drawn larger): they belong to
+    # the pin's net; read as nobody's copper they sealed every pin in
+    pad = lambda ref, x, y, net, code: (f'(footprint "J" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" thru_hole circle (at 0 0) (size 1.7 1.7) (drill 1) (layers "*.Cu" "*.Mask") (net {code} "{net}")))')
+    rect = lambda lay: f'(gr_rect (start 4.1 3.7) (end 5.9 6.3) (stroke (width 0.1) (type solid)) (fill no) (layer "{lay}"))'  # noqa: E731
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "r.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (39 "F.Mask" user) (38 "B.Mask" user)) '
+                 f'(net 0 "") (net 1 "A") (net 2 "B") {pad("J1", 5, 5, "A", 1)} {pad("J2", 15, 5, "A", 1)} {pad("J3", 10, 8.5, "B", 2)} '
+                 f'{rect("B.Cu")} {rect("F.Mask")} {rect("B.Mask")} {edge})')
+    b = bmod.load(p)
+    assert [s[3] for s in b.copper_shapes] == [("A",)] and {s[3] for s in b.mask_openings} == {("A",)}
+    assert Router(b, 0.1, "cpu").run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
