@@ -731,6 +731,25 @@ def test_pair_runs_side_by_side_and_lengths_match(tmp_path, dev):
     assert q["pairs"]["coupled"] > 0.6 and q["pairs"]["mismatch_mm"] <= 0.1
 
 
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_pair_tuning_bumps_beside_a_blocked_middle(tmp_path, dev):
+    # otter-iron / gmsl: the shorter net's partner runs alongside on one side and a pad sits over the middle of
+    # its run on the other, so a bump fits only off-centre
+    pad = lambda ref, x, y, net, code, w=0.6, h=0.6: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                                      f'(pad "1" smd rect (at 0 0) (size {w} {h}) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 12"), ("20 12", "0 12"), ("0 12", "0 0")])
+    p = tmp_path / "d.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "USB_P") (net 2 "USB_N") '
+                 f'(net 3 "X") {pad("P1", 2, 5, "USB_P", 1)} {pad("P2", 18, 5, "USB_P", 1)} {pad("N1", 2, 8, "USB_N", 2)} '
+                 f'{pad("N2", 18, 7, "USB_N", 2)} {pad("X1", 10, 4.3, "X", 3, 1.0, 0.6)} {edge})')
+    b = bmod.load(p)
+    r = Router(b, 0.1, dev)
+    rep = r.run(iters=10, budget_s=120, log=lambda *_: None)
+    assert rep["unrouted"] == 0 and rep["tuned"] == 1
+    assert not any(len(c) for c in r.all_conflicts())
+
 def test_mask_opening_drawn_as_a_line_blocks_other_nets(tmp_path):
     # sf-motion draws solder-mask openings as lines: a track under one is exposed and bridges other nets' copper
     p = tmp_path / "m.kicad_pcb"

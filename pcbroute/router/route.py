@@ -813,32 +813,40 @@ class Router:
         return tuned
 
     def _bump(self, j, missing: float) -> bool:
-        """One bump on j's longest straight run adding about `missing` cells of length (at most 1 mm out)."""
+        """One bump adding about `missing` cells of length (at most 1 mm out) on one of j's longest straight runs,
+        at its middle or a quarter in, either side: the first spot where it fits (a coupled pair's partner
+        blocks one side of every run, so the middle of the longest alone often fails: otter-iron, gmsl)."""
         g, P = self.g, j["path"]
         step = np.diff(P, axis=0)
         same = step[:, 0] == 0
-        best, run = (0, 0, 0), (0, 0)  # longest run of one direction: (length, start, end) in path indices
+        along = 4  # cells between the bump's legs
+        runs, run = [], (0, 0)  # straight runs on one layer: (length, start) in path indices
         for t in range(1, len(step) + 1):
             if t < len(step) and same[t] and same[t - 1] and (step[t] == step[t - 1]).all():
                 continue
             a = run[0]
-            if same[a] and t - a > best[0]:
-                best = (t - a, a, t)
+            if same[a] and t - a >= along + 4:
+                runs.append((t - a, a))
             run = (t, t)
-        length, a, b = best
-        along = 4  # cells between the bump's legs
-        if length < along + 4:
-            return False
-        d = step[a, 1:]
-        unit = SQ2 if abs(d).sum() == 2 else 1.0
-        k = int(min(round(missing / (2 * unit)), round(1.0 / (g.pitch * unit))))
-        if k < 1:
+        if not runs:
             return False
         C, _ = self._costs([j], 0.0, True)
         i0, _, j0, _ = j["win"]
         before = sum(len(c) for c in self.all_conflicts())
         Cn = C[0].cpu().numpy()
-        mid = a + (length - along) // 2
+        spots = [(a + (length - along) * f // 4, a) for length, a in sorted(runs, reverse=True)[:6] for f in (2, 1, 3)]
+        for mid, a in spots:
+            d = step[a, 1:]
+            unit = SQ2 if abs(d).sum() == 2 else 1.0
+            k = int(min(round(missing / (2 * unit)), round(1.0 / (g.pitch * unit))))
+            if k < 1:
+                return False
+            if self._bump_at(j, P, mid, d, k, along, Cn, i0, j0, before):
+                return True
+        return False
+
+    def _bump_at(self, j, P, mid, d, k, along, Cn, i0, j0, before) -> bool:
+        """The bump out of P[mid] k cells, `along` cells on, back: on either side, kept where it fits."""
         for perp in (np.array([d[1], -d[0]]), np.array([-d[1], d[0]])):
             start = P[mid]
             new = [start[1:] + perp * s for s in range(1, k + 1)]
