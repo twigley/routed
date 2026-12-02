@@ -58,7 +58,7 @@ class Rules:
     net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where above `clearance`
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
-    net_narrow: dict = field(default_factory=dict)  # net -> its netclass width where narrower (KiCad: a maximum)
+    net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
@@ -333,15 +333,19 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                                 r.pair_clr[key] = max(r.pair_clr.get(key, 0.0), v)
 
 
-def _text_box(g) -> tuple[list, float] | None:
+def _text_box(g, var: dict | None = None) -> tuple[list, float] | None:
     """Text drawn on a copper layer, as no-net copper: its rotated box. shortcut: the extent is estimated from the
-    font size (stroke font ~1 em a character, 1.6 em a line), generous on purpose."""
+    font size (stroke font ~1 em a character, 1.6 em a line), generous on purpose. ${VARS} are expanded first
+    (lpddr4's "Rev. ${REVISION}" is 6 characters shorter on the board); trailing empty lines draw nothing."""
     at, eff = g.child("at"), g.child("effects")
     font = eff.child("font") if eff is not None else None
     size = font.child("size") if font is not None else None
     h, w = (_f(size, 1, 1.0), _f(size, 2, 1.0)) if size is not None else (1.0, 1.0)
     th = _f(font.child("thickness"), 1, 0.15) if font is not None and font.child("thickness") is not None else 0.15
-    lines = g[1][1:-1].split("\\n") if g[1].startswith('"') else [g[1]]
+    text = re.sub(r"\$\{(\w+)\}", lambda m: (var or {}).get(m[1], m[0]), g[1][1:-1] if g[1].startswith('"') else g[1])
+    lines = text.split("\\n")
+    while len(lines) > 1 and not lines[-1].strip():
+        lines.pop()
     W, H = max(len(x) for x in lines) * w, len(lines) * h * 1.6
     just = {sexpr.unquote(x) for x in (eff.child("justify") or [])[1:]} if eff is not None else set()
     x0 = 0.0 if "left" in just else -W if "right" in just else -W / 2
@@ -460,15 +464,27 @@ def load(path: Path) -> Board:
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
     widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
     rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs)) > rules.track + 1e-9}
-    rules.net_narrow = {n: w for n, cs in member.items() if 0 < (w := max(widths.get(c, 0.0) for c in cs)) < rules.track - 1e-9}
+    # KiCad 10 tuning profiles: an impedance width per layer, which KiCad's DRC takes as the track's maximum there
+    pj = json.loads(path.with_suffix(".kicad_pro").read_text(encoding="utf-8")) if path.with_suffix(".kicad_pro").exists() else {}
+    prof = {t.get("profile_name"): {e["signal_layer"]: e["width"] / 1e6 for e in t.get("layer_entries", []) if e.get("width")}
+            for t in (pj.get("tuning_profiles") or {}).get("tuning_profiles_impedance_geometric", [])}
+    cls_prof = {c.get("name"): prof.get(c.get("tuning_profile")) for c in ns.get("classes", [])}
+    for n, cs in member.items():
+        for c in cs:
+            for lay, w in (cls_prof.get(c) or {}).items():
+                rules.net_layer_max.setdefault(n, {})[lay] = min(w, rules.net_layer_max.get(n, {}).get(lay, math.inf))
     _dru(path.with_suffix(".kicad_dru"), member, rules)
+    tb = root.child("title_block")
+    var = {k: sexpr.unquote(tb.child(c)[1]) for k, c in (("TITLE", "title"), ("REVISION", "rev"), ("ISSUE_DATE", "date"),
+                                                         ("COMPANY", "company")) if tb is not None and tb.child(c) is not None}
+    var |= pj.get("text_variables") or {}
     for g in root.children("gr_text"):
         lay = g.child("layer")
         if lay is not None and sexpr.unquote(lay[1]) in copper:
-            poly, th = _text_box(g)
+            poly, th = _text_box(g, var)
             cu.append((sexpr.unquote(lay[1]), poly, th, ()))
         elif lay is not None and sexpr.unquote(lay[1]) in MASK:  # text on a mask layer opens it (eurorack-pmod's URL)
-            poly, th = _text_box(g)
+            poly, th = _text_box(g, var)
             masks.append((sexpr.unquote(lay[1]), poly, th, None))
     rules.mask_exp = mask_exp
     rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone") if z.child("keepout") is None] or [0.0])

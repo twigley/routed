@@ -1006,13 +1006,14 @@ class Router:
             net = self.b.nets[j["net"]]
             vias |= {(*g.xy(c[1], c[2]), net) for c in self._vias(j)}
             lv, wk = (self._levels(j["net"], p, j.get("wide")) if len(p) else []), self.width[j["net"]]
-            # a netclass narrower than the board's track (impedance pairs): KiCad's DRC takes it as the maximum;
-            # routed with the normal footprints (room for the wider track), written at the class width
-            narrow = r.net_narrow.get(net, math.inf)
+            # a tuning profile's width per layer is KiCad's maximum there; routed with the normal footprints (room for
+            # the wider track), written no wider than the profile
+            cap = r.net_layer_max.get(net, {})
             run = None  # [first cell, last cell, step, width]
             for t in range(1, len(p) + 1):
                 step = tuple(p[t][1:] - p[t - 1][1:]) if t < len(p) and p[t][0] == p[t - 1][0] else None
-                w = min((r.neck, r.track, wk)[min(lv[t - 1], lv[t])] if step else r.track, narrow)
+                w = min((r.neck, r.track, wk)[min(lv[t - 1], lv[t])] if step else r.track,
+                        cap.get(self.b.copper[p[t - 1][0]], math.inf))
                 if run and step == run[2] and w == run[3]:
                     run[1] = t
                     continue
@@ -1023,7 +1024,7 @@ class Router:
         for q, (l, pts, w) in g.escapes.items():  # a fine-pitch pin's exact escape, where a route starts at its end
             k, end = g.net_id[self.b.pads[q].net], g.pad_cells[q][0]
             if any(j["path"] is not None and (j["path"] == end).all(1).any() for j in self.by_net.get(k, [])):
-                w = min(w, r.net_narrow.get(self.b.nets[k], math.inf))
+                w = min(w, r.net_layer_max.get(self.b.nets[k], {}).get(self.b.copper[l], math.inf))
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
         return split_at_tees(segs), vias

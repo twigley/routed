@@ -886,18 +886,22 @@ def test_corridor_routes_big_windows_coarse_to_fine(tmp_path, dev, monkeypatch):
         assert ((d[:, 0] == 0) & (d[:, 1:].max(1) == 1) | (d[:, 0] > 0) & (d[:, 1:].sum(1) == 0)).all()
 
 
-def test_narrow_netclass_is_written_at_its_width(tmp_path):
-    # hw-pdnode: a 100-ohm pair class at 0.1041 mm under a 0.1509 mm default; KiCad's DRC takes it as a maximum
+def test_tuning_profile_width_caps_tracks_per_layer(tmp_path):
+    # hw-pdnode (KiCad 10): the 100R_DP class's tuning profile is 0.1 mm on F.Cu; KiCad's DRC takes it as the maximum
     p = _board(tmp_path)
     p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
-        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}, {"name": "DP", "clearance": 0.2, "track_width": 0.1}],
-        "netclass_patterns": [{"netclass": "DP", "pattern": "A"}]}}))
+        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25},
+                    {"name": "DP", "clearance": 0.2, "track_width": 0.25, "tuning_profile": "100R"}],
+        "netclass_patterns": [{"netclass": "DP", "pattern": "A"}]},
+        "tuning_profiles": {"tuning_profiles_impedance_geometric": [
+            {"profile_name": "100R", "layer_entries": [{"signal_layer": "F.Cu", "width": 100000}]}]}}))
     b = bmod.load(p)
-    assert b.rules.net_narrow == {"A": 0.1} and "A" not in b.rules.net_width
+    assert b.rules.net_layer_max == {"A": {"F.Cu": 0.1}}
     r = Router(b, 0.1, "cpu")
     r.run(iters=10, budget_s=60, log=lambda *_: None)
     segs, _ = r.items()
-    assert {s[6] for s in segs if s[5] == "A"} == {0.1}
+    assert all(s[6] == (0.1 if s[4] == "F.Cu" else b.rules.track) for s in segs if s[5] == "A")
+    assert any(s[5] == "A" for s in segs)
 
 
 def test_netclass_patterns_match_as_regex_or_wildcard():
@@ -906,3 +910,13 @@ def test_netclass_patterns_match_as_regex_or_wildcard():
                                 {"netclass": "W", "pattern": "CAN_*"}]}
     m = bmod._net_classes(ns, ["/PHY/RD_N", "/PHY/RD_NX", "+3.3V", "CAN_TX", "X"])
     assert m == {"/PHY/RD_N": {"DP"}, "/PHY/RD_NX": {"Default"}, "+3.3V": {"P"}, "CAN_TX": {"W"}, "X": {"Default"}}
+
+
+def test_text_box_expands_variables_and_drops_trailing_blank_lines():
+    # lpddr4: "Rev. ${REVISION}" is "Rev. 1.2.2" on the board; its mask copy ends in "\n", which draws nothing
+    from pcbroute.io import sexpr
+    g = sexpr.parse('(gr_text "AB\\nRev. ${REVISION}\\n" (at 0 0 0) (layer "F.Mask") '
+                    '(effects (font (size 1 1) (thickness 0.1)) (justify left)))')
+    poly, _ = bmod._text_box(g, {"REVISION": "1.2"})
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    assert max(xs) - min(xs) == pytest.approx(len("Rev. 1.2")) and max(ys) - min(ys) == pytest.approx(2 * 1.6)
