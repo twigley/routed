@@ -15,7 +15,7 @@ def _search(D, C, CV, rust: bool):
     stream = torch.cuda.current_stream().cuda_stream
     cache = {}
     for _ in range(500):
-        flag = torch.zeros(1, dtype=torch.int32, device=D.device)
+        flag = torch.zeros(5, dtype=torch.int32, device=D.device)  # (the core's kernels read a round state: done = [3])
         if not rust:
             sweep.relax(D, C, flag, cache)
             sweep.via(D, CV)
@@ -30,8 +30,8 @@ def _search(D, C, CV, rust: bool):
             D.copy_(Dt.transpose(-1, -2))
             for dy, dx in ((1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
                 pc.scan(D.data_ptr(), C.data_ptr(), flag.data_ptr(), B * L, H, W, W + H - 1 if dx else W, dy, dx, stream)
-            pc.via(D.data_ptr(), CV.data_ptr(), B, H * W, L, stream)
-        if not int(flag.item()):
+            pc.via(D.data_ptr(), CV.data_ptr(), B, H * W, L, flag.data_ptr(), stream)
+        if not int(flag[0].item()):
             return
 
 

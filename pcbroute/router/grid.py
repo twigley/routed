@@ -14,6 +14,7 @@ place); paths are traced back for the whole batch in lockstep.
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import replace
 
@@ -23,6 +24,7 @@ import torch.nn.functional as F
 from matplotlib.path import Path as MplPath
 from scipy import ndimage
 
+from . import core as _core
 from . import sweep
 from .board import Board, Pad
 from .board import planes as bmod_planes
@@ -377,6 +379,17 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
     is finite and has not changed for two rounds (the rest of the window may still be settling; the traced path is
     valid, rarely not the best)."""
     B, L, Hb, Wb = D.shape
+    pc = _core.load() if scan and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
+    if pc is not None:  # the whole loop in the Rust core: same rounds and stopping rule, no Python per round
+        cv = CVb.reshape(B, Hb, Wb).contiguous()
+        C = step.contiguous()
+        Ct, Dt = torch.empty_like(C), torch.empty_like(D)
+        t = tgt.contiguous() if tgt is not None else torch.zeros((B, 1), dtype=torch.int64, device=D.device)
+        prev = torch.full((B,), float("nan"), device=D.device)
+        state = torch.zeros(5, dtype=torch.int32, device=D.device)  # [changed, held, stable, done, rounds]
+        return pc.relax(D.data_ptr(), C.data_ptr(), Ct.data_ptr(), Dt.data_ptr(), cv.data_ptr(), t.data_ptr(), prev.data_ptr(),
+                        state.data_ptr(), B, L, Hb, Wb, t.shape[1] if tgt is not None else 0, max_iter,
+                        torch.cuda.current_stream().cuda_stream)
     if scan:  # one host read per round: did any scan lower a distance, and have the targets held
         flag, cache = torch.zeros(1, dtype=torch.int32, device=D.device), {}
         cv = CVb.reshape(B, Hb, Wb).contiguous()

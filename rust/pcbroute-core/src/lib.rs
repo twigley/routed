@@ -18,9 +18,13 @@ const TRACE_BLOCK: u32 = 64;
 
 struct Core {
     ctx: cu::CUcontext,
-    scan: cu::CUfunction,
+    scans: [cu::CUfunction; 6], // (dy, dx): (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)
     via: cu::CUfunction,
     trace: cu::CUfunction,
+    transpose: cu::CUfunction,
+    targets: cu::CUfunction,
+    round_begin: cu::CUfunction,
+    round_end: cu::CUfunction,
     arch: String,
 }
 // The handles are plain driver handles, valid from any thread once the context is current there.
@@ -61,12 +65,24 @@ fn init() -> Result<Core, String> {
             ok(cu::cuModuleGetFunction(&mut f, module, n.as_ptr()), name)?;
             Ok(f)
         };
-        Ok(Core { ctx, scan: func("scan_vertical")?, via: func("via")?, trace: func("trace")?, arch: arch.to_string() })
+        let scans = [func("scan_p0")?, func("scan_m0")?, func("scan_pp")?, func("scan_pm")?, func("scan_mp")?, func("scan_mm")?];
+        Ok(Core { ctx, scans, via: func("via")?, trace: func("trace")?, transpose: func("transpose")?,
+                  targets: func("targets")?, round_begin: func("round_begin")?, round_end: func("round_end")?,
+                  arch: arch.to_string() })
     }
 }
 
 fn core() -> PyResult<&'static Core> {
     CORE.get_or_init(init).as_ref().map_err(|e| PyRuntimeError::new_err(e.clone()))
+}
+
+/// Launch f with a 3-d grid and 2-d block (the tiled transpose).
+fn launch3(c: &Core, f: cu::CUfunction, grid: (u32, u32, u32), block: (u32, u32), stream: u64, args: &mut [*mut c_void]) -> PyResult<()> {
+    unsafe {
+        ok(cu::cuCtxSetCurrent(c.ctx), "cuCtxSetCurrent").map_err(PyRuntimeError::new_err)?;
+        let r = cu::cuLaunchKernel(f, grid.0, grid.1, grid.2, block.0, block.1, 1, 0, stream as cu::CUstream, args.as_mut_ptr(), null_mut());
+        ok(r, "cuLaunchKernel").map_err(PyRuntimeError::new_err)
+    }
 }
 
 /// Launch f on `stream` (a CUstream handle from torch); args are the kernel's parameters, in order.
@@ -76,6 +92,19 @@ fn launch(c: &Core, f: cu::CUfunction, grid: (u32, u32), block: u32, stream: u64
         let r = cu::cuLaunchKernel(f, grid.0, grid.1, 1, block, 1, 1, 0, stream as cu::CUstream, args.as_mut_ptr(), null_mut());
         ok(r, "cuLaunchKernel").map_err(PyRuntimeError::new_err)
     }
+}
+
+fn scan_fn(c: &Core, dy: i32, dx: i32) -> PyResult<cu::CUfunction> {
+    let k = match (dy, dx) {
+        (1, 0) => 0,
+        (-1, 0) => 1,
+        (1, 1) => 2,
+        (1, -1) => 3,
+        (-1, 1) => 4,
+        (-1, -1) => 5,
+        _ => return Err(PyRuntimeError::new_err(format!("no scan for ({dy}, {dx})"))),
+    };
+    Ok(c.scans[k])
 }
 
 macro_rules! args {
@@ -93,18 +122,20 @@ fn arch() -> PyResult<String> {
 #[allow(clippy::too_many_arguments)]
 fn scan(d: u64, wt: u64, flag: u64, planes: u32, h: i64, w: i64, nl: i64, dy: i32, dx: i32, stream: u64) -> PyResult<()> {
     let c = core()?;
-    let (mut d, mut wt, mut flag, mut h, mut w, mut nl, mut dy, mut dx) = (d, wt, flag, h, w, nl, dy, dx);
-    let blocks = ((nl + SCAN_BLOCK as i64 - 1) / SCAN_BLOCK as i64) as u32;
-    launch(c, c.scan, (planes, blocks), SCAN_BLOCK, stream, args!(d, wt, flag, h, w, nl, dy, dx))
+    let f = scan_fn(c, dy, dx)?;
+    let (mut d, mut wt, mut flag, mut h, mut w, mut nl) = (d, wt, flag, h as i32, w as i32, nl as i32);
+    let blocks = ((nl + SCAN_BLOCK as i32 - 1) / SCAN_BLOCK as i32) as u32;
+    launch(c, f, (planes, blocks), SCAN_BLOCK, stream, args!(d, wt, flag, h, w, nl))
 }
 
-/// The via step (see kernels.cu via): D (B, L, HW) float32 in place, CV (B, HW).
+/// The via step (see kernels.cu via): D (B, L, HW) float32 in place, CV (B, HW); state: a round state (int32 [5],
+/// done = state[3] = 0).
 #[pyfunction]
-fn via(d: u64, cv: u64, b: u32, hw: i64, l: i32, stream: u64) -> PyResult<()> {
+fn via(d: u64, cv: u64, b: u32, hw: i64, l: i32, state: u64, stream: u64) -> PyResult<()> {
     let c = core()?;
-    let (mut d, mut cv, mut hw, mut l) = (d, cv, hw, l);
+    let (mut d, mut cv, mut hw, mut l, mut st) = (d, cv, hw, l, state);
     let blocks = ((hw + VIA_BLOCK as i64 - 1) / VIA_BLOCK as i64) as u32;
-    launch(c, c.via, (blocks, b), VIA_BLOCK, stream, args!(d, cv, hw, l))
+    launch(c, c.via, (blocks, b), VIA_BLOCK, stream, args!(d, cv, hw, l, st))
 }
 
 /// Backtrace of every job (see kernels.cu trace): out (B, maxlen) int64, n_out (B,) int64.
@@ -119,11 +150,79 @@ fn trace(d: u64, c_: u64, cv: u64, start: u64, out: u64, n_out: u64, b: i64, hb:
     launch(c, c.trace, (blocks, 1), TRACE_BLOCK, stream, args!(d, cc, cv, start, out, n_out, bb, hb, wb, maxlen, tie, l))
 }
 
+fn transpose_planes(c: &Core, src: u64, dst: u64, planes: u32, h: i64, w: i64, state: u64, stream: u64) -> PyResult<()> {
+    let (mut src, mut dst, mut h, mut w, mut st) = (src, dst, h as i32, w as i32, state);
+    let grid = (((w + 31) / 32) as u32, ((h + 31) / 32) as u32, planes);
+    launch3(c, c.transpose, grid, (32, 8), stream, args!(src, dst, h, w, st))
+}
+
+/// grid.relax's scan loop with no Python per round, stopping by the same rule (kernels.cu round_end): a round is the
+/// via step (L > 1), the 8 directional scans (+-x on transposed copies), then the target check. Rounds are queued
+/// in growing chunks and the host reads the state once per chunk; rounds after the stop do nothing.
+/// D (B, L, H, W) float32 in place; C its entering costs; ct, dt scratch of the same size; cv (B, H, W);
+/// tgt (B, T) int64 flat cells per job (T = 0: none); prev (B,) float32 set to nan; state (5,) int32 zeros.
+/// Returns the rounds used.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn relax(d: u64, c_: u64, ct: u64, dt: u64, cv: u64, tgt: u64, prev: u64, state: u64, b: i64, l: i64, h: i64, w: i64, t: i64,
+         max_iter: i64, stream: u64) -> PyResult<i64> {
+    let c = core()?;
+    let planes = (b * l) as u32;
+    let err = |e: String| PyRuntimeError::new_err(e);
+    transpose_planes(c, c_, ct, planes, h, w, state, stream)?; // the +-x scans walk the transposed costs
+    let (blocks_v, blocks_h) = (((w + 127) / 128) as u32, ((h + 127) / 128) as u32);
+    let one_round = || -> PyResult<()> {
+        let mut st = state;
+        launch(c, c.round_begin, (1, 1), 1, stream, args!(st))?;
+        if l > 1 {
+            let (mut d_, mut cv_, mut hw, mut l_, mut st) = (d, cv, h * w, l as i32, state);
+            launch(c, c.via, (((h * w + VIA_BLOCK as i64 - 1) / VIA_BLOCK as i64) as u32, b as u32), VIA_BLOCK, stream,
+                   args!(d_, cv_, hw, l_, st))?;
+        }
+        transpose_planes(c, d, dt, planes, h, w, state, stream)?;
+        for dx in [1i32, -1] {  // (0, dx) in D is (dx, 0) in the transposed copy: H and W swap
+            let (mut dt_, mut ct_, mut fl, mut hh, mut ww, mut nl) = (dt, ct, state, w as i32, h as i32, h as i32);
+            launch(c, scan_fn(c, dx, 0)?, (planes, blocks_h), SCAN_BLOCK, stream, args!(dt_, ct_, fl, hh, ww, nl))?;
+        }
+        transpose_planes(c, dt, d, planes, w, h, state, stream)?;
+        for (dy, dx) in [(1i32, 0i32), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let nl = if dx != 0 { w + h - 1 } else { w };
+            let blocks = if dx != 0 { ((nl + 127) / 128) as u32 } else { blocks_v };
+            let (mut d_, mut c2, mut fl, mut hh, mut ww, mut nl_) = (d, c_, state, h as i32, w as i32, nl as i32);
+            launch(c, scan_fn(c, dy, dx)?, (planes, blocks), SCAN_BLOCK, stream, args!(d_, c2, fl, hh, ww, nl_))?;
+        }
+        if t > 0 {
+            let (mut d_, mut tg, mut pv, mut fl, mut bb, mut tt, mut plane) = (d, tgt, prev, state, b, t, l * h * w);
+            launch(c, c.targets, (((b + 127) / 128) as u32, 1), 128, stream, args!(d_, tg, pv, fl, bb, tt, plane))?;
+        }
+        let (mut st, mut use_tgt, mut mi) = (state, (t > 0) as i32, max_iter);
+        launch(c, c.round_end, (1, 1), 1, stream, args!(st, use_tgt, mi))
+    };
+    let mut host = [0i32; 5];
+    let (mut queued, mut chunk) = (0i64, 4i64);
+    while queued < max_iter {
+        for _ in 0..chunk.min(max_iter - queued) {
+            one_round()?;
+        }
+        queued += chunk.min(max_iter - queued);
+        unsafe {
+            ok(cu::cuMemcpyDtoHAsync_v2(host.as_mut_ptr() as *mut c_void, state, 20, stream as cu::CUstream), "copy").map_err(err)?;
+            ok(cu::cuStreamSynchronize(stream as cu::CUstream), "sync").map_err(err)?;
+        }
+        if host[3] != 0 {
+            break;
+        }
+        chunk = (chunk * 2).min(32);
+    }
+    Ok(host[4] as i64)
+}
+
 #[pymodule]
 fn pcbroute_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arch, m)?)?;
     m.add_function(wrap_pyfunction!(scan, m)?)?;
     m.add_function(wrap_pyfunction!(via, m)?)?;
     m.add_function(wrap_pyfunction!(trace, m)?)?;
+    m.add_function(wrap_pyfunction!(relax, m)?)?;
     Ok(())
 }

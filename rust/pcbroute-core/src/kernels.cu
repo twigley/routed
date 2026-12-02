@@ -5,41 +5,47 @@
 #define INF __int_as_float(0x7f800000)
 #define SQRT2 1.4142135623730951f
 
-// Moves (dy, dx) with dy = +-1: one thread per lane (a column, dx = 0, or a diagonal), walking row by row.
+// Moves (DY, DX) with DY = +-1: one thread per lane (a column, DX = 0, or a diagonal), walking row by row.
 // Wt: the cost of entering each cell; a diagonal step costs sqrt 2 times that, and only if both cells beside
-// it are passable (no corner cutting). Sets *flag if any distance went down. Grid: (planes, ceil(NL / 128)).
-extern "C" __global__ void scan_vertical(float *D, const float *Wt, int *flag, long long H, long long W,
-                                         long long NL, int dy, int dx) {
-    const long long plane = blockIdx.x;
-    const long long b0 = (long long)blockIdx.y * blockDim.x;
-    const long long lane = b0 + threadIdx.x;
-    const long long base = plane * H * W;
-    long long t0 = 0, t1 = H;  // diagonals: only the steps where some lane of this block is inside the window
-    if (dx == 1) {             // col = lane - (H - 1) + t
-        t0 = max(0LL, H - 1 - (b0 + (long long)blockDim.x - 1));
+// it are passable (no corner cutting). Sets flag[0] if any distance went down; flag is the round state
+// [changed, held, stable, done, rounds] and nothing runs once done. Grid: (planes, ceil(NL / 128)).
+// One kernel per direction (DY, DX compile-time, as Triton's constexpr), 32-bit in-plane indices stepped by
+// addition: each step moves i by DY and col by DX, so the cell offset moves by DY * W + DX.
+template <int DY, int DX>
+__device__ __forceinline__ void scan_dir(float *D, const float *Wt, int *flag, int H, int W, int NL) {
+    if (flag[3]) return;
+    const long long base = (long long)blockIdx.x * H * W;
+    float *Dp = D + base;
+    const float *Wp = Wt + base;
+    const int b0 = blockIdx.y * blockDim.x;
+    const int lane = b0 + threadIdx.x;
+    int t0 = 0, t1 = H;  // diagonals: only the steps where some lane of this block is inside the window
+    if (DX == 1) {       // col = lane - (H - 1) + t
+        t0 = max(0, H - 1 - (b0 + (int)blockDim.x - 1));
         t1 = min(H, H - 1 - b0 + W);
-    } else if (dx == -1) {     // col = lane - t
-        t0 = max(0LL, b0 - W + 1);
-        t1 = min(H, b0 + (long long)blockDim.x);
+    } else if (DX == -1) {  // col = lane - t
+        t0 = max(0, b0 - W + 1);
+        t1 = min(H, b0 + (int)blockDim.x);
     }
+    int i = DY == 1 ? t0 : H - 1 - t0;
+    int col = DX == 1 ? lane - (H - 1) + t0 : DX == -1 ? lane - t0 : lane;
+    const bool in = lane < NL;
     float prev = INF;
     int chg = 0;
-    for (long long t = t0; t < t1; ++t) {
-        const long long i = dy == 1 ? t : H - 1 - t;
-        const long long col = dx == 1 ? lane - (H - 1) + t : dx == -1 ? lane - t : lane;
-        const bool ok = lane < NL && col >= 0 && col < W;
-        const long long off = base + i * W + col;
-        float w = ok ? Wt[off] : INF;
-        if (dx != 0) {  // the cells beside the diagonal step: (i - dy, col) and (i, col - dx)
-            const bool oka = ok && i - dy >= 0 && i - dy < H, okc = ok && col - dx >= 0 && col - dx < W;
-            const float a = oka ? Wt[base + (i - dy) * W + col] : INF;
-            const float c = okc ? Wt[base + i * W + (col - dx)] : INF;
+    for (int t = t0; t < t1; ++t, i += DY, col += DX) {
+        const bool ok = in && col >= 0 && col < W;
+        const int off = i * W + col;
+        float w = ok ? Wp[off] : INF;
+        if (DX != 0) {  // the cells beside the diagonal step: (i - DY, col) and (i, col - DX)
+            const bool oka = ok && i - DY >= 0 && i - DY < H, okc = ok && col - DX >= 0 && col - DX < W;
+            const float a = oka ? Wp[off - DY * W] : INF;
+            const float c = okc ? Wp[off - DX] : INF;
             w = (a < INF && c < INF) ? __fmul_rn(w, SQRT2) : INF;
         }
-        const float d0 = ok ? D[off] : INF;
+        const float d0 = ok ? Dp[off] : INF;
         const float d = fminf(d0, __fadd_rn(prev, w));
         if (ok && d < d0) {  // (most cells settle after a few rounds: no write)
-            D[off] = d;
+            Dp[off] = d;
             chg = 1;
         }
         prev = d;
@@ -47,9 +53,21 @@ extern "C" __global__ void scan_vertical(float *D, const float *Wt, int *flag, l
     if (__syncthreads_or(chg) && threadIdx.x == 0) atomicMax(flag, 1);
 }
 
+#define SCAN(NAME, DY, DX) \
+    extern "C" __global__ void NAME(float *D, const float *Wt, int *flag, int H, int W, int NL) { \
+        scan_dir<DY, DX>(D, Wt, flag, H, W, NL); \
+    }
+SCAN(scan_p0, 1, 0)
+SCAN(scan_m0, -1, 0)
+SCAN(scan_pp, 1, 1)
+SCAN(scan_pm, 1, -1)
+SCAN(scan_mp, -1, 1)
+SCAN(scan_mm, -1, -1)
+
 // Through vias, in place: each cell on every layer takes min(itself, the best layer here + the via cost).
 // Grid: (ceil(HW / blockDim), B): cells on x (up to 2^31 blocks; a big window's HW / 1024 passes y's 65535).
-extern "C" __global__ void via(float *D, const float *CV, long long HW, int L) {
+extern "C" __global__ void via(float *D, const float *CV, long long HW, int L, const int *state) {
+    if (state[3]) return;
     const long long b = blockIdx.y;
     const long long offs = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (offs >= HW) return;
@@ -61,6 +79,63 @@ extern "C" __global__ void via(float *D, const float *CV, long long HW, int L) {
         const long long k = base + l * HW + offs;
         if (m < D[k]) D[k] = m;
     }
+}
+
+// dst[p, j, i] = src[p, i, j] over planes of H x W, through a 32 x 32 shared tile so reads and writes are both
+// coalesced. Block (32, 8); grid (ceil(W / 32), ceil(H / 32), planes).
+extern "C" __global__ void transpose(const float *src, float *dst, int H, int W, const int *state) {
+    if (state[3]) return;
+    __shared__ float tile[32][33];  // (+1: no bank conflicts on the transposed read)
+    const long long base = (long long)blockIdx.z * H * W;
+    const int x = blockIdx.x * 32 + threadIdx.x;
+    for (int k = threadIdx.y; k < 32; k += 8) {
+        const int y = blockIdx.y * 32 + k;
+        if (x < W && y < H) tile[k][threadIdx.x] = src[base + (long long)y * W + x];
+    }
+    __syncthreads();
+    const int y = blockIdx.y * 32 + threadIdx.x;  // a row of dst is a column of src
+    for (int k = threadIdx.y; k < 32; k += 8) {
+        const int xx = blockIdx.x * 32 + k;
+        if (xx < W && y < H) dst[base + (long long)xx * H + y] = tile[threadIdx.x][k];
+    }
+}
+
+// The round's target check, per job b: now = the lowest D over its T target cells (flat in its L x H x W);
+// flags[1] is cleared unless every job's `now` is finite and equal to its value last round (prev, then updated).
+// Grid: ceil(B / blockDim).
+extern "C" __global__ void targets(const float *D, const long long *tgt, float *prev, int *flags, long long B, long long T,
+                                   long long plane) {
+    if (flags[3]) return;
+    const long long b = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= B) return;
+    float m = INF;
+    for (long long t = 0; t < T; ++t) m = fminf(m, D[b * plane + tgt[b * T + t]]);
+    if (!(m == prev[b]) || !(m < INF)) atomicAnd(flags + 1, 0);  // (prev starts as nan: never held in round one)
+    prev[b] = m;
+}
+
+// Round bookkeeping on the device, so the host can queue many rounds without waiting on each (rounds queued after
+// the search stopped do nothing: results equal a round-by-round loop). state: [changed, held, stable, done, rounds].
+extern "C" __global__ void round_begin(int *state) {
+    if (state[3]) return;
+    state[0] = 0;
+    state[1] = 1;
+}
+
+// grid.relax's stopping rule: no scan lowered a distance, or (with targets) every job's best target distance held
+// for two rounds; or the round cap.
+extern "C" __global__ void round_end(int *state, int use_tgt, long long max_iter) {
+    if (state[3]) return;
+    state[4] += 1;
+    const bool changed = state[0] != 0;
+    bool stop;
+    if (!use_tgt) {
+        stop = !changed;
+    } else {
+        state[2] = state[1] ? state[2] + 1 : 0;
+        stop = !changed || state[2] >= 2;
+    }
+    if (stop || state[4] >= max_iter) state[3] = 1;
 }
 
 // Candidate predecessor (i - dy, j - dx) on layer l: keep it if D there + the step into here is lower; the last
