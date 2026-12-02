@@ -36,7 +36,8 @@ PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus
 SQ2 = math.sqrt(2.0)
 GRAPHS = True  # replay each search's rounds as a CUDA graph
 _POOL = None
-TIE = 1e-5  # relative: predecessors this close to the best count as equal in the backtrace (float sums differ by order)
+TIE = 0.0  # relative: predecessors this close to the best count as equal in the backtrace and the previous direction
+# wins (straight runs); off while negotiating (it packs routes into the same channels), on in route._straighten
 DIRS = [(0, 1, 1.0), (0, -1, 1.0), (1, 0, 1.0), (-1, 0, 1.0), (1, 1, SQ2), (1, -1, SQ2), (-1, 1, SQ2), (-1, -1, SQ2)]
 
 

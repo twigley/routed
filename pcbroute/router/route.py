@@ -38,6 +38,7 @@ POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives 
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
+TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
@@ -679,15 +680,45 @@ class Router:
                     queue.append(v)
                 self._refresh({v["net"] for v in victims})
             self._refresh({j["net"]})
-        coupled = self._couple(t0, budget_s)
-        tuned = self._tune_pairs(t0, budget_s)
-        improved = self._improve(t0, budget_s)
-        self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
-        widened = self._widen()
+        gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
+        try:
+            straightened = self._straighten(t0, budget_s)
+            coupled = self._couple(t0, budget_s)
+            tuned = self._tune_pairs(t0, budget_s)
+            improved = self._improve(t0, budget_s)
+            self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
+            widened = self._widen()
+        finally:
+            gridmod.TIE = 0.0
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                "improved": improved, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
+                "improved": improved, "straightened": straightened, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
+
+    # --- after routing: straight runs
+    def _straighten(self, t0: float, budget_s: float) -> int:
+        """Negotiation traces paths with no preference among equal-cost moves (a straight-run preference there
+        packs routes into the same channels: imu-array, lpddr4, m2-pcie left connections unrouted). Here, with
+        every route legal, each connection re-routes hard with the preference on and keeps the new path if it
+        costs no more: the same length and vias, fewer bends (run sets grid.TIE for this and every later pass).
+        Pairs are skipped (coupling re-routes them next). Returns how many changed."""
+        changed = 0
+        for j in self.jobs:
+            if time.monotonic() - t0 > budget_s:
+                break
+            old = j["path"]
+            if old is None or j["net"] in self.follow or j["net"] in self.follow.values():
+                continue
+            old_cost = self._cost(old, j)
+            j["path"] = None
+            self._refresh({j["net"]})
+            self.route_batch([j], 1.0, hard=True)
+            if j["path"] is None or self._cost(j["path"], j) > old_cost + 1e-6:
+                j["path"] = old
+            elif len(j["path"]) != len(old) or (j["path"] != old).any():
+                changed += 1
+            self._refresh({j["net"]})
+        return changed
 
     # --- after routing: differential pairs side by side
     def _couple(self, t0: float, budget_s: float) -> int:
