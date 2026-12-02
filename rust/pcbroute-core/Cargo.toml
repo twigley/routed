@@ -1,0 +1,20 @@
+[package]
+name = "pcbroute-core"
+version = "0.1.0"
+edition = "2021"
+description = "Compiled core of pcbroute's GPU grid router: search kernels launched from Rust (no Python per step)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "pcbroute_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py312"] }
+# driver API + NVRTC, loaded at runtime (libcuda from the driver, libnvrtc from torch's nvidia wheels); CUDA 13.0
+# is the floor (the 3070 machine and the pods run 13.2, some hosts 13.0)
+cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "nvrtc", "fallback-dynamic-loading", "cuda-13000"] }
+
+[profile.release]
+opt-level = 3
