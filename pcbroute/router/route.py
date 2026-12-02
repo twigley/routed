@@ -128,6 +128,7 @@ class Router:
         # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
+        self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
         self.extra_cost = [math.ceil((w - r.track) / p - 1e-9) if w > r.track else 0 for w in self.width]
         self.k_pad += 2 * max(self.extra_cost, default=0)
         hole = (r.via_drill + r.hole_to_hole + 0.01) / p  # same-net vias: closer than this breaks hole-to-hole
@@ -590,13 +591,27 @@ class Router:
             n.index_add_(0, who, M[local(torch.cat(cells), layered)].float())
         return [v for v, y in zip(cand, (n > 0).tolist()) if y]
 
+    def _net_vias(self, k):
+        """Every via of net k's connections, (n, 3), and the index in by_net[k] of the connection each belongs to;
+        cached until a path of the net changes (the cache holds the paths, so a changed one is a new object)."""
+        jobs = self.by_net.get(k, [])
+        c = self._nv.get(k)
+        if c is not None and len(c[0]) == len(jobs) and all(a is o["path"] for a, o in zip(c[0], jobs)):
+            return c[1], c[2]
+        vs = [self._vias(o) for o in jobs]
+        V = np.concatenate(vs) if vs else np.zeros((0, 3), int)
+        own = np.repeat(np.arange(len(jobs)), [len(v) for v in vs])
+        self._nv[k] = ([o["path"] for o in jobs], V, own)
+        return V, own
+
     def _same_net_holes(self, j):
         """Window cells (i, j) where j's via would sit too close to a via of another connection of its net."""
         i0, i1, j0, j1 = j["win"]
-        v = [c for o in self.by_net.get(j["net"], []) if o is not j and o["path"] is not None for c in self._vias(o)]
-        if not v:
+        V, own = self._net_vias(j["net"])
+        v = V[own != next(n for n, o in enumerate(self.by_net[j["net"]]) if o is j)] if len(V) else V
+        if not len(v):
             return None
-        c = (np.array(v)[:, None, 1:] + self.hole_off[None]).reshape(-1, 2) - (i0, j0)
+        c = (v[:, None, 1:] + self.hole_off[None]).reshape(-1, 2) - (i0, j0)
         c = c[(c[:, 0] >= 0) & (c[:, 0] < i1 - i0) & (c[:, 1] >= 0) & (c[:, 1] < j1 - j0)]
         return torch.as_tensor(c, device=self.dev) if len(c) else None
 

@@ -535,7 +535,7 @@ def test_same_net_vias_keep_the_hole_rule_while_routing():
     r.dev, n, hole = "cpu", 4, 3.5
     yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
     r.hole_off = np.stack(np.nonzero((xx * xx + yy * yy < hole * hole) & ((xx != 0) | (yy != 0))), 1) - n
-    r.hole_r2, r.tht_np = hole * hole, np.full((20, 20), -1)
+    r.hole_r2, r.tht_np, r._nv = hole * hole, np.full((20, 20), -1), {}
     r.occ_t, r.occ_v = torch.zeros(2 * 20 * 20), torch.zeros(20 * 20)
     r.g = type("G", (), {"H": 20, "W": 20})()
     job = lambda i, j: {"net": 0, "win": (0, 20, 0, 20), "path": np.array([[0, i, j], [1, i, j]]), "via_end": False}  # noqa: E731
