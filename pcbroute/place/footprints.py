@@ -108,13 +108,19 @@ def _points(item) -> list[tuple[float, float]]:
     return pts
 
 
+def _steps(r: float, span: float, n: int) -> int:
+    """Enough chords for a span (rad) of radius r that none falls more than 1 um inside the arc (pocketmage: 24
+    chords on a 3.3 mm ring sat 0.028 mm inside it, and a track 0.004 mm too close passed our check)."""
+    return max(n, math.ceil(abs(span) / (2 * math.acos(max(-1.0, 1 - 0.001 / max(r, 1e-6)))))) if r > 0.001 else n
+
+
 def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
     """Sample the circular arc a -> m -> b. a == b is a full circle (a and m opposite ends of a diameter: KiCad
     writes round outlines that way)."""
     (ax, ay), (mx, my), (bx, by) = a, m, b
     if math.hypot(ax - bx, ay - by) < 1e-9 and math.hypot(ax - mx, ay - my) > 1e-9:
         ux, uy, r = (ax + mx) / 2, (ay + my) / 2, math.hypot(ax - mx, ay - my) / 2
-        t0 = math.atan2(ay - uy, ax - ux)
+        t0, n = math.atan2(ay - uy, ax - ux), _steps(r, 2 * math.pi, n)
         return [(ux + r * math.cos(t0 + 2 * math.pi * k / n), uy + r * math.sin(t0 + 2 * math.pi * k / n)) for k in range(n + 1)]
     d = 2 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my))
     if abs(d) < 1e-12:
@@ -126,6 +132,7 @@ def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
     span = (t1 - t0) % (2 * math.pi)
     if (tm - t0) % (2 * math.pi) > span:  # the arc runs the other way round
         span -= 2 * math.pi
+    n = _steps(r, span, n)
     return [(ux + r * math.cos(t0 + span * k / n), uy + r * math.sin(t0 + span * k / n)) for k in range(n + 1)]
 
 

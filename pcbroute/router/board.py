@@ -223,29 +223,37 @@ def _shapes(items, layers, tf=lambda x, y: (x, y), codes=None) -> list[tuple]:
     stroke is all there is: sf-motion draws mask openings as lines). shortcut: closed outlines count as filled."""
     out = []
     for g in items:
-        lay = g.child("layer")
-        name = sexpr.unquote(lay[1]) if lay is not None else None
-        if name not in layers or g.head[3:] not in ("rect", "poly", "circle", "line", "arc"):
+        lay = g.child("layer") or g.child("layers")  # (KiCad 9: one shape on several layers, pocketmage's key rings)
+        names = [n for n in (sexpr.unquote(x) for x in lay[1:]) if n in layers] if lay is not None else []
+        if not names or g.head[3:] not in ("rect", "poly", "circle", "line", "arc"):
             continue
-        pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
-        if g.head[3:] in ("line", "arc"):
-            run = [pt("start"), pt("end")] if g.head[3:] == "line" else _arc(pt("start"), pt("mid"), pt("end"))
-            poly = run + run[::-1]
-        elif g.head[3:] == "rect":
-            (x0, y0), (x1, y1) = pt("start"), pt("end")
-            poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        elif g.head[3:] == "circle":
-            (cx, cy), (ex, ey) = pt("center"), pt("end")
-            r = math.hypot(ex - cx, ey - cy)
-            poly = [(cx + r * math.cos(a * math.pi / 16), cy + r * math.sin(a * math.pi / 16)) for a in range(32)]
-        else:
-            pts = g.child("pts")
-            poly = _pts(pts)
-        if len(poly) >= 3:
-            st = g.child("stroke")
-            out.append((name, [tf(x, y) for x, y in poly], _f((st if st is not None else g).child("width"))))
-            if codes is not None:  # (and the shape's own net, if it has one: KiCad 9 lets board shapes carry a net)
-                out[-1] += ((_net(g, codes) or None) if g.child("net") is not None else None,)
+        for name in names:
+            out += _shape(g, name, tf, codes)
+    return out
+
+
+def _shape(g, name, tf, codes) -> list[tuple]:
+    """One drawn shape on one layer (see _shapes)."""
+    out = []
+    pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
+    if g.head[3:] in ("line", "arc"):
+        run = [pt("start"), pt("end")] if g.head[3:] == "line" else _arc(pt("start"), pt("mid"), pt("end"))
+        poly = run + run[::-1]
+    elif g.head[3:] == "rect":
+        (x0, y0), (x1, y1) = pt("start"), pt("end")
+        poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    elif g.head[3:] == "circle":
+        (cx, cy), (ex, ey) = pt("center"), pt("end")
+        r = math.hypot(ex - cx, ey - cy)
+        poly = [(cx + r * math.cos(a * math.pi / 16), cy + r * math.sin(a * math.pi / 16)) for a in range(32)]
+    else:
+        pts = g.child("pts")
+        poly = _pts(pts)
+    if len(poly) >= 3:
+        st = g.child("stroke")
+        out.append((name, [tf(x, y) for x, y in poly], _f((st if st is not None else g).child("width"))))
+        if codes is not None:  # (and the shape's own net, if it has one: KiCad 9 lets board shapes carry a net)
+            out[-1] += ((_net(g, codes) or None) if g.child("net") is not None else None,)
     return out
 
 

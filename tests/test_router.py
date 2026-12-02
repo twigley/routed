@@ -838,3 +838,31 @@ def test_pad_half_under_a_keepout_is_reached_outside_it(tmp_path):
     q = next(i for i, x in enumerate(b.pads) if x.ref == "P1")
     ys = [r.g.xy(c[1], c[2])[1] for c in r.g.pad_cells[q]]
     assert ys and max(ys) <= 5.05 - 0.125 + 1e-9  # every start cell keeps half a track out of the keep-out
+
+
+def test_shape_on_several_layers(tmp_path):
+    # KiCad 9: pocketmage's key-contact rings are one fp_arc on (layers "F.Cu" "F.Mask"): copper and a mask opening
+    p = tmp_path / "s.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (39 "F.Mask" user)) (net 0 "") '
+                 '(footprint "K" (layer "F.Cu") (at 10 5) (property "Reference" "SW1") '
+                 '(fp_arc (start -3 0) (mid 0 -3) (end 3 0) (stroke (width 1.4) (type solid)) (layers "F.Cu" "F.Mask"))))')
+    b = bmod.load(p)
+    assert [c[0] for c in b.copper_shapes] == ["F.Cu"] and [m[0] for m in b.mask_openings] == ["F"]
+
+
+def test_split_at_tees():
+    # a track ending on the middle of another of its net and layer: KiCad calls that end dangling, so split there
+    from pcbroute.router.route import split_at_tees
+    segs = [(0.0, 0.0, 1.0, 1.0, "F.Cu", "A", 0.2), (0.5, 0.5, 0.5, 2.0, "F.Cu", "A", 0.2),
+            (0.0, 0.0, 2.0, 0.0, "B.Cu", "A", 0.2), (1.0, 0.0, 1.0, 1.0, "F.Cu", "B", 0.2)]
+    out = split_at_tees(segs)
+    assert (0.0, 0.0, 0.5, 0.5, "F.Cu", "A", 0.2) in out and (0.5, 0.5, 1.0, 1.0, "F.Cu", "A", 0.2) in out
+    assert len(out) == 5  # B.Cu (other layer) and net B (other net) untouched
+
+
+def test_arcs_are_sampled_finely_enough():
+    import math
+    from pcbroute.place.footprints import _arc
+    pts = _arc((-3.3, 0.0), (0.0, 3.3), (3.3, 0.0))  # a half circle of radius 3.3
+    worst = max(3.3 - math.hypot((x0 + x1) / 2, (y0 + y1) / 2) for (x0, y0), (x1, y1) in zip(pts, pts[1:]))
+    assert worst <= 0.001 + 1e-9  # no chord more than 1 um inside the arc

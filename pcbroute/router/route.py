@@ -918,7 +918,35 @@ class Router:
             k, end = g.net_id[self.b.pads[q].net], g.pad_cells[q][0]
             if any(j["path"] is not None and (j["path"] == end).all(1).any() for j in self.by_net.get(k, [])):
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
-        return merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
+        segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
+        return split_at_tees(segs), vias
+
+
+def split_at_tees(segs):
+    """Segments another track of the same net and layer ends on (a Steiner join from _improve) are split there:
+    KiCad's DRC calls a track end on the middle of another track dangling (it joins tracks end to end)."""
+    groups: dict = {}
+    for k, s in enumerate(segs):
+        groups.setdefault((s[4], s[5]), []).append(k)
+    out = []
+    for ks in groups.values():
+        S = np.array([segs[k][:4] for k in ks], float)
+        E = np.unique(np.concatenate([S[:, :2], S[:, 2:]]), axis=0)  # every track end of the group
+        a, d = S[:, None, :2], (S[:, 2:] - S[:, :2])[:, None]
+        w = E[None] - a
+        cross = np.abs(d[..., 0] * w[..., 1] - d[..., 1] * w[..., 0])
+        L2 = (d ** 2).sum(-1)
+        t = (w * d).sum(-1) / np.maximum(L2, 1e-18)
+        inside = (cross <= 1e-6 * np.sqrt(L2)) & (t > 1e-9) & (t < 1 - 1e-9)  # (segment k, end e) strictly inside
+        for row, k in enumerate(ks):
+            cut = sorted(t[row][inside[row]])
+            if not cut:
+                out.append(segs[k])
+                continue
+            x1, y1, x2, y2, *rest = segs[k]
+            pts = [(x1, y1)] + [(x1 + c * (x2 - x1), y1 + c * (y2 - y1)) for c in cut] + [(x2, y2)]
+            out += [(*p, *q, *rest) for p, q in zip(pts, pts[1:])]
+    return sorted(out)
 
 
 def merge_vias(segs, vias, lim: float, via_d: float):
