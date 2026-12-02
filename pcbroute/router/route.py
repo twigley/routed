@@ -722,22 +722,38 @@ class Router:
         every route legal, each connection re-routes hard with the preference on and keeps the new path if it
         costs no more: the same length and vias, fewer bends (run sets grid.TIE for this and every later pass).
         Pairs are skipped (coupling re-routes them next). Returns how many changed."""
+        cand = [j for j in self.jobs if j["path"] is not None and j["net"] not in self.follow and j["net"] not in self.follow.values()]
+        # batched by levels: a connection goes one level after every earlier one whose window (+ a footprint) it
+        # overlaps, so connections that can see each other keep their order; each level re-routes together
+        win = np.array([j["win"] for j in cand]).reshape(-1, 4)
+        m, level = self.k_pad, np.zeros(len(cand), int)
+        for n in range(1, len(cand)):
+            a, b = win[n], win[:n]
+            ov = (a[0] < b[:, 1] + m) & (b[:, 0] < a[1] + m) & (a[2] < b[:, 3] + m) & (b[:, 2] < a[3] + m)
+            level[n] = level[:n][ov].max() + 1 if ov.any() else 0
         changed = 0
-        for j in self.jobs:
+        for lv in range(level.max() + 1 if len(cand) else 0):
             if time.monotonic() - t0 > budget_s:
                 break
-            old = j["path"]
-            if old is None or j["net"] in self.follow or j["net"] in self.follow.values():
-                continue
-            old_cost = self._cost(old, j)
-            j["path"] = None
-            self._refresh({j["net"]})
-            self.route_batch([j], 1.0, hard=True)
-            if j["path"] is None or self._cost(j["path"], j) > old_cost + 1e-6:
-                j["path"] = old
-            elif len(j["path"]) != len(old) or (j["path"] != old).any():
-                changed += 1
-            self._refresh({j["net"]})
+            group = [j for j, x in zip(cand, level) if x == lv]
+            old = [(j["path"], self._cost(j["path"], j)) for j in group]
+            for j in group:
+                j["path"] = None
+            nets = {j["net"] for j in group}
+            self._refresh(nets)
+            area = lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2])  # noqa: E731
+            big = [j for j in group if CORRIDOR and area(j) > CORRIDOR_CELLS]  # alone, as before: the corridor route
+            small = [j for j in group if not (CORRIDOR and area(j) > CORRIDOR_CELLS)]
+            if small:
+                self.route_batch(small, 1.0, hard=True)
+            for j in big:
+                self.route_batch([j], 1.0, hard=True)
+            for j, (p, cost) in zip(group, old):
+                if j["path"] is None or self._cost(j["path"], j) > cost + 1e-6:
+                    j["path"] = p
+                elif len(j["path"]) != len(p) or (j["path"] != p).any():
+                    changed += 1
+            self._refresh(nets)
         return changed
 
     # --- after routing: differential pairs side by side

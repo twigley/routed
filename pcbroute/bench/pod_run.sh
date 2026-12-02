@@ -14,6 +14,12 @@ cd "$root"
 boards=(.work/corpus/manifest.json)
 for s in "$@"; do boards+=(".work/corpus/$s"); done
 tar czf - --exclude __pycache__ pcbroute "${boards[@]}" | "${ssh_[@]}" 'mkdir -p /root/routed && tar xzf - -C /root/routed'
+# the Rust core (rust/pcbroute-core), when built here: without it the router keeps the Triton search loop
+whl=$(ls -t rust/pcbroute-core/target/wheels/pcbroute_core-*.whl 2>/dev/null | head -1 || true)
+if [ -n "$whl" ]; then
+  "${ssh_[@]}" 'cat > /tmp/core.whl.tmp' < "$whl"
+  "${ssh_[@]}" "mv /tmp/core.whl.tmp /tmp/$(basename "$whl") && pip install -q --break-system-packages --force-reinstall --no-deps /tmp/$(basename "$whl")"
+fi
 
 "${ssh_[@]}" "cat > /root/routed/batch.sh" <<'EOF'
 cd /root/routed; budget=$1; shift; mkdir -p out
