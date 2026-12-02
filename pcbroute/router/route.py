@@ -39,6 +39,7 @@ CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger 
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
 TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
+NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
@@ -632,7 +633,7 @@ class Router:
         t0 = time.monotonic()
         todo = list(self.jobs)
         pres, hist_inc = 0.5, 0.4
-        rounds, best, best_at = [], None, 0  # fewest conflicted + failed so far, and the round it came
+        rounds, best, best_at, nudged = [], None, 0, False  # fewest conflicted + failed so far, the round it came
         for it in range(iters):
             n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
             if it == 0:  # (later rounds: route_batch refreshed after each batch)
@@ -656,8 +657,12 @@ class Router:
             # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
             # long flat stretches (the dual ESC board: 127 rounds from 5 left to 3, 0 at round 256), so the
             # patience grows with the run; what never improves is left to legalisation, not the whole budget
-            if it - best_at > max(PATIENCE, 2 * best_at):
-                break
+            if it - best_at > (PATIENCE if nudged else max(PATIENCE, 2 * best_at)):
+                if nudged or best > NUDGE_MAX:
+                    break
+                # a few conflicts stuck in one pattern (buspirate, faderbuddy, kicad-keyboard, mushak: 2-4 left for
+                # 100 rounds): the straight-run tie-break on picks other equal-cost paths, one more patience window
+                gridmod.TIE, nudged, best_at = TIE_FINAL, True, it
             pres = min(pres * 1.6, 1000.0)  # capped (VPR's max_pres_fac): beyond it float32 path costs lose unit steps
         # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
         # that finds no way takes its least-conflicting path and rips what it runs into (each at most 3 times)
