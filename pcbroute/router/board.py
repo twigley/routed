@@ -58,6 +58,7 @@ class Rules:
     net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where above `clearance`
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
+    net_narrow: dict = field(default_factory=dict)  # net -> its netclass width where narrower (KiCad: a maximum)
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
@@ -459,6 +460,7 @@ def load(path: Path) -> Board:
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
     widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
     rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs)) > rules.track + 1e-9}
+    rules.net_narrow = {n: w for n, cs in member.items() if 0 < (w := max(widths.get(c, 0.0) for c in cs)) < rules.track - 1e-9}
     _dru(path.with_suffix(".kicad_dru"), member, rules)
     for g in root.children("gr_text"):
         lay = g.child("layer")

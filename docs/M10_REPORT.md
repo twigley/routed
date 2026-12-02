@@ -338,3 +338,23 @@ time limit / likely out of memory).
   reproduce here.
 - FPGA / dense boards over budget with tens to hundreds left: butterstick 208, ebaz4205 221, zynq-sdr-dongle
   368, glasgow-revd1 112, zynq-som-pinguz 122, kimchi-micro 53, olimex-esp32-p4-pc 47, ov9281-camera 40.
+
+## Routing errors traced (2026-12-01/02)
+The 12 boards with routing errors in broad run 2, re-run after each fix (300 s; unconnected / routing errors):
+
+| board | broad run 2 | now | cause, fixed |
+|---|---|---|---|
+| zynq-som-pinguz | 122 / 499 | 47 / 0 | custom rule `A.Pad_Type == 'SMD'` -> clearance 0.127 was ignored |
+| quiver-fc | 3 / 83 | 0 / 0 | round keep-outs written as one arc with start == end read as a 6 mm line |
+| antmicro-scalenode-cm4 | 2 / 25 | 3 / 0 | plated spacer pads listing B.Cu only are copper on every layer for KiCad's DRC |
+| eurorack-pmod | 18 / 22 | 19 / 0 | hole clearance of plated pads on every layer; text on a mask layer is an opening |
+| cm5-minima-rev3 | 0 / 8 | 0 / 0 | hole clearance of plated pads barely wider than their drill |
+| sethernet-se30 | 1 / 2 | 0 / 0 | a pad half under a keep-out started at its forced centre; legal pad cells first |
+| olimex-esp32-poe2 | 0 / 1 | 0 / 0 | (hole clearance, as above) |
+| twistedfields-rp2040-base | 26 / 1 | 24 / 0 | Steiner joins on the middle of a track: split there (KiCad: dangling end) |
+| pocketmage-v36-keyboard | 37 / 207 | 42 / 26 | KiCad 9 shapes on several layers; arcs sampled to 1 um. The rest: the footprint's no-net contact rings overlap pads of other nets (the designer's own board has 37 such violations) |
+| zynq-sdr-dongle | 368 / 36 | 365 / 25 | the board has no .kicad_pro: KiCad judges it by defaults the designer never used (0.1 mm tracks against a 0.25 mm default). Excluded from samples |
+| i3cblaster (sample) | 4 / 0 | 0 / 0 | pads drawn larger with board-level rectangles (copper + mask): a board shape over one net's pads is that net's |
+| cm4-baseboard (sample) | 37 / 22 | 14 / 0 | custom rule `edge_clearance` 0.4 mm was ignored |
+
+Each fix has a test. Also from these: board shapes carrying a net (KiCad 9) are that net's.

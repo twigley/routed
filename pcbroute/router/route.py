@@ -20,6 +20,7 @@ import shutil
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -34,6 +35,9 @@ from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
 from .quality import _pairs, _power
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
+CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
+CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
+VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
@@ -121,6 +125,7 @@ class Router:
         # how far the widening pass keeps a wide track from others' footprints: its footprint reaches w +
         # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
+        self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self.extra_cost = [math.ceil((w - r.track) / p - 1e-9) if w > r.track else 0 for w in self.width]
         self.k_pad += 2 * max(self.extra_cost, default=0)
         hole = (r.via_drill + r.hole_to_hole + 0.01) / p  # same-net vias: closer than this breaks hole-to-hole
@@ -128,7 +133,7 @@ class Router:
         yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
         self.hole_off = np.stack(np.nonzero((xx * xx + yy * yy < hole * hole) & ((xx != 0) | (yy != 0))), 1) - n
         self.hole_r2 = hole * hole
-        self.via_cost = 8.0 * (r.via_d + r.clearance) / p  # a via costs like ~8 via-widths of track
+        self.via_cost = VIA_COST * (r.via_d + r.clearance) / p  # a via costs like ~8 via-widths of track
         L, H, W = g.L, g.H, g.W
         self.hist = torch.zeros((L, H, W), device=dev)
         self.occ_t = torch.zeros((L * H * W,), device=dev)
@@ -426,7 +431,7 @@ class Router:
             if self.extra[k]:  # a wider net: its own width x1, the normal width x1.5, the neck x2
                 fac = torch.where(self._wide_ok(full, self.extra[k]), 1.0, torch.where(full, 1.5, 2.0))
             ct = (1 + self.hist[:, i0:i1, j0:j1]) * (1 + pres * others_t.clamp(min=0)) * fac * g.layer_cost[:, None, None]
-            pk = self.follow.get(k) if couple else None
+            pk = self._lead.get(k) if couple else None
             if pk is not None and pk in self.foot:  # a pair's second net: cheaper right beside its partner's tracks
                 f = self.foot[pk][0]
                 fl, fr = f // (g.H * g.W), f % (g.H * g.W)
@@ -468,6 +473,15 @@ class Router:
                 batches.append([[j], h, w])
         out = 0
         for batch, _, _ in batches:
+            if len(batch) == 1 and CORRIDOR and (batch[0]["win"][1] - batch[0]["win"][0]) * (batch[0]["win"][3] - batch[0]["win"][2]) > CORRIDOR_CELLS:
+                j = batch[0]  # a board-sized window: coarse route first, then fine pieces along it (see _corridor)
+                t0 = time.monotonic()
+                j["path"] = self._corridor(j, pres, hard, couple)
+                self.prof["search_s"] += time.monotonic() - t0
+                out += j["path"] is not None
+                if apart:
+                    self._refresh({j["net"]})
+                continue
             t0 = time.monotonic()
             C, CV = self._costs(batch, pres, hard, couple)
             t1 = time.monotonic()
@@ -480,6 +494,57 @@ class Router:
             if apart:
                 self._refresh({j["net"] for j in batch})
         return out
+
+    def _corridor(self, j, pres: float, hard: bool, couple: bool):
+        """One connection with a board-sized window, coarse to fine: its costs pooled CORRIDOR_S x (mean cost of
+        the passable cells, dearer the less of a block is passable, blocked under 20 %), a coarse route over them,
+        then the fine route in pieces along it, each in a small window from where the last ended to the next
+        waypoint's block. Every piece is an ordinary search, so the path is legal; if anything fails, the full window
+        as before. Scans cost the window's area per round: pieces cost a corridor's."""
+        g, S, K, Rm = self.g, CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN
+        C, CV = self._costs([j], pres, hard, couple)
+        i0, i1, j0, j1 = j["win"]
+        h, w = i1 - i0, j1 - j0
+        ph, pw = (-h) % S, (-w) % S
+        Cf = F.pad(C[0], (0, pw, 0, ph), value=INF)
+        fin = torch.isfinite(Cf)
+        num, den = F.avg_pool2d(torch.where(fin, Cf, 0.0)[None], S)[0], F.avg_pool2d(fin.float()[None], S)[0]
+        Cc = torch.where(den >= 0.2, num / den.clamp(min=0.2) * S / den.clamp(min=0.2), INF)[None]
+        cvf = F.pad(CV[0], (0, pw, 0, ph), value=INF)
+        CVc = -F.max_pool2d(-torch.where(torch.isfinite(cvf), cvf, 1e30)[None, None], S)[0]
+        CVc = torch.where(CVc >= 1e29, INF, CVc * S)  # (a coarse via: the cheapest in its block)
+        coarse = lambda cells: np.unique(np.stack([cells[:, 0], (cells[:, 1] - i0) // S, (cells[:, 2] - j0) // S], 1), axis=0)  # noqa: E731
+        jc = {"net": j["net"], "win": (0, Cc.shape[2], 0, Cc.shape[3]), "src": coarse(j["src"]), "dst": coarse(j["dst"])}
+        pc = search(SimpleNamespace(L=g.L, device=self.dev), [jc], Cc, CVc)[0]
+        full = lambda: search(g, [j], C, CV)[0]  # noqa: E731
+        if pc is None:
+            return full()
+        parts, src = [], j["src"]
+        for q in range(0, len(pc), K):
+            last = q + K >= len(pc) - 1
+            piece = pc[q:min(q + K, len(pc) - 1) + 1]
+            dst = j["dst"] if last else None
+            if dst is None:  # the next waypoint's block on its layer: any passable cell of it
+                l, bi, bj = pc[q + K]
+                ii, jj = np.mgrid[bi * S:min((bi + 1) * S, h), bj * S:min((bj + 1) * S, w)]
+                ok = torch.isfinite(C[0, l, torch.as_tensor(ii.ravel()), torch.as_tensor(jj.ravel())]).cpu().numpy()
+                dst = np.stack([np.full(ok.sum(), l), ii.ravel()[ok] + i0, jj.ravel()[ok] + j0], 1)
+                if not len(dst):
+                    return full()
+            cells = np.concatenate([src[:, 1:], dst[:, 1:], np.stack([piece[:, 1] * S + i0, piece[:, 2] * S + j0], 1),
+                                    np.stack([piece[:, 1] * S + i0 + S - 1, piece[:, 2] * S + j0 + S - 1], 1)])
+            a0, b0 = max(i0, int(cells[:, 0].min()) - Rm * S), min(i1, int(cells[:, 0].max()) + Rm * S + 1)
+            a1, b1 = max(j0, int(cells[:, 1].min()) - Rm * S), min(j1, int(cells[:, 1].max()) + Rm * S + 1)
+            sub = {"net": j["net"], "win": (a0, b0, a1, b1), "src": src, "dst": dst}
+            p = search(g, [sub], C[:, :, a0 - i0:b0 - i0, a1 - j0:b1 - j0].contiguous(),
+                       CV[:, a0 - i0:b0 - i0, a1 - j0:b1 - j0].contiguous())[0]
+            if p is None:
+                return full()
+            parts.append(p if not parts else p[1:])
+            src = p[-1:]
+            if last:
+                break
+        return np.concatenate(parts)
 
     def _flat(self, j):
         """A connection's track cells flat in (L, H, W) and via cells flat in (H, W)."""
@@ -626,26 +691,64 @@ class Router:
 
     # --- after routing: differential pairs side by side
     def _couple(self, t0: float, budget_s: float) -> int:
-        """Each pair's second net (N of P / N, by name) re-routes hard with cells right beside its partner's
-        tracks at half cost, so it runs alongside at the closest legal spacing where that is not much longer.
-        Kept if it costs at most 1.5x the old route (length + vias). Returns how many moved."""
+        """Pairs side by side: each pair's second net (N of P / N, by name) re-routes hard with cells right beside
+        its partner's tracks at half cost (see _follow). Where less than half of it then runs beside P, P re-routes
+        to follow N instead, kept if more of it runs alongside. Returns how many connections moved."""
         moved = 0
         for n, p in self.follow.items():
-            for j in self.by_net.get(n, []):
-                if time.monotonic() - t0 > budget_s:
-                    return moved
-                if j["path"] is None or j.get("via_end") or p not in self.foot:
-                    continue
-                old, old_cost = j["path"], self._cost(j["path"], j)
-                j["path"] = None
-                self._refresh({n})
-                self.route_batch([j], 0.0, hard=True, couple=True)
-                if j["path"] is None or self._cost(j["path"], j) > 1.5 * old_cost:
-                    j["path"] = old
+            if time.monotonic() - t0 > budget_s:
+                break
+            moved += self._follow(n, p, t0, budget_s)
+            before = self._alongside(n, p)
+            if before < 0.5:
+                keep = {id(j): j["path"] for j in self.by_net.get(p, [])}
+                got = self._follow(p, n, t0, budget_s)
+                if got and self._alongside(p, n) <= before:
+                    for j in self.by_net.get(p, []):
+                        j["path"] = keep[id(j)]
+                    self._refresh({p})
                 else:
-                    moved += 1
-                self._refresh({n})
+                    moved += got
         return moved
+
+    def _follow(self, a: int, b: int, t0: float, budget_s: float) -> int:
+        """Net a's connections re-route hard beside net b (the band next to b's footprint at PAIR_BONUS), each
+        kept if it costs at most 1.5x its old route (length + vias). Returns how many moved."""
+        moved = 0
+        self._lead = {a: b}
+        for j in self.by_net.get(a, []):
+            if time.monotonic() - t0 > budget_s:
+                break
+            if j["path"] is None or j.get("via_end") or b not in self.foot:
+                continue
+            old, old_cost = j["path"], self._cost(j["path"], j)
+            j["path"] = None
+            self._refresh({a})
+            self.route_batch([j], 0.0, hard=True, couple=True)
+            if j["path"] is None or self._cost(j["path"], j) > 1.5 * old_cost:
+                j["path"] = old
+            else:
+                moved += 1
+            self._refresh({a})
+        self._lead = {}
+        return moved
+
+    def _alongside(self, a: int, b: int) -> float:
+        """Share of net a's path cells in the band right beside net b's footprint (where _follow pulls it)."""
+        paths = [j["path"] for j in self.by_net.get(a, []) if j["path"] is not None]
+        if not paths or b not in self.foot:
+            return 0.0
+        g, P, m = self.g, np.concatenate(paths), PAIR_BAND + 1
+        i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
+        j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
+        f = self.foot[b][0]
+        fl, fr = f // (g.H * g.W), f % (g.H * g.W)
+        fi, fj = fr // g.W - i0, fr % g.W - j0
+        q = (fi >= 0) & (fi < i1 - i0) & (fj >= 0) & (fj < j1 - j0)
+        fm = torch.zeros((g.L, i1 - i0, j1 - j0), device=self.dev)
+        fm[fl[q], fi[q], fj[q]] = 1.0
+        band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
+        return float(band[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].float().mean())
 
     def _net_cells(self, k: int) -> float:
         """A net's track length in cells (diagonal steps sqrt 2), over all its connections."""
@@ -903,10 +1006,13 @@ class Router:
             net = self.b.nets[j["net"]]
             vias |= {(*g.xy(c[1], c[2]), net) for c in self._vias(j)}
             lv, wk = (self._levels(j["net"], p, j.get("wide")) if len(p) else []), self.width[j["net"]]
+            # a netclass narrower than the board's track (impedance pairs): KiCad's DRC takes it as the maximum;
+            # routed with the normal footprints (room for the wider track), written at the class width
+            narrow = r.net_narrow.get(net, math.inf)
             run = None  # [first cell, last cell, step, width]
             for t in range(1, len(p) + 1):
                 step = tuple(p[t][1:] - p[t - 1][1:]) if t < len(p) and p[t][0] == p[t - 1][0] else None
-                w = (r.neck, r.track, wk)[min(lv[t - 1], lv[t])] if step else r.track
+                w = min((r.neck, r.track, wk)[min(lv[t - 1], lv[t])] if step else r.track, narrow)
                 if run and step == run[2] and w == run[3]:
                     run[1] = t
                     continue
@@ -917,6 +1023,7 @@ class Router:
         for q, (l, pts, w) in g.escapes.items():  # a fine-pitch pin's exact escape, where a route starts at its end
             k, end = g.net_id[self.b.pads[q].net], g.pad_cells[q][0]
             if any(j["path"] is not None and (j["path"] == end).all(1).any() for j in self.by_net.get(k, [])):
+                w = min(w, r.net_narrow.get(self.b.nets[k], math.inf))
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
         return split_at_tees(segs), vias

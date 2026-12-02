@@ -866,3 +866,35 @@ def test_arcs_are_sampled_finely_enough():
     pts = _arc((-3.3, 0.0), (0.0, 3.3), (3.3, 0.0))  # a half circle of radius 3.3
     worst = max(3.3 - math.hypot((x0 + x1) / 2, (y0 + y1) / 2) for (x0, y0), (x1, y1) in zip(pts, pts[1:]))
     assert worst <= 0.001 + 1e-9  # no chord more than 1 um inside the arc
+
+
+@pytest.mark.parametrize("dev", DEVICES)
+def test_corridor_routes_big_windows_coarse_to_fine(tmp_path, dev, monkeypatch):
+    import numpy as np
+    from pcbroute.router import route
+    monkeypatch.setattr(route, "CORRIDOR_CELLS", 1000)  # (every window counts as board-sized here)
+    monkeypatch.setattr(route, "CORRIDOR_PIECE", 4)
+    b = bmod.load(_board(tmp_path))
+    r = Router(b, 0.1, dev)
+    called = []
+    orig = r._corridor
+    r._corridor = lambda *a: called.append(1) or orig(*a)
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0 and called
+    assert not any(len(c) for c in r.all_conflicts())
+    for j in r.jobs:  # one continuous path: unit steps on a layer, or a via (same cell, other layer)
+        d = np.abs(np.diff(j["path"], axis=0))
+        assert ((d[:, 0] == 0) & (d[:, 1:].max(1) == 1) | (d[:, 0] > 0) & (d[:, 1:].sum(1) == 0)).all()
+
+
+def test_narrow_netclass_is_written_at_its_width(tmp_path):
+    # hw-pdnode: a 100-ohm pair class at 0.1041 mm under a 0.1509 mm default; KiCad's DRC takes it as a maximum
+    p = _board(tmp_path)
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}, {"name": "DP", "clearance": 0.2, "track_width": 0.1}],
+        "netclass_patterns": [{"netclass": "DP", "pattern": "A"}]}}))
+    b = bmod.load(p)
+    assert b.rules.net_narrow == {"A": 0.1} and "A" not in b.rules.net_width
+    r = Router(b, 0.1, "cpu")
+    r.run(iters=10, budget_s=60, log=lambda *_: None)
+    segs, _ = r.items()
+    assert {s[6] for s in segs if s[5] == "A"} == {0.1}
