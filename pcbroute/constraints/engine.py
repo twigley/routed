@@ -31,7 +31,13 @@ def wildcard(pattern: str) -> re.Pattern:
 
 
 def matches(pattern: str, name: str) -> bool:
-    return bool(wildcard(pattern).match(name))
+    """KiCad matches a netclass pattern as an anchored wildcard or an anchored regular expression."""
+    if wildcard(pattern).match(name):
+        return True
+    try:
+        return re.fullmatch(pattern, name) is not None
+    except re.error:  # "+3.3V" and the like are wildcards only
+        return False
 
 
 @dataclass

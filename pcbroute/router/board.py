@@ -13,7 +13,7 @@ from pathlib import Path
 
 from matplotlib.path import Path as MplPath
 
-from ..constraints.engine import wildcard
+from ..constraints.engine import matches, wildcard
 from ..io import sexpr
 from ..place.footprints import _arc
 from ..place.placer import local_to_board
@@ -260,16 +260,16 @@ def _shape(g, name, tf, codes) -> list[tuple]:
 
 def _net_classes(ns: dict, nets) -> dict[str, set]:
     """Net -> its netclasses: the class's own net list (KiCad 6), netclass_assignments and netclass_patterns
-    (wildcards); a net in none is Default."""
+    (wildcards or regular expressions); a net in none is Default."""
     member: dict[str, set] = {}
     for c in ns.get("classes", []):
         for n in c.get("nets") or []:
             member.setdefault(n, set()).add(c.get("name"))
     for n, v in (ns.get("netclass_assignments") or {}).items():
         member.setdefault(n, set()).update([v] if isinstance(v, str) else v or [])
-    pats = [(wildcard(q.get("pattern", "")), q.get("netclass")) for q in ns.get("netclass_patterns") or []]
+    pats = [(q.get("pattern", ""), q.get("netclass")) for q in ns.get("netclass_patterns") or []]
     for n in nets:
-        member.setdefault(n, set()).update(c for rx, c in pats if rx.match(n))
+        member.setdefault(n, set()).update(c for q, c in pats if matches(q, n))
         member[n] = member[n] or {"Default"}
     return member
 

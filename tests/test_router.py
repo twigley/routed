@@ -898,3 +898,11 @@ def test_narrow_netclass_is_written_at_its_width(tmp_path):
     r.run(iters=10, budget_s=60, log=lambda *_: None)
     segs, _ = r.items()
     assert {s[6] for s in segs if s[5] == "A"} == {0.1}
+
+
+def test_netclass_patterns_match_as_regex_or_wildcard():
+    # hw-pdnode: "/Ethernet PHY/(RD_N|RD_P)" is a regular expression; "+3.3V" is not one, so only a wildcard
+    ns = {"netclass_patterns": [{"netclass": "DP", "pattern": "/PHY/(RD_N|RD_P)"}, {"netclass": "P", "pattern": "+3.3V"},
+                                {"netclass": "W", "pattern": "CAN_*"}]}
+    m = bmod._net_classes(ns, ["/PHY/RD_N", "/PHY/RD_NX", "+3.3V", "CAN_TX", "X"])
+    assert m == {"/PHY/RD_N": {"DP"}, "/PHY/RD_NX": {"Default"}, "+3.3V": {"P"}, "CAN_TX": {"W"}, "X": {"Default"}}
