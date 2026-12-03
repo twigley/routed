@@ -399,3 +399,15 @@ def test_connector_keeps_to_the_edge_when_legalised():
     j.x, j.y = 2.5, 10
     pr.legalize()
     assert j.x + cx - hw > placer.EDGE_BAND
+
+
+def test_weighted_wirelength_counts_affinity_pairs():
+    # restarts are picked on it: a decoupling cap far from its pin must cost more
+    nl = nl_small()
+    roles = function.derive(nl)
+    items = [placer.Item(r, fp(), roles.kind[r], x=i * 3.0) for i, r in enumerate(sorted(nl.parts))]
+    pr = placer.Problem(items, nl, roles, (0, 0, 40, 40))
+    pull = sum(w * math.dist(pr.pin_xy(a, pa), pr.pin_xy(b, pb)) for a, pa, b, pb, w in pr.pairs)
+    with_pairs = pr.hpwl(weighted=True)
+    pr.pairs = []
+    assert pull > 0 and with_pairs - pr.hpwl(weighted=True) == pytest.approx(pull)

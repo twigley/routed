@@ -137,6 +137,10 @@ class Problem:
             xy = [self.pin_xy(i, p) for i, p in pins]
             xs, ys = [p[0] for p in xy], [p[1] for p in xy]
             tot += (w if weighted else 1.0) * (max(xs) - min(xs) + max(ys) - min(ys))
+        if weighted:  # the affinity pairs too (a decoupling cap at its pin), as local_cost and the solve count them
+            for a, pa, b, pb, w in self.pairs:
+                (x1, y1), (x2, y2) = self.pin_xy(a, pa), self.pin_xy(b, pb)
+                tot += w * math.hypot(x1 - x2, y1 - y2)
         return tot
 
     def local_cost(self, i: int) -> float:
