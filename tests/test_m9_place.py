@@ -350,3 +350,19 @@ def test_roles_sheet_paths_and_small_discretes():
     assert "/GND" in r.ground and "/+3V3" in r.power
     assert r.kind["D1"] == r.kind["SW1"] == "discrete" and r.kind["U1"] == "ic"
     assert r.owner.get("C1", ("",))[0] == "U1"
+
+
+def test_grow_frame_moves_only_free_sides(tmp_path):
+    # a connector near the left edge holds that side; the right side, top and bottom grow, the pour follows
+    from pcbroute.place.run import frame_parts, grow_frame
+    fp = lambda ref, x, y: (f'(footprint "X" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                            f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))')
+    src = tmp_path / "f.kicad_pcb"
+    src.write_text('(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) '
+                   f'{fp("J1", 1, 10)} {fp("U1", 20, 10)} '
+                   '(zone (net 0) (net_name "") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 40 0) (xy 40 20) (xy 0 20)))) '
+                   '(gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts")))')
+    out = tmp_path / "g.kicad_pcb"
+    assert grow_frame(src, out, 0.1) == {"r": 4.0, "t": 1.0, "b": 1.0}
+    assert frame_parts(out)[1] == (0.0, -1.0, 44.0, 21.0)
+    assert "(xy 44 21)" in out.read_text()

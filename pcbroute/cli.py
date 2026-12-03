@@ -113,15 +113,17 @@ def _cmd_route(args) -> int:
     return 0 if best["clean_pass"] and report.get("si", {}).get("ok", True) else 2
 
 
-def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None) -> dict:
+def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None, frame=None) -> dict:
     from .place.run import place_schematic
-    return place_schematic(Path(args.board), out, frame=Path(args.frame) if args.frame else None, copper=args.layers,
+    frame = frame or (Path(args.frame) if args.frame else None)
+    return place_schematic(Path(args.board), out, frame=frame, copper=args.layers,
                            both_sides=args.both_sides, agent=args.agent and not args.rules_only,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint)
 
 
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
 FRAME_SPREADS = (1.0, 1.6)        # fixed outline: the retry spaces congested parts / fine-pitch ICs out more
+GROW_STEPS = (0.1, 0.2)           # --hint: then the outline grows (free sides) by this much of its size
 FRAME_MIN_ROUTE_S = 1200          # a frame retry only if each attempt still gets this long to route (dense boards
                                   # starve when split: dual_smd at 15 min/attempt left 191 unrouted vs 76 at 30 min)
 
@@ -136,17 +138,27 @@ def _auto_schematic(args) -> int:
     from .auto import run_auto
     os.environ["PCBROUTE_REFILL_POURS"] = "1"  # our ground pour is refilled after routing (worker.copper_zones)
     out, t0, total = Path(args.output), time.monotonic(), _seconds(args.budget)
-    steps = [(None, s) for s in FRAME_SPREADS] if args.frame else [(u, 1.0) for u in PLACE_UTILS]
-    if args.frame:
+    gpu = args.router == "gpu"
+    steps = [(None, s, 0.0) for s in FRAME_SPREADS] if args.frame else [(u, 1.0, 0.0) for u in PLACE_UTILS]
+    if args.frame and args.hint:  # the designer's outline is a hint too: grown on free sides when nothing fits
+        steps += [(None, FRAME_SPREADS[-1], g) for g in GROW_STEPS]
+    if args.frame and not gpu:
         steps = steps[:max(1, int(total // FRAME_MIN_ROUTE_S))]
     tries, best = [], None
-    for k, (u, spread) in enumerate(steps):
+    for k, (u, spread, grow) in enumerate(steps):
         left = total - (time.monotonic() - t0)
         if left < 60:
             break
-        d = out / (f"u{round(u * 100)}" if u else f"framed_s{spread:g}")
-        log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k)
-        entry = {"util": u, "spread": spread, "outline_mm": log["outline_mm"], "placed": log["board"],
+        d = out / (f"u{round(u * 100)}" if u else f"framed_s{spread:g}" + (f"_g{round(grow * 100)}" if grow else ""))
+        frame = None
+        if grow:
+            from .place.run import grow_frame
+            d.mkdir(parents=True, exist_ok=True)
+            if grow_frame(Path(args.frame), d / "frame.kicad_pcb", grow) is None:
+                continue  # not a rectangle, or every side holds a connector / switch
+            frame = d / "frame.kicad_pcb"
+        log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame)
+        entry = {"util": u, "spread": spread, "grow": grow, "outline_mm": log["outline_mm"], "placed": log["board"],
                  "unplaced": log["unplaced"]}
         constraints = args.constraints
         if constraints and constraints != "none" and log.get("net_renames"):  # rules follow the renamed frame nets
@@ -156,11 +168,14 @@ def _auto_schematic(args) -> int:
         print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
         if log["unplaced"]:
             continue
-        rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
-                       budget_s=(total - (time.monotonic() - t0)) / (len(steps) - k),
-                       workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
-                       agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
-                       model=args.agent_model, planner=args.planner)
+        if gpu:
+            rep = _route_gpu(Path(log["board"]), d / "best", (total - (time.monotonic() - t0)) / (len(steps) - k))
+        else:
+            rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
+                           budget_s=(total - (time.monotonic() - t0)) / (len(steps) - k),
+                           workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
+                           agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
+                           model=args.agent_model, planner=args.planner)
         entry.update(clean=rep["clean_pass"], unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"))
         print(f"  routed: {'CLEAN' if rep['clean_pass'] else 'INCOMPLETE'} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
@@ -178,6 +193,17 @@ def _auto_schematic(args) -> int:
           (f"{'CLEAN' if b['clean'] else 'INCOMPLETE'}: {out / 'best'} ({b['outline_mm'][0]} x {b['outline_mm'][1]} mm, "
            f"unrouted {b['unrouted']}, DRV {b['drv']}); report: {out / 'report.json'}" if b else "nothing placed"))
     return 0 if b and b["clean"] else 2
+
+
+def _route_gpu(board: Path, out: Path, budget_s: float) -> dict:
+    """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape."""
+    from .router import route as groute
+    groute.main([str(board), str(out), "--budget", str(int(max(60, budget_s)))])
+    r = json.loads((out / "report.json").read_text())
+    drc = r.get("kicad_drc", {})
+    unrouted = drc.get("unconnected", r["unrouted"])
+    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
+            "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc}
 
 
 def _cmd_place(args) -> int:
@@ -417,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--agent-model", default="haiku")
     p.add_argument("--rip-existing", action="store_true")
     p.add_argument("--no-planner", dest="planner", action="store_false")
+    p.add_argument("--router", choices=["portfolio", "gpu"], default="portfolio",
+                   help="(schematic input) gpu: our GPU router (pcbroute.router.route; needs CUDA)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_auto)
     p = sub.add_parser("place", help="schematic -> placed board (no routing)")

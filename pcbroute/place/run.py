@@ -74,6 +74,47 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
 
 
 CLEAR = 0.2  # mm kept between frame copper and placed parts
+FACING = ("J", "P", "CN", "CON", "USB", "SW", "BT")  # reference prefixes of what a case or a cable fixes in place
+
+
+def grow_frame(frame: Path, out: Path, frac: float) -> dict | None:
+    """A copy of a frame with a rectangular outline grown by `frac` of its width and height, on the sides with no
+    connector / switch within 5 mm (those stay where the case needs them); copper pours reaching the moved sides
+    follow. None if the outline is not a rectangle or every side is held."""
+    root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+    loops = edge_loops(root)
+    if len(loops) != 1 or len({(round(x, 3), round(y, 3)) for x, y in loops[0]}) != 4:
+        return None
+    pinned, (X0, Y0, X1, Y1), *_ = frame_parts(Path(frame))
+    held = {k for k, lim in (("l", X0), ("r", X1), ("t", Y0), ("b", Y1))
+            for ref, (x, y, *_r) in pinned.items() if function._prefix(ref) in FACING
+            and abs((x if k in "lr" else y) - lim) < 5.0}
+    grow = {}
+    for a, b, span in (("l", "r", X1 - X0), ("t", "b", Y1 - Y0)):
+        free = [k for k in (a, b) if k not in held]
+        for k in free:
+            grow[k] = round(frac * span / len(free), 2)
+    if not grow:
+        return None
+
+    def move(x, y):
+        x = x - grow.get("l", 0) if x <= X0 + 1e-3 else x + grow.get("r", 0) if x >= X1 - 1e-3 else x
+        y = y - grow.get("t", 0) if y <= Y0 + 1e-3 else y + grow.get("b", 0) if y >= Y1 - 1e-3 else y
+        return x, y
+    for g in root.children():
+        lay = g.child("layer")
+        if g.head and g.head.startswith("gr_") and lay is not None and sexpr.unquote(lay[1]) == "Edge.Cuts":
+            for h in ("start", "end"):
+                if (c := g.child(h)) is not None:
+                    c[1], c[2] = (f"{v:g}" for v in move(float(c[1]), float(c[2])))
+        elif g.head == "zone":
+            for poly in g.children("polygon"):
+                for q in poly.child("pts").children("xy"):
+                    q[1], q[2] = (f"{v:g}" for v in move(float(q[1]), float(q[2])))
+            for f in list(g.children("filled_polygon")):  # stale fill: KiCad refills
+                g.remove(f)
+    Path(out).write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
+    return grow
 
 
 def _side(layers: list[str]) -> bool | None:
