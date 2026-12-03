@@ -404,3 +404,16 @@ pico-ice 10 -> 5, cm4 22 -> 17. Worse: butterstick 182 -> 201, twistedfields-rp2
 Pairs (10 pair boards, pod, 4090): length matched within 0.04 mm on 9 of 10 (cm5 0.42), e.g. otter-iron 1.97 -> 0.02,
 gmsl 1.08 -> 0.01 mm; coupling lower than the old pair run on otter-iron (0.90 -> 0.21), hackrf, hdmi, bm-badge (being
 traced: bumps placed on uncoupled runs first made no difference).
+
+## 40-board check s40k (2026-12-03, the 3070 machine, 300 s; code c18c51a: legalise widens its window when negotiation ended
+## early, best-round restore only when not stopped on time)
+
+| | s40d | s40i (+ decoupling-forced MST) | s40k |
+|---|---|---|---|
+| fully clean | 28 | 27 | **30** |
+| unconnected | **1146** | 1207 | 1158 |
+| time | 3484 s | 3719 s | 3523 s |
+
+faderbuddy, kicad-keyboard-tutorial -> 0. Worse: cm4-baseboard 17 -> 23, pico-ice 5 -> 7, ottercast 24 -> 26.
+Routing each decoupling cap straight to its IC pin (forced MST edges) cost 61 unconnected (pico-ice 5 -> 17,
+antmicro and machdyne lost their clean finish): dropped; tight decoupling has to come from placement.
