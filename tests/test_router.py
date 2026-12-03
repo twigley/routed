@@ -284,6 +284,7 @@ def test_blocked_connection_rips_the_one_in_its_way(tmp_path):
                  f'{pad("Y1", 5, 11, "Y", 2, 1)} {pad("Y2", 15, 11, "Y", 2, 1)} {pad("B1", 5, 12.5, "B", 1, 0.6)} '
                  f'{pad("B2", 15, 12.5, "B", 1, 0.6)} {wall(0, 10.7)} {wall(11.3, 15)} {edge})')
     r = Router(bmod.load(p), 0.05, "cpu")
+    r._grow = lambda j: False  # (a wider window finds Y the way over the top: this is about ripping)
     blockers, orig = [], r._blockers
     r._blockers = lambda j: blockers.append(r.b.nets[j["net"]]) or orig(j)
     assert r.run(iters=0, budget_s=60, log=lambda *_: None)["unrouted"] == 0
@@ -939,3 +940,4 @@ def test_text_box_expands_variables_and_drops_trailing_blank_lines():
     poly, _ = bmod._text_box(g, {"REVISION": "1.2"})
     xs, ys = [p[0] for p in poly], [p[1] for p in poly]
     assert max(xs) - min(xs) == pytest.approx(len("Rev. 1.2")) and max(ys) - min(ys) == pytest.approx(2 * 1.6)
+

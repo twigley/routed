@@ -64,6 +64,19 @@ def _mst(pts: list[tuple[float, float]]) -> list[tuple[int, int]]:
             if d < best[q][0]:
                 best[q] = (d, k)
     return edges
+    up = list(range(n))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    edges = []
+    for d, i, j in [(0.0, i, j) for i, j in first] + sorted((math.dist(pts[i], pts[j]), i, j) for i in range(n) for j in range(i + 1, n)):
+        if root(i) != root(j):
+            up[root(i)] = root(j)
+            edges.append((i, j))
+    return edges
 
 
 def _overlap(a, b, m: int) -> bool:
@@ -716,7 +729,8 @@ class Router:
             if best is None or len(bad) + len(failed) < best:
                 best, best_at = len(bad) + len(failed), it
                 snap = {id(j): j["path"] for j in self.jobs}
-            if (not bad and not grown) or time.monotonic() - t0 > budget_s * 0.8:
+            timed_out = time.monotonic() - t0 > budget_s * 0.8
+            if (not bad and not grown) or timed_out:
                 break
             # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
             # long flat stretches (the dual ESC board: 127 rounds from 5 left to 3, 0 at round 256), so the
@@ -728,7 +742,9 @@ class Router:
                 # 100 rounds): the straight-run tie-break on picks other equal-cost paths, one more patience window
                 gridmod.TIE, nudged, best_at = TIE_FINAL, True, it
             pres = min(pres * 1.6, 1000.0)  # capped (VPR's max_pres_fac): beyond it float32 path costs lose unit steps
-        if best is not None and len(bad) + len(failed) > best:  # drifted past its best (stopped on time or patience): legalise from the best
+        # drifted past its best: legalise from there. Not when stopped on time: the refresh costs the legalising
+        # what it gains (butterstick, classic-repair, zynq-sdr +12-20 unconnected; twistedfields-base -3)
+        if best is not None and len(bad) + len(failed) > best and not timed_out:
             for j in self.jobs:
                 j["path"] = snap[id(j)]
             self._refresh(set(self.by_net))
@@ -740,9 +756,12 @@ class Router:
             j["path"] = None
         self._refresh({j["net"] for j in bad})
         queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
+        roomy = time.monotonic() - t0 < budget_s * 0.8  # negotiation ended before its time: room for wider searches
         while queue and time.monotonic() - t0 <= budget_s:
             j = queue.pop(0)
             self.route_batch([j], pres, hard=True)
+            while j["path"] is None and roomy and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
+                self.route_batch([j], pres, hard=True)
             if j["path"] is None:
                 self.route_batch([j], pres)
                 victims = self._blockers(j) if j["path"] is not None else []

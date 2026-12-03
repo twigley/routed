@@ -184,6 +184,21 @@ def score(path: Path, designer_width: dict | None = None) -> dict:
 def _decoupling(b, tracks, vias, fills, reach=15.0) -> list[float]:
     """Per decoupling capacitor (2 pads: a supply and ground): copper path length from its supply pad to the
     nearest IC pin (a footprint with 8+ pads) of that supply within `reach` mm; pours of the net conduct."""
+    want = decoupling_pairs(b, reach)
+    out = []
+    for net in {b.pads[s].net for s, _ in want}:
+        g, ids = _net_graph(b, net, tracks, vias, fills)
+        for s, t in want:
+            if b.pads[s].net == net and ("pad", s) in ids and ("pad", t) in ids:
+                d = dijkstra(g, indices=ids[("pad", s)])[ids[("pad", t)]]
+                if np.isfinite(d):
+                    out.append(float(d))
+    return out
+
+
+def decoupling_pairs(b, reach=15.0) -> list[tuple[int, int]]:
+    """(cap supply pad, IC pin pad) per decoupling capacitor: a 2-pad C* part between a supply and ground, and the
+    nearest pin of an 8+ pad footprint on that supply within `reach` mm."""
     by_fp = defaultdict(list)
     for q, p in enumerate(b.pads):
         by_fp[p.fp].append(q)
@@ -199,15 +214,7 @@ def _decoupling(b, tracks, vias, fills, reach=15.0) -> list[float]:
                 near = min(pins, key=lambda q: math.dist((s.x, s.y), (b.pads[q].x, b.pads[q].y)), default=None)
                 if near is not None and math.dist((s.x, s.y), (b.pads[near].x, b.pads[near].y)) <= reach:
                     want.append((qs[0] if s is a else qs[1], near))
-    out = []
-    for net in {b.pads[s].net for s, _ in want}:
-        g, ids = _net_graph(b, net, tracks, vias, fills)
-        for s, t in want:
-            if b.pads[s].net == net and ("pad", s) in ids and ("pad", t) in ids:
-                d = dijkstra(g, indices=ids[("pad", s)])[ids[("pad", t)]]
-                if np.isfinite(d):
-                    out.append(float(d))
-    return out
+    return want
 
 
 def _net_graph(b, net, tracks, vias, fills):
