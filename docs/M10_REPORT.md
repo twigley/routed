@@ -358,3 +358,32 @@ The 12 boards with routing errors in broad run 2, re-run after each fix (300 s; 
 | cm4-baseboard (sample) | 37 / 22 | 14 / 0 | custom rule `edge_clearance` 0.4 mm was ignored |
 
 Each fix has a test. Also from these: board shapes carrying a net (KiCad 9) are that net's.
+
+## Rust core and GPU pods (2026-12-02/03)
+
+**Why.** A py-spy profile of hw-pdnode on a rented RTX 4090 showed the GPU 11 % busy: the run was bound by Python
+issuing small GPU operations (55 % Python / numpy, 31 % PyTorch dispatch, 12 % launches, 2 % waiting on the GPU).
+The owner chose Rust for the compiled core (PyO3 + maturin, `cudarc`), kernels in CUDA C compiled at first use by
+NVRTC (torch's own libnvrtc, no CUDA toolkit), launched on PyTorch's stream with tensors passed as device pointers.
+
+**What moved** (`rust/pcbroute-core`, loaded by `pcbroute.router.core`; `PCBROUTE_CORE=0` keeps the torch / Triton path):
+
+| step | what | check | effect |
+|---|---|---|---|
+| 1 (17f4390) | scan / via / trace kernels ported from Triton | bit-identical distances and paths (tests/test_core.py) | — |
+| 2 (7518938) | whole search loop in Rust, stop rule on the GPU, rounds queued in chunks; scans per direction; tiled transpose | route digests identical | small windows 7x, search -14..17 % |
+| 3 (ca6ac64) | a batch's cost maps in one kernel (was ~25 torch ops per connection) | cost maps equal torch's (soft / hard, wide net) | costs 4-5x faster |
+| Python | per-net via cache, hole check filtered to the window, search setup in one transfer (a9d811f, c704885) | digests identical | costs, search setup |
+
+the 3070 machine, 10-round digest runs, identical routes: hackrf 94.8 -> 66.7 s, buspirate 49.6 -> 34.2 s, mp2-esc 24.4 -> 17.6 s.
+Second profile (4090, after steps 1-2): GPU 21 % busy; the search loop 19.7 %.
+
+**Tried and dropped.** Skipping jobs at their fixed point (identical, no gain: the target-held rule stops a batch
+before jobs settle). A per-job stopping rule (each job stops as if searched alone; search -6 %): changed routes and,
+over 9 boards, m2-pcie 0 -> 7 and pico-ice 5 -> 7 unconnected, eurorack 17 -> 433 rounds: reverted.
+Straightening batched by window levels (c255fc6): same results, 2-8 % on small boards (windows mostly overlap).
+
+**Pods.** Runpod, image `ghcr.io/twigley/pcbroute-pod:k10-torch2150` (official torch 2.15 / CUDA 13.2 image + KiCad
+10, built by `.github/workflows/pod-image.yml`), up in ~4 min; `pcbroute/bench/pod_run.sh` copies code, boards and the
+Rust wheel, runs, fetches results. A 4090 routed hw-pdnode in 47 s vs the 3070 machine's 336 s; host CPU clock matters (a
+2.4 GHz EPYC host ran 1.7-2x slower on the same GPU).
