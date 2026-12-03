@@ -417,3 +417,35 @@ traced: bumps placed on uncoupled runs first made no difference).
 faderbuddy, kicad-keyboard-tutorial -> 0. Worse: cm4-baseboard 17 -> 23, pico-ice 5 -> 7, ottercast 24 -> 26.
 Routing each decoupling cap straight to its IC pin (forced MST edges) cost 61 unconnected (pico-ice 5 -> 17,
 antmicro and machdyne lost their clean finish): dropped; tight decoupling has to come from placement.
+
+## Stalls with time to spare, and 40-board check s40l (2026-12-03, the 3070 machine, 300 s; code c1c046a)
+
+Boards that stopped well inside their budget with connections left, traced one by one:
+
+- clearbell: a `.kicad_dru` clearance rule with `A.Type != 'pad'` was applied to pads too. Now a separate pad
+  clearance per net (`Rules.net_pad_clr`, grid classes keyed on (track, pad) clearance). 1 -> 0 unconnected.
+- eurorack-pmod: a pad at the board edge needed the 0.5 mm via (ring <= 0.1) and an explicit 0 edge clearance read
+  as the 0.3 floor, not as the 0.5 default. 1 -> 0 unconnected.
+- pico-ice: plane-repair jobs failed when tried only after the improvement pass; repair now also runs inside the
+  negotiate/legalise loop.
+- every board: while under half its budget, negotiation restarts from the legal state on what is left unrouted,
+  keeping the better of the two (`RETRY_BEFORE`).
+- twistedfields-debugger: a real congestion cycle (12-13 conflicts); retries do not help it.
+
+s40k -> s40l (same 40 boards, same machine): unconnected 1158 -> 1119, fully connected 30 -> 32, DRC errors
+1118 -> 1119. cm4-baseboard 23 -> 10, butterstick 200 -> 194, classic-repair 452 -> 435, clearbell and
+eurorack-pmod 1 -> 0.
+
+One regression: pico-ice 7 -> 10. The retry routed two more signals (router 9 -> 2 unrouted) but put more tracks on
+In2 and cut its +3V3 pour into two halves ~21 mm apart (KiCad refill: 10 fill polygons), out of reach of the
+plane repair (4-12 mm). Tried: counting plane vias/pads stranded on an island and adding them to the retry's
+comparison. The router's island model (stricter than KiCad's fill) saw 22 stranded pieces in the first pass's state,
+where KiCad found 7 unconnected, so the count cannot pick the better state; 3-5 board reruns were noise
+(69 -> 70, 45 -> 48). Reverted. Open: keep signal routes from splitting a plane (plane-layer cost that rises
+with the cut, or an island check that matches KiCad's fill).
+
+Long runs (3600 s, s40long on the 3070 machine before these fixes; unconnected at 300 s -> at 3600 s): cm4-baseboard 23 -> 3
+(done in 811 s), ottercast-audio-v2 26 -> 16, twistedfields-rp2040-base 26 -> 14, zynq-som-pinguz 50 -> 43,
+pocketmage 39 -> 38. Pod (4090, 3600 s): classic-repair 0, butterstick 67, zynq-sdr 334 (unfinished);
+pocketmage with c1c046a: router 64 -> 54 unrouted, KiCad 37, in 1900 s. Large boards improve with time but do not
+finish within an hour: speed and congestion, not one stall.
