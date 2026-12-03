@@ -182,6 +182,21 @@ def frame_obstacles(root) -> list[tuple]:
     return out
 
 
+def _foreign(f, parts) -> tuple | None:
+    """A frame footprint the schematic does not have (a mounting hole, a logo; several may share "REF**"): it stays
+    and blocks its courtyard, as (side, polygon). None for a schematic part (placed as an item)."""
+    ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+    if ref in parts:
+        return None
+    fp = footprints.info("", f)  # (a board's footprint graphics are stored flipped already: no mirror)
+    at = f.child("at")
+    x, y, rot = float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 else 0.0
+    x0, y0, x1, y1 = fp.box
+    pts = [(x + dx, y + dy) for dx, dy in (placer.local_to_board(px, py, rot, False)
+                                          for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))]
+    return (None if fp.tht else sexpr.unquote(f.child("layer")[1]) == "B.Cu", pts)
+
+
 def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], int, list]:
     """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
@@ -308,11 +323,13 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                 text = text[:a] + text[b:]
             frame = out_dir / ("frame_" + Path(frame).name.removeprefix("frame_"))
             frame.write_text(text, encoding="utf-8")
-        renames = board.frame_net_map(sexpr.parse(Path(frame).read_text(encoding="utf-8")), nl.parts)
+        froot = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+        renames = board.frame_net_map(froot, nl.parts)
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
                      for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
+        obstacles += [o for f in froot.children("footprint") if (o := _foreign(f, nl.parts))]
     if agent:  # after the frame: Claude must know the board size to keep its distances sensible
         from . import agent as pagent
         size = [round(outline[2] - outline[0], 1), round(outline[3] - outline[1], 1)] if outline else "auto-sized, compact"

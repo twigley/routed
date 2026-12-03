@@ -20,6 +20,7 @@ from .netlist import Netlist
 
 GAP = 0.2            # mm between courtyards
 EDGE_MARGIN = 0.5    # mm from the board edge to any courtyard
+EDGE_BAND = 2.0      # mm: legalising keeps a connector's courtyard this near an edge when a spot there is free
 GAMMA = 1.0          # LSE wirelength smoothing (mm)
 W_ANCHOR = 3.0       # pull of a released designer's part back to its spot, per mm (a net weighs 1-12 per mm)
 
@@ -337,7 +338,10 @@ class Problem:
         return not ((v[:, 0] > x0) & (v[:, 0] < x1) & (v[:, 1] > y0) & (v[:, 1] < y1)).any()
 
     def _find(self, it: Item, rmax: float, step: float, placed) -> tuple[float, float] | None:
-        spot = self._search(it, rmax, step, placed)
+        band = EDGE_BAND if it.ref in self.roles.edge and not overhangs(it, self.outline) else None
+        spot = self._search(it, rmax, step, placed, band=band)  # a connector keeps to the edge, else anywhere
+        if spot is None and band:
+            spot = self._search(it, rmax, step, placed)
         if spot is None and it.may_flip:  # no room on its side: try the other one
             it.bottom = not it.bottom
             spot = self._search(it, rmax, step, placed)
@@ -345,7 +349,8 @@ class Problem:
                 it.bottom = not it.bottom
         return spot
 
-    def _search(self, it: Item, rmax: float, step: float, placed, rings: int = 8) -> tuple[float, float] | None:
+    def _search(self, it: Item, rmax: float, step: float, placed, rings: int = 8,
+                band: float | None = None) -> tuple[float, float] | None:
         """First legal spot on the spiral around the part, nearest first: same answer as testing `_free` point by
         point, but whole batches of rings are screened with numpy (bounds, courtyard overlaps, pin-clear rule)
         and only the survivors get the exact shape / obstacle test."""
@@ -376,6 +381,8 @@ class Problem:
             b2, b3 = xy[:, 0] + cx + hw, xy[:, 1] + cy + hh
             ok = (b0 >= X0 + EDGE_MARGIN - 1e-6) & (b1 >= Y0 + EDGE_MARGIN - 1e-6) & \
                  (b2 <= X1 - EDGE_MARGIN + 1e-6) & (b3 <= Y1 - EDGE_MARGIN + 1e-6)
+            if band is not None:  # courtyard within `band` of some side of the outline box
+                ok &= np.minimum(np.minimum(b0 - X0, b1 - Y0), np.minimum(X1 - b2, Y1 - b3)) <= band
             if len(P) and ok.any():
                 ov = (b0[:, None] < P[None, :, 2] + G) & (P[None, :, 0] < b2[:, None] + G) & \
                      (b1[:, None] < P[None, :, 3] + G) & (P[None, :, 1] < b3[:, None] + G)

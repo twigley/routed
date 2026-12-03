@@ -366,3 +366,36 @@ def test_grow_frame_moves_only_free_sides(tmp_path):
     assert grow_frame(src, out, 0.1) == {"r": 4.0, "t": 1.0, "b": 1.0}
     assert frame_parts(out)[1] == (0.0, -1.0, 44.0, 21.0)
     assert "(xy 44 21)" in out.read_text()
+
+
+def test_foreign_frame_footprints_block_their_courtyard():
+    # mounting holes all named REF** (not in the schematic) each block their own area; a schematic part does not
+    from pcbroute.io import sexpr
+    from pcbroute.place.run import _foreign
+    hole = lambda x, y: (f'(footprint "MountingHole" (layer "F.Cu") (at {x} {y} 90) (property "Reference" "REF**") '  # noqa: E731
+                         '(fp_circle (center 0 0) (end 3.45 0) (layer "F.CrtYd")) '
+                         '(pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu")))')
+    root = sexpr.parse(f'(kicad_pcb {hole(5, 5)} {hole(50, 40)} '
+                       '(footprint "R" (layer "F.Cu") (at 20 20) (property "Reference" "R1")))')
+    obs = [_foreign(f, {"R1": None}) for f in root.children("footprint")]
+    assert obs[2] is None and obs[0][0] is None and obs[1][0] is None
+    for (_, pts), (x, y) in zip(obs[:2], ((5, 5), (50, 40))):
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        assert min(xs) == pytest.approx(x - 3.45) and max(ys) == pytest.approx(y + 3.45)
+
+
+def test_connector_keeps_to_the_edge_when_legalised():
+    # J1 wants the middle of the left edge where a fixed part sits: it slides along the edge, not inward
+    roles = function.Roles()
+    roles.edge.add("J1")
+    blk = placer.Item("U1", footprints.info("L:B", sexpr.parse(
+        '(footprint "B" (layer "F.Cu") (fp_rect (start -1 -4) (end 1 4) (layer "F.CrtYd")))')), "ic", x=1.5, y=10, fixed=True)
+    j = placer.Item("J1", fp(), "connector", x=2.5, y=10)
+    pr = placer.Problem([blk, j], Netlist({}, {}), roles, (0, 0, 20, 20))
+    assert pr.legalize() == []
+    cx, cy, hw, hh = placer.rect(j)
+    assert min(j.x + cx - hw, j.y + cy - hh, 20 - (j.x + cx + hw), 20 - (j.y + cy + hh)) <= placer.EDGE_BAND
+    roles.edge.discard("J1")  # a plain part takes the nearest free spot: just right of the block
+    j.x, j.y = 2.5, 10
+    pr.legalize()
+    assert j.x + cx - hw > placer.EDGE_BAND
