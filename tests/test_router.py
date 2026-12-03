@@ -430,9 +430,11 @@ def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
         '(rule tracks (constraint clearance (min 0.22mm)) (condition "A.Type == \'track\' && B.Type == A.Type"))\n'
         '(rule vv (constraint hole_to_hole (min 0.5mm)) (condition "A.Type == \'via\' && B.Type == \'via\'"))\n'
         '(rule "Track-edge clearance" (condition "A.Type == \'Track\'") (constraint edge_clearance (min 0.8mm)))\n'
-        '(rule pad_clearance (condition "A.Pad_Type == \'SMD\'") (constraint clearance (min 0.27mm)))\n')
+        '(rule pad_clearance (condition "A.Pad_Type == \'SMD\'") (constraint clearance (min 0.27mm)))\n'
+        '(rule audio (condition "A.NetName == \'GND\' && A.Type != \'Pad\' && B.Type != \'Pad\'") (constraint clearance (min 0.4mm)))\n')
     b = bmod.load(p)
-    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.2, 0.3)
+    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.4, 0.3)
+    assert (b.rules.clr_pad("GND"), b.rules.clr_pad("POE1")) == (0.2, 0.5)  # (clearbell: not against pads)
     assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22, "pad/track": 0.27, "pad/via": 0.27} \
         and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5; zynq-som-pinguz: SMD pads 0.127)
     (layer, poly, th, nets), = b.copper_shapes
@@ -448,6 +450,13 @@ def test_via_keeps_the_minimum_annular_ring(tmp_path):
         "net_settings": {"classes": [{"name": "Default", "via_diameter": 0.6, "via_drill": 0.3}]}}))
     r = bmod.load(p).rules
     assert (r.via_drill, round(r.via_d, 6)) == (0.4, 0.7)  # 0.4 hole + 2 x 0.15 ring
+    assert r.edge == 0.5  # unset: KiCad's default
+    p.with_suffix(".kicad_pro").write_text(json.dumps({  # a 0.8 mm class via, minimums that allow 0.5 / 0.3; edge 0
+        "board": {"design_settings": {"rules": {"min_via_annular_width": 0.05, "min_via_diameter": 0.4,
+                                                "min_copper_edge_clearance": 0.0}}},
+        "net_settings": {"classes": [{"name": "Default", "via_diameter": 0.8, "via_drill": 0.4}]}}))
+    r = bmod.load(p).rules
+    assert (r.via_d, r.via_drill, r.edge) == (0.5, 0.3, 0.3)  # (eurorack-pmod)
 
 
 def test_outlines_with_arcs_are_read(tmp_path):

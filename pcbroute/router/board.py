@@ -42,6 +42,9 @@ class Pad:
     fp: int = -1            # index of its footprint (references can repeat: blank, REF**)
 
 
+EDGE_FLOOR = 0.3  # mm, copper to a routed board edge where the project sets 0
+
+
 @dataclass
 class Rules:
     clearance: float = 0.2
@@ -57,11 +60,16 @@ class Rules:
     zone_min: float = 0.0   # the pours' largest min_thickness: necks thinner than this do not fill
     net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where above `clearance`
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
+    net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
+
+    def clr_pad(self, net: str) -> float:
+        """The net's clearance where the other item (or itself) is a pad."""
+        return self.net_pad_clr.get(net, self.clr(net))
 
     def pair(self, a: str, b: str) -> float:
         """A custom rule's clearance between item types (track, via, pad), 0 if none."""
@@ -314,7 +322,14 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                     rx = wildcard(name)
                     side[ab] |= {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
                 hit = min((s for s in side.values() if s), key=len) if side["A"] and side["B"] else side["A"] | side["B"]
+                # "A.Type != 'Pad'": tracks and vias only (clearbell: 0.3 mm for audio nets, which its 0.5 mm QFN
+                # pins cannot give; the pads keep the class value)
+                no_pad = re.search(r"[AB]\.Type\s*!=\s*'pad'", cond, re.I)
                 for n in hit:
+                    if no_pad:
+                        r.net_pad_clr.setdefault(n, r.clr(n))
+                    elif n in r.net_pad_clr:
+                        r.net_pad_clr[n] = max(r.net_pad_clr[n], v)
                     if v > r.clr(n):
                         r.net_clr[n] = v
                 if not hit:  # by item type: "A.Type == 'via' && B.Type == 'track'", or one type against all
@@ -377,11 +392,16 @@ def _rules(pro: Path) -> Rules:
     ring = mins.get("min_via_annular_width") or 0
     if vd > 0.6 and (mins.get("min_via_diameter") or 0) <= 0.6 and (mins.get("min_through_hole_diameter") or 0) <= 0.3 \
             and ring <= 0.15:
-        vd, vh = 0.6, 0.3  # smaller than a 1 mm default via, still within every minimum
+        vd, vh = (0.5 if ring <= 0.1 and (mins.get("min_via_diameter") or 0) <= 0.5 else 0.6), 0.3  # smaller than a 1 mm
+        # default via, still within every minimum (0.5 where the ring allows: eurorack-pmod's LED pads, a via between them)
     r.via_d = max(vd, mins.get("min_via_diameter") or 0)
     r.via_drill = max(vh, mins.get("min_through_hole_diameter") or 0)
     r.via_d = max(r.via_d, r.via_drill + 2 * ring)  # the annular ring minimum
-    r.edge = mins.get("min_copper_edge_clearance") or r.edge
+    # an explicit 0 lets copper reach the edge (eurorack-pmod: an LED pad 0.16 mm from it, its via beside the pad):
+    # a fab's usual routed-edge minimum then, not KiCad's 0.5 mm default for an unset rule
+    # shortcut: other small values (0.01, 0.025) are taken as set; floor them too if a fab rejects one
+    e = mins.get("min_copper_edge_clearance")
+    r.edge = r.edge if e is None else e or EDGE_FLOOR
     r.hole_clearance = mins.get("min_hole_clearance") or r.hole_clearance
     r.hole_to_hole = mins.get("min_hole_to_hole") or r.hole_to_hole
     return r

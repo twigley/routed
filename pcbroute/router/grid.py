@@ -129,10 +129,12 @@ class Grid:
         L, H, W = self.L, self.H, self.W
         # one raster set per netclass clearance in use: a track of class c keeps max(c, the pad's class, the pad's
         # local override) from a pad (KiCad: the larger of the two items' clearances)
-        self.classes = sorted({r.clr(n) for n in board.nets}) or [r.clearance]
-        self.net_cls = np.array([self.classes.index(r.clr(n)) for n in board.nets], np.int64)
+        # (a rule can raise a net's clearance to tracks and vias but not to pads: a class is the pair)
+        keys = sorted({(r.clr(n), r.clr_pad(n)) for n in board.nets}) or [(r.clearance, r.clearance)]
+        self.classes = [c for c, _ in keys]  # the track / via clearance of each
+        self.net_cls = np.array([keys.index((r.clr(n), r.clr_pad(n))) for n in board.nets], np.int64)
         planes = bmod_planes(board)
-        built = [self._raster(c) for c in self.classes]
+        built = [self._raster(*k) for k in keys]
         self.layer_cost = torch.ones(L, device=device)  # per-layer cost factor: plane layers cost more
         for polys in planes.values():
             for layer, _, _ in polys:
@@ -207,8 +209,8 @@ class Grid:
         self.owner_n = torch.as_tensor(np.stack([b[1] for b in built]).astype(small), device=device)
         self.owner_v = torch.as_tensor(np.stack([_combine(b[2]) for b in built]).astype(small), device=device)
 
-    def _raster(self, cl: float):
-        """(track, narrow track, via) owner maps for routing nets of clearance cl."""
+    def _raster(self, cl: float, cp: float):
+        """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads)."""
         board, r, pitch = self.board, self.board.rules, self.pitch
         L, H, W = self.L, self.H, self.W
         ot = np.full((L, H, W), FREE, np.int32)
@@ -219,7 +221,7 @@ class Grid:
         for p in board.pads:
             k = self.net_id.get(p.net, BLOCKED)
             li = [board.copper.index(l) for l in p.layers]
-            c = max(cl, r.clr(p.net), p.clearance)  # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
+            c = max(cp, r.clr_pad(p.net), p.clearance)  # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
             Rv = max(cv + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + half  # copper clearance or hole clearance
             Rt, Rn = c + r.track / 2 + half, c + r.neck / 2 + marg(c + r.neck / 2)

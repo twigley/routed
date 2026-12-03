@@ -43,6 +43,7 @@ VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of tra
 TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
 NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
+RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 # a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
 # cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
@@ -159,6 +160,7 @@ class Router:
         self.via_cost = VIA_COST * (r.via_d + r.clearance) / p  # a via costs like ~8 via-widths of track
         L, H, W = g.L, g.H, g.W
         self.hist = torch.zeros((L, H, W), device=dev)
+        self._island_pads: set[int] = set()  # plane pads given a repair track (_repair_planes)
         self.occ_t = torch.zeros((L * H * W,), device=dev)
         self.occ_v = torch.zeros((H * W,), device=dev)
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
@@ -707,72 +709,92 @@ class Router:
 
     def run(self, iters: int = 2000, budget_s: float = 600.0, log=print) -> dict:
         t0 = time.monotonic()
-        todo = list(self.jobs)
-        pres, hist_inc = 0.5, 0.4
-        rounds, best, best_at, nudged = [], None, 0, False  # fewest conflicted + failed so far, the round it came
-        for it in range(iters):
-            n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
-            if it == 0:  # (later rounds: route_batch refreshed after each batch)
-                self._refresh({j["net"] for j in todo})
-            cs = self.all_conflicts()
-            bad = [j for j, c in zip(self.jobs, cs) if len(c)]
-            if bad:
-                ct = torch.as_tensor(np.concatenate([c for c in cs if len(c)]), device=self.dev)
-                self.hist.index_put_((ct[:, 0], ct[:, 1], ct[:, 2]), torch.full((len(ct),), hist_inc, device=self.dev), accumulate=True)
-            failed = [j for j in self.jobs if j["path"] is None]
-            rounds.append({"iter": it, "routed": n_ok, "of": len(todo), "conflicted": len(bad), "failed": len(failed),
-                           "s": round(time.monotonic() - t0, 1)})
-            log(rounds[-1])
-            ids = {id(j) for j in bad}
-            todo = bad + [j for j in failed if id(j) not in ids]
-            grown = [j for j in failed if self._grow(j)]  # no way at all inside its window: look further
-            if best is None or len(bad) + len(failed) < best:
-                best, best_at = len(bad) + len(failed), it
-                snap = {id(j): j["path"] for j in self.jobs}
-            timed_out = time.monotonic() - t0 > budget_s * 0.8
-            if (not bad and not grown) or timed_out:
-                break
-            # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
-            # long flat stretches (the dual ESC board: 127 rounds from 5 left to 3, 0 at round 256), so the
-            # patience grows with the run; what never improves is left to legalisation, not the whole budget
-            if it - best_at > (PATIENCE if nudged else max(PATIENCE, 2 * best_at)):
-                if nudged or best > NUDGE_MAX:
+        rounds, todo, kept = [], list(self.jobs), None
+        # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
+        # negotiate again from that legal state (unrouted first, the history costs kept) and keep the better
+        # (pico-ice: 4 conflicts stuck from round 120, 9 unrouted at 120 s of a 3600 s budget)
+        while True:
+            pres, hist_inc = 0.5, 0.4
+            best, best_at, nudged = None, 0, False  # fewest conflicted + failed so far, the round it came
+            gridmod.TIE = 0.0
+            for it in range(iters):
+                n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
+                if it == 0:  # (later rounds: route_batch refreshed after each batch)
+                    self._refresh({j["net"] for j in todo})
+                cs = self.all_conflicts()
+                bad = [j for j, c in zip(self.jobs, cs) if len(c)]
+                if bad:
+                    ct = torch.as_tensor(np.concatenate([c for c in cs if len(c)]), device=self.dev)
+                    self.hist.index_put_((ct[:, 0], ct[:, 1], ct[:, 2]), torch.full((len(ct),), hist_inc, device=self.dev), accumulate=True)
+                failed = [j for j in self.jobs if j["path"] is None]
+                rounds.append({"iter": it, "routed": n_ok, "of": len(todo), "conflicted": len(bad), "failed": len(failed),
+                               "s": round(time.monotonic() - t0, 1)})
+                log(rounds[-1])
+                ids = {id(j) for j in bad}
+                todo = bad + [j for j in failed if id(j) not in ids]
+                grown = [j for j in failed if self._grow(j)]  # no way at all inside its window: look further
+                if best is None or len(bad) + len(failed) < best:
+                    best, best_at = len(bad) + len(failed), it
+                    snap = {id(j): j["path"] for j in self.jobs}
+                timed_out = time.monotonic() - t0 > budget_s * 0.8
+                if (not bad and not grown) or timed_out:
                     break
-                # a few conflicts stuck in one pattern (buspirate, faderbuddy, kicad-keyboard, mushak: 2-4 left for
-                # 100 rounds): the straight-run tie-break on picks other equal-cost paths, one more patience window
-                gridmod.TIE, nudged, best_at = TIE_FINAL, True, it
-            pres = min(pres * 1.6, 1000.0)  # capped (VPR's max_pres_fac): beyond it float32 path costs lose unit steps
-        # drifted past its best: legalise from there. Not when stopped on time: the refresh costs the legalising
-        # what it gains (butterstick, classic-repair, zynq-sdr +12-20 unconnected; twistedfields-base -3)
-        if best is not None and len(bad) + len(failed) > best and not timed_out:
-            for j in self.jobs:
-                j["path"] = snap[id(j)]
-            self._refresh(set(self.by_net))
-            log({"restored": best_at})
-        # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
-        # that finds no way takes its least-conflicting path and rips what it runs into (each at most 3 times)
-        bad = [j for j, c in zip(self.jobs, self.all_conflicts()) if len(c) or j["path"] is None]
-        for j in bad:
-            j["path"] = None
-        self._refresh({j["net"] for j in bad})
-        queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
-        roomy = time.monotonic() - t0 < budget_s * 0.8  # negotiation ended before its time: room for wider searches
-        while queue and time.monotonic() - t0 <= budget_s:
-            j = queue.pop(0)
-            self.route_batch([j], pres, hard=True)
-            while j["path"] is None and roomy and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
+                # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
+                # long flat stretches (the dual ESC board: 127 rounds from 5 left to 3, 0 at round 256), so the
+                # patience grows with the run; what never improves is left to legalisation, not the whole budget
+                if it - best_at > (PATIENCE if nudged else max(PATIENCE, 2 * best_at)):
+                    if nudged or best > NUDGE_MAX:
+                        break
+                    # a few conflicts stuck in one pattern (buspirate, faderbuddy, kicad-keyboard, mushak: 2-4 left for
+                    # 100 rounds): the straight-run tie-break on picks other equal-cost paths, one more patience window
+                    gridmod.TIE, nudged, best_at = TIE_FINAL, True, it
+                pres = min(pres * 1.6, 1000.0)  # capped (VPR's max_pres_fac): beyond it float32 path costs lose unit steps
+            # drifted past its best: legalise from there. Not when stopped on time: the refresh costs the legalising
+            # what it gains (butterstick, classic-repair, zynq-sdr +12-20 unconnected; twistedfields-base -3)
+            if best is not None and len(bad) + len(failed) > best and not timed_out:
+                for j in self.jobs:
+                    j["path"] = snap[id(j)]
+                self._refresh(set(self.by_net))
+                log({"restored": best_at})
+            # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
+            # that finds no way takes its least-conflicting path and rips what it runs into (each at most 3 times)
+            bad = [j for j, c in zip(self.jobs, self.all_conflicts()) if len(c) or j["path"] is None]
+            for j in bad:
+                j["path"] = None
+            self._refresh({j["net"] for j in bad})
+            queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
+            roomy = time.monotonic() - t0 < budget_s * 0.8  # negotiation ended before its time: room for wider searches
+            while queue and time.monotonic() - t0 <= budget_s:
+                j = queue.pop(0)
                 self.route_batch([j], pres, hard=True)
-            if j["path"] is None:
-                self.route_batch([j], pres)
-                victims = self._blockers(j) if j["path"] is not None else []
-                if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
-                    j["path"] = None
-                for v in victims if j["path"] is not None else []:
-                    v["path"] = None
-                    ripped[id(v)] = ripped.get(id(v), 0) + 1
-                    queue.append(v)
-                self._refresh({v["net"] for v in victims})
-            self._refresh({j["net"]})
+                while j["path"] is None and roomy and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
+                    self.route_batch([j], pres, hard=True)
+                if j["path"] is None:
+                    self.route_batch([j], pres)
+                    victims = self._blockers(j) if j["path"] is not None else []
+                    if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
+                        j["path"] = None
+                    for v in victims if j["path"] is not None else []:
+                        v["path"] = None
+                        ripped[id(v)] = ripped.get(id(v), 0) + 1
+                        queue.append(v)
+                    self._refresh({v["net"] for v in victims})
+                self._refresh({j["net"]})
+            # plane pads that tracks cut off: their repair tracks are negotiated with the rest (pico-ice: 9 of 19
+            # unrouted when only tried once, after the improvement pass)
+            self._repair_planes(t0, budget_s)
+            left = sum(1 for j in self.jobs if j["path"] is None)
+            if kept is not None:
+                log({"retry_from": kept[0], "now": left})
+                if left >= kept[0]:  # no better: back to the earlier legal state (a repair job added since: unrouted)
+                    for j in self.jobs:
+                        j["path"] = kept[1].get(id(j))
+                    self._refresh(set(self.by_net))
+                    left = sum(1 for j in self.jobs if j["path"] is None)
+            if not left or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
+                break
+            kept = (left, {id(j): j["path"] for j in self.jobs})
+            todo = [j for j in self.jobs if j["path"] is None]
         gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
         try:
             straightened = self._straighten(t0, budget_s)
@@ -1139,7 +1161,8 @@ class Router:
                         todo.append((j, new))
             for q, p in enumerate(self.b.pads):
                 cells = g.pad_cells[q]
-                if g.net_id.get(p.net) != k or not (p.drill and len(p.layers) == g.L) or not len(cells) or fine(cells):
+                if g.net_id.get(p.net) != k or not (p.drill and len(p.layers) == g.L) or not len(cells) or fine(cells) \
+                        or q in self._island_pads:  # (has its repair track already: run calls this more than once)
                     continue
                 l = next(iter(isl))
                 for reach in (4.0, 12.0):
@@ -1156,6 +1179,7 @@ class Router:
             if time.monotonic() - t0 > budget_s:
                 break
             if new is None:
+                self._island_pads.add(j["pads"][0])
                 self.jobs.append(j)
                 self.by_net.setdefault(j["net"], []).append(j)
             else:
