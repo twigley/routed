@@ -301,6 +301,13 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     renames: dict = {}
     if frame:
         frame = upgrade_frame(Path(frame), out_dir)
+        if hint:  # a previous layout's tracks belong to where its parts were: they would only block the re-place
+            text = Path(frame).read_text(encoding="utf-8")
+            for _, a, b in sorted((s for s in sexpr.top_level_spans(text) if s[0] in ("segment", "arc", "via")),
+                                  key=lambda s: -s[1]):
+                text = text[:a] + text[b:]
+            frame = out_dir / ("frame_" + Path(frame).name.removeprefix("frame_"))
+            frame.write_text(text, encoding="utf-8")
         renames = board.frame_net_map(sexpr.parse(Path(frame).read_text(encoding="utf-8")), nl.parts)
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
