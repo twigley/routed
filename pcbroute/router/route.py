@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import shutil
 import time
 import uuid
@@ -30,6 +31,7 @@ from scipy import ndimage
 from ..io import sexpr
 from ..place.footprints import _arc
 from . import board as bmod
+from . import core as _core
 from . import grid as gridmod
 from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
 from .quality import _pairs, _power
@@ -400,6 +402,9 @@ class Router:
         occ_t, occ_v = self.occ_t.view(L, g.H, g.W), self.occ_v.view(g.H, g.W)
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
+        pc = _core.load() if self.g.device != "cpu" and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
+        if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)):
+            return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
             i0, i1, j0, j1 = j["win"]
             h, w, k = i1 - i0, j1 - j0, j["net"]
@@ -450,6 +455,39 @@ class Router:
             # on: elsewhere the via's own legality covers it; pico-ice: a GND via here left B.Cu beside /ICE_3)
             tht = (g.tht[i0:i1, j0:j1] == k) & ok_t.all(0)
             CV[b, :h, :w] = torch.where(tht, 0.5, torch.where(ok_v, cv, INF))
+            near = self._same_net_holes(j)
+            if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
+                CV[b, near[:, 0], near[:, 1]] = INF
+        return C, CV
+
+    def _costs_core(self, pc, jobs, C, CV, pres: float, hard: bool):
+        """_costs for the whole batch in the Rust core (kernels.cu own_mark / others / costs): same values."""
+        g, B, L = self.g, len(jobs), self.g.L
+        _, _, Hb, Wb = C.shape
+        rows = np.array([(j["win"][0], j["win"][2], j["win"][1] - j["win"][0], j["win"][3] - j["win"][2], j["net"],
+                          g.net_cls[j["net"]], self.extra[j["net"]],
+                          math.ceil((g.classes[g.net_cls[j["net"]]] - g.classes[0]) / g.pitch - 1e-9)) for j in jobs], np.int32)
+        jt = torch.as_tensor(rows, device=self.dev)
+        own = [(b, self.foot[j["net"]]) for b, j in enumerate(jobs) if j["net"] in self.foot]
+
+        def flat(part):  # every job's own footprint cells, and the job each belongs to
+            if not own:
+                return torch.zeros(0, dtype=torch.int64, device=self.dev), torch.zeros(0, dtype=torch.int64, device=self.dev)
+            idx = [f[part] for _, f in own]
+            who = torch.repeat_interleave(torch.as_tensor([b for b, _ in own], device=self.dev),
+                                          torch.as_tensor([len(x) for x in idx], device=self.dev))
+            return torch.cat(idx).contiguous(), who.contiguous()
+        (it, wt), (iv, wv) = flat(0), flat(1)
+        Mt = torch.zeros((B, L, Hb, Wb), dtype=torch.uint8, device=self.dev)
+        Mv = torch.zeros((B, Hb, Wb), dtype=torch.uint8, device=self.dev)
+        O, Ov = torch.empty((B, L, Hb, Wb), device=self.dev), torch.empty((B, Hb, Wb), device=self.dev)
+        lc = g.layer_cost.float().contiguous()
+        pc.costs(jt.data_ptr(), B, it.data_ptr(), wt.data_ptr(), len(it), iv.data_ptr(), wv.data_ptr(), len(iv),
+                 Mt.data_ptr(), Mv.data_ptr(), self.occ_t.data_ptr(), self.occ_v.data_ptr(), O.data_ptr(), Ov.data_ptr(),
+                 self.hist.data_ptr(), lc.data_ptr(), g.owner_t.data_ptr(), g.owner_n.data_ptr(), g.owner_v.data_ptr(),
+                 g.tht.data_ptr(), C.data_ptr(), CV.data_ptr(), L, g.H, g.W, Hb, Wb, float(pres), float(self.via_cost),
+                 bool(hard), g.owner_t.dtype == torch.int16, torch.cuda.current_stream().cuda_stream)
+        for b, j in enumerate(jobs):
             near = self._same_net_holes(j)
             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
                 CV[b, near[:, 0], near[:, 1]] = INF

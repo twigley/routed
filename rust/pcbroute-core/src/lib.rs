@@ -25,6 +25,9 @@ struct Core {
     targets: cu::CUfunction,
     round_begin: cu::CUfunction,
     round_end: cu::CUfunction,
+    own_mark: cu::CUfunction,
+    others: cu::CUfunction,
+    costs: [cu::CUfunction; 2], // owner maps int16, int32
     arch: String,
 }
 // The handles are plain driver handles, valid from any thread once the context is current there.
@@ -68,6 +71,7 @@ fn init() -> Result<Core, String> {
         let scans = [func("scan_p0")?, func("scan_m0")?, func("scan_pp")?, func("scan_pm")?, func("scan_mp")?, func("scan_mm")?];
         Ok(Core { ctx, scans, via: func("via")?, trace: func("trace")?, transpose: func("transpose")?,
                   targets: func("targets")?, round_begin: func("round_begin")?, round_end: func("round_end")?,
+                  own_mark: func("own_mark")?, others: func("others")?, costs: [func("costs_i16")?, func("costs_i32")?],
                   arch: arch.to_string() })
     }
 }
@@ -217,6 +221,36 @@ fn relax(d: u64, c_: u64, ct: u64, dt: u64, cv: u64, tgt: u64, prev: u64, state:
     Ok(host[4] as i64)
 }
 
+/// route.Router._costs for a whole batch (kernels.cu own_mark / others / costs): jobs (B, 8) int32 rows (i0, j0, h, w,
+/// net, class, extra, d); own footprints as flat cells idx_t (L x H x W) / idx_v (H x W) with the job of each in who_t /
+/// who_v; mt (B, L, Hb, Wb) / mv (B, Hb, Wb) uint8 zeros and o / ov float32 scratch; c / cv the outputs, filled with inf.
+/// owner_t / owner_n (classes, L, H, W), owner_v (classes, H, W), tht (H, W): int16 (i16 = true) or int32.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn costs(jobs: u64, b: i64, idx_t: u64, who_t: u64, n_t: i64, idx_v: u64, who_v: u64, n_v: i64, mt: u64, mv: u64,
+         occ_t: u64, occ_v: u64, o: u64, ov: u64, hist: u64, layer_cost: u64, owner_t: u64, owner_n: u64, owner_v: u64,
+         tht: u64, c_: u64, cv: u64, l: i32, h: i32, w: i32, hb: i32, wb: i32, pres: f32, via_cost: f32, hard: bool,
+         i16: bool, stream: u64) -> PyResult<()> {
+    let c = core()?;
+    for (idx, who, n, m, layered) in [(idx_t, who_t, n_t, mt, 1i32), (idx_v, who_v, n_v, mv, 0i32)] {
+        if n > 0 {
+            let (mut idx, mut who, mut n_, mut jb, mut m, mut lay, mut l_, mut h_, mut w_, mut hb_, mut wb_) =
+                (idx, who, n, jobs, m, layered, l, h, w, hb, wb);
+            launch(c, c.own_mark, (((n + 255) / 256) as u32, 1), 256, stream,
+                   args!(idx, who, n_, jb, m, lay, l_, h_, w_, hb_, wb_))?;
+        }
+    }
+    let cells = ((hb as i64 * wb as i64 + 255) / 256) as u32;
+    let (mut ot, mut ovv, mut mt_, mut mv_, mut jb, mut o_, mut ov_, mut bb, mut l_, mut h_, mut w_, mut hb_, mut wb_) =
+        (occ_t, occ_v, mt, mv, jobs, o, ov, b as i32, l, h, w, hb, wb);
+    launch(c, c.others, (cells, b as u32), 256, stream, args!(ot, ovv, mt_, mv_, jb, o_, ov_, bb, l_, h_, w_, hb_, wb_))?;
+    let (mut jb, mut o_, mut ov_, mut hi, mut lc, mut otn, mut onn, mut ovw, mut th, mut cc, mut cvv) =
+        (jobs, o, ov, hist, layer_cost, owner_t, owner_n, owner_v, tht, c_, cv);
+    let (mut l_, mut h_, mut w_, mut hb_, mut wb_, mut pr, mut vc, mut hd) = (l, h, w, hb, wb, pres, via_cost, hard as i32);
+    launch(c, c.costs[if i16 { 0 } else { 1 }], (cells, b as u32), 256, stream,
+           args!(jb, o_, ov_, hi, lc, otn, onn, ovw, th, cc, cvv, l_, h_, w_, hb_, wb_, pr, vc, hd))
+}
+
 #[pymodule]
 fn pcbroute_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arch, m)?)?;
@@ -224,5 +258,6 @@ fn pcbroute_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(via, m)?)?;
     m.add_function(wrap_pyfunction!(trace, m)?)?;
     m.add_function(wrap_pyfunction!(relax, m)?)?;
+    m.add_function(wrap_pyfunction!(costs, m)?)?;
     Ok(())
 }

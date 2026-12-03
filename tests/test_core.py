@@ -56,3 +56,24 @@ def test_rust_core_matches_triton(shape):
     pc.trace(Db.data_ptr(), C.data_ptr(), CV.data_ptr(), start.data_ptr(), cb.data_ptr(), nb.data_ptr(), B, H, W, maxlen,
              float(TIE), L, torch.cuda.current_stream().cuda_stream)
     assert torch.equal(na, nb) and all(torch.equal(ca[b, :na[b]], cb[b, :nb[b]]) for b in range(B))
+
+
+@pytest.mark.parametrize("hard", [False, True])
+def test_rust_costs_match_torch(monkeypatch, hard):
+    # a real board a few rounds in (occupancy, history, footprints, wide power nets): every batch's cost maps equal
+    from pathlib import Path
+
+    from pcbroute.router import board as bmod
+    from pcbroute.router.route import Router
+    b = bmod.load(Path(__file__).parent / "fixtures" / "pic_programmer" / "pic_programmer.kicad_pcb")
+    r = Router(b, 0.1, "cuda")
+    r.run(iters=3, budget_s=120, log=lambda *_: None)
+    jobs = [j for j in r.jobs if j["path"] is not None]
+    assert any(r.extra[j["net"]] for j in jobs), "the fixture should exercise a wider net"
+    for n in range(0, len(jobs), 7):
+        batch = jobs[n:n + 7]
+        monkeypatch.setenv("PCBROUTE_CORE", "0")
+        Ca, CVa = r._costs(batch, 3.7, hard)
+        monkeypatch.setenv("PCBROUTE_CORE", "1")
+        Cb, CVb = r._costs(batch, 3.7, hard)
+        assert torch.equal(Ca, Cb) and torch.equal(CVa, CVb)

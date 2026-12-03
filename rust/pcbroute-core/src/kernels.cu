@@ -208,3 +208,107 @@ extern "C" __global__ void trace(const float *D, const float *C, const float *CV
     }
     n_out[b] = n;
 }
+
+// ---- per-batch cost maps (route.Router._costs): one thread per window cell, all jobs of a batch at once ----
+// job rows (int32 x 8): i0, j0, h, w, net k, class ci, extra e (a wider net: cells each side), d (class widening)
+
+// The net's own footprint is no conflict: mark its cells in the job's window. Entries: flat footprint cells (L x H x W
+// for tracks, layered = 1; H x W for vias) with the job each belongs to.
+extern "C" __global__ void own_mark(const long long *idx, const long long *who, long long n, const int *jobs,
+                                    unsigned char *M, int layered, int L, int H, int W, int Hb, int Wb) {
+    const long long e = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= n) return;
+    const long long b = who[e], f = idx[e];
+    const int *jb = jobs + b * 8;
+    const long long l = layered ? f / ((long long)H * W) : 0, rem = f % ((long long)H * W);
+    const int i = (int)(rem / W) - jb[0], j = (int)(rem % W) - jb[1];
+    if (i < 0 || i >= jb[2] || j < 0 || j >= jb[3]) return;
+    M[((b * (layered ? L : 1) + l) * Hb + i) * Wb + j] = 1;
+}
+
+// Others' occupancy in each window: occ minus 1 where our own footprint is. O (B, L, Hb, Wb), Ov (B, Hb, Wb).
+extern "C" __global__ void others(const float *occ_t, const float *occ_v, const unsigned char *Mt, const unsigned char *Mv,
+                                  const int *jobs, float *O, float *Ov, int B, int L, int H, int W, int Hb, int Wb) {
+    const long long c = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    const long long b = blockIdx.y;
+    if (c >= (long long)Hb * Wb) return;
+    const int *jb = jobs + b * 8;
+    const int i = (int)(c / Wb), j = (int)(c % Wb);
+    if (i >= jb[2] || j >= jb[3]) return;
+    const long long g = (long long)(jb[0] + i) * W + (jb[1] + j);
+    for (int l = 0; l < L; ++l) {
+        const long long k = (b * L + l) * Hb * Wb + c;
+        const float o = occ_t[(long long)l * H * W + g];
+        O[k] = Mt[k] ? __fsub_rn(o, 1.0f) : o;
+    }
+    const float ov = occ_v[g];
+    Ov[b * Hb * Wb + c] = Mv[b * Hb * Wb + c] ? __fsub_rn(ov, 1.0f) : ov;
+}
+
+template <typename T>
+__device__ __forceinline__ bool owned(const T *o, long long at, int k) {
+    const int v = (int)o[at];
+    return v == -1 || v == k;  // FREE or ours
+}
+
+// The cost maps: C (B, L, Hb, Wb) cost of entering each cell (inf: not allowed), CV (B, Hb, Wb) via cost; cells
+// beyond a job's own window are left as they are (inf). Same arithmetic and order as the torch version.
+template <typename T>
+__device__ void costs_impl(const int *jobs, const float *O, const float *Ov, const float *hist, const float *layer_cost,
+                           const T *owner_t, const T *owner_n, const T *owner_v, const T *tht, float *C, float *CV, int L,
+                           int H, int W, int Hb, int Wb, float pres, float via_cost, int hard) {
+    const long long c = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    const long long b = blockIdx.y;
+    if (c >= (long long)Hb * Wb) return;
+    const int *jb = jobs + b * 8;
+    const int i0 = jb[0], j0 = jb[1], h = jb[2], w = jb[3], k = jb[4], ci = jb[5], e = jb[6], d = jb[7];
+    const int i = (int)(c / Wb), j = (int)(c % Wb);
+    if (i >= h || j >= w) return;
+    const long long HW = (long long)H * W, g = (long long)(i0 + i) * W + (j0 + j);
+    const long long ot0 = (long long)ci * L * HW;  // this class's owner maps
+    // others' occupancy, widened by d (max over the (2d+1)^2 box inside the window) for a larger clearance class
+    auto oth = [&](const float *P, int ii, int jj) -> float {
+        if (d <= 0) return P[(long long)ii * Wb + jj];
+        float m = -INF;
+        for (int a = max(0, ii - d); a <= min(h - 1, ii + d); ++a)
+            for (int q = max(0, jj - d); q <= min(w - 1, jj + d); ++q) m = fmaxf(m, P[(long long)a * Wb + q]);
+        return m;
+    };
+    bool all_ok = true;
+    for (int l = 0; l < L; ++l) {
+        const long long at = ot0 + (long long)l * HW + g;
+        const bool full = owned(owner_t, at, k);
+        bool ok_t = owned(owner_n, at, k);  // (a superset of full: the narrow track fits wherever the full one does)
+        const float o = oth(O + (b * L + l) * Hb * Wb, i, j);
+        if (hard) ok_t = ok_t && o <= 0.0f;
+        float fac = full ? 1.0f : 2.0f;  // necked: x2
+        if (e > 0) {  // a wider net: its own width x1, the normal width x1.5, the neck x2
+            bool wide = true;  // full eroded by e; beyond the window counts as not fitting
+            for (int a = i - e; a <= i + e && wide; ++a)
+                for (int q = j - e; q <= j + e && wide; ++q)
+                    wide = a >= 0 && a < h && q >= 0 && q < w && owned(owner_t, ot0 + (long long)l * HW + (long long)(i0 + a) * W + (j0 + q), k);
+            fac = wide ? 1.0f : (full ? 1.5f : 2.0f);
+        }
+        float ct = __fmul_rn(__fadd_rn(hist[(long long)l * HW + g], 1.0f), __fadd_rn(__fmul_rn(fmaxf(o, 0.0f), pres), 1.0f));
+        ct = __fmul_rn(__fmul_rn(ct, fac), layer_cost[l]);
+        C[(b * L + l) * Hb * Wb + c] = ok_t ? ct : INF;
+        all_ok = all_ok && ok_t;
+    }
+    const float ov = oth(Ov + b * Hb * Wb, i, j);
+    bool ok_v = owned(owner_v, (long long)ci * HW + g, k);
+    if (hard) ok_v = ok_v && ov <= 0.0f;
+    const float cv = __fmul_rn(__fadd_rn(__fmul_rn(fmaxf(ov, 0.0f), pres), 1.0f), via_cost);
+    const bool own_tht = (int)tht[g] == k && all_ok;  // own THT pad: ~free, where a track may sit on every layer
+    CV[b * Hb * Wb + c] = own_tht ? 0.5f : (ok_v ? cv : INF);
+}
+
+#define COSTS(NAME, T) \
+    extern "C" __global__ void NAME(const int *jobs, const float *O, const float *Ov, const float *hist, \
+                                    const float *layer_cost, const T *owner_t, const T *owner_n, const T *owner_v, \
+                                    const T *tht, float *C, float *CV, int L, int H, int W, int Hb, int Wb, float pres, \
+                                    float via_cost, int hard) { \
+        costs_impl<T>(jobs, O, Ov, hist, layer_cost, owner_t, owner_n, owner_v, tht, C, CV, L, H, W, Hb, Wb, pres, \
+                      via_cost, hard); \
+    }
+COSTS(costs_i16, short)
+COSTS(costs_i32, int)
