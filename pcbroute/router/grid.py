@@ -460,11 +460,13 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
     CV = cost_v  # (B, Hb, Wb)
     D = torch.full((B, L, Hb, Wb), INF, device=dev)
     tgt = torch.zeros((B, L, Hb, Wb), dtype=torch.bool, device=dev)
-    for b, j in enumerate(jobs):
-        i0, _, j0, _ = j["win"]
-        s, t = torch.as_tensor(j["src"], device=dev), torch.as_tensor(j["dst"], device=dev)
-        D[b, s[:, 0], s[:, 1] - i0, s[:, 2] - j0] = 0.0
-        tgt[b, t[:, 0], t[:, 1] - i0, t[:, 2] - j0] = True
+    # every job's sources / targets in one transfer each: (b, l, i, j) window-local
+    def local(key):
+        return torch.as_tensor(np.concatenate([np.column_stack([np.full(len(j[key]), b), j[key][:, 0], j[key][:, 1] - j["win"][0],
+                                                                j[key][:, 2] - j["win"][2]]) for b, j in enumerate(jobs)]), device=dev)
+    s, t = local("src"), local("dst")
+    D[s[:, 0], s[:, 1], s[:, 2], s[:, 3]] = 0.0
+    tgt[t[:, 0], t[:, 1], t[:, 2], t[:, 3]] = True
     D.masked_fill_(~torch.isfinite(C), INF)  # a blocked source is no start (hard routing: a pad cell in another net's footprint)
     max_iter = max_iter or 4 * (Hb + Wb) * L
     CVb = CV[:, None]
@@ -478,9 +480,11 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
             diag_ok[(dy, dx)] = pp[..., 1 - dy:1 - dy + Hb, 1:1 + Wb] & pp[..., 1:1 + Hb, 1 - dx:1 - dx + Wb]
         step = {(dy, dx): (C if not (dy and dx) else torch.where(diag_ok[(dy, dx)], ln * C, INF)) for dy, dx, ln in DIRS}
     T = max(len(j["dst"]) for j in jobs)
-    tgt_idx = torch.stack([torch.cat([f, f[:1].expand(T - len(f))]) for f in (
-        torch.as_tensor(j["dst"][:, 0] * Hb * Wb + (j["dst"][:, 1] - j["win"][0]) * Wb + j["dst"][:, 2] - j["win"][2], device=dev)
-        for j in jobs)])
+    ti = np.empty((B, T), np.int64)  # flat target cells per job, padded by repeating its first
+    for b, j in enumerate(jobs):
+        f = j["dst"][:, 0] * Hb * Wb + (j["dst"][:, 1] - j["win"][0]) * Wb + j["dst"][:, 2] - j["win"][2]
+        ti[b, :len(f)], ti[b, len(f):] = f, f[0]
+    tgt_idx = torch.as_tensor(ti, device=dev)
     STATS["relax_iters"] += relax(D, step, CVb, max_iter, scan, tgt_idx)
     STATS["batches"] += 1
     STATS["cells"] += B * L * Hb * Wb

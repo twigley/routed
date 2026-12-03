@@ -609,6 +609,8 @@ class Router:
         i0, i1, j0, j1 = j["win"]
         V, own = self._net_vias(j["net"])
         v = V[own != next(n for n, o in enumerate(self.by_net[j["net"]]) if o is j)] if len(V) else V
+        r = int(np.abs(self.hole_off).max()) if len(self.hole_off) else 0  # only vias whose hole disc reaches the window
+        v = v[(v[:, 1] >= i0 - r) & (v[:, 1] < i1 + r) & (v[:, 2] >= j0 - r) & (v[:, 2] < j1 + r)] if len(v) else v
         if not len(v):
             return None
         c = (v[:, None, 1:] + self.hole_off[None]).reshape(-1, 2) - (i0, j0)
