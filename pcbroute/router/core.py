@@ -28,6 +28,8 @@ def load():
             _CORE = pcbroute_core
         except ImportError:
             pass
-        except Exception as e:  # noqa: BLE001  (no GPU, no NVRTC: the Triton path)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as e:  # noqa: BLE001  (no GPU, no NVRTC: the Triton path; a Rust panic is a BaseException)
             warnings.warn(f"pcbroute_core unavailable: {e}")
     return _CORE
