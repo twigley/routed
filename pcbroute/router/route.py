@@ -44,6 +44,10 @@ TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal path
 NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
+# a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
+# cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
+FOLLOW_CAP = 2.0
+PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cost x this
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 
 
@@ -130,6 +134,7 @@ class Router:
         # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
+        self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
         self.extra_cost = [math.ceil((w - r.track) / p - 1e-9) if w > r.track else 0 for w in self.width]
         self.k_pad += 2 * max(self.extra_cost, default=0)
@@ -449,6 +454,9 @@ class Router:
                 fm[fl[q], fi[q], fj[q]] = 1.0
                 band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
                 ct = torch.where(band, ct * PAIR_BONUS, ct)
+                if self._pair_layer is not None:  # off the partner's main layer: dearer (_follow)
+                    off = torch.arange(g.L, device=self.dev) != self._pair_layer
+                    ct = torch.where(off[:, None, None], ct * PAIR_LAYER, ct)
             cv = self.via_cost * (1 + pres * others_v.clamp(min=0))
             C[b, :, :h, :w] = torch.where(ok_t, ct, INF)
             # own THT pad: ~free, where a track may sit on every layer (the search does not check the layer a via lands
@@ -805,24 +813,54 @@ class Router:
         for n, p in self.follow.items():
             if time.monotonic() - t0 > budget_s:
                 break
-            moved += self._follow(n, p, t0, budget_s)
-            before = self._alongside(n, p)
-            if before < 0.5:
-                keep = {id(j): j["path"] for j in self.by_net.get(p, [])}
-                got = self._follow(p, n, t0, budget_s)
-                if got and self._alongside(p, n) <= before:
-                    for j in self.by_net.get(p, []):
-                        j["path"] = keep[id(j)]
-                    self._refresh({p})
-                else:
+            # a pair split across layers gets a layer preference and a looser cost cap (_follow); kept only if it ends
+            # clearly more coupled and still matchable in length, else the pair is coupled as before (hdmi: joined a
+            # layer, then 0.91 mm apart and tuning failed)
+            if self._main_layer(n) != self._main_layer(p):
+                start = (self._alongside(n, p), {id(j): j["path"] for k in (n, p) for j in self.by_net.get(k, [])})
+                got = self._couple_pair(n, p, t0, budget_s, True)
+                if self._alongside(n, p) >= start[0] + 0.05 and self._tune_pair(n, p):
                     moved += got
+                    continue
+                for k in (n, p):
+                    for j in self.by_net.get(k, []):
+                        j["path"] = start[1][id(j)]
+                self._refresh({n, p})
+            moved += self._couple_pair(n, p, t0, budget_s, False)
         return moved
 
-    def _follow(self, a: int, b: int, t0: float, budget_s: float) -> int:
+    def _couple_pair(self, n: int, p: int, t0: float, budget_s: float, split: bool) -> int:
+        """N follows P; where less than half of it then runs beside P, P follows N, kept if more runs alongside.
+        split: with the layer preference and FOLLOW_CAP (_follow). Returns how many connections moved."""
+        moved = self._follow(n, p, t0, budget_s, split)
+        before = self._alongside(n, p)
+        if before < 0.5:
+            keep = {id(j): j["path"] for j in self.by_net.get(p, [])}
+            got = self._follow(p, n, t0, budget_s, split)
+            if got and self._alongside(p, n) <= before:
+                for j in self.by_net.get(p, []):
+                    j["path"] = keep[id(j)]
+                self._refresh({p})
+            else:
+                moved += got
+        return moved
+
+    def _main_layer(self, k):
+        """The layer most of net k's path cells are on (None: no path)."""
+        cells = [j["path"][:, 0] for j in self.by_net.get(k, []) if j["path"] is not None]
+        return int(np.bincount(np.concatenate(cells), minlength=self.g.L).argmax()) if cells else None
+
+    def _follow(self, a: int, b: int, t0: float, budget_s: float, split: bool = False) -> int:
         """Net a's connections re-route hard beside net b (the band next to b's footprint at PAIR_BONUS), each
-        kept if it costs at most 1.5x its old route (length + vias). Returns how many moved."""
+        kept if it costs at most 1.5x its old route (length + vias); FOLLOW_CAP x for a pair split across layers.
+        Returns how many moved."""
         moved = 0
         self._lead = {a: b}
+        # the partner's main layer: a pair split across layers is not coupled at all (otter-iron: USB_P on B.Cu,
+        # USB_N on F.Cu), and the band alone does not pull a net across (the vias): cells elsewhere cost PAIR_LAYER x,
+        # where a's main layer is not b's
+        lb = self._main_layer(b) if split else None  # (a pair on one layer already: the preference only distorts)
+        self._pair_layer = lb if lb is not None and self._main_layer(a) != lb else None
         for j in self.by_net.get(a, []):
             if time.monotonic() - t0 > budget_s:
                 break
@@ -832,12 +870,13 @@ class Router:
             j["path"] = None
             self._refresh({a})
             self.route_batch([j], 0.0, hard=True, couple=True)
-            if j["path"] is None or self._cost(j["path"], j) > 1.5 * old_cost:
+            cap = FOLLOW_CAP if self._pair_layer is not None else 1.5  # (a pair on one layer: as before)
+            if j["path"] is None or self._cost(j["path"], j) > cap * old_cost:
                 j["path"] = old
             else:
                 moved += 1
             self._refresh({a})
-        self._lead = {}
+        self._lead, self._pair_layer = {}, None
         return moved
 
     def _alongside(self, a: int, b: int) -> float:
@@ -872,21 +911,25 @@ class Router:
         """Equal lengths inside each pair (designers tune P / N to within 0.1 mm): the shorter net gets
         rectangular bumps (out k cells, along a few, back k) on its longest straight run, either side, where every
         new cell is free for it (hard) and no conflict results; each bump adds 2k steps. Returns pairs tuned."""
-        g, tuned = self.g, 0
+        tuned = 0
         for n, p in self.follow.items():
             if time.monotonic() - t0 > budget_s:
                 break
-            for _ in range(8):  # a few bumps at most per pair
-                ln, lp = self._net_cells(n), self._net_cells(p)
-                if abs(ln - lp) * g.pitch <= tol_mm or not ln or not lp:
-                    break
-                k_net = n if ln < lp else p
-                jobs = [j for j in self.by_net.get(k_net, []) if j["path"] is not None and not j.get("via_end")]
-                if not jobs or not self._bump(max(jobs, key=lambda j: len(j["path"])), abs(ln - lp)):
-                    break
-            if abs(self._net_cells(n) - self._net_cells(p)) * g.pitch <= tol_mm:
-                tuned += 1
+            tuned += self._tune_pair(n, p, tol_mm)
         return tuned
+
+    def _tune_pair(self, n: int, p: int, tol_mm: float = 0.1) -> bool:
+        """One pair's length tuning (see _tune_pairs): True if its nets end within tol_mm of each other."""
+        g = self.g
+        for _ in range(8):  # a few bumps at most per pair
+            ln, lp = self._net_cells(n), self._net_cells(p)
+            if abs(ln - lp) * g.pitch <= tol_mm or not ln or not lp:
+                break
+            k_net = n if ln < lp else p
+            jobs = [j for j in self.by_net.get(k_net, []) if j["path"] is not None and not j.get("via_end")]
+            if not jobs or not self._bump(max(jobs, key=lambda j: len(j["path"])), abs(ln - lp)):
+                break
+        return abs(self._net_cells(n) - self._net_cells(p)) * g.pitch <= tol_mm
 
     def _bump(self, j, missing: float) -> bool:
         """One bump adding about `missing` cells of length (at most 1 mm out) on one of j's longest straight runs,
