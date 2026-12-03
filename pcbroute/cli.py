@@ -117,7 +117,7 @@ def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | 
     from .place.run import place_schematic
     return place_schematic(Path(args.board), out, frame=Path(args.frame) if args.frame else None, copper=args.layers,
                            both_sides=args.both_sides, agent=args.agent and not args.rules_only,
-                           seed=args.seed if seed is None else seed, util=util, spread=spread)
+                           seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint)
 
 
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
@@ -365,6 +365,8 @@ def _place_opts(p) -> None:
     p.add_argument("--layers", type=int, default=2, help="(schematic input, no frame) copper layers")
     p.add_argument("--both-sides", action="store_true", help="(schematic input) allow parts on the bottom")
     p.add_argument("--rules-only", action="store_true", help="(schematic input) place without the Claude pass")
+    p.add_argument("--hint", action="store_true", help="(with --frame) the frame's layout is a starting point, not "
+                   "fixed: passives and parts serving one pin are re-placed, the rest start where drawn and may move")
 
 
 def main(argv: list[str] | None = None) -> int:

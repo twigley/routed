@@ -14,6 +14,7 @@ from .netlist import Netlist
 GROUND = re.compile(r"^(?:[ADP]?GND\w*|GND_?\w*|VSS\w*|0V|EARTH|CHASSIS)$", re.I)
 POWER = re.compile(r"^(?:[+-]\d+(?:[.,V]\d*)?V?\w*|\d+V\d*\w*|V(?:CC|DD|BAT|IN|BUS|SYS|MOT\w*|BB|PP|IO)\w*|\+\w+)$", re.I)
 W_DECOUPLE, W_SATELLITE, W_CRYSTAL = 12.0, 6.0, 10.0
+DISCRETE = ("Q", "D", "LED", "F", "SW", "TP", "BT", "K", "T")
 W_STACK = 6.0  # power-stage driver -> each of its switches
 
 
@@ -43,6 +44,8 @@ def classify(ref: str, footprint: str, npins: int) -> str:
     if lib == "mountinghole" or name.split(":")[-1].startswith("mountinghole") or \
             (npins == 0 and (p in ("H", "MH", "MK", "HOLE") or "hole" in name)):
         return "mount"
+    if p in DISCRETE and npins <= 8:  # a diode / FET / switch in an IC-style package (SOT-23, a 6-pin DPDT switch)
+        return "discrete"
     if lib.startswith("package_") or "socket" in lib.lower() and npins > 20:
         return "ic"  # IC sockets carry connector-ish refs (P2 / J3) but belong with the circuit
     conn_fp = lib.startswith("connector") or lib.startswith("terminalblock") or \
@@ -55,7 +58,7 @@ def classify(ref: str, footprint: str, npins: int) -> str:
         return "passive"
     if p in ("U", "IC") or npins >= 6:
         return "ic"
-    if p in ("Q", "D", "LED", "F", "SW", "TP", "BT", "K", "T"):
+    if p in DISCRETE:
         return "discrete"
     return "other"
 
@@ -64,9 +67,10 @@ def derive(nl: Netlist) -> Roles:
     r = Roles()
     for net, nodes in nl.nets.items():
         types = {nl.parts[ref].pins[pin][1] for ref, pin in nodes if ref in nl.parts and pin in nl.parts[ref].pins}
-        if GROUND.match(net):
+        leaf = net.rsplit("/", 1)[-1]  # a sheet path ("/GND", "/power/+3V3") is not part of the name
+        if GROUND.match(leaf):
             r.ground.add(net)
-        elif POWER.match(net) or ("power_out" in types and len(nodes) >= 3) or ("power_in" in types and len(nodes) >= 4):
+        elif POWER.match(leaf) or ("power_out" in types and len(nodes) >= 3) or ("power_in" in types and len(nodes) >= 4):
             r.power.add(net)
     for ref, p in nl.parts.items():
         r.kind[ref] = classify(ref, p.footprint, len(p.pins))

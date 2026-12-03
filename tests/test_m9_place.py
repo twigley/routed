@@ -332,3 +332,21 @@ def test_satellite_may_touch_its_owner_only():
     r1.x, r1.y = 0, 1  # inside Q1: the batched search finds the touching spot, not one GAP further out
     x, y2 = pr._search(r1, 10, 0.05, [placer._occ(q)])
     assert math.hypot(x, y2 - 1) < y - 1 and pr._free(r1, x, y2, [placer._occ(q)])
+
+
+def test_roles_sheet_paths_and_small_discretes():
+    # "/GND" from a hierarchical sheet is ground; a SOT-23 diode or a 6-pin switch is a discrete part, not an IC
+    from pcbroute.place import function
+    from pcbroute.place.netlist import Netlist, Part
+    nl = Netlist(parts={"U1": Part("U1", "", "Package_SO:SOIC-8", "", pins={str(i): ("/+3V3" if i == 8 else "/GND" if i == 4 else f"n{i}", "power_in", "") for i in range(1, 9)}),
+                        "C1": Part("C1", "", "Capacitor_SMD:C_0805", "", pins={"1": ("/+3V3", "passive", ""), "2": ("/GND", "passive", "")}),
+                        "D1": Part("D1", "", "Package_TO_SOT_SMD:SOT-23", "", pins={"1": ("/+3V3", "passive", ""), "2": ("n1", "passive", ""), "3": ("/GND", "passive", "")}),
+                        "SW1": Part("SW1", "", "Button_Switch_THT:SW_DPDT", "", pins={str(i): (f"s{i}", "passive", "") for i in range(1, 7)})},
+                 nets={})
+    for ref, p in nl.parts.items():
+        for pin, (net, *_) in p.pins.items():
+            nl.nets.setdefault(net, []).append((ref, pin))
+    r = function.derive(nl)
+    assert "/GND" in r.ground and "/+3V3" in r.power
+    assert r.kind["D1"] == r.kind["SW1"] == "discrete" and r.kind["U1"] == "ic"
+    assert r.owner.get("C1", ("",))[0] == "U1"

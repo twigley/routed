@@ -21,6 +21,7 @@ from .netlist import Netlist
 GAP = 0.2            # mm between courtyards
 EDGE_MARGIN = 0.5    # mm from the board edge to any courtyard
 GAMMA = 1.0          # LSE wirelength smoothing (mm)
+W_ANCHOR = 3.0       # pull of a released designer's part back to its spot, per mm (a net weighs 1-12 per mm)
 
 
 @dataclass
@@ -39,6 +40,28 @@ class Item:
     inflate: float = 0.0  # extra clearance (mm per side) for parts in congested areas (Problem.congestion)
     escape: float = 0.0   # fan-out room (mm per side) around fine-pitch ICs (set_escape)
     clear_other: bool = False  # fine-pitch IC: nothing on the other side over its pads (escape vias go through)
+    anchor: tuple[float, float] | None = None  # the designer's spot (a hint, not a pin): held while the rest settle,
+    # then (unless `hold`) free with a pull back to it; legalising may nudge it if it overlaps or sits off the board
+    hold: bool = False  # faces the user or a cable (connector, switch): the placer cannot see the case, so it stays
+
+
+def overhangs(it: Item, outline: tuple[float, float, float, float]) -> bool:
+    """The courtyard reaches past the outline box (an edge connector mounted to stick out)."""
+    X0, Y0, X1, Y1 = outline
+    cx, cy, hw, hh = rect(it, inflated=False)
+    return it.x + cx - hw < X0 or it.x + cx + hw > X1 or it.y + cy - hh < Y0 or it.y + cy + hh > Y1
+
+
+def edge_spot(it: Item, outline: tuple[float, float, float, float]) -> tuple[float, float]:
+    """The item's position moved straight out to the nearest side of the outline box (courtyard EDGE_MARGIN in)."""
+    X0, Y0, X1, Y1 = outline
+    cx, cy, hw, hh = rect(it, inflated=False)
+    x, y = it.x, it.y
+    d = {"l": x + cx - hw - X0, "r": X1 - (x + cx + hw), "t": y + cy - hh - Y0, "b": Y1 - (y + cy + hh)}
+    side = min(d, key=d.get)
+    if side in "lr":
+        return (X0 + EDGE_MARGIN + hw - cx if side == "l" else X1 - EDGE_MARGIN - hw - cx), y
+    return x, (Y0 + EDGE_MARGIN + hh - cy if side == "t" else Y1 - EDGE_MARGIN - hh - cy)
 
 
 def local_to_board(lx: float, ly: float, rot: float, bottom: bool) -> tuple[float, float]:
@@ -130,15 +153,19 @@ class Problem:
 
     # --- smooth solve
     def solve(self, iters: int = 1500, seed: int = 0, lam0: float = 0.05, lam1: float = 200.0, lr: float | None = None,
-              init: bool = True) -> None:
+              init: bool = True, release: bool = False) -> None:
+        """release: designer's parts not on hold move too, pulled back to their spot (the fine solve, after the
+        rest settled round them: in the coarse one, overlap forces of up to 500x shove a big module across the board)."""
         torch.manual_seed(seed)
         rng = np.random.default_rng(seed)
         X0, Y0, X1, Y1 = self.outline
         n = len(self.items)
-        mov = torch.tensor([not it.fixed for it in self.items])
+        mov = torch.tensor([not it.fixed and not (it.anchor and (it.hold or not release)) for it in self.items])
         if init:
             for it in self.items:
-                if not it.fixed:
+                if it.anchor:
+                    it.x, it.y = it.anchor
+                elif not it.fixed:
                     it.x, it.y = rng.uniform(X0 + 0.3 * (X1 - X0), X1 - 0.3 * (X1 - X0)), \
                         rng.uniform(Y0 + 0.3 * (Y1 - Y0), Y1 - 0.3 * (Y1 - Y0))
         pos = torch.tensor([[it.x, it.y] for it in self.items], dtype=torch.float64, requires_grad=True)
@@ -172,6 +199,8 @@ class Problem:
         corner = torch.tensor([it.ref in self.roles.corner for it in self.items])
         ap = [(self.idx[a], self.idx[b], d) for a, b, d in self.roles.apart if a in self.idx and b in self.idx]
         iu = torch.triu_indices(n, n, 1)
+        anc = torch.tensor([bool(it.anchor) and release and not it.hold for it in self.items])
+        A = torch.tensor([it.anchor or (0.0, 0.0) for it in self.items], dtype=torch.float64)
         opt = torch.optim.Adam([pos] + ([logit] if logit is not None else []),
                                lr=lr or 0.01 * math.hypot(X1 - X0, Y1 - Y0))
         big = 1e9
@@ -214,7 +243,8 @@ class Problem:
             cn = (torch.minimum(lo_x, hi_x).clamp(min=0) + torch.minimum(lo_y, hi_y).clamp(min=0))[corner].sum() \
                 if corner.any() else 0.0
             apart = sum(torch.relu(dd - torch.norm(p[a] - p[b])) ** 2 for a, b, dd in ap) if ap else 0.0
-            loss = wl + lam * (ov + 10 * bnd) + 5 * (ed + cn) + 10 * apart + bottom_cost
+            hint = W_ANCHOR * torch.sqrt(((p - A)[anc] ** 2).sum(1) + 0.01).sum() if anc.any() else 0.0
+            loss = wl + lam * (ov + 10 * bnd) + 5 * (ed + cn) + 10 * apart + bottom_cost + hint
             loss.backward()
             opt.step()
         with torch.no_grad():
@@ -229,7 +259,7 @@ class Problem:
         X0, Y0, X1, Y1 = self.outline
         for _ in range(sweeps):
             for i, it in enumerate(self.items):
-                if it.fixed:
+                if it.fixed or it.anchor:  # (a designer's part keeps the rotation it was drawn with)
                     continue
                 if it.ref in self.roles.edge:
                     it.rot = self._edge_rotation(it)
@@ -376,7 +406,7 @@ class Problem:
                     it.escape, it.clear_other = esc, clr
             if k < 3:
                 self.relaxed = {}
-            order = sorted(self.items, key=lambda it: (not it.fixed, it.ref not in first,
+            order = sorted(self.items, key=lambda it: (not it.fixed, not it.anchor, it.ref not in first,
                                                        it.ref not in self.roles.edge | self.roles.corner, -it.fp.w * it.fp.h))
             placed: list[tuple] = []
             failed = []
@@ -412,7 +442,7 @@ class Problem:
             for i in {j for j, _ in pins}:
                 inc[i].append((w, pins))
         stay = self.roles.edge | self.roles.corner
-        movable = [i for i, it in enumerate(self.items) if not it.fixed and it.ref not in stay]
+        movable = [i for i, it in enumerate(self.items) if not it.fixed and it.ref not in stay and not it.anchor]
         for _ in range(passes):
             moved = 0
             for i in movable:
@@ -688,12 +718,12 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         pr.solve(iters, seed=s)
         pr.choose_rotations()
         lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
-        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2)
+        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
         if pitch and soft["inflate"]:
             peak[s] = pr.inflate(layers, pitch, cap=spread)
             if any(it.inflate for it in items):
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)  # geometry changed
-                pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2)
+                pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
         failed = pr.legalize()
         if not failed:
             pr.refine()

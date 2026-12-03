@@ -209,10 +209,12 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
             raise ValueError(f"{frame}: frame must be in KiCad 10 format")
         keep = {it.ref for it in items if it.fixed}
         rename = frame_net_map(root, parts)
-        for fpn in root.children("footprint"):
+        for fpn in list(root.children("footprint")):
             ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
             if ref in keep:  # pinned parts stay exactly as drawn (custom silk etc.); only nets + symbol link update
                 _link(fpn, parts[ref])
+            elif ref in parts:  # a frame part the placer moved (--move-passives): written below at its new place
+                root.remove(fpn)
         for item in root.children():  # frame copper follows the schematic's net names (like Update PCB)
             if item.head in ("zone", "via", "segment", "arc") and item.child("net") is not None:
                 n = item.child("net")

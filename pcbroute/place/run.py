@@ -245,7 +245,7 @@ def _pitch(pro: Path) -> float:
 
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
-                    util: float = 0.5, spread: float = 1.0) -> dict:
+                    util: float = 0.5, spread: float = 1.0, hint: bool = False) -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -279,7 +279,18 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             continue
         it = placer.Item(ref, footprints.load(p.footprint, libs), roles.kind[ref])
         it.may_flip = both_sides and not it.fp.tht and it.kind not in ("connector", "mount")
-        if ref in pinned:
+        if ref in pinned and hint:  # the frame's layout is a starting point: passives and parts serving one pin (a
+            if it.kind != "passive" and ref not in roles.owner:  # decoupling cap, pull-up, a crystal's load cap) go
+                # where they serve; the rest stay where drawn unless they overlap or sit off the board, a connector
+                # moved out to the nearest edge, or left as drawn where it already hangs over one (a panel BNC)
+                it.x, it.y, it.rot, it.bottom = pinned[ref]
+                if ref in roles.edge and placer.overhangs(it, outline):
+                    it.fixed = True
+                else:
+                    it.anchor = placer.edge_spot(it, outline) if ref in roles.edge else (it.x, it.y)
+                    it.x, it.y = it.anchor
+                    it.hold = ref in roles.edge or function._prefix(ref) == "SW"
+        elif ref in pinned:
             it.x, it.y, it.rot, it.bottom = pinned[ref]
             it.fixed = True
         items.append(it)
