@@ -387,3 +387,20 @@ Straightening batched by window levels (c255fc6): same results, 2-8 % on small b
 10, built by `.github/workflows/pod-image.yml`), up in ~4 min; `pcbroute/bench/pod_run.sh` copies code, boards and the
 Rust wheel, runs, fetches results. A 4090 routed hw-pdnode in 47 s vs the 3070 machine's 336 s; host CPU clock matters (a
 2.4 GHz EPYC host ran 1.7-2x slower on the same GPU).
+
+## 40-board check s40d (2026-12-03, the 3070 machine, 300 s; code b3a76d3: straightening, stall nudge, pair tuning, netclass
+## regex / tuning-profile widths, Rust search loop and cost maps)
+
+| | s40c (0b1c560) | s40d |
+|---|---|---|
+| fully clean | 25 | **28** |
+| unconnected | 1408 | **1146** |
+| routing errors | 16 | 16 (pocketmage, as the designer's board) |
+| time | 4348 s | **3682 s** (-15 %) |
+
+quiver-main 208 -> 0 (139 s); buspirate, mushak -> 0 (the stall nudge); classic-repair 499 -> 450, ottercast 37 -> 24,
+pico-ice 10 -> 5, cm4 22 -> 17. Worse: butterstick 182 -> 201, twistedfields-rp2040-base 19 -> 26.
+
+Pairs (10 pair boards, pod, 4090): length matched within 0.04 mm on 9 of 10 (cm5 0.42), e.g. otter-iron 1.97 -> 0.02,
+gmsl 1.08 -> 0.01 mm; coupling lower than the old pair run on otter-iron (0.90 -> 0.21), hackrf, hdmi, bm-badge (being
+traced: bumps placed on uncoupled runs first made no difference).
