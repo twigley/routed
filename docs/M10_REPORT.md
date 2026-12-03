@@ -418,7 +418,7 @@ faderbuddy, kicad-keyboard-tutorial -> 0. Worse: cm4-baseboard 17 -> 23, pico-ic
 Routing each decoupling cap straight to its IC pin (forced MST edges) cost 61 unconnected (pico-ice 5 -> 17,
 antmicro and machdyne lost their clean finish): dropped; tight decoupling has to come from placement.
 
-## Stalls with time to spare, and 40-board check s40l (2026-12-03, the 3070 machine, 300 s; code c1c046a)
+## Stalls with time to spare, and 43-board check s40l (2026-12-03, the 3070 machine, 300 s; code c1c046a)
 
 Boards that stopped well inside their budget with connections left, traced one by one:
 
@@ -432,9 +432,25 @@ Boards that stopped well inside their budget with connections left, traced one b
   keeping the better of the two (`RETRY_BEFORE`).
 - twistedfields-debugger: a real congestion cycle (12-13 conflicts); retries do not help it.
 
-s40k -> s40l (same 40 boards, same machine): unconnected 1158 -> 1119, fully connected 30 -> 32, DRC errors
-1118 -> 1119. cm4-baseboard 23 -> 10, butterstick 200 -> 194, classic-repair 452 -> 435, clearbell and
-eurorack-pmod 1 -> 0.
+s40k -> s40l (same 43 boards, same machine): unconnected 1158 -> 1119, fully connected 30/43 -> 32/43, DRC errors
+1118 -> 1119. cm4-baseboard 23 -> 10, butterstick (ButterStick) 200 -> 194, classic-repair-toolbox (Open128, a C128
+motherboard) 452 -> 435, clearbell (ClearBell_V0.2_Innen) and eurorack-pmod 1 -> 0.
+
+Still unconnected after s40l (KiCad count / connections; corpus slug, board file):
+
+| slug | board file | unconnected | connections |
+|---|---|---|---|
+| classic-repair-toolbox | Open128 | 435 | 1793 |
+| zynq-sdr-dongle | zynq_sdr_dongle | 331 | 1075 |
+| butterstick | ButterStick | 194 | 1218 |
+| zynq-som-pinguz | Zynq_SoM | 49 | 1173 |
+| pocketmage-v36-keyboard | einkPDA_keyboard | 39 | 392 |
+| twistedfields-rp2040-base | RP2040_base | 25 | 739 |
+| ottercast-audio-v2 | OtterCastAudioV2 | 24 | 586 |
+| pico-ice-rev3 | pico-ice | 10 | 315 |
+| cm4-baseboard | cm4-baseboard | 10 | 1428 |
+| twistedfields-rp2040-debugger | RP2040_debugger | 1 | 153 |
+| bread-modular-4mix | 4mix | 1 | 318 |
 
 One regression: pico-ice 7 -> 10. The retry routed two more signals (router 9 -> 2 unrouted) but put more tracks on
 In2 and cut its +3V3 pour into two halves ~21 mm apart (KiCad refill: 10 fill polygons), out of reach of the
@@ -446,6 +462,6 @@ with the cut, or an island check that matches KiCad's fill).
 
 Long runs (3600 s, s40long on the 3070 machine before these fixes; unconnected at 300 s -> at 3600 s): cm4-baseboard 23 -> 3
 (done in 811 s), ottercast-audio-v2 26 -> 16, twistedfields-rp2040-base 26 -> 14, zynq-som-pinguz 50 -> 43,
-pocketmage 39 -> 38. Pod (4090, 3600 s): classic-repair 0, butterstick 67, zynq-sdr 334 (unfinished);
+pocketmage 39 -> 38. Pod (4090, 3600 s): classic-repair-toolbox (Open128) 0, butterstick 67, zynq-sdr 334 (unfinished);
 pocketmage with c1c046a: router 64 -> 54 unrouted, KiCad 37, in 1900 s. Large boards improve with time but do not
 finish within an hour: speed and congestion, not one stall.
