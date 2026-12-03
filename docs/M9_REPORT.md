@@ -211,3 +211,13 @@ and each limit is now the distance 9 in 10 human placements beat (pad centre to 
 
 Human boards: 35 of 111 have at least one breach (mean 1.7, median 0). dual_sch re-scored: before the shunt
 rule 0-2 per run (amps 13-25 mm from their shunts), with it and with today's full code 0 (one run 1).
+
+## Update 2026-12-03: restarts chosen with the affinity pairs
+
+Restarts were picked on wirelength alone, while the solve and local moves also weigh the affinity pairs
+(decoupling cap at its pin, satellites, crystal). The pick now uses the same weighted sum (8efda8b).
+Placement, 3 seeds, mean wirelength mm / decoupling-pair sum mm, old -> new: ecc83 276 -> 290 / 12.9 -> 12.5,
+pic 1401 -> 1417 / 37.6 -> 36.3, stick 491 -> 491 / 215 -> 206, dual 944 -> 996 / 64.7 -> 68.4.
+Routing (GPU router, 300 s, same pod, 3 seeds): KiCad unconnected dual_esc 24 -> 14, stickhub 13 -> 13;
+router unrouted 67 -> 61 and 14 -> 13. Kept. None of the six placements routes fully in 300 s: placement
+room for routing is still the gap on these two designs.
