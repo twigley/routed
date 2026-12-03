@@ -715,6 +715,7 @@ class Router:
             grown = [j for j in failed if self._grow(j)]  # no way at all inside its window: look further
             if best is None or len(bad) + len(failed) < best:
                 best, best_at = len(bad) + len(failed), it
+                snap = {id(j): j["path"] for j in self.jobs}
             if (not bad and not grown) or time.monotonic() - t0 > budget_s * 0.8:
                 break
             # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
@@ -727,6 +728,11 @@ class Router:
                 # 100 rounds): the straight-run tie-break on picks other equal-cost paths, one more patience window
                 gridmod.TIE, nudged, best_at = TIE_FINAL, True, it
             pres = min(pres * 1.6, 1000.0)  # capped (VPR's max_pres_fac): beyond it float32 path costs lose unit steps
+        if best is not None and len(bad) + len(failed) > best:  # drifted past its best (stopped on time or patience): legalise from the best
+            for j in self.jobs:
+                j["path"] = snap[id(j)]
+            self._refresh(set(self.by_net))
+            log({"restored": best_at})
         # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
         # that finds no way takes its least-conflicting path and rips what it runs into (each at most 3 times)
         bad = [j for j, c in zip(self.jobs, self.all_conflicts()) if len(c) or j["path"] is None]
