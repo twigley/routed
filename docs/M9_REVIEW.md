@@ -163,3 +163,22 @@ Two narrow router exceptions that directly help placement:
 - Run the full clean ~38-board corpus at 300 s.
 - **Target:** Small+mid unconnected from `638` (excluding `buspirate`) down to **< 250**, and fully routed from `18/40` to **≥ 26/40**.
 - If `cm4` / `RP2040_base` / `ottercast` still fail due to macro-level tangles, use Days 13–14 to prototype a 2-phase macro-first solve (ICs first, then passives) or preferred H/V routing directions.
+---
+
+## Follow-up: failure taxonomy on five boards (2026-12-04, our placement, run 2)
+
+KiCad DRC unconnected items on the routed boards; "crowding" = pads within 2 mm of the item's end, median, against
+the board's median pad.
+
+| board | unconnected | crowding at failures / board | end types (most) | note |
+|---|---|---|---|---|
+| am32 | 12 | 9 / 5 | R-track, U-U | |
+| m2-pcie | 5 | 17 / 8 | J-J (all) | PCIe pairs between the two pinned connectors |
+| mushak | 61 | 8 / 6 | R-U, C-R | many on ground / power nets with sheet-local names (GND_s, GND_1, +3V3_s) |
+| RP2040_base | 64 | 11 / 4 | U-U (34) | our ICs packed into one 30 x 20 mm knot; the designer spread them over the same area. Our signal HPWL is lower (4204 vs 4620 mm) |
+| cm4 | 220 | 15 / 9 | J-J, J-R, D-J, U-U; GND 32 | GND links that never reached the plane: no room for a via in the packed cluster |
+
+Failures sit where pads are 1.5-3x denser than the board's median, and on two boards our wirelength is equal to or
+below the designer's. The gap is distribution (whitespace), not wirelength, which backs the review's first finding.
+Side finding: mushak's sheet-local ground names (GND_s, GND_1, GND_4) are not ground to us, so they get no plane
+treatment.
