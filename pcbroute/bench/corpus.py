@@ -22,10 +22,11 @@ import yaml
 from ..io import sexpr
 from ..place import footprints, function, placer
 
-# shortcut: "mechanical" = connector / hole / switch / panel control by reference or footprint, or a courtyard
-# reaching past the outline; LEDs, displays, antennas and heatsinks the designer placed for the enclosure are not
-# pinned, add them per board if a test needs it
-PIN_PREFIX = {"J", "P", "CN", "CON", "USB", "XS", "XP", "SW", "KEY", "H", "MH", "BT", "RV", "POT", "VR", "ENC"}
+# shortcut: "mechanical" = connector / hole / switch / panel control / display by reference or footprint, or a
+# courtyard reaching past the outline; LEDs, antennas and heatsinks placed for the enclosure are not pinned, add
+# them per board if a test needs it
+PIN_PREFIX = {"J", "P", "CN", "CON", "USB", "XS", "XP", "SW", "KEY", "H", "MH", "BT", "RV", "POT", "VR", "ENC",
+              "LCD", "DISP", "OLED"}
 DROP = {"segment", "arc", "via", "group", "generated"}  # copper of the old placement, and groups / tuning patterns over it
 
 
