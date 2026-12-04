@@ -206,3 +206,28 @@ Asked again whether the work since the review is sound. Its points, with our che
   still 1.1-1.5x theirs at the same packing, so the gap is arrangement (which parts neighbour which, pin
   orientation), not whitespace. Whitespace spreading (density term, inflation) is the wrong lever; a seed / arrangement
   pick by real routability and rotation-aware moves are not.
+
+## Third opinion (GPT-6.2 Astra, 2026-12-04 night, $0.51; brief in docs/M9_REVIEW5_BRIEF.md)
+
+Verdict: keep the analytical placer, stop inflation tuning, and before building a selector or new algorithm,
+measure whether the candidates we already generate include a much better one (failing to *recognise* vs to
+*generate* a good arrangement). Gemini was right on routed benchmarks and discrete moves, over-confident on
+whitespace and on a short GPU probe being the cure. Code findings, each checked against the source:
+- Restarts are not independent: `solve(init=True)` re-randomises x/y but keeps the previous attempt's rotations
+  and sides, so seed s depends on the seeds before it. **Confirmed.**
+- `refine` swaps same-size parts with no legality check (origin offsets, pad extents, escape margins differ).
+  **Confirmed.**
+- `macro_search` takes the IC's current spot as the incumbent without checking it is legal, so an illegal home
+  can beat every legal grid spot. **Confirmed.**
+- If the first attempt fails, no other seeds are tried (`range(seed + 1, seed)`). **Confirmed** (by design for
+  the grow loop, but it skips seeds that might fit).
+- `rudy95` in the placer (p95 over positive bins, board-scaled bins) is not the proxy's statistic (1 mm bins under
+  pads); congestion credits full density to partly covered bins.
+Plan it proposes: (1) controls: restart isolation, legal swaps, a hand-coordinate replay through our own
+schematic -> board path (does the reconstructed designer layout route like the original?), repeat-route one saved
+board for router noise; (2) candidate headroom: route all four legal candidates per board, compare HPWL pick /
+median / best; build a selector only if the gap is large, and judge it by within-board selection regret;
+(3) longer routes on a few boards (time penalty vs unroutable); a single causal edit (rotate the implicated IC,
+clear one exit) on a persistent failure; (4) then rotation-aware macro moves (joint position x quarter-turn,
+owned passives transformed with the IC). Reporting: keep all 14 boards visible, paired wins/ties/losses, median
+excess, cm4 separate, pocketmage in a labelled stratum rather than dropped.
