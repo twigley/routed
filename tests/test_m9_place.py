@@ -520,6 +520,13 @@ def test_far_silk_text_widens_box_at_most_silk_reach():
     assert footprints.info("L:C", ref).box == (-1, -0.5, 1, 0.5)
 
 
+def test_card_edge_fingers_on_both_sides_hold_both_sides():
+    """m2-pcie: bottom parts were placed on the card-edge connector's bottom fingers (SMD pads, both layers)."""
+    edge = sexpr.parse('(footprint "E" (pad "1" smd rect (at 0 0) (size 1 3) (layers "F.Cu" "F.Mask"))'
+                       ' (pad "2" smd rect (at 0 0) (size 1 3) (layers "B.Cu" "B.Mask")))')
+    one = sexpr.parse('(footprint "S" (pad "1" smd rect (at 0 0) (size 1 3) (layers "F.Cu" "F.Mask")))')
+    assert footprints.info("L:E", edge).tht and not footprints.info("L:S", one).tht
+
 def test_unquote_kicad_newline_round_trips():
     raw = r'"LogicAnalyzer V4.0\nby \"me\" \\ x"'
     assert sexpr.unquote(raw) == 'LogicAnalyzer V4.0\nby "me" \\ x'

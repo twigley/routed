@@ -145,7 +145,7 @@ def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
 def info(fpid: str, node: sexpr.Node) -> Footprint:
     crt, fab, padpts, silk = [], [], [], []
     pads: dict[str, list[tuple[float, float]]] = {}
-    tht = False
+    tht, sides = False, set()
     for it in node.children():
         layer = it.child("layer")
         lname = sexpr.unquote(layer[1]) if layer is not None else ""
@@ -175,6 +175,9 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
             if num:
                 pads.setdefault(num, []).append((x, y))
             tht |= len(it) > 2 and it[2] in ("thru_hole", "np_thru_hole")
+            lays = it.child("layers")
+            sides |= {sexpr.unquote(x)[0] for x in (lays[1:] if lays is not None else []) if sexpr.unquote(x).endswith(".Cu")}
+    tht |= {"F", "B"} <= sides or "*" in sides  # pads on both sides (m2-pcie's card-edge fingers) hold both, like THT
     pts = (crt or fab + padpts) or silk or [(-0.5, -0.5), (0.5, 0.5)]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     if silk:  # silk text reaches past the body at most SILK_REACH (a module's pin labels: 21 -> 31 mm, Pico)
