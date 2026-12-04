@@ -261,3 +261,45 @@ Left out on purpose:
   courtyards in their footprints, our box is fab + pads + 0.25 mm).
 - pocketmage U1: an ESP32-S3 module flush with the board edge (antenna out), on a board packed with 46 pinned
   keys. Our courtyards keep 0.5 mm from the edge; relaxing that to copper only would move every board's edge.
+
+### Result: our placement vs the designer's, same router (300 s, the 3070 machine, 2026-12-04)
+
+KiCad DRC unconnected after routing. "hand" is s40l (designer placement, tracks ripped); "ours" is the frame
+above placed by us (all fixes to 9e38e19; quiver, hw-pdnode and classic-repair placed on the laptop with the
+same code). Boards equal on both (0 / 0) are left out: anthracite, AWG, c5vrx, clearbell, ecu, faderbuddy,
+parallel2usb, GateDriver, i3cblaster, my-keyboard, LogicAnalyzer, NodePilot, reCamera POE, pcb-pro, Quiver,
+sra, stereo, tanen (18 boards).
+
+| slug | board file | hand | ours | connections | note |
+|---|---|---|---|---|---|
+| am32-esc-development-board | vimdrones_esc_development_board | 0 | 18 | 232 | |
+| antmicro-lpddr4-testbed | lpddr4-testbed | 0 | 3 | 345 | |
+| antmicro-m2-pcie-adapter | m2-pcie-adapter | 0 | 20 | 97 | |
+| bitaxe-ultra | bitaxeUltra | 0 | 6 | 286 | |
+| bread-modular-4mix | 4mix | 1 | 1 | 319 | |
+| buspirate5-rev10 | REV10a | 0 | 116 | 651 | |
+| eurorack-pmod | eurorack-pmod-pcb | 0 | 5 | 444 | |
+| funbox-v3 | funbox_v3 | 0 | 1 | 145 | 18 parts not placed |
+| imac-g3-ivad-board-init | imac_g3_333mhz_slot_loading | 0 | 1 | 133 | |
+| imu-array-sensor | IMUArray_SensorBoard | 0 | 6 | 676 | |
+| machdyne-werkzeug | werkzeug | 0 | 10 | 170 | |
+| mushak-micromouse | mushak_pcb | 0 | 52 | 262 | |
+| pmw3360-breakout | pmw3360_pcb_jst | 0 | 5 | 39 | |
+| ukmarsbot-mainboard | mainboard | 0 | 1 | 93 | U2 not placed |
+| twistedfields-rp2040-debugger | RP2040_debugger | 1 | 8 | 153 | |
+| pico-ice-rev3 | pico-ice | 10 | 67 | 304 | |
+| ottercast-audio-v2 | OtterCastAudioV2 | 24 | 116 | 589 | |
+| pocketmage-v36-keyboard | einkPDA_keyboard | 39 | 88 | 408 | |
+| twistedfields-rp2040-base | RP2040_base | 25 | 160 | 728 | |
+| hw-pdnode-600-pro-pdnode-mini-100 | PDNode-Mini_100 | 0 | 332 | 1455 | |
+| cm4-baseboard | cm4-baseboard | 10 | 493 | 1428 | |
+| butterstick | ButterStick | 194 | 499 | 1218 | big BGA, not chased |
+| zynq-sdr-dongle | zynq_sdr_dongle | 331 | 499 | 1075 | big BGA, not chased |
+| zynq-som-pinguz | Zynq_SoM | 49 | 331 | 1174 | big BGA, not chased |
+| classic-repair-toolbox | Open128 | 435 | - | 1793 | route killed at 900 s wall clock |
+
+42 boards with both: fully routed hand 32, ours 18; unconnected hand 684, ours 2838 (without the three big BGA
+boards: hand 110, ours 1509). Every part is now placed on 41 of 43 boards, so the gap is no longer parts left
+out: it is where they go. Our layouts route worse than the designers' on 24 boards and never better. Next:
+the small boards the designer's placement routes fully and ours does not (am32, m2-pcie, buspirate, mushak,
+werkzeug), to see what our placement does that a designer would not.
