@@ -250,8 +250,9 @@ First run: 38 of 43 boards failed or left parts out. Causes, each fixed (a15d991
 
 Speed, same layouts (checked part by part): ring batches built with numpy, the board-shape test last in
 `_free`, only against cut-outs near the part, and skipped on a grid of cells no outline edge touches;
-`local_cost` only over the part's own nets; refine prices a move against its nets' other pins boxed once.
-am32 264 -> 34 s, anthracite 319 -> 138 s, quiver over 30 min -> 22 min (laptop).
+`local_cost` only over the part's own nets; refine prices a move against its nets' other pins boxed once and
+walks the same batched legal-spot generator as legalising. am32 264 -> 34 s, anthracite 319 -> 92 s, quiver
+over 30 min -> 5.5 min (laptop).
 
 Left out on purpose:
 - funbox-v3: the designer put 16 THT parts under the socketed Daisy Seed module. Whether parts fit under a module
