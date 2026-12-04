@@ -720,15 +720,17 @@ class Problem:
         return before - self.hpwl(weighted=True)
 
     def congestion(self, layers: int, pitch: float) -> tuple[np.ndarray, list[float]]:
-        """RUDY routing-demand estimate: each non-ground net spreads (w + h) mm of wire evenly over its pin bbox;
-        capacity = routing layers / track pitch (mm of wire per mm^2). Returns (demand / capacity per bin,
-        per-item peak ratio under its courtyard). shortcut: pads blocking tracks are not counted (RUDY only)."""
+        """RUDY routing-demand estimate: each signal net spreads k (w + h) mm of wire evenly over its pin bbox
+        (k = 1 + 0.3 sqrt(pins - 2), a Steiner-tree allowance; ground / power nets go to pours and are left out,
+        as in the corpus proxy that tracks routing failures); capacity = routing layers / track pitch (mm of wire
+        per mm^2). Returns (demand / capacity per bin, per-item peak ratio under its courtyard).
+        shortcut: pads blocking tracks are not counted (RUDY only)."""
         X0, Y0, X1, Y1 = self.outline
         b = max(0.5, min(X1 - X0, Y1 - Y0) / 40)
         nx, ny = max(1, math.ceil((X1 - X0) / b)), max(1, math.ceil((Y1 - Y0) / b))
         dem = np.zeros((ny, nx))
         for (w8, pins), net in zip(self.nets, self._net_names):
-            if net in self.roles.ground or net.startswith(BLOCK):
+            if net in self.roles.ground or net in self.roles.power or net.startswith(BLOCK):
                 continue
             xy = [self.pin_xy(i, p) for i, p in pins]
             x0, x1 = min(q[0] for q in xy), max(q[0] for q in xy)
@@ -736,7 +738,7 @@ class Problem:
             w, h = max(x1 - x0, b), max(y1 - y0, b)
             i0, i1 = int(np.clip((x0 - X0) // b, 0, nx - 1)), int(np.clip((x1 - X0) // b, 0, nx - 1))
             j0, j1 = int(np.clip((y0 - Y0) // b, 0, ny - 1)), int(np.clip((y1 - Y0) // b, 0, ny - 1))
-            dem[j0:j1 + 1, i0:i1 + 1] += (w + h) / (w * h)
+            dem[j0:j1 + 1, i0:i1 + 1] += (1 + 0.3 * max(0, len(pins) - 2) ** 0.5) * (w + h) / (w * h)
         ratio = dem / (layers / pitch)
         peaks = []
         for it in self.items:
