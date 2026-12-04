@@ -200,3 +200,9 @@ Asked again whether the work since the review is sound. Its points, with our che
   budgets rank like 300 s.
 - Wrong: it repeats the taxonomy note that mushak's sheet-local grounds (GND_s, GND_1) aren't ground. They are
   (`roles.ground` has them; checked).
+- **Checked, and refuted for spacing:** per stage on mushak / ottercast / debugger, refine does tighten (debugger:
+  parts within 0.3 mm of a neighbour 28 % -> 80 %), but the designers pack as tight or tighter (same metric on
+  their layouts: mushak 82 %, ottercast 100 %, debugger 72 % with median gap 0.14 mm vs our 0.24 mm). Our RUDY is
+  still 1.1-1.5x theirs at the same packing, so the gap is arrangement (which parts neighbour which, pin
+  orientation), not whitespace. Whitespace spreading (density term, inflation) is the wrong lever; a seed / arrangement
+  pick by real routability and rotation-aware moves are not.
