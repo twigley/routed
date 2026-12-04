@@ -53,7 +53,8 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
             if ps:  # (a polygon of arcs only has no xy points)
                 segs.append(ps + ps[:1])
     loops = []
-    close = lambda a, b: abs(a[0] - b[0]) < 1e-3 and abs(a[1] - b[1]) < 1e-3  # noqa: E731
+    close = lambda a, b: abs(a[0] - b[0]) < 0.05 and abs(a[1] - b[1]) < 0.05  # noqa: E731  (KiCad chains
+    # small gaps too: funbox-v3 has a 0.009 mm one between a line and an arc)
     while segs:
         loop = segs.pop(0)
         grown = True

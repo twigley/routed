@@ -139,6 +139,7 @@ def test_edge_loops_and_shape_containment():
     pts = [(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20)]  # L shape, drawn out of order + reversed piece
     lines = [seg(pts[i], pts[(i + 1) % 6]) for i in range(6)]
     lines[2] = seg(pts[3], pts[2])
+    lines[1] = seg(pts[1], (20.009, 10))  # a designer's 0.009 mm gap still closes (funbox-v3)
     root = sexpr.parse("(kicad_pcb " + " ".join(lines[::-1]) +
                        ' (gr_circle (center 5 5) (end 6 5) (layer "Edge.Cuts")) (gr_line (start 0 0) (end 1 1) (layer "F.SilkS")))')
     loops = edge_loops(root)
