@@ -465,6 +465,8 @@ class Problem:
         # a satellite may touch its owner's courtyard (KiCad only forbids overlap; dual_smd's gate resistors sit 0.05 mm
         # from their FETs, decoupling caps hug their IC)
         G = np.array([0.0 if q[7] == self.roles.owner.get(it.ref, ("",))[0] else GAP for q in placed])
+        # the screen below settles every overlap but THT against THT across sides: only those go back to _free
+        across = [q for q in placed if it.fp.tht and q[5] and q[4] != it.bottom]
         r = 0.0
         while True:
             batch = []
@@ -502,7 +504,7 @@ class Problem:
                 if self.shape is not None and len(part) > 16:  # a curved outline refuses thousands) shape-screened
                     part = part[self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[part])]
                 for i in part:
-                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), placed):  # exact (shape, obstacles)
+                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), across):  # exact (shape, obstacles)
                         yield float(xy[i, 0]), float(xy[i, 1])
 
     def legalize(self, step: float = 0.25) -> list[str]:
