@@ -20,7 +20,7 @@ from pathlib import Path
 import yaml
 
 from ..io import sexpr
-from ..place import function, placer
+from ..place import footprints, function, placer
 
 # shortcut: "mechanical" = connector / hole / switch / panel control by reference or footprint, or a courtyard
 # reaching past the outline; LEDs, displays, antennas and heatsinks the designer placed for the enclosure are not
@@ -43,24 +43,19 @@ def pinned(fp, box=None) -> bool:
 
 def _overhangs(fp, box) -> bool:
     """Courtyard past the outline box: mounted through a panel or over the edge (faderbuddy's 60 mm fader)."""
-    return any(px < box[0] - 0.01 or py < box[1] - 0.01 or px > box[2] + 0.01 or py > box[3] + 0.01
-               for px, py in _courtyard(fp))
+    m = 0.3  # (box margins let edge test pads and LEDs poke out by up to 0.2 mm; ukmarsbot's motors stick out 0.32)
+    return any(px < box[0] - m or py < box[1] - m or px > box[2] + m or py > box[3] + m for px, py in _courtyard(fp))
 
 
 def _courtyard(fp) -> list[tuple[float, float]]:
-    """Courtyard drawing points on the board (a board file stores bottom footprints already mirrored)."""
+    """Corners of the part's keep-clear box on the board, as the placer sees it (courtyard, else fab + pads; a
+    board file stores bottom footprints already mirrored)."""
     at = fp.child("at")
     x, y = float(at[1]), float(at[2])
     rot = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
-    out = []
-    for g in fp.children():
-        lay = g.child("layer") if g.head in ("fp_line", "fp_rect", "fp_poly") else None
-        if lay is None or not sexpr.unquote(lay[1]).endswith("CrtYd"):
-            continue
-        pts = [(float(c[1]), float(c[2])) for c in g.children() if c.head in ("start", "end")]
-        pts += [(float(p[1]), float(p[2])) for c in g.children("pts") for p in c.children("xy")]
-        out += [(px + x, py + y) for px, py in (placer.local_to_board(lx, ly, rot, False) for lx, ly in pts)]
-    return out
+    x0, y0, x1, y1 = footprints.info("", fp).box
+    return [(px + x, py + y) for px, py in (placer.local_to_board(lx, ly, rot, False)
+                                            for lx, ly in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))]
 
 
 def _outer_copper_zone(z) -> bool:
