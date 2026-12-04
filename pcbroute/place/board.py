@@ -61,7 +61,7 @@ def _flip(n: Node) -> None:
             continue
         if c.head in XY_HEADS and len(c) >= 3:
             c[2] = f"{-float(c[2]):g}"
-            if c.head == "at" and len(c) > 3:
+            if c.head == "at" and len(c) > 3 and c[3] not in ("unlocked", "locked"):
                 c[3] = f"{-float(c[3]):g}"
         elif c.head in ("layer", "layers"):
             c[1:] = [_swap(a) for a in c[1:]]
@@ -106,11 +106,14 @@ def _rotate_at(n: Node, rot: float) -> None:
     at = n.child("at")
     if at is None:
         return
-    a = (float(at[3]) if len(at) > 3 else 0.0) + rot
+    num = len(at) > 3 and at[3] not in ("unlocked", "locked")  # (at x y [angle] [unlocked]): text may omit the angle
+    a = (float(at[3]) if num else 0.0) + rot
     a = (a + 180) % 360 - 180
+    rest = at[4 if num else 3:]
     del at[3:]
     if a:
         at.append(f"{a:g}")
+    at[len(at):] = rest
 
 
 def footprint_node(it: Item, part: Part) -> Node:
@@ -164,6 +167,34 @@ def footprint_node(it: Item, part: Part) -> Node:
     n[last_prop + 1:last_prop + 1] = [Node(["path", _q(part.path)]), Node(["sheetname", _q(part.sheetname or "/")]),
                                       Node(["sheetfile", _q(part.sheetfile)])]
     return n
+
+
+def library_footprints(path: Path) -> dict[str, Node]:
+    """fpid -> the footprint as its library has it, recovered from a board (undoes footprint_node: the angles back
+    by the footprint's rotation, a bottom copy flipped back); a top-side copy where there is one. For a project
+    whose footprint libraries are not at hand (corpus repos: local and missing fp-lib-tables). Each copy is also
+    keyed "ref=<reference>", for a schematic whose footprint field names one the board does not have."""
+    out: dict[str, Node] = {}
+    for f in sexpr.parse(Path(path).read_text(encoding="utf-8")).children("footprint"):
+        fpid, bottom = sexpr.unquote(f[1]), sexpr.unquote(f.child("layer")[1]) == "B.Cu"
+        ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+        keys = [k for k in (fpid, "ref=" + ref) if not (k in out and (bottom or not out[k][1]))]
+        if not keys:
+            continue
+        n = copy.deepcopy(f)
+        at = n.child("at")
+        rot = float(at[3]) if len(at) > 3 else 0.0
+        n[:] = [c for c in n if not (isinstance(c, Node) and c.head in ("at", "uuid", "path", "sheetname", "sheetfile"))]
+        for c in n.children():
+            if c.head in ("property", "fp_text", "pad"):
+                _rotate_at(c, -rot)
+                if c.head == "pad":
+                    c[:] = [x for x in c if not (isinstance(x, Node) and x.head == "uuid")]
+        if bottom:
+            _flip(n)
+        for k in keys:
+            out[k] = (n, bottom)
+    return {k: v[0] for k, v in out.items()}
 
 
 def _link(fpn: Node, part: Part) -> None:

@@ -11,6 +11,7 @@ from pathlib import Path
 from ..io import sexpr
 
 COURTYARD_MARGIN = 0.25  # used when a footprint has no courtyard (pads + fab outline + this)
+SILK_REACH = 1.0  # mm: visible silk text may widen a footprint's keep-clear box by this much at most
 
 
 def _host_path(p: str) -> str:
@@ -52,7 +53,11 @@ def lib_dirs(project_dir: Path) -> dict[str, Path]:
     def read(table: Path, depth: int = 0):
         if depth > 4 or not table.exists():
             return
-        for lib in sexpr.parse(table.read_text(encoding="utf-8")).children("lib"):
+        try:
+            libs_in = sexpr.parse(table.read_text(encoding="utf-8")).children("lib")
+        except (ValueError, IndexError, OSError):  # a broken table (corpus: a symlink to another machine's) adds none
+            return
+        for lib in libs_in:
             name, kind = sexpr.unquote(lib.child("name")[1]), sexpr.unquote(lib.child("type")[1])
             uri = subst(sexpr.unquote(lib.child("uri")[1]))
             if kind == "Table":
@@ -167,10 +172,12 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
             if num:
                 pads.setdefault(num, []).append((x, y))
             tht |= len(it) > 2 and it[2] in ("thru_hole", "np_thru_hole")
-    pts = (crt or fab + padpts) + silk
-    if not pts:
-        pts = [(-0.5, -0.5), (0.5, 0.5)]
+    pts = (crt or fab + padpts) or silk or [(-0.5, -0.5), (0.5, 0.5)]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    if silk:  # silk text reaches past the body at most SILK_REACH (a module's pin labels: 21 -> 31 mm, Pico)
+        b = (min(xs), min(ys), max(xs), max(ys))
+        xs += [min(max(p[0], b[0] - SILK_REACH), b[2] + SILK_REACH) for p in silk]
+        ys += [min(max(p[1], b[1] - SILK_REACH), b[3] + SILK_REACH) for p in silk]
     m = 0.0 if crt else COURTYARD_MARGIN
     boxes = [(a[0], a[1], b[0], b[1]) for a, b in zip(padpts[::2], padpts[1::2])]
     return Footprint(fpid, node, (min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m), pads=pads, tht=tht,

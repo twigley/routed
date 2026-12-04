@@ -68,12 +68,12 @@ def top_level_spans(text: str) -> list[tuple[str, int, int]]:
 
 def unquote(atom: str) -> str:
     if len(atom) >= 2 and atom[0] == '"' and atom[-1] == '"':
-        return re.sub(r'\\(.)', r'\1', atom[1:-1])
+        return re.sub(r'\\(.)', lambda m: "\n" if m.group(1) == "n" else m.group(1), atom[1:-1])  # KiCad: \n = newline
     return atom
 
 
 def quote(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
 def _short(n: Node) -> bool:

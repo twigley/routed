@@ -28,8 +28,9 @@ PIN_PREFIX = {"J", "P", "CN", "CON", "USB", "XS", "XP", "SW", "H", "MH", "BT"}
 DROP = {"segment", "arc", "via", "group", "generated"}  # copper of the old placement, and groups / tuning patterns over it
 
 
-def _ref(fp) -> str:
-    return next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+def _ref(fp) -> str:  # KiCad 7+ property, or KiCad 6 fp_text reference
+    return next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"),
+                next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))
 
 
 def pinned(fp) -> bool:

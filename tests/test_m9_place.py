@@ -100,6 +100,22 @@ def test_footprint_node_rotates_flips_and_nets():
     assert crt.child("start")[1:] == ["-1.5", "0.7"] and sexpr.unquote(crt.child("layer")[1]) == "B.CrtYd"
 
 
+def test_library_footprints_undo_footprint_node(tmp_path):
+    part = Part("R7", "4k7", "Lib:R_0603", "/abc", "/", "x.kicad_sch", pins={"1": ("SIG", "passive", "")})
+    lib = fp()
+    for bottom in (False, True):  # a board's copy, rotated (and flipped), back to the library form
+        placed = board.footprint_node(placer.Item("R7", lib, "passive", x=5, y=6, rot=90, bottom=bottom), part)
+        f = tmp_path / "b.kicad_pcb"
+        f.write_text(f"(kicad_pcb {sexpr.dumps(placed)})")
+        got = board.library_footprints(f)["Lib:R_0603"]
+        assert board.library_footprints(f)["ref=R7"] is not None
+        assert got.child("at") is None and got.child("path") is None
+        for p, q in zip(got.children("pad"), lib.node.children("pad")):
+            assert [float(v) for v in p.child("at")[1:]] == [float(v) for v in q.child("at")[1:]]
+            assert p.child("layers")[1:] == q.child("layers")[1:]
+        assert footprints.info("Lib:R_0603", got).box == lib.box
+
+
 def test_netlist_parse(tmp_path):
     f = tmp_path / "n.net"
     f.write_text('(export (components (comp (ref "R1") (value "1k") (footprint "L:R") (fields (field (name "MPN") "X1"))'
@@ -411,3 +427,21 @@ def test_weighted_wirelength_counts_affinity_pairs():
     with_pairs = pr.hpwl(weighted=True)
     pr.pairs = []
     assert pull > 0 and with_pairs - pr.hpwl(weighted=True) == pytest.approx(pull)
+
+
+def test_rotate_at_keeps_unlocked_text():
+    n = sexpr.parse('(fp_text reference "R1" (at 1 2 unlocked))')
+    board._rotate_at(n, 90)
+    assert n.child("at")[1:] == ["1", "2", "90", "unlocked"]
+
+
+def test_far_silk_text_widens_box_at_most_silk_reach():
+    node = sexpr.parse('(footprint "L:M" (fp_rect (start -10 -25) (end 10 25) (layer "F.CrtYd"))'
+                       ' (fp_text user "GP0" (at -14 0) (layer "F.SilkS") (effects (font (size 1 1)))))')
+    assert footprints.info("L:M", node).box == (-10 - footprints.SILK_REACH, -25, 10, 25)
+
+
+def test_unquote_kicad_newline_round_trips():
+    raw = r'"LogicAnalyzer V4.0\nby \"me\" \\ x"'
+    assert sexpr.unquote(raw) == 'LogicAnalyzer V4.0\nby "me" \\ x'
+    assert sexpr.quote(sexpr.unquote(raw)) == raw

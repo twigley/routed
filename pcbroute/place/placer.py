@@ -109,7 +109,7 @@ class Problem:
         # (closed: intersects_bbox ignores the edge back to the first point otherwise)
         self.obst = [(o[0], MPath(list(o[1]) + [o[1][0]]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
                                           max(p[0] for p in o[1]), max(p[1] for p in o[1])), len(o) > 2 and o[2])
-                     for o in obstacles or []]
+                     for o in obstacles or [] if len(o[1])]  # (a footprint with no outline: nothing to block)
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
@@ -165,6 +165,8 @@ class Problem:
         rng = np.random.default_rng(seed)
         X0, Y0, X1, Y1 = self.outline
         n = len(self.items)
+        if not any(not it.fixed for it in self.items):  # nothing to place (every part pinned by the frame)
+            return
         mov = torch.tensor([not it.fixed and not (it.anchor and (it.hold or not release)) for it in self.items])
         if init:
             for it in self.items:
@@ -176,12 +178,12 @@ class Problem:
         pos = torch.tensor([[it.x, it.y] for it in self.items], dtype=torch.float64, requires_grad=True)
         side = torch.tensor([0.0 if it.bottom else 1.0 for it in self.items], dtype=torch.float64)
         logit = torch.zeros(n, dtype=torch.float64, requires_grad=True) if self.both else None
-        flip = torch.tensor([it.may_flip and not it.fixed for it in self.items])
+        flip = torch.tensor([it.may_flip and not it.fixed for it in self.items], dtype=torch.bool)
         if logit is not None:
             with torch.no_grad():
                 logit[flip] = 0.5
         geo = torch.tensor([rect(it) for it in self.items], dtype=torch.float64)  # cx cy hw hh
-        tht = torch.tensor([it.fp.tht for it in self.items])
+        tht = torch.tensor([it.fp.tht for it in self.items], dtype=torch.bool)
         area = (4 * geo[:, 2] * geo[:, 3])
         # nets as padded index / offset matrices
         P = max(len(p) for _, p in self.nets) if self.nets else 1
@@ -346,6 +348,14 @@ class Problem:
         spot = self._search(it, rmax, step, placed, band=band)  # a connector keeps to the edge, else anywhere
         if spot is None and band:
             spot = self._search(it, rmax, step, placed)
+        if spot is None and not it.anchor and it.ref not in self.roles.edge:  # turned for wirelength, it may fit
+            r0 = it.rot  # nowhere (a Pico module across a 57 mm board): the other quarter turns
+            for r in ((r0 + d) % 360 for d in (90, 180, 270)):
+                it.rot = r
+                if (spot := self._search(it, rmax, step, placed)) is not None:
+                    break
+            else:
+                it.rot = r0
         if spot is None and it.may_flip:  # no room on its side: try the other one
             it.bottom = not it.bottom
             spot = self._search(it, rmax, step, placed)

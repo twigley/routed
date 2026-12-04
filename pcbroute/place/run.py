@@ -152,10 +152,10 @@ def frame_obstacles(root) -> list[tuple]:
             font = g.child("effects").child("font") if g.child("effects") is not None else None
             h = float(font.child("size")[2]) if font is not None and font.child("size") is not None else 1.0
             just = g.child("effects").child("justify") if g.child("effects") is not None else None
-            w = 0.85 * h * max(len(ln) for ln in txt.split("\\n")) + CLEAR
+            w = 0.85 * h * max(len(ln) for ln in txt.split("\n")) + CLEAR
             x, y = float(at[1]), float(at[2])
             x0 = x if just is not None and "left" in just else x - w if just is not None and "right" in just else x - w / 2
-            hh = h * (txt.count("\\n") + 1) / 2 + CLEAR
+            hh = h * (txt.count("\n") + 1) / 2 + CLEAR
             ang = float(at[3]) if len(at) > 3 else 0.0
             box = [(x0, y - hh), (x0 + w, y - hh), (x0 + w, y + hh), (x0, y + hh)]
             if round(ang) % 180:  # vertical text: rotate the box about the anchor
@@ -301,12 +301,13 @@ def _pitch(pro: Path) -> float:
 
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
-                    util: float = 0.5, spread: float = 1.0, hint: bool = False) -> dict:
+                    util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None) -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     nl = netlist.from_schematic(sch, out_dir / "netlist")
     libs = footprints.lib_dirs(sch.parent)
+    spare = board.library_footprints(fp_board) if fp_board else {}  # footprints whose library is missing
     roles = function.derive(nl)
     if not _on("STACK"):  # A/B switch: no power-stage stacking
         roles.pairs = [p for p in roles.pairs if not (p[0] in roles.stack and p[2] in roles.stack[p[0]])]
@@ -342,7 +343,14 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         if not p.footprint:
             skipped.append(ref)
             continue
-        it = placer.Item(ref, footprints.load(p.footprint, libs), roles.kind[ref])
+        try:
+            fp = footprints.load(p.footprint, libs)
+        except FileNotFoundError:
+            node = spare.get(p.footprint) or spare.get("ref=" + ref)
+            if node is None:
+                raise
+            fp = footprints.info(p.footprint, node)
+        it = placer.Item(ref, fp, roles.kind[ref])
         it.may_flip = both_sides and not it.fp.tht and it.kind not in ("connector", "mount")
         if ref in pinned and hint:  # the frame's layout is a starting point: passives and parts serving one pin (a
             if it.kind != "passive" and ref not in roles.owner:  # decoupling cap, pull-up, a crystal's load cap) go
