@@ -328,3 +328,29 @@ frame, so our parts spread over the rails; its numbers overstate our room. hw-pd
 (was 22) and ran past the 3070 machine's 45 min limit; placed on the laptop with the same code and routed on the 3070 machine: 332 -> 14
 unconnected of 1455 (hand 0). With it, small and mid boards 1509 -> 751. classic-repair's route died in KiCad DRC
 ("Maximum line length exceeded" loading the routed board; big board, not chased).
+
+## Update 2026-12-04 (evening): what predicts a failed route; Tier-1 set
+
+**A placement-only proxy.** On the 41 run-2 boards, per board: signal wirelength (HPWL of 2-8 pin nets, ground
+and power left out), RUDY demand (wire mm per mm^2 in 1 mm bins, multi-pin nets x (1 + 0.3 sqrt(n - 2))) at the
+95th percentile under the parts, and pad density. Spearman correlation with our extra unconnected (ours - hand):
+RUDY p95 ratio ours / hand 0.47, share of over-capacity bins 0.72 (absolute), absolute RUDY p95 0.77, signal-HPWL
+ratio 0.36, pad-density ratio -0.09. The failing boards have RUDY >= ~1.1x the designer's, usually with signal
+wirelength at or *below* the designer's: we pack too tight, we don't wire too long. Picking seeds on minimum
+wirelength favours exactly that.
+
+**mushak.** The pinned motor / wheel footprints (J10, J12, J14, J16) have ~93 x 40 mm courtyards mostly off the
+board; inside the outline they blocked the area the designer used for U6, and the legaliser moved U6 ~18 mm.
+Pinned parts whose courtyard is mostly (> 50 %) outside the outline now block by their pads only. With the
+macro-first legalisation (ICs and parts >= 25 mm^2 grid-searched and legalised first, then held while the rest
+re-solves), passive pair pulls that move only the passive, and a bin-density term in the solve, mushak's signal
+wirelength 1494 -> 1169 mm (designer 1019).
+
+**Tier-1 set** (14 small/mid boards where we lose or that stay at 0, one run each, 300 s route; buspirate out,
+panel frame): am32, m2-pcie, bitaxe, werkzeug, mushak, ottercast, pico-ice, pmw3360, stereo-hat, debugger,
+pocketmage, eurorack-pmod, RP2040_base, cm4. Unconnected, hand / run 2 / 0cc838c (density + macro-first):
+total 109 / 603 / 592. Better: am32 12 -> 6, pmw3360 6 -> 0, mushak 61 -> 52, pico-ice 58 -> 50; worse: bitaxe 8 -> 18,
+ottercast 52 -> 70. Within single-run noise; a second seed of the same code and the congestion seed pick
+(SEED_SLACK 0.1) are running.
+
+RUDY in the placer now matches the proxy (multi-pin allowance, power nets left to pours).
