@@ -421,11 +421,13 @@ class Problem:
                     px, py = xy[:, None, 0] + mine[None, :, 0], xy[:, None, 1] + mine[None, :, 1]
                     ok &= ~((px[..., None] >= Ps[:, 0]) & (px[..., None] <= Ps[:, 2]) &
                             (py[..., None] >= Ps[:, 1]) & (py[..., None] <= Ps[:, 3])).any((1, 2))
-            if self.shape is not None and ok.any():
-                ok[ok] = self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[ok])
-            for i in np.nonzero(ok)[0]:
-                if self._free(it, float(xy[i, 0]), float(xy[i, 1]), placed):  # exact (shape, obstacles)
-                    return float(xy[i, 0]), float(xy[i, 1])
+            cand = np.nonzero(ok)[0]
+            for part in (cand[:16], cand[16:]):  # the nearest few exactly, then the rest (a part that fits nowhere:
+                if self.shape is not None and len(part) > 16:  # a curved outline refuses thousands) shape-screened
+                    part = part[self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[part])]
+                for i in part:
+                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), placed):  # exact (shape, obstacles)
+                        return float(xy[i, 0]), float(xy[i, 1])
 
     def legalize(self, step: float = 0.25) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
