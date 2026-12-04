@@ -25,6 +25,7 @@ EDGE_MARGIN = 0.5    # mm from the board edge to any courtyard
 EDGE_BAND = 2.0      # mm: legalising keeps a connector's courtyard this near an edge when a spot there is free
 DENSITY_MAX, DENSITY_SLACK = 0.7, 1.25  # target fill: min(max, slack x the board's fill), never below its fill
 PAIR_DETACH = True   # affinity pairs move only their follower (mushak: 56 cap pulls dragged U6 to mid-board)
+SEED_SLACK = 0.0     # > 0: among seeds within this share of the shortest weighted wirelength, keep the least congested
 MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its owned parts (Problem.macro_search)
 MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
 BIG_AREA = 25.0      # mm^2 of footprint box: a part this big is legalised with the ICs
@@ -1027,11 +1028,21 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         k = math.sqrt(grow)
         box = (x0, y0, x0 + math.ceil((x1 - x0) * k), y0 + math.ceil((y1 - y0) * k))
     snap = lambda: [(it.x, it.y, it.rot, it.bottom) for it in items]  # noqa: E731
-    best = (failed != [], pr.hpwl(weighted=True), snap(), failed, dict(pr.relaxed))
+    def rudy95(pr: Problem) -> float:
+        if not pitch:
+            return 0.0
+        r = pr.congestion(layers, pitch)[0]
+        return float(np.percentile(r[r > 0], 95)) if (r > 0).any() else 0.0
+    best = (failed != [], pr.hpwl(weighted=True), snap(), failed, dict(pr.relaxed), rudy95(pr))
+    cands = [best]
     for s in range(seed + 1, seed + restarts if not failed else seed):
         pr, f = attempt(s)
-        cand = (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed))
+        cand = (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), rudy95(pr))
+        cands.append(cand)
         best = min(best, cand, key=lambda c: c[:2])
+    if SEED_SLACK and not best[3]:  # RUDY p95 tracks routing failures better than wirelength (corpus run 2,
+        # Spearman 0.47 vs 0.36): of the seeds about as short as the best, keep the least congested
+        best = min((c for c in cands if not c[3] and c[1] <= (1 + SEED_SLACK) * best[1]), key=lambda c: c[5])
     dropped = []
     if best[3]:  # every seed left parts unplaced: soft preferences must not make placement impossible
         saved_apart = list(roles.apart)
@@ -1045,7 +1056,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             dropped.append(what)
             for s in (seed, seed + 1):
                 pr, f = attempt(s)
-                best = min(best, (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed)), key=lambda c: c[:2])
+                best = min(best, (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), 0.0), key=lambda c: c[:2])
             if not best[3]:
                 break
         roles.apart = saved_apart
