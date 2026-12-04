@@ -182,3 +182,21 @@ Failures sit where pads are 1.5-3x denser than the board's median, and on two bo
 below the designer's. The gap is distribution (whitespace), not wirelength, which backs the review's first finding.
 Side finding: mushak's sheet-local ground names (GND_s, GND_1, GND_4) are not ground to us, so they get no plane
 treatment.
+
+## Follow-up review 4 (Gemini 4 Neon, 2026-12-04 evening, $0.33)
+
+Asked again whether the work since the review is sound. Its points, with our check:
+- **The post-solve steps undo the density spreading** (`macro_search` places ICs on pure weighted HPWL; `refine`
+  pulls every free part to its weighted-median target down to GAP 0.2 mm). Plausible explanation for Tier-1
+  603 -> 592; being measured per stage (RUDY p95, nearest-courtyard gap) before any fix.
+- **Don't tune knobs on the RUDY proxy.** Seed 10 vs seed 0 of the same code: proxy 1.28 vs 1.31 (better), routed
+  414 vs 377 (worse). The proxy (Spearman 0.47 as a ratio) is a coarse sanity check, not a target. INFLATE_AT /
+  SEED_SLACK / INFLATE_MAX tuning stopped.
+- inflate() runs before macro_search() moves the ICs; congestion() has no pad blockage; macro_search keeps each
+  IC's rotation.
+- Highest-leverage next step: pick seeds by a few seconds of real GPU negotiation (overflow), not by HPWL or RUDY.
+- Measurement: pocketmage out of Tier-1 (39 unconnected on the designer's own layout); report boards at 0,
+  sum of (ours - hand) without cm4, and cm4 separately; 2-3 seeds per board; check whether 90-120 s route
+  budgets rank like 300 s.
+- Wrong: it repeats the taxonomy note that mushak's sheet-local grounds (GND_s, GND_1) aren't ground. They are
+  (`roles.ground` has them; checked).
