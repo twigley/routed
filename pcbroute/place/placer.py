@@ -26,6 +26,7 @@ EDGE_BAND = 2.0      # mm: legalising keeps a connector's courtyard this near an
 DENSITY_MAX, DENSITY_SLACK = 0.7, 1.25  # target fill: min(max, slack x the board's fill), never below its fill
 PAIR_DETACH = True   # affinity pairs move only their follower (mushak: 56 cap pulls dragged U6 to mid-board)
 INFLATE_MAX, INFLATE_MM = 2.5, 1.0  # congestion spacing caps: area ratio, margin (mm, x spread)
+INFLATE_AT = 1.0  # demand / capacity above which parts get spacing (ratio scaled by 1 / INFLATE_AT)
 SEED_SLACK = 0.0     # > 0: among seeds within this share of the shortest weighted wirelength, keep the least congested
 MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its owned parts (Problem.macro_search)
 MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
@@ -367,7 +368,7 @@ class Problem:
                     return c
                 home = [(self.items[k].x, self.items[k].y) for k in g]
                 others = fixed + [_occ(q) for q in held if q is not it]
-                best = (cost(), it.x, it.y)
+                best = (cost() if self._free(it, it.x, it.y, others) else math.inf, it.x, it.y)  # an illegal home can't win
                 for x in xs:
                     for y in ys:
                         if not self._free(it, x, y, others):
@@ -712,13 +713,19 @@ class Problem:
                         continue
                     c0 = self.local_cost(i) + self.local_cost(j)
                     (p.x, p.y, p.rot), (q.x, q.y, q.rot) = (q.x, q.y, q.rot), (p.x, p.y, p.rot)
-                    if self.local_cost(i) + self.local_cost(j) < c0 - 1e-6:
+                    if self.local_cost(i) + self.local_cost(j) < c0 - 1e-6 and self._swap_legal(i, j):
                         moved += 1
                     else:
                         (p.x, p.y, p.rot), (q.x, q.y, q.rot) = (q.x, q.y, q.rot), (p.x, p.y, p.rot)
             if not moved:
                 break
         return before - self.hpwl(weighted=True)
+
+    def _swap_legal(self, i: int, j: int) -> bool:
+        """Same-size parts can still differ in origin offset, pads and escape room: check both new spots."""
+        rest = [_occ(q) for k, q in enumerate(self.items) if k not in (i, j)]
+        p, q = self.items[i], self.items[j]
+        return self._free(p, p.x, p.y, rest + [_occ(q)]) and self._free(q, q.x, q.y, rest + [_occ(p)])
 
     def congestion(self, layers: int, pitch: float) -> tuple[np.ndarray, list[float]]:
         """RUDY routing-demand estimate: each signal net spreads k (w + h) mm of wire evenly over its pin bbox
@@ -754,6 +761,7 @@ class Problem:
         capped at `cap` mm). Returns the peak ratio it saw."""
         ratio, peaks = self.congestion(layers, pitch)
         for it, r in zip(self.items, peaks):
+            r /= INFLATE_AT
             if it.fixed or r <= 1.0:
                 it.inflate = 0.0
                 continue
@@ -980,9 +988,11 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     peak = {}
     soft = {"inflate": True}
 
+    start = [(it.x, it.y, it.rot, it.bottom) for it in items]
+
     def attempt(s: int) -> tuple[Problem, list[str]]:
-        for it in items:
-            it.inflate = 0.0
+        for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
+            it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
         set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))  # each IC steps down on its own in legalize
         pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
         pr.solve(iters, seed=s)
