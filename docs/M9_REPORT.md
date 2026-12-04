@@ -303,3 +303,26 @@ boards: hand 110, ours 1509). Every part is now placed on 41 of 43 boards, so th
 out: it is where they go. Our layouts route worse than the designers' on 24 boards and never better. Next:
 the small boards the designer's placement routes fully and ours does not (am32, m2-pcie, buspirate, mushak,
 werkzeug), to see what our placement does that a designer would not.
+
+### Re-run with the pair weights at 0.3x and the next fixes (393ea83, 2026-12-04)
+
+Fixes since the table above: KiCad 6 footprints' reference / value text rewritten (17 boards had duplicate
+references in the written board; nets were right, labels wrong), a crystal pairs only over its oscillator lines
+and prefixed ground names (POW_GND) count as ground (mushak's crystal was tied to every IC ground pin at weight 10),
+a footprint with pads on both copper sides (card-edge fingers) holds both sides, and the affinity-pair weights at
+0.3x (decoupling 3.6, satellite 1.8, crystal 3, stack 1.8; first A/B on three boards: unconnected 1x / 0.3x /
+0.1x mushak 34 / 30 / 47, am32 18 / 7 / 15, buspirate 114 / 100 / 112).
+
+Same 41 boards, our placement, KiCad unconnected, previous run -> this run (hand in brackets):
+small and mid boards (38, without the four big ones) 1177 -> 737 (110); 15 better, 10 worse.
+Better: cm4 493 -> 220 (10), RP2040_base 160 -> 64 (25), ottercast 116 -> 52 (24), m2-pcie 20 -> 5 (0),
+werkzeug 10 -> 0, am32 18 -> 12, pico-ice 67 -> 58 (10), eurorack-pmod 5 -> 1, imu-array 6 -> 4, funbox / imac 1 -> 0.
+Worse: pocketmage 88 -> 105 (39), mushak 52 -> 61, faderbuddy 0 -> 6, lpddr4 3 -> 7, bitaxe 6 -> 8, debugger 8 -> 10,
+AWG / stereo / pmw3360 / ukmarsbot +1. Big boards: zynq-som 331 -> 202, butterstick 499 -> 424, zynq-sdr 499 -> 477.
+Fully routed: 18 of 41 both times (hand 31).
+
+Single runs are noisy per board: mushak's placement changed with the card-edge fix alone (19 of 113 parts in
+the same spot: the pinned ones) and its unconnected count went 30 -> 61. Judge on the total.
+buspirate is a panel: the real outline is broken by mouse-bite tabs and the largest closed loop is the panel
+frame, so our parts spread over the rails; its numbers overstate our room. hw-pdnode: the written board does not
+load in KiCad this run ("Maximum line length exceeded"), being looked at.
