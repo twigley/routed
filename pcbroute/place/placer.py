@@ -114,6 +114,7 @@ class Problem:
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
         self.hole_box = np.array([[*np.min(lp, 0), *np.max(lp, 0)] for lp in shape[1:]]).reshape(-1, 4) if shape else None
+        self.safe = _safe_cells(self.shape, shape) if shape else None
         self.idx = {it.ref: i for i, it in enumerate(items)}
         self.nets = []  # (weight, [(item index, pin)])
         self._net_names = []
@@ -375,6 +376,23 @@ class Problem:
         no outline vertex inside."""
         m = EDGE_MARGIN
         x0, y0, x1, y1 = B[:, 0] - m, B[:, 1] - m, B[:, 2] + m, B[:, 3] + m
+        (gx, gy, c, bad), sure = self.safe, None
+        i0, i1 = np.floor((x0 - gx) / c).astype(int), np.floor((x1 - gx) / c).astype(int)
+        j0, j1 = np.floor((y0 - gy) / c).astype(int), np.floor((y1 - gy) / c).astype(int)
+        grid = (i0 >= 0) & (j0 >= 0) & (i1 < bad.shape[0] - 1) & (j1 < bad.shape[1] - 1)
+        if grid.any():  # boxes on cells no edge touches, inside the board: no exact test needed
+            k = np.nonzero(grid)[0]
+            n = bad[i1[k] + 1, j1[k] + 1] - bad[i0[k], j1[k] + 1] - bad[i1[k] + 1, j0[k]] + bad[i0[k], j0[k]]
+            sure = np.zeros(len(B), bool)
+            sure[k[n == 0]] = True
+            if sure.all():
+                return sure
+            ok = self._in_shape_exact(x0[~sure], y0[~sure], x1[~sure], y1[~sure])
+            sure[~sure] = ok
+            return sure
+        return self._in_shape_exact(x0, y0, x1, y1)
+
+    def _in_shape_exact(self, x0, y0, x1, y1) -> np.ndarray:
         corners = np.stack([np.stack(c, 1) for c in ((x0, y0), (x1, y0), (x1, y1), (x0, y1),
                                                        ((x0 + x1) / 2, (y0 + y1) / 2))], 1).reshape(-1, 2)
         ok = self.shape[0].contains_points(corners).reshape(-1, 5).all(1)
@@ -653,6 +671,36 @@ def pad_boxes(it: Item, x: float, y: float) -> list[tuple[float, float, float, f
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         out.append((x + min(xs), y + min(ys), x + max(xs), y + max(ys)))
     return out
+
+
+def _safe_cells(paths, loops, c: float = 0.5):
+    """(x0, y0, cell, prefix sums of unsafe cells) over the board's box: a safe cell is inside the board loop,
+    outside every cut-out, and no outline edge passes through it (edges sampled at c / 4)."""
+    pts = np.array([p for lp in loops for p in lp])
+    gx, gy = pts[:, 0].min() - c, pts[:, 1].min() - c
+    nx, ny = int((pts[:, 0].max() + c - gx) / c) + 1, int((pts[:, 1].max() + c - gy) / c) + 1
+    cx, cy = np.meshgrid(gx + c * (np.arange(nx) + 0.5), gy + c * (np.arange(ny) + 0.5), indexing="ij")
+    centre = np.stack([cx.ravel(), cy.ravel()], 1)
+    ok = paths[0].contains_points(centre)
+    for h in paths[1:]:
+        ok &= ~h.contains_points(centre)
+    ok = ok.reshape(nx, ny)
+    samples = []
+    for lp in loops:  # cells an edge touches (and their neighbours: a sample may sit on a cell border)
+        a = np.array(lp, float)
+        p, q = a, np.roll(a, -1, 0)
+        k = np.maximum(1, (np.hypot(*(q - p).T) / (c / 4)).astype(int) + 1)
+        seg = np.repeat(np.arange(len(a)), k + 1)
+        t = np.concatenate([np.linspace(0, 1, n + 1) for n in k])[:, None]
+        samples.append(p[seg] + t * (q[seg] - p[seg]))
+    s = np.concatenate(samples)
+    ii, jj = ((s[:, 0] - gx) / c).astype(int), ((s[:, 1] - gy) / c).astype(int)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            ok[np.clip(ii + di, 0, nx - 1), np.clip(jj + dj, 0, ny - 1)] = False
+    bad = np.zeros((nx + 1, ny + 1), np.int64)
+    bad[1:, 1:] = np.cumsum(np.cumsum(~ok, 0), 1)
+    return gx, gy, c, bad
 
 
 def _hit(a, r) -> bool:

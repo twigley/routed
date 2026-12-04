@@ -149,6 +149,14 @@ def test_edge_loops_and_shape_containment():
     assert not pr._in_shape((12, 12, 14, 14))    # in the notch
     assert not pr._in_shape((4, 4, 6, 6))        # on the hole
     assert not pr._in_shape((8, 2, 12, 12))      # spans the inner corner (vertex inside the box)
+    # the safe-cell grid only skips the exact test, never changes its answer
+    import numpy as np
+    rng = np.random.default_rng(0)
+    xy = rng.uniform(-2, 22, (3000, 2))
+    B = np.concatenate([xy, xy + rng.uniform(0.2, 6, (3000, 2))], 1)
+    m = placer.EDGE_MARGIN
+    exact = pr._in_shape_exact(B[:, 0] - m, B[:, 1] - m, B[:, 2] + m, B[:, 3] + m)
+    assert exact.any() and (pr._in_shape_many(B) == exact).all()
 
 
 def test_frame_obstacles_block_their_side():
