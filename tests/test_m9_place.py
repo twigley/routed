@@ -234,6 +234,19 @@ def test_frame_text_and_track_keepouts_block():
     assert pr._free(r, 10 - reach - 0.05, 12, []) and not pr._free(r, 10 - reach + 0.1, 12, [])
 
 
+def test_tht_part_meets_other_side_obstacles_with_pins_only():
+    """Bottom silk text or copper only meets a top THT part's pins (pmw3360's sensor was refused by back labels)."""
+    from dataclasses import replace
+    pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 20, 20),
+                        obstacles=[(True, [(10, 10), (14, 10), (14, 14), (10, 14)])])
+    r = placer.Item("R1", replace(fp(), tht=True), "passive")
+    reach = max(q[2] for q in placer.pad_boxes(r, 0, 0))
+    x = 10 - reach - 0.05  # courtyard over the bottom text, pins clear
+    assert pr._free(r, x, 12, []) and not pr._free(r, 10 - reach + 0.1, 12, [])
+    r.bottom = True  # same side: the whole courtyard counts
+    assert not pr._free(r, x, 12, [])
+
+
 def test_translate_constraints(tmp_path):
     import yaml
     from pcbroute.place.run import translate_constraints

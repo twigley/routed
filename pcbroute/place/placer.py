@@ -309,6 +309,8 @@ class Problem:
             if not ((side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2]
                     and b[1] < e[3] and e[1] < b[3]):
                 continue
+            if side is not None and side != it.bottom and not pads_only:
+                pads_only = "poly"  # other side, met only because the part is THT: only its pins come through
             if pads_only:  # True: a via, its extent is the obstacle; "poly": a pour or track keep-out a body may
                 # overlap, only pads may not (dual_smd's gate resistors sit over the LS pour's edge)
                 pads = pads if pads is not None else pad_boxes(it, x, y)
@@ -332,23 +334,33 @@ class Problem:
         return True
 
     def _in_shape(self, b) -> bool:
-        """Box (grown by the edge margin) inside the board loop, outside every cut-out, no outline vertex inside."""
+        return bool(self._in_shape_many(np.array([b], float))[0])
+
+    def _in_shape_many(self, B) -> np.ndarray:
+        """Per box row (x0, y0, x1, y1), grown by the edge margin: inside the board loop, outside every cut-out,
+        no outline vertex inside."""
         m = EDGE_MARGIN
-        x0, y0, x1, y1 = b[0] - m, b[1] - m, b[2] + m, b[3] + m
-        corners = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1), ((x0 + x1) / 2, (y0 + y1) / 2)])
-        if not self.shape[0].contains_points(corners).all():
-            return False
-        if any(h.contains_points(corners).any() for h in self.shape[1:]):
-            return False
+        x0, y0, x1, y1 = B[:, 0] - m, B[:, 1] - m, B[:, 2] + m, B[:, 3] + m
+        corners = np.stack([np.stack(c, 1) for c in ((x0, y0), (x1, y0), (x1, y1), (x0, y1),
+                                                       ((x0 + x1) / 2, (y0 + y1) / 2))], 1).reshape(-1, 2)
+        ok = self.shape[0].contains_points(corners).reshape(-1, 5).all(1)
+        for h in self.shape[1:]:
+            ok &= ~h.contains_points(corners).reshape(-1, 5).any(1)
         v = self.verts
-        return not ((v[:, 0] > x0) & (v[:, 0] < x1) & (v[:, 1] > y0) & (v[:, 1] < y1)).any()
+        idx = np.nonzero(ok)[0]
+        for c in range(0, len(idx), 2048):  # (chunks keep the box x vertex table small)
+            j = idx[c:c + 2048]
+            ok[j] = ~((v[None, :, 0] > x0[j, None]) & (v[None, :, 0] < x1[j, None]) &
+                      (v[None, :, 1] > y0[j, None]) & (v[None, :, 1] < y1[j, None])).any(1)
+        return ok
 
     def _find(self, it: Item, rmax: float, step: float, placed) -> tuple[float, float] | None:
         band = EDGE_BAND if it.ref in self.roles.edge and not overhangs(it, self.outline) else None
         spot = self._search(it, rmax, step, placed, band=band)  # a connector keeps to the edge, else anywhere
         if spot is None and band:
             spot = self._search(it, rmax, step, placed)
-        if spot is None and not it.anchor and it.ref not in self.roles.edge:  # turned for wirelength, it may fit
+        if spot is None and not it.anchor and it.ref not in self.roles.edge and not it.escape and not it.clear_other:
+            # turned for wirelength, it may fit (tried once its escape room is gone: each try scans the whole board)
             r0 = it.rot  # nowhere (a Pico module across a 57 mm board): the other quarter turns
             for r in ((r0 + d) % 360 for d in (90, 180, 270)):
                 it.rot = r
@@ -379,18 +391,19 @@ class Problem:
         # a satellite may touch its owner's courtyard (KiCad only forbids overlap; dual_smd's gate resistors sit 0.05 mm
         # from their FETs, decoupling caps hug their IC)
         G = np.array([0.0 if q[7] == self.roles.owner.get(it.ref, ("",))[0] else GAP for q in placed])
-        pts_iter = _spiral(it.x, it.y, rmax, step)
         r = 0.0
         while True:
             batch = []
-            for _ in range(rings):  # up to `rings` rings per batch
-                k = max(1, int(2 * math.pi * r / step))
-                batch += [next(pts_iter, None) for _ in range(k)]
+            for _ in range(rings):  # up to `rings` rings per batch: the points of _spiral, built with numpy
+                if r > rmax + 1e-9:
+                    break
+                a = 2 * math.pi * np.arange(max(1, int(2 * math.pi * r / step))) / max(1, int(2 * math.pi * r / step))
+                batch.append(np.stack([np.round((it.x + r * np.cos(a)) / 0.05) * 0.05,
+                                       np.round((it.y + r * np.sin(a)) / 0.05) * 0.05], 1))
                 r += step
-            batch = [b for b in batch if b is not None]
             if not batch:
                 return None
-            xy = np.array(batch)
+            xy = np.concatenate(batch)
             b0, b1 = xy[:, 0] + cx - hw, xy[:, 1] + cy - hh
             b2, b3 = xy[:, 0] + cx + hw, xy[:, 1] + cy + hh
             ok = (b0 >= X0 + EDGE_MARGIN - 1e-6) & (b1 >= Y0 + EDGE_MARGIN - 1e-6) & \
@@ -408,6 +421,8 @@ class Problem:
                     px, py = xy[:, None, 0] + mine[None, :, 0], xy[:, None, 1] + mine[None, :, 1]
                     ok &= ~((px[..., None] >= Ps[:, 0]) & (px[..., None] <= Ps[:, 2]) &
                             (py[..., None] >= Ps[:, 1]) & (py[..., None] <= Ps[:, 3])).any((1, 2))
+            if self.shape is not None and ok.any():
+                ok[ok] = self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[ok])
             for i in np.nonzero(ok)[0]:
                 if self._free(it, float(xy[i, 0]), float(xy[i, 1]), placed):  # exact (shape, obstacles)
                     return float(xy[i, 0]), float(xy[i, 1])

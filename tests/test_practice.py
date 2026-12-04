@@ -53,3 +53,17 @@ def test_corpus_frame_keeps_mechanics_and_inner_planes(tmp_path):
     assert [corpus._ref(f) for f in root.children("footprint")] == ["J1"]
     assert not root.children("segment") and not root.children("via")
     assert len(root.children("zone")) == 2  # the inner plane and the keep-out; the outer pour was drawn around U1
+
+
+def test_corpus_frame_pins_overhanging_parts_and_drops_their_labels(tmp_path):
+    from pcbroute.bench import corpus
+    from pcbroute.io import sexpr
+    crt = lambda x0, y0, x1, y1: f'(fp_rect (start {x0} {y0}) (end {x1} {y1}) (layer "F.CrtYd"))'  # noqa: E731
+    fader = _fp("A1", "fader", "misc:Fader", 10, 18, []).replace("(property", crt(-8, -3, 8, 3) + " (property", 1)
+    u1 = IC.replace("(property", crt(-3, -5, 3, 5) + " (property", 1)
+    b = _board(tmp_path, fader, u1, extra='(gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts")) '
+               '(gr_text "SDA" (at 11 9) (layer "B.SilkS")) (gr_text "v1" (at 2 2) (layer "F.SilkS"))')
+    info = corpus.make_frame(b, tmp_path / "frame.kicad_pcb")
+    root = sexpr.parse((tmp_path / "frame.kicad_pcb").read_text())
+    assert info["pinned"] == ["A1"]  # its courtyard reaches past the outline: placed for the panel
+    assert [sexpr.unquote(t[1]) for t in root.children("gr_text")] == ["v1"]  # U1's label went with U1

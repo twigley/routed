@@ -20,11 +20,12 @@ from pathlib import Path
 import yaml
 
 from ..io import sexpr
-from ..place import function
+from ..place import function, placer
 
-# shortcut: "mechanical" = connector / hole / switch by reference or footprint; LEDs, displays, antennas and
-# heatsinks the designer placed for the enclosure are not pinned, add them per board if a test needs it
-PIN_PREFIX = {"J", "P", "CN", "CON", "USB", "XS", "XP", "SW", "H", "MH", "BT"}
+# shortcut: "mechanical" = connector / hole / switch / panel control by reference or footprint, or a courtyard
+# reaching past the outline; LEDs, displays, antennas and heatsinks the designer placed for the enclosure are not
+# pinned, add them per board if a test needs it
+PIN_PREFIX = {"J", "P", "CN", "CON", "USB", "XS", "XP", "SW", "KEY", "H", "MH", "BT", "RV", "POT", "VR", "ENC"}
 DROP = {"segment", "arc", "via", "group", "generated"}  # copper of the old placement, and groups / tuning patterns over it
 
 
@@ -33,10 +34,33 @@ def _ref(fp) -> str:  # KiCad 7+ property, or KiCad 6 fp_text reference
                 next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))
 
 
-def pinned(fp) -> bool:
+def pinned(fp, box=None) -> bool:
     ref = _ref(fp)
     return (function._prefix(ref) in PIN_PREFIX
-            or function.classify(ref, sexpr.unquote(fp[1]), len(fp.children("pad"))) in ("connector", "mount"))
+            or function.classify(ref, sexpr.unquote(fp[1]), len(fp.children("pad"))) in ("connector", "mount")
+            or box is not None and _overhangs(fp, box))
+
+
+def _overhangs(fp, box) -> bool:
+    """Courtyard past the outline box: mounted through a panel or over the edge (faderbuddy's 60 mm fader)."""
+    return any(px < box[0] - 0.01 or py < box[1] - 0.01 or px > box[2] + 0.01 or py > box[3] + 0.01
+               for px, py in _courtyard(fp))
+
+
+def _courtyard(fp) -> list[tuple[float, float]]:
+    """Courtyard drawing points on the board (a board file stores bottom footprints already mirrored)."""
+    at = fp.child("at")
+    x, y = float(at[1]), float(at[2])
+    rot = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
+    out = []
+    for g in fp.children():
+        lay = g.child("layer") if g.head in ("fp_line", "fp_rect", "fp_poly") else None
+        if lay is None or not sexpr.unquote(lay[1]).endswith("CrtYd"):
+            continue
+        pts = [(float(c[1]), float(c[2])) for c in g.children() if c.head in ("start", "end")]
+        pts += [(float(p[1]), float(p[2])) for c in g.children("pts") for p in c.children("xy")]
+        out += [(px + x, py + y) for px, py in (placer.local_to_board(lx, ly, rot, False) for lx, ly in pts)]
+    return out
 
 
 def _outer_copper_zone(z) -> bool:
@@ -50,19 +74,31 @@ def _outer_copper_zone(z) -> bool:
 def make_frame(board: Path, dst: Path) -> dict:
     """Write the frame; returns pinned refs and whether the designer used the bottom for placed parts."""
     text = Path(board).read_text(encoding="utf-8")
-    keep, pins, bottom = [], [], False
-    last = 0
-    for head, a, b in sexpr.top_level_spans(text):
-        drop = head in DROP
+    from ..place.run import edge_loops
+    pts = [p for lp in edge_loops(sexpr.parse(text)) for p in lp]
+    box = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)) if pts else None
+    spans = list(sexpr.top_level_spans(text))
+    pins, bottom, gone, held = [], False, [], set()
+    for head, a, b in spans:
         if head == "footprint":
             fp = sexpr.parse(text[a:b])
-            if pinned(fp):
+            if pinned(fp, box):
                 pins.append(_ref(fp))
+                held.add(a)
             else:
-                drop = True
                 bottom |= sexpr.unquote(fp.child("layer")[1]) == "B.Cu"
+                if c := _courtyard(fp):
+                    gone.append((min(p[0] for p in c), min(p[1] for p in c), max(p[0] for p in c), max(p[1] for p in c)))
+    keep, last = [], 0
+    for head, a, b in spans:
+        drop = head in DROP
+        if head == "footprint":
+            drop = a not in held
         elif head == "zone":
             drop = _outer_copper_zone(sexpr.parse(text[a:b]))
+        elif head == "gr_text":  # the designer's label for a part we re-place (tanen's XIAO pin names)
+            at = sexpr.parse(text[a:b]).child("at")
+            drop = at is not None and any(g[0] <= float(at[1]) <= g[2] and g[1] <= float(at[2]) <= g[3] for g in gone)
         keep.append(text[last:a])
         if not drop:
             keep.append(text[a:b])

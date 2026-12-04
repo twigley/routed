@@ -50,7 +50,8 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
             segs.append([(cx + r * math.cos(2 * math.pi * k / 48), cy + r * math.sin(2 * math.pi * k / 48)) for k in range(49)])
         elif g.head == "gr_poly" and g.child("pts") is not None:
             ps = [(float(q[1]), float(q[2])) for q in g.child("pts").children("xy")]
-            segs.append(ps + ps[:1])
+            if ps:  # (a polygon of arcs only has no xy points)
+                segs.append(ps + ps[:1])
     loops = []
     close = lambda a, b: abs(a[0] - b[0]) < 1e-3 and abs(a[1] - b[1]) < 1e-3  # noqa: E731
     while segs:
