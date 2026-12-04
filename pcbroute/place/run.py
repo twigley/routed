@@ -309,7 +309,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     out_dir.mkdir(parents=True, exist_ok=True)
     nl = netlist.from_schematic(sch, out_dir / "netlist")
     libs = footprints.lib_dirs(sch.parent)
-    spare = board.library_footprints(fp_board) if fp_board else {}  # footprints whose library is missing
+    spare = board.library_footprints(fp_board) if fp_board else {}  # footprints as a board has them
     roles = function.derive(nl)
     if not _on("STACK"):  # A/B switch: no power-stage stacking
         roles.pairs = [p for p in roles.pairs if not (p[0] in roles.stack and p[2] in roles.stack[p[0]])]
@@ -345,13 +345,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         if not p.footprint:
             skipped.append(ref)
             continue
-        try:
-            fp = footprints.load(p.footprint, libs)
-        except FileNotFoundError:
-            node = spare.get(p.footprint) or spare.get("ref=" + ref)
-            if node is None:
-                raise
-            fp = footprints.info(p.footprint, node)
+        node = spare.get(p.footprint) or spare.get("ref=" + ref)  # the designer's copy first: libraries change
+        # (KiCad's ESP32-WROOM courtyard now spans the antenna keep-out, 48 x 41 mm against the designer's 20 x 20)
+        fp = footprints.info(p.footprint, node) if node is not None else footprints.load(p.footprint, libs)
         it = placer.Item(ref, fp, roles.kind[ref])
         it.may_flip = both_sides and not it.fp.tht and it.kind not in ("connector", "mount")
         if ref in pinned and hint:  # the frame's layout is a starting point: passives and parts serving one pin (a

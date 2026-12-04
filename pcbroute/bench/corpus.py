@@ -39,6 +39,7 @@ def pinned(fp, box=None) -> bool:
     ref = _ref(fp)
     return (function._prefix(ref) in PIN_PREFIX
             or function.classify(ref, sexpr.unquote(fp[1]), len(fp.children("pad"))) in ("connector", "mount")
+            or "mech" in sexpr.unquote(fp[1]).split(":")[-1].lower()  # a card / bracket outline (cm4's M.2 2280)
             or box is not None and _overhangs(fp, box))
 
 
