@@ -113,6 +113,7 @@ class Problem:
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
+        self.hole_box = np.array([[*np.min(lp, 0), *np.max(lp, 0)] for lp in shape[1:]]).reshape(-1, 4) if shape else None
         self.idx = {it.ref: i for i, it in enumerate(items)}
         self.nets = []  # (weight, [(item index, pin)])
         self._net_names = []
@@ -302,8 +303,6 @@ class Problem:
         if b[0] < X0 + EDGE_MARGIN - 1e-6 or b[1] < Y0 + EDGE_MARGIN - 1e-6 or \
                 b[2] > X1 - EDGE_MARGIN + 1e-6 or b[3] > Y1 - EDGE_MARGIN + 1e-6:
             return False
-        if self.shape is not None and not self._in_shape(b):
-            return False
         pads = None
         for side, path, e, pads_only in self.obst:
             if not ((side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2]
@@ -331,7 +330,7 @@ class Problem:
             # other side: only a fine-pitch IC's pads (+ via ring) must stay uncovered, its body may be
             if q[6] and any(_hit(b, r) for r in q[6]) or mine and any(_hit(q, r) for r in mine):
                 return False
-        return True
+        return self.shape is None or self._in_shape(b)  # (last: the dearest test)
 
     def _in_shape(self, b) -> bool:
         return bool(self._in_shape_many(np.array([b], float))[0])
@@ -344,8 +343,10 @@ class Problem:
         corners = np.stack([np.stack(c, 1) for c in ((x0, y0), (x1, y0), (x1, y1), (x0, y1),
                                                        ((x0 + x1) / 2, (y0 + y1) / 2))], 1).reshape(-1, 2)
         ok = self.shape[0].contains_points(corners).reshape(-1, 5).all(1)
-        for h in self.shape[1:]:
-            ok &= ~h.contains_points(corners).reshape(-1, 5).any(1)
+        hb = self.hole_box  # only cut-outs whose box meets some box
+        for h, e in zip(self.shape[1:], hb):
+            if (x0.min() <= e[2]) & (e[0] <= x1.max()) & (y0.min() <= e[3]) & (e[1] <= y1.max()):
+                ok &= ~h.contains_points(corners).reshape(-1, 5).any(1)
         v = self.verts
         idx = np.nonzero(ok)[0]
         for c in range(0, len(idx), 2048):  # (chunks keep the box x vertex table small)
