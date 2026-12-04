@@ -355,15 +355,20 @@ class Problem:
                     return False
             elif path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
                 return False
-        mine = pad_rects(it, x, y) if it.clear_other else None
+        mine = _through(it, x, y)
         owner = self.roles.owner.get(it.ref, ("",))[0]
-        for q in others:  # (x0, y0, x1, y1, bottom, tht, pad rects of a pin-clear IC or None, ref)
+        for q in others:  # (x0, y0, x1, y1, bottom, tht, what reaches the other side (_through), ref)
             g = 0.0 if q[7] == owner else GAP
             if not (b[0] < q[2] + g and q[0] < b[2] + g and b[1] < q[3] + g and q[1] < b[3] + g):
                 continue
-            if q[4] == it.bottom or q[5] or it.fp.tht:
+            if q[4] == it.bottom:
                 return False
-            # other side: only a fine-pitch IC's pads (+ via ring) must stay uncovered, its body may be
+            if it.fp.tht and q[5]:  # two THT parts, one each side: only their pads meet (faderbuddy's test points)
+                if any(_hit((r[0] - GAP, r[1] - GAP, r[2] + GAP, r[3] + GAP), t) for r in mine for t in q[6]):
+                    return False
+                continue
+            # other side: only THT pads and a fine-pitch IC's pin centres (+ via ring) must stay uncovered, bodies
+            # may overlap (faderbuddy's SMD parts sit under its fader)
             if q[6] and any(_hit(b, r) for r in q[6]) or mine and any(_hit(q, r) for r in mine):
                 return False
         return self.shape is None or self._in_shape(b)  # (last: the dearest test)
@@ -422,7 +427,8 @@ class Problem:
                     break
             else:
                 it.rot = r0
-        if spot is None and it.may_flip:  # no room on its side: try the other one
+        if spot is None and (it.may_flip or self.both and it.fp.tht and it.kind not in ("connector", "mount")):
+            # no room on its side: try the other one (a THT part too, as a last resort: faderbuddy's test points)
             it.bottom = not it.bottom
             spot = self._search(it, rmax, step, placed)
             if spot is None:
@@ -437,10 +443,12 @@ class Problem:
         X0, Y0, X1, Y1 = self.outline
         cx, cy, hw, hh = rect(it)
         P = np.array([q[:4] for q in placed]).reshape(-1, 4)
-        hard = np.array([q[4] == it.bottom or q[5] or it.fp.tht for q in placed], bool)
-        soft = ~hard  # other side: only pin-clear rules apply
-        qpins = np.array([pt[:2] for q, s in zip(placed, soft) if s and q[6] for pt in q[6]]).reshape(-1, 2)
-        mine = np.array([r[:2] for r in pad_rects(it, 0.0, 0.0)]).reshape(-1, 2) if it.clear_other else np.zeros((0, 2))
+        hard = np.array([q[4] == it.bottom for q in placed], bool)
+        soft = ~hard  # other side: only what reaches through (_through) must stay clear
+        if it.fp.tht:  # (THT against THT is pads against pads: left to _free)
+            soft &= ~np.array([bool(q[5]) for q in placed], bool).reshape(-1)
+        qpins = np.array([r for q, s in zip(placed, soft) if s and q[6] for r in q[6]]).reshape(-1, 4)
+        mine = np.array(_through(it, 0.0, 0.0) or []).reshape(-1, 4)
         Ps = P[soft]
         # a satellite may touch its owner's courtyard (KiCad only forbids overlap; dual_smd's gate resistors sit 0.05 mm
         # from their FETs, decoupling caps hug their IC)
@@ -468,13 +476,15 @@ class Problem:
                 ov = (b0[:, None] < P[None, :, 2] + G) & (P[None, :, 0] < b2[:, None] + G) & \
                      (b1[:, None] < P[None, :, 3] + G) & (P[None, :, 1] < b3[:, None] + G)
                 ok &= ~(ov & hard[None, :]).any(1)
-                if len(qpins):  # other-side fine-pitch IC pins must not fall in my courtyard
-                    ok &= ~((qpins[None, :, 0] >= b0[:, None]) & (qpins[None, :, 0] <= b2[:, None]) &
-                            (qpins[None, :, 1] >= b1[:, None]) & (qpins[None, :, 1] <= b3[:, None])).any(1)
-                if len(mine) and len(Ps):  # my pins must not fall in other-side courtyards
-                    px, py = xy[:, None, 0] + mine[None, :, 0], xy[:, None, 1] + mine[None, :, 1]
-                    ok &= ~((px[..., None] >= Ps[:, 0]) & (px[..., None] <= Ps[:, 2]) &
-                            (py[..., None] >= Ps[:, 1]) & (py[..., None] <= Ps[:, 3])).any((1, 2))
+                if len(qpins):  # other-side THT pads / fine-pitch pins must not meet my courtyard
+                    ok &= ~((qpins[None, :, 0] <= b2[:, None]) & (qpins[None, :, 2] >= b0[:, None]) &
+                            (qpins[None, :, 1] <= b3[:, None]) & (qpins[None, :, 3] >= b1[:, None])).any(1)
+                if len(mine) and len(Ps):  # nor mine an other-side courtyard
+                    x, y = xy[:, None, None, 0], xy[:, None, None, 1]
+                    ok &= ~((mine[None, :, None, 0] + x <= Ps[None, None, :, 2]) &
+                            (mine[None, :, None, 2] + x >= Ps[None, None, :, 0]) &
+                            (mine[None, :, None, 1] + y <= Ps[None, None, :, 3]) &
+                            (mine[None, :, None, 3] + y >= Ps[None, None, :, 1])).any((1, 2))
             cand = np.nonzero(ok)[0]
             for part in (cand[:16], cand[16:]):  # the nearest few exactly, then the rest (a part that fits nowhere:
                 if self.shape is not None and len(part) > 16:  # a curved outline refuses thousands) shape-screened
@@ -650,7 +660,13 @@ def _box(it: Item, x: float, y: float) -> tuple[float, float, float, float]:
 
 
 def _occ(it: Item) -> tuple:
-    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, pad_rects(it, it.x, it.y) if it.clear_other else None, it.ref)
+    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, _through(it, it.x, it.y), it.ref)
+
+
+def _through(it: Item, x: float, y: float) -> list | None:
+    """What of a part reaches the other side: a THT part's pads, a pin-clear IC's pin centres (its escape vias), or
+    nothing (an SMD body: other-side parts may sit under it)."""
+    return pad_boxes(it, x, y) if it.fp.tht else pad_rects(it, x, y) if it.clear_other else None
 
 
 def pad_rects(it: Item, x: float, y: float) -> list[tuple[float, float, float, float]]:

@@ -451,6 +451,25 @@ def test_weighted_wirelength_counts_affinity_pairs():
     assert pull > 0 and with_pairs - pr.hpwl(weighted=True) == pytest.approx(pull)
 
 
+def test_other_side_part_may_sit_under_a_tht_body_not_its_pins():
+    """faderbuddy: SMD parts on the bottom under the fader's body; only its pins come through."""
+    from dataclasses import replace
+    big = footprints.info("L:F", sexpr.parse(
+        '(footprint "F" (fp_rect (start -10 -3) (end 10 3) (layer "F.CrtYd"))'
+        ' (pad "1" thru_hole circle (at -9 0) (size 1.5 1.5) (drill 0.8)) (pad "2" thru_hole circle (at 9 0) (size 1.5 1.5) (drill 0.8)))'))
+    fader = placer.Item("A1", big, "other", x=20, y=20, fixed=True)
+    r = placer.Item("R1", fp(), "passive", bottom=True)
+    pr = placer.Problem([fader, r], Netlist({}, {}), function.Roles(), (0, 0, 40, 40))
+    placed = [placer._occ(fader)]
+    assert pr._free(r, 20, 20, placed)          # under the body
+    assert not pr._free(r, 11, 20, placed)      # on a pin
+    r.bottom = False
+    assert not pr._free(r, 20, 20, placed)      # same side: the body counts
+    r.bottom, r.x, r.y = True, 20, 20  # the batched search agrees: it stays under the body, and leaves a pin
+    assert pr._search(r, 30, 0.25, placed) == (20, 20)
+    r.x = 11
+    assert pr._search(r, 30, 0.25, placed) != (11, 20)
+
 def test_cost_of_moving_matches_local_cost():
     nl = nl_small()
     roles = function.derive(nl)
