@@ -18,9 +18,18 @@ from .footprints import Footprint
 from .function import Roles
 from .netlist import Netlist
 
+W_BLOCK = 0.5        # per mm of a functional block's box (a signal net's wirelength counts 1)
+BLOCK = "\0block:"   # net-name prefix of a block's cohesion net
 GAP = 0.2            # mm between courtyards
 EDGE_MARGIN = 0.5    # mm from the board edge to any courtyard
 EDGE_BAND = 2.0      # mm: legalising keeps a connector's courtyard this near an edge when a spot there is free
+DENSITY_MAX, DENSITY_SLACK = 0.7, 1.25  # target fill: min(max, slack x the board's fill), never below its fill
+PAIR_DETACH = True   # affinity pairs move only their follower (mushak: 56 cap pulls dragged U6 to mid-board)
+MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its owned parts (Problem.macro_search)
+MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
+BIG_AREA = 25.0      # mm^2 of footprint box: a part this big is legalised with the ICs
+DENSITY_FLOOR = 1.0  # density weight from the first step (the overlap ramp starts near 0: all collapses to a clump)
+W_DENSITY = 1.0      # density overflow (mm^2) against the overlap term, both ramped by lam
 GAMMA = 1.0          # LSE wirelength smoothing (mm)
 W_ANCHOR = 3.0       # pull of a released designer's part back to its spot, per mm (a net weighs 1-12 per mm)
 
@@ -51,6 +60,23 @@ def overhangs(it: Item, outline: tuple[float, float, float, float]) -> bool:
     X0, Y0, X1, Y1 = outline
     cx, cy, hw, hh = rect(it, inflated=False)
     return it.x + cx - hw < X0 or it.x + cx + hw > X1 or it.y + cy - hh < Y0 or it.y + cy + hh > Y1
+
+
+def mostly_off(it: Item, outline: tuple[float, float, float, float]) -> bool:
+    """More of the courtyard lies outside the outline box than inside."""
+    X0, Y0, X1, Y1 = outline
+    cx, cy, hw, hh = rect(it, inflated=False)
+    x0, y0, x1, y1 = it.x + cx - hw, it.y + cy - hh, it.x + cx + hw, it.y + cy + hh
+    inside = max(0.0, min(x1, X1) - max(x0, X0)) * max(0.0, min(y1, Y1) - max(y0, Y0))
+    return inside < 0.5 * (x1 - x0) * (y1 - y0)
+
+
+def pads_extent(fp) -> tuple[float, float, float, float]:
+    """Footprint-local box round its pads (the courtyard when it has none)."""
+    if not fp.pad_boxes:
+        return fp.box
+    b = np.array(fp.pad_boxes)
+    return float(b[:, 0].min()), float(b[:, 1].min()), float(b[:, 2].max()), float(b[:, 3].max())
 
 
 def edge_spot(it: Item, outline: tuple[float, float, float, float]) -> tuple[float, float]:
@@ -123,6 +149,11 @@ class Problem:
             if len({i for i, _ in pins}) >= 2:
                 self.nets.append((net_weight(net, len(pins), roles), pins))
                 self._net_names.append(net)
+        for name, refs in roles.blocks.items():  # a functional block holds together: a light net over its parts'
+            pins = [(self.idx[r], "") for r in refs if r in self.idx]  # centres (no wire: left out of hpwl / RUDY)
+            if len(pins) >= 2:
+                self.nets.append((W_BLOCK, pins))
+                self._net_names.append(BLOCK + name)
         self.pairs = [(self.idx[a], pa, self.idx[b], pb, w) for a, pa, b, pb, w in roles.pairs
                       if a in self.idx and b in self.idx]
         self.mine: list[list] = [[] for _ in items]  # item -> its nets and pairs (local_cost)
@@ -143,7 +174,9 @@ class Problem:
 
     def hpwl(self, weighted: bool = False) -> float:
         tot = 0.0
-        for w, pins in self.nets:
+        for (w, pins), name in zip(self.nets, self._net_names):
+            if not weighted and name.startswith(BLOCK):
+                continue
             xy = [self.pin_xy(i, p) for i, p in pins]
             xs, ys = [p[0] for p in xy], [p[1] for p in xy]
             tot += (w if weighted else 1.0) * (max(xs) - min(xs) + max(ys) - min(ys))
@@ -248,6 +281,7 @@ class Problem:
         opt = torch.optim.Adam([pos] + ([logit] if logit is not None else []),
                                lr=lr or 0.01 * math.hypot(X1 - X0, Y1 - Y0))
         big = 1e9
+        dens = self._density(geo, tht) if self.density else None
 
         def lse(v, m):
             v = torch.where(m, v, torch.tensor(-big, dtype=v.dtype))
@@ -260,7 +294,8 @@ class Problem:
             xy = p[ni] + off
             wl = (wts * (lse(xy[..., 0], msk) + lse(-xy[..., 0], msk) + lse(xy[..., 1], msk) + lse(-xy[..., 1], msk))).sum()
             if len(pw):
-                d = (p[pa[:, 0]] + po[:, :2]) - (p[pa[:, 1]] + po[:, 2:])
+                q = p[pa[:, 1]] + po[:, 2:]  # a pair is (follower, ..., what it follows, ...): with PAIR_DETACH the
+                d = (p[pa[:, 0]] + po[:, :2]) - (q.detach() if PAIR_DETACH else q)  # cap follows its IC, never drags it
                 wl = wl + (pw * torch.sqrt((d ** 2).sum(1) + 0.01)).sum()
             c = p + geo[:, :2]
             i, j = iu
@@ -289,6 +324,8 @@ class Problem:
             apart = sum(torch.relu(dd - torch.norm(p[a] - p[b])) ** 2 for a, b, dd in ap) if ap else 0.0
             hint = W_ANCHOR * torch.sqrt(((p - A)[anc] ** 2).sum(1) + 0.01).sum() if anc.any() else 0.0
             loss = wl + lam * (ov + 10 * bnd) + 5 * (ed + cn) + 10 * apart + bottom_cost + hint
+            if dens is not None:
+                loss = loss + max(lam, DENSITY_FLOOR) * W_DENSITY * dens(c, s if logit is not None else side)
             loss.backward()
             opt.step()
         with torch.no_grad():
@@ -297,6 +334,95 @@ class Problem:
                     it.x, it.y = float(pos[k, 0]), float(pos[k, 1])
                     if logit is not None and bool(flip[k]):
                         it.bottom = float(torch.sigmoid(logit[k])) < 0.5
+
+    def macro_search(self, held: list[Item], sweeps: int = 2) -> None:
+        """Discrete global move the smooth solve cannot make: each big part, with the small parts it owns carried
+        along, tries a grid of legal spots (against fixed parts, obstacles and the shape; held parts placed so far)
+        and keeps the cheapest weighted wirelength of its group's nets and pairs. A solve starts from one clump, so a
+        big IC tends to stay mid-board when its connectors want it at one side (mushak's U6)."""
+        X0, Y0, X1, Y1 = self.outline
+        step = max(1.0, min(X1 - X0, Y1 - Y0) / 12)
+        xs = np.arange(X0 + step / 2, X1, step)
+        ys = np.arange(Y0 + step / 2, Y1, step)
+        fixed = [_occ(q) for q in self.items if q.fixed]
+        hi = {id(it) for it in held}
+        for _ in range(sweeps):
+            for it in held:
+                g = [self.idx[it.ref]] + [k for k, q in enumerate(self.items) if not q.fixed and id(q) not in hi
+                                         and self.roles.owner.get(q.ref, ("",))[0] == it.ref]
+                gs = set(g)
+                nets = list({id(n): n for k in g for n in self.mine[k]}.values())
+                pairs = [pr for pr in self.pairs if pr[0] in gs or pr[2] in gs]
+
+                def cost() -> float:
+                    c = 0.0
+                    for w, pins in nets:
+                        px, py = zip(*(self.pin_xy(j, p) for j, p in pins))
+                        c += w * (max(px) - min(px) + max(py) - min(py))
+                    for a, pa, b, pb, w in pairs:
+                        (x1, y1), (x2, y2) = self.pin_xy(a, pa), self.pin_xy(b, pb)
+                        c += w * math.hypot(x1 - x2, y1 - y2)
+                    return c
+                home = [(self.items[k].x, self.items[k].y) for k in g]
+                others = fixed + [_occ(q) for q in held if q is not it]
+                best = (cost(), it.x, it.y)
+                for x in xs:
+                    for y in ys:
+                        if not self._free(it, x, y, others):
+                            continue
+                        dx, dy = x - home[0][0], y - home[0][1]
+                        for k, (hx, hy) in zip(g, home):
+                            self.items[k].x, self.items[k].y = hx + dx, hy + dy
+                        best = min(best, (cost(), x, y))
+                dx, dy = best[1] - home[0][0], best[2] - home[0][1]
+                for k, (hx, hy) in zip(g, home):
+                    self.items[k].x, self.items[k].y = hx + dx, hy + dy
+
+    density = True  # spread parts to a target fill in solve()
+
+    def _density(self, geo, tht):
+        """Whitespace spreading (ePlace-lite): each part's courtyard area spread over the bins it overlaps (boxes at
+        least 1.5 bins wide, so a part inside one bin still feels the gradient), per side; penalty = squared
+        overflow over target x the bin's on-board area. Returns f(centres, top-ness) -> penalty in mm^2."""
+        X0, Y0, X1, Y1 = self.outline
+        n = len(self.items)
+        b = min(5.0, max(1.0, math.sqrt((X1 - X0) * (Y1 - Y0) / max(n, 1))))
+        nx, ny = max(1, math.ceil((X1 - X0) / b)), max(1, math.ceil((Y1 - Y0) / b))
+        ex = torch.tensor([X0 + b * k for k in range(nx + 1)], dtype=torch.float64)
+        ey = torch.tensor([Y0 + b * k for k in range(ny + 1)], dtype=torch.float64)
+        inside = np.ones((nx, ny))
+        if self.shape:  # on-board share of each bin, 4 x 4 samples
+            u = (np.arange(4) + 0.5) / 4
+            sx = (X0 + b * (np.arange(nx)[:, None] + u[None])).ravel()
+            sy = (Y0 + b * (np.arange(ny)[:, None] + u[None])).ravel()
+            gx, gy = np.meshgrid(sx, sy, indexing="ij")
+            pts = np.stack([gx.ravel(), gy.ravel()], 1)
+            ok = self.shape[0].contains_points(pts)
+            for h in self.shape[1:]:
+                ok &= ~h.contains_points(pts)
+            inside = ok.reshape(nx, 4, ny, 4).mean((1, 3))
+        cap_area = float(inside.sum()) * b * b * (2 if self.both else 1)
+        area = 4 * geo[:, 2] * geo[:, 3]
+        util = float((area * torch.where(tht & self.both, 2.0, 1.0)).sum()) / max(cap_area, 1e-9)
+        target = max(min(DENSITY_MAX, DENSITY_SLACK * util), 1.05 * util)
+        cap = torch.tensor(inside * b * b * target, dtype=torch.float64)
+        hw, hh = geo[:, 2].clamp(min=0.75 * b), geo[:, 3].clamp(min=0.75 * b)
+        scale = area / (4 * hw * hh)
+        fixed = torch.tensor([it.fixed for it in self.items])
+
+        def ov(c, h, e):  # (n, bins) overlap length of [c - h, c + h] with each bin
+            return torch.relu(torch.minimum(c[:, None] + h[:, None], e[None, 1:]) - torch.maximum(c[:, None] - h[:, None], e[None, :-1]))
+
+        def f(c, top):
+            c = torch.where(fixed[:, None], c.detach(), c)
+            ax, ay = ov(c[:, 0], hw, ex) * scale[:, None], ov(c[:, 1], hh, ey)
+            wt = torch.where(tht, 1.0, top) if self.both else torch.ones_like(top)
+            pen = (torch.relu(ax.T @ (ay * wt[:, None]) - cap) ** 2).sum()
+            if self.both:
+                wb = torch.where(tht, 1.0, 1 - top)
+                pen = pen + (torch.relu(ax.T @ (ay * wb[:, None]) - cap) ** 2).sum()
+            return pen / (b * b)
+        return f
 
     # --- discrete steps
     def choose_rotations(self, sweeps: int = 2) -> None:
@@ -601,7 +727,7 @@ class Problem:
         nx, ny = max(1, math.ceil((X1 - X0) / b)), max(1, math.ceil((Y1 - Y0) / b))
         dem = np.zeros((ny, nx))
         for (w8, pins), net in zip(self.nets, self._net_names):
-            if net in self.roles.ground:
+            if net in self.roles.ground or net.startswith(BLOCK):
                 continue
             xy = [self.pin_xy(i, p) for i, p in pins]
             x0, x1 = min(q[0] for q in xy), max(q[0] for q in xy)
@@ -864,6 +990,29 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             if any(it.inflate for it in items):
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)  # geometry changed
                 pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
+        held = [it for it in items if not it.fixed and (it.kind == "ic" or it.fp.w * it.fp.h >= BIG_AREA)]
+        if MACRO_FIRST and held:
+            # the solve knows neither the board's shape nor frame obstacles: legalising everything at once moves ICs
+            # 10-25 mm and strands their satellites (mushak +50 % wirelength). Legalise the big parts alone, hold
+            # them, re-solve the rest round them.
+            if MACRO_SEARCH:
+                pr.macro_search(held)
+            sub = Problem([it for it in items if it.fixed or it in held], nl, roles, box, both_sides, shape, obstacles)
+            if not sub.legalize():
+                for it in held:
+                    it.fixed = True
+                try:
+                    pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
+                    pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2)
+                    failed = pr.legalize()
+                finally:
+                    for it in held:
+                        it.fixed = False
+                pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
+                pr.relaxed = dict(sub.relaxed)
+                if not failed:
+                    pr.refine()
+                    return pr, failed
         failed = pr.legalize()
         if not failed:
             pr.refine()

@@ -200,3 +200,13 @@ def _farads(v: str) -> float:
     except ValueError:
         return 0.0
     return round(x * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0}[m.group(2)], 15)  # 10 * 1e-6 < 10e-6
+
+
+def sheet_blocks(nl: Netlist, least: int = 3) -> dict[str, list[str]]:
+    """Each schematic sheet below the root with `least` parts or more: designers keep a sheet's parts together (cm4:
+    median 11.7 mm from the sheet's centre by hand, 17.3 mm by our placement without blocks)."""
+    out: dict[str, list[str]] = {}
+    for ref, p in nl.parts.items():
+        if p.sheetname not in ("", "/"):
+            out.setdefault(p.sheetname, []).append(ref)
+    return {k: sorted(v) for k, v in out.items() if len(v) >= least}

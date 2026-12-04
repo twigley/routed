@@ -527,7 +527,51 @@ def test_card_edge_fingers_on_both_sides_hold_both_sides():
     one = sexpr.parse('(footprint "S" (pad "1" smd rect (at 0 0) (size 1 3) (layers "F.Cu" "F.Mask")))')
     assert footprints.info("L:E", edge).tht and not footprints.info("L:S", one).tht
 
+def test_routing_layers_skip_inner_planes():
+    from pcbroute.place.run import routing_layers
+    z = lambda lay, x1: sexpr.parse(f'(zone (net 1) (net_name "GND") (layer "{lay}") (polygon (pts (xy 0 0) (xy {x1} 0) (xy {x1} 10) (xy 0 10))))')  # noqa: E731
+    root = sexpr.parse("(kicad_pcb)")
+    root[len(root):] = [z("In1.Cu", 10), z("In2.Cu", 10), z("In3.Cu", 3)]
+    assert routing_layers(root, 6, (0, 0, 10, 10)) == 4  # In1, In2 planes; In3 a small pour; In4 free
+    assert routing_layers(root, 2, (0, 0, 10, 10)) == 2
+
+def test_sheets_become_blocks_that_hold_together():
+    nl = nl_small()
+    for r in ("U1", "C1", "R1", "Y1"):
+        nl.parts[r].sheetname = "/mcu/"
+    roles = function.derive(nl)
+    roles.blocks = function.sheet_blocks(nl)
+    assert roles.blocks == {"/mcu/": ["C1", "R1", "U1", "Y1"]}
+    items = [placer.Item(r, fp(), roles.kind[r], x=i * 3.0) for i, r in enumerate(sorted(nl.parts))]
+    bare = function.Roles(kind=roles.kind, ground=roles.ground, power=roles.power, pairs=roles.pairs)
+    blk, no = placer.Problem(items, nl, roles, (0, 0, 40, 40)), placer.Problem(items, nl, bare, (0, 0, 40, 40))
+    before = (blk.hpwl(weighted=True), no.hpwl(weighted=True))
+    next(it for it in items if it.ref == "Y1").x = 30.0  # stretch the block
+    assert blk.hpwl() == no.hpwl()  # the block is not wire
+    assert blk.hpwl(weighted=True) - before[0] > no.hpwl(weighted=True) - before[1]  # but holding it together counts
+
 def test_unquote_kicad_newline_round_trips():
     raw = r'"LogicAnalyzer V4.0\nby \"me\" \\ x"'
     assert sexpr.unquote(raw) == 'LogicAnalyzer V4.0\nby "me" \\ x'
     assert sexpr.quote(sexpr.unquote(raw)) == raw
+
+
+def test_density_term_spreads_a_clump():
+    """A chain of 30 resistors on a 40 x 40 board: wirelength alone packs them tight; the density term keeps the
+    fill near its target, so the spread (and the area they cover) grows."""
+    parts = {f"R{i}": Part(f"R{i}", "1k", "L:R", f"/{i}", pins={"1": (f"N{i}", "", ""), "2": (f"N{i + 1}", "", "")})
+             for i in range(30)}
+    nets = {f"N{i}": [(f"R{j}", p) for j, p in ((i - 1, "2"), (i, "1")) if 0 <= j < 30] for i in range(31)}
+    nl = Netlist(parts, nets)
+
+    def spread(on):
+        placer.Problem.density = on
+        try:
+            items = [placer.Item(r, fp(), "passive") for r in parts]
+            pr = placer.Problem(items, nl, function.Roles(), (0, 0, 40, 40))
+            pr.solve(400, seed=1)
+        finally:
+            placer.Problem.density = True
+        xs, ys = [it.x for it in items], [it.y for it in items]
+        return (max(xs) - min(xs)) * (max(ys) - min(ys))
+    assert spread(True) > 1.5 * spread(False)

@@ -1,6 +1,7 @@
 """Schematic -> placed KiCad 10 board (M9 placement pre-pass): netlist, footprints, roles, placement, board file."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import shutil
@@ -199,6 +200,23 @@ def _foreign(f, parts) -> tuple | None:
     return (None if fp.tht else sexpr.unquote(f.child("layer")[1]) == "B.Cu", pts)
 
 
+def routing_layers(root, copper: int, outline) -> int:
+    """Layers that carry tracks, for the congestion estimate: the outer two, plus each inner layer that zones cover
+    less than half of (cm4: 6 layers, all 4 inner ones planes -> 2, not the 5 assumed before)."""
+    area = (outline[2] - outline[0]) * (outline[3] - outline[1])
+    cover: dict[str, float] = {}
+    for z in root.children("zone"):
+        lay, poly = z.child("layer") or z.child("layers"), z.child("polygon")
+        if z.child("keepout") is not None or lay is None or poly is None or poly.child("pts") is None:
+            continue
+        pts = [(float(p[1]), float(p[2])) for p in poly.child("pts").children("xy")]
+        a = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))) / 2
+        for n in (sexpr.unquote(x) for x in lay[1:]):
+            if n.startswith("In"):
+                cover[n] = cover.get(n, 0.0) + a
+    return 2 + sum(1 for k in range(1, copper - 1) if cover.get(f"In{k}.Cu", 0.0) < 0.5 * area) if copper >= 4 else copper
+
+
 def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], int, list]:
     """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
@@ -340,6 +358,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                           board={"size_mm": size, "copper_layers": copper, "both_sides": both_sides,
                                  "pinned_by_designer": sorted(pinned)})
         log["agent"] = {k: a[k] for k in ("ok", "cost_usd", "error") if k in a}
+    if not roles.blocks:  # no blocks from Claude: the schematic's sheets are the designer's functional blocks
+        roles.blocks = function.sheet_blocks(nl)
     items, skipped = [], []
     for ref, p in sorted(nl.parts.items()):
         if not p.footprint:
@@ -365,13 +385,16 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.x, it.y, it.rot, it.bottom = pinned[ref]
             it.fixed = True
         items.append(it)
+    for it in items:  # a pinned courtyard mostly off the board is a mechanical drawing (mushak's motors and wheels,
+        if it.fixed and outline and placer.mostly_off(it, outline):  # 93 x 40 mm): inside, only its pads block
+            it.fp = dataclasses.replace(it.fp, box=placer.pads_extent(it.fp))
     fixed_side = {it.ref: it.bottom for it in items if it.fixed}
     for it in items:  # a gate resistor stays on its pinned transistor's side: pulled onto the gate pin, the FET's
         o = roles.owner.get(it.ref, ("",))[0]  # own courtyard had pushed all 12 on dual_smd to the other side
         if o in fixed_side and function._prefix(o) == "Q" and not it.fixed:
             it.bottom, it.may_flip = fixed_side[o], False
     res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops,
-                       layers=copper - (1 if copper >= 4 else 0),
+                       layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(sch.with_suffix(".kicad_pro")) if _on("CONGESTION") else None,
                        obstacles=obstacles, min_text=_min_text(sch.with_suffix(".kicad_pro")),
                        escape=_via_ring(sch.with_suffix(".kicad_pro")) if _on("ESCAPE") else 0.0, spread=spread)
