@@ -443,6 +443,18 @@ def test_weighted_wirelength_counts_affinity_pairs():
     assert pull > 0 and with_pairs - pr.hpwl(weighted=True) == pytest.approx(pull)
 
 
+def test_cost_of_moving_matches_local_cost():
+    nl = nl_small()
+    roles = function.derive(nl)
+    items = [placer.Item(r, fp(), roles.kind[r], x=i * 3.0, y=i * 1.5, rot=90 * (i % 2)) for i, r in enumerate(sorted(nl.parts))]
+    pr = placer.Problem(items, nl, roles, (0, 0, 40, 40))
+    assert pr.pairs
+    for i, it in enumerate(items):
+        cost = pr.cost_of_moving(i)
+        for x, y in ((it.x, it.y), (7.3, 2.1), (30, 25)):
+            it.x, it.y = x, y
+            assert cost() == pr.local_cost(i)
+
 def test_rotate_at_keeps_unlocked_text():
     n = sexpr.parse('(fp_text reference "R1" (at 1 2 unlocked))')
     board._rotate_at(n, 90)

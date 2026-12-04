@@ -163,6 +163,35 @@ class Problem:
             c += w * math.hypot(x1 - x2, y1 - y2)
         return c
 
+    def cost_of_moving(self, i: int):
+        """local_cost(i) as a function of item i's position alone: the other pins of its nets are boxed once (they
+        stay put while it moves), so each try costs only its own pins. Same value as local_cost."""
+        it = self.items[i]
+        nets = []
+        for w, pins in self.mine[i]:
+            other = [self.pin_xy(j, p) for j, p in pins if j != i]
+            box = (min(q[0] for q in other), max(q[0] for q in other), min(q[1] for q in other),
+                   max(q[1] for q in other)) if other else None
+            nets.append((w, box, [pin_offset(it, p) for j, p in pins if j == i]))
+        pairs = [(w, pin_offset(it, pa if a == i else pb), self.pin_xy(b, pb) if a == i else self.pin_xy(a, pa))
+                 if a != b else None for a, pa, b, pb, w in self.my_pairs[i]]
+        if any(p is None for p in pairs):  # (a pair within the part: rare, fall back)
+            return lambda: self.local_cost(i)
+
+        def cost() -> float:
+            c = 0.0
+            for w, box, mine in nets:
+                xs = [it.x + o[0] for o in mine]
+                ys = [it.y + o[1] for o in mine]
+                if box:
+                    xs += [box[0], box[1]]
+                    ys += [box[2], box[3]]
+                c += w * (max(xs) - min(xs) + max(ys) - min(ys))
+            for w, o, (x2, y2) in pairs:
+                c += w * math.hypot(it.x + o[0] - x2, it.y + o[1] - y2)
+            return c
+        return cost
+
     # --- smooth solve
     def solve(self, iters: int = 1500, seed: int = 0, lam0: float = 0.05, lam1: float = 200.0, lr: float | None = None,
               init: bool = True, release: bool = False) -> None:
@@ -496,12 +525,13 @@ class Problem:
                 if tx is None:
                     continue
                 others = [_occ(q) for k, q in enumerate(self.items) if k != i]
-                cost0, home = self.local_cost(i), (it.x, it.y)
+                cost = self.cost_of_moving(i)
+                cost0, home = cost(), (it.x, it.y)
                 best = None
                 for x, y in _spiral(tx, ty, math.hypot(tx - it.x, ty - it.y), step):
                     if self._free(it, x, y, others):
                         it.x, it.y = x, y
-                        c = self.local_cost(i)
+                        c = cost()
                         if c < cost0 - 1e-6:
                             best = (x, y)
                             break
