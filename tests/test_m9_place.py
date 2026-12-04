@@ -575,3 +575,12 @@ def test_density_term_spreads_a_clump():
         xs, ys = [it.x for it in items], [it.y for it in items]
         return (max(xs) - min(xs)) * (max(ys) - min(ys))
     assert spread(True) > 1.5 * spread(False)
+
+
+def test_footprint_drawing_on_edge_cuts_is_pinned_in_the_frame():
+    from pcbroute.bench.corpus import pinned
+    fp = sexpr.parse('(kicad_pcb (footprint "lib:motor" (layer "F.Cu") (at 10 10) (property "Reference" "M1")'
+                     ' (fp_circle (center 0 0) (end 3 0) (layer "Edge.Cuts"))))').children("footprint")[0]
+    plain = sexpr.parse('(kicad_pcb (footprint "lib:R_0603" (layer "F.Cu") (at 10 10) (property "Reference" "R1")'
+                        ' (fp_line (start 0 0) (end 1 0) (layer "F.SilkS"))))').children("footprint")[0]
+    assert pinned(fp) and not pinned(plain)

@@ -40,7 +40,15 @@ def pinned(fp, box=None) -> bool:
     return (function._prefix(ref) in PIN_PREFIX
             or function.classify(ref, sexpr.unquote(fp[1]), len(fp.children("pad"))) in ("connector", "mount")
             or "mech" in sexpr.unquote(fp[1]).split(":")[-1].lower()  # a card / bracket outline (cm4's M.2 2280)
+            or _cuts_board(fp)
             or box is not None and _overhangs(fp, box))
+
+
+def _cuts_board(fp) -> bool:
+    """Draws on Edge.Cuts: its spot is part of the board's shape (mushak's motors, pmw3360's lens aperture, keyboard
+    LEDs shining through a slot); moved, it cuts the outline somewhere else."""
+    return any(str(g[0]).startswith("fp_") and "Edge.Cuts" in str(g.child("layer")) for g in fp.children()
+               if hasattr(g, "child") and g.child("layer") is not None)
 
 
 def _overhangs(fp, box) -> bool:
