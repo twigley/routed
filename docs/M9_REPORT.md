@@ -324,5 +324,7 @@ Fully routed: 18 of 41 both times (hand 31).
 Single runs are noisy per board: mushak's placement changed with the card-edge fix alone (19 of 113 parts in
 the same spot: the pinned ones) and its unconnected count went 30 -> 61. Judge on the total.
 buspirate is a panel: the real outline is broken by mouse-bite tabs and the largest closed loop is the panel
-frame, so our parts spread over the rails; its numbers overstate our room. hw-pdnode: the written board does not
-load in KiCad this run ("Maximum line length exceeded"), being looked at.
+frame, so our parts spread over the rails; its numbers overstate our room. hw-pdnode: placement now takes 48 min
+(was 22) and ran past the 3070 machine's 45 min limit; placed on the laptop with the same code and routed on the 3070 machine: 332 -> 14
+unconnected of 1455 (hand 0). With it, small and mid boards 1509 -> 751. classic-repair's route died in KiCad DRC
+("Maximum line length exceeded" loading the routed board; big board, not chased).
