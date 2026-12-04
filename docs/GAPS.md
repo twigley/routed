@@ -75,7 +75,7 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
    sensor's lens aperture, keyboard LEDs under a slot) defines the board's shape. The corpus frame now pins them
    (mushak's two motors had been placed mid-board, cutting the outline: invalid outline, 48 copper-edge errors);
    the placer itself still treats such a part as movable when there is no frame. It should hold it, or ask for its spot.
-10. `edge_loops` (place/run.py) fails on a `gr_arc` with no `mid` (older arc form; ip5328p-powerbank) — open.
+10. `edge_loops` (place/run.py) failed on KiCad 5 arcs (`gr_arc` with centre + angle, no `mid`; ip5328p-powerbank) — done (2026-12-04).
 
 ## Routing
 8b. **`auto` picked the wrong candidate** — done (2026-11-28). Its 7 first-round attempts on a dual_smd

@@ -584,3 +584,13 @@ def test_footprint_drawing_on_edge_cuts_is_pinned_in_the_frame():
     plain = sexpr.parse('(kicad_pcb (footprint "lib:R_0603" (layer "F.Cu") (at 10 10) (property "Reference" "R1")'
                         ' (fp_line (start 0 0) (end 1 0) (layer "F.SilkS"))))').children("footprint")[0]
     assert pinned(fp) and not pinned(plain)
+
+
+def test_edge_loops_reads_kicad5_arcs():
+    from pcbroute.place.run import edge_loops
+    root = sexpr.parse('(kicad_pcb (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts"))'
+                       ' (gr_arc (start 10 4) (end 14 4) (angle -90) (layer "Edge.Cuts"))'
+                       ' (gr_line (start 14 4) (end 14 10) (layer "Edge.Cuts")) (gr_line (start 14 10) (end 0 10) (layer "Edge.Cuts"))'
+                       ' (gr_line (start 0 10) (end 0 0) (layer "Edge.Cuts")))')
+    loops = edge_loops(root)
+    assert len(loops) == 1 and abs(loops[0][0][0] - loops[0][-1][0]) < 0.05 and abs(loops[0][0][1] - loops[0][-1][1]) < 0.05

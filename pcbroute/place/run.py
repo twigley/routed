@@ -40,8 +40,13 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
         pt = {h: (float(c[1]), float(c[2])) for h in ("start", "end", "mid", "center") if (c := g.child(h)) is not None}
         if g.head == "gr_line":
             segs.append([pt["start"], pt["end"]])
-        elif g.head == "gr_arc":
+        elif g.head == "gr_arc" and "mid" in pt:
             segs.append(_arc(pt["start"], pt["mid"], pt["end"]))
+        elif g.head == "gr_arc" and g.child("angle") is not None:  # KiCad 5: start = centre, end = first point
+            (cx, cy), (px, py), a = pt["start"], pt["end"], math.radians(float(g.child("angle")[1]))
+            rot = lambda t: (cx + (px - cx) * math.cos(t) - (py - cy) * math.sin(t),  # noqa: E731
+                             cy + (px - cx) * math.sin(t) + (py - cy) * math.cos(t))
+            segs.append(_arc((px, py), rot(a / 2), rot(a)))
         elif g.head == "gr_rect":
             (x0, y0), (x1, y1) = pt["start"], pt["end"]
             segs.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
