@@ -29,7 +29,8 @@ INFLATE_MAX, INFLATE_MM = 2.5, 1.0  # congestion spacing caps: area ratio, margi
 INFLATE_AT = 1.0  # demand / capacity above which parts get spacing (ratio scaled by 1 / INFLATE_AT)
 SEED_SLACK = 0.0     # > 0: among seeds within this share of the shortest weighted wirelength, keep the least congested
 MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its owned parts (Problem.macro_search)
-MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
+MACRO_FIRST = True
+MACRO_ROT = False  # macro_search also tries quarter turns (owned parts turn with the IC)   # legalise ICs and big parts first, then re-solve the rest round them
 BIG_AREA = 25.0      # mm^2 of footprint box: a part this big is legalised with the ICs
 DENSITY_FLOOR = 1.0  # density weight from the first step (the overlap ramp starts near 0: all collapses to a clump)
 W_DENSITY = 1.0      # density overflow (mm^2) against the overlap term, both ramped by lam
@@ -366,20 +367,23 @@ class Problem:
                         (x1, y1), (x2, y2) = self.pin_xy(a, pa), self.pin_xy(b, pb)
                         c += w * math.hypot(x1 - x2, y1 - y2)
                     return c
-                home = [(self.items[k].x, self.items[k].y) for k in g]
+                home = [(self.items[k].x, self.items[k].y, self.items[k].rot) for k in g]
                 others = fixed + [_occ(q) for q in held if q is not it]
-                best = (cost() if self._free(it, it.x, it.y, others) else math.inf, it.x, it.y)  # an illegal home can't win
-                for x in xs:
-                    for y in ys:
-                        if not self._free(it, x, y, others):
-                            continue
-                        dx, dy = x - home[0][0], y - home[0][1]
-                        for k, (hx, hy) in zip(g, home):
-                            self.items[k].x, self.items[k].y = hx + dx, hy + dy
-                        best = min(best, (cost(), x, y))
-                dx, dy = best[1] - home[0][0], best[2] - home[0][1]
-                for k, (hx, hy) in zip(g, home):
-                    self.items[k].x, self.items[k].y = hx + dx, hy + dy
+
+                def put(x: float, y: float, dr: int) -> None:  # the group, turned dr about the IC, IC origin at x, y
+                    for k, (hx, hy, hr) in zip(g, home):
+                        ox, oy = local_to_board(hx - home[0][0], hy - home[0][1], dr, False)
+                        q = self.items[k]
+                        q.x, q.y, q.rot = x + ox, y + oy, (hr + dr) % 360
+                best = (cost() if self._free(it, it.x, it.y, others) else math.inf, it.x, it.y, 0)  # an illegal home can't win
+                turns = (0, 90, 180, 270) if MACRO_ROT and it.ref not in self.roles.edge and not it.anchor else (0,)
+                for dr in turns:
+                    for x in xs:
+                        for y in ys:
+                            put(x, y, dr)
+                            if self._free(it, x, y, others):
+                                best = min(best, (cost(), x, y, dr))
+                put(*best[1:])
 
     density = True  # spread parts to a target fill in solve()
 
