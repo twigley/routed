@@ -25,6 +25,7 @@ EDGE_MARGIN = 0.5    # mm from the board edge to any courtyard
 EDGE_BAND = 2.0      # mm: legalising keeps a connector's courtyard this near an edge when a spot there is free
 DENSITY_MAX, DENSITY_SLACK = 0.7, 1.25  # target fill: min(max, slack x the board's fill), never below its fill
 PAIR_DETACH = True   # affinity pairs move only their follower (mushak: 56 cap pulls dragged U6 to mid-board)
+INFLATE_MAX, INFLATE_MM = 2.5, 1.0  # congestion spacing caps: area ratio, margin (mm, x spread)
 SEED_SLACK = 0.0     # > 0: among seeds within this share of the shortest weighted wirelength, keep the least congested
 MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its owned parts (Problem.macro_search)
 MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
@@ -757,7 +758,7 @@ class Problem:
                 it.inflate = 0.0
                 continue
             _, _, hw, hh = rect(it, inflated=False)
-            w, h, k = 2 * hw, 2 * hh, min(r, 2.5)
+            w, h, k = 2 * hw, 2 * hh, min(r, INFLATE_MAX)
             # (w + 2m)(h + 2m) = k w h  ->  m = (-(w + h) + sqrt((w + h)^2 + 4 (k - 1) w h)) / 4
             it.inflate = min(cap, (-(w + h) + math.sqrt((w + h) ** 2 + 4 * (k - 1) * w * h)) / 4)
         return float(ratio.max())
@@ -989,7 +990,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
         pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
         if pitch and soft["inflate"]:
-            peak[s] = pr.inflate(layers, pitch, cap=spread)
+            peak[s] = pr.inflate(layers, pitch, cap=spread * INFLATE_MM)
             if any(it.inflate for it in items):
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)  # geometry changed
                 pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
