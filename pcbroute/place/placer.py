@@ -374,6 +374,13 @@ class Problem:
         return self.shape is None or self._in_shape(b)  # (last: the dearest test)
 
     def _in_shape(self, b) -> bool:
+        gx, gy, c, bad = self.safe  # one box (refine asks millions of times): the safe-cell lookup without numpy
+        m = EDGE_MARGIN
+        i0, i1 = int((b[0] - m - gx) // c), int((b[2] + m - gx) // c)
+        j0, j1 = int((b[1] - m - gy) // c), int((b[3] + m - gy) // c)
+        if i0 >= 0 and j0 >= 0 and i1 < bad.shape[0] - 1 and j1 < bad.shape[1] - 1 and \
+                bad[i1 + 1, j1 + 1] - bad[i0, j1 + 1] - bad[i1 + 1, j0] + bad[i0, j0] == 0:
+            return True
         return bool(self._in_shape_many(np.array([b], float))[0])
 
     def _in_shape_many(self, B) -> np.ndarray:
@@ -437,9 +444,14 @@ class Problem:
 
     def _search(self, it: Item, rmax: float, step: float, placed, rings: int = 8,
                 band: float | None = None) -> tuple[float, float] | None:
-        """First legal spot on the spiral around the part, nearest first: same answer as testing `_free` point by
-        point, but whole batches of rings are screened with numpy (bounds, courtyard overlaps, pin-clear rule)
-        and only the survivors get the exact shape / obstacle test."""
+        """First legal spot on the spiral around the part, nearest first."""
+        return next(self._spots(it, it.x, it.y, rmax, step, placed, rings, band), None)
+
+    def _spots(self, it: Item, ox: float, oy: float, rmax: float, step: float, placed, rings: int = 8,
+               band: float | None = None):
+        """Legal spots on rings around (ox, oy) (0.05 mm snapped), nearest first: the points `_free` passes, but
+        whole batches of rings are screened with numpy (bounds, courtyard overlaps, pin-clear rule) and only the
+        survivors get the exact shape / obstacle test."""
         X0, Y0, X1, Y1 = self.outline
         cx, cy, hw, hh = rect(it)
         P = np.array([q[:4] for q in placed]).reshape(-1, 4)
@@ -456,15 +468,15 @@ class Problem:
         r = 0.0
         while True:
             batch = []
-            for _ in range(rings):  # up to `rings` rings per batch: the points of _spiral, built with numpy
+            for _ in range(rings):  # up to `rings` rings per batch
                 if r > rmax + 1e-9:
                     break
                 a = 2 * math.pi * np.arange(max(1, int(2 * math.pi * r / step))) / max(1, int(2 * math.pi * r / step))
-                batch.append(np.stack([np.round((it.x + r * np.cos(a)) / 0.05) * 0.05,
-                                       np.round((it.y + r * np.sin(a)) / 0.05) * 0.05], 1))
+                batch.append(np.stack([np.round((ox + r * np.cos(a)) / 0.05) * 0.05,
+                                       np.round((oy + r * np.sin(a)) / 0.05) * 0.05], 1))
                 r += step
             if not batch:
-                return None
+                return
             xy = np.concatenate(batch)
             b0, b1 = xy[:, 0] + cx - hw, xy[:, 1] + cy - hh
             b2, b3 = xy[:, 0] + cx + hw, xy[:, 1] + cy + hh
@@ -491,7 +503,7 @@ class Problem:
                     part = part[self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[part])]
                 for i in part:
                     if self._free(it, float(xy[i, 0]), float(xy[i, 1]), placed):  # exact (shape, obstacles)
-                        return float(xy[i, 0]), float(xy[i, 1])
+                        yield float(xy[i, 0]), float(xy[i, 1])
 
     def legalize(self, step: float = 0.25) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
@@ -556,13 +568,11 @@ class Problem:
                 cost = self.cost_of_moving(i)
                 cost0, home = cost(), (it.x, it.y)
                 best = None
-                for x, y in _spiral(tx, ty, math.hypot(tx - it.x, ty - it.y), step):
-                    if self._free(it, x, y, others):
-                        it.x, it.y = x, y
-                        c = cost()
-                        if c < cost0 - 1e-6:
-                            best = (x, y)
-                            break
+                for x, y in self._spots(it, tx, ty, math.hypot(tx - it.x, ty - it.y), step, others):
+                    it.x, it.y = x, y
+                    if cost() < cost0 - 1e-6:
+                        best = (x, y)
+                        break
                 it.x, it.y = best or home
                 moved += best is not None
             for a, i in enumerate(movable):  # swaps of same-footprint-size parts on the same side
@@ -721,17 +731,6 @@ def _safe_cells(paths, loops, c: float = 0.5):
 
 def _hit(a, r) -> bool:
     return a[0] <= r[2] and r[0] <= a[2] and a[1] <= r[3] and r[1] <= a[3]
-
-
-def _spiral(x0: float, y0: float, rmax: float, step: float):
-    """Points on rings around (x0, y0), nearest first, snapped to 0.05 mm."""
-    r = 0.0
-    while r <= rmax + 1e-9:
-        k = max(1, int(2 * math.pi * r / step))
-        for a in range(k):
-            yield (round((x0 + r * math.cos(2 * math.pi * a / k)) / 0.05) * 0.05,
-                   round((y0 + r * math.sin(2 * math.pi * a / k)) / 0.05) * 0.05)
-        r += step
 
 
 def _ref_font(it: Item) -> tuple[float, bool]:
