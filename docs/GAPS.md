@@ -71,6 +71,11 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
 7. Thermal (hot parts, copper for heat), component height / mechanical keep-outs, SI-aware placement (diff
    pairs, matched groups kept short and straight) — open.
 8. Two-sided parts on 2 copper layers at stickhub density — open (needs area or routing time).
+9. **Parts that cut the board** — open (2026-12-04): a footprint drawing on Edge.Cuts (motor cut-outs, an optical
+   sensor's lens aperture, keyboard LEDs under a slot) defines the board's shape. The corpus frame now pins them
+   (mushak's two motors had been placed mid-board, cutting the outline: invalid outline, 48 copper-edge errors);
+   the placer itself still treats such a part as movable when there is no frame. It should hold it, or ask for its spot.
+10. `edge_loops` (place/run.py) fails on a `gr_arc` with no `mid` (older arc form; ip5328p-powerbank) — open.
 
 ## Routing
 8b. **`auto` picked the wrong candidate** — done (2026-11-28). Its 7 first-round attempts on a dual_smd
