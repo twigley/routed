@@ -13,9 +13,12 @@ from .netlist import Netlist
 
 GROUND = re.compile(r"^(?:\w+_)?(?:[ADP]?GND\w*|GND_?\w*|VSS\w*|0V|EARTH|CHASSIS)$", re.I)  # (mushak: POW_GND)
 POWER = re.compile(r"^(?:[+-]\d+(?:[.,V]\d*)?V?\w*|\d+V\d*\w*|V(?:CC|DD|BAT|IN|BUS|SYS|MOT\w*|BB|PP|IO)\w*|\+\w+)$", re.I)
-W_DECOUPLE, W_SATELLITE, W_CRYSTAL = 12.0, 6.0, 10.0
+# affinity-pair weights (per mm, a signal net's wirelength counts 1): 0.3x the dual_smd-tuned 12 / 6 / 10 / 6. On
+# corpus boards the old ones traded ~1.3x the designer's signal wiring for caps hugging pins; unconnected after the
+# same 300 s route, 1x / 0.3x / 0.1x: mushak 34 / 30 / 47, am32 18 / 7 / 15, buspirate 114 / 100 / 112
+W_DECOUPLE, W_SATELLITE, W_CRYSTAL = 3.6, 1.8, 3.0
 DISCRETE = ("Q", "D", "LED", "F", "SW", "TP", "BT", "K", "T")
-W_STACK = 6.0  # power-stage driver -> each of its switches
+W_STACK = 1.8  # power-stage driver -> each of its switches
 
 
 @dataclass
