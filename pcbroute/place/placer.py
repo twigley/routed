@@ -84,11 +84,11 @@ def rect(it: Item, inflated: bool = True) -> tuple[float, float, float, float]:
 
 
 def pin_offset(it: Item, pin: str) -> tuple[float, float]:
-    pts = it.fp.pads.get(pin)
-    if not pts:
-        return 0.0, 0.0
-    lx, ly = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-    return local_to_board(lx, ly, it.rot, it.bottom)
+    c = it.fp.centres.get(pin)
+    if c is None:
+        pts = it.fp.pads.get(pin)
+        c = it.fp.centres[pin] = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)) if pts else None
+    return local_to_board(*c, it.rot, it.bottom) if c else (0.0, 0.0)
 
 
 def net_weight(net: str, n: int, roles: Roles) -> float:
@@ -124,6 +124,14 @@ class Problem:
                 self._net_names.append(net)
         self.pairs = [(self.idx[a], pa, self.idx[b], pb, w) for a, pa, b, pb, w in roles.pairs
                       if a in self.idx and b in self.idx]
+        self.mine: list[list] = [[] for _ in items]  # item -> its nets and pairs (local_cost)
+        for net in self.nets:
+            for i in {j for j, _ in net[1]}:
+                self.mine[i].append(net)
+        self.my_pairs: list[list] = [[] for _ in items]
+        for pr in self.pairs:
+            for i in {pr[0], pr[2]}:
+                self.my_pairs[i].append(pr)
         self.relaxed: dict[str, tuple[float, bool]] = {}  # IC -> (escape margin, other side clear) it ended with
 
     # --- exact metrics
@@ -147,14 +155,12 @@ class Problem:
     def local_cost(self, i: int) -> float:
         """Weighted wirelength of item i's nets + its affinity pairs (for rotation / side choice)."""
         c = 0.0
-        for w, pins in self.nets:
-            if any(j == i for j, _ in pins):
-                xy = [self.pin_xy(j, p) for j, p in pins]
-                c += w * (max(p[0] for p in xy) - min(p[0] for p in xy) + max(p[1] for p in xy) - min(p[1] for p in xy))
-        for a, pa, b, pb, w in self.pairs:
-            if i in (a, b):
-                (x1, y1), (x2, y2) = self.pin_xy(a, pa), self.pin_xy(b, pb)
-                c += w * math.hypot(x1 - x2, y1 - y2)
+        for w, pins in self.mine[i]:
+            xs, ys = zip(*(self.pin_xy(j, p) for j, p in pins))
+            c += w * (max(xs) - min(xs) + max(ys) - min(ys))
+        for a, pa, b, pb, w in self.my_pairs[i]:
+            (x1, y1), (x2, y2) = self.pin_xy(a, pa), self.pin_xy(b, pb)
+            c += w * math.hypot(x1 - x2, y1 - y2)
         return c
 
     # --- smooth solve

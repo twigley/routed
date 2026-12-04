@@ -83,6 +83,7 @@ class Footprint:
     pads: dict[str, list[tuple[float, float]]] = field(default_factory=dict)  # pad number -> local centres
     pad_boxes: list[tuple[float, float, float, float]] = field(default_factory=list)  # local pad extents
     tht: bool = False
+    centres: dict = field(default_factory=dict, repr=False, compare=False)  # pin -> mean local pad centre (cache)
 
     @property
     def w(self) -> float:
