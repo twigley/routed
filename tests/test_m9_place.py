@@ -453,6 +453,10 @@ def test_far_silk_text_widens_box_at_most_silk_reach():
     node = sexpr.parse('(footprint "L:M" (fp_rect (start -10 -25) (end 10 25) (layer "F.CrtYd"))'
                        ' (fp_text user "GP0" (at -14 0) (layer "F.SilkS") (effects (font (size 1 1)))))')
     assert footprints.info("L:M", node).box == (-10 - footprints.SILK_REACH, -25, 10, 25)
+    # a KiCad 6 library's reference text is the movable label, not part of the part (ottercast's 0603s)
+    ref = sexpr.parse('(footprint "L:C" (fp_rect (start -1 -0.5) (end 1 0.5) (layer "F.CrtYd"))'
+                      ' (fp_text reference "REF**" (at 0 -1.4) (layer "F.SilkS") (effects (font (size 1 1)))))')
+    assert footprints.info("L:C", ref).box == (-1, -0.5, 1, 0.5)
 
 
 def test_unquote_kicad_newline_round_trips():
