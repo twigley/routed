@@ -143,7 +143,9 @@ def footprint_node(it: Item, part: Part) -> Node:
             elif name in part.fields:
                 c[2] = _q(part.fields[name])
             _rotate_at(c, it.rot)
-        elif c.head == "fp_text":
+        elif c.head == "fp_text":  # a KiCad 6 footprint keeps reference / value as text (mushak: 113 parts, 38 refs)
+            if c[1] in ("reference", "value"):
+                c[2] = _q(part.ref if c[1] == "reference" else part.value)
             _rotate_at(c, it.rot)
         elif c.head == "pad":
             _rotate_at(c, it.rot)

@@ -98,6 +98,12 @@ def test_footprint_node_rotates_flips_and_nets():
     assert [sexpr.unquote(a) for a in bot.children("pad")[0].child("layers")[1:]] == ["B.Cu", "B.Mask"]
     crt = next(c for c in bot.children("fp_rect"))
     assert crt.child("start")[1:] == ["-1.5", "0.7"] and sexpr.unquote(crt.child("layer")[1]) == "B.CrtYd"
+    # a KiCad 6 footprint (the designer's copy of R26 serving every 0603) keeps its labels as fp_text
+    k6 = footprints.info("Lib:R_0603", sexpr.parse('(footprint "R_0603" (layer "F.Cu") (fp_text reference "R26" (at 0 -1.4)'
+                                                    ' (layer "F.SilkS")) (fp_text value "10k" (at 0 1.4) (layer "F.Fab"))'
+                                                    ' (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu")))'))
+    n = board.footprint_node(placer.Item("R7", k6, "passive"), part)
+    assert {t[1]: sexpr.unquote(t[2]) for t in n.children("fp_text")} == {"reference": "R7", "value": "4k7"}
 
 
 def test_library_footprints_undo_footprint_node(tmp_path):
