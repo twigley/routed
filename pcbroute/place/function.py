@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from .netlist import Netlist
 
-GROUND = re.compile(r"^(?:[ADP]?GND\w*|GND_?\w*|VSS\w*|0V|EARTH|CHASSIS)$", re.I)
+GROUND = re.compile(r"^(?:\w+_)?(?:[ADP]?GND\w*|GND_?\w*|VSS\w*|0V|EARTH|CHASSIS)$", re.I)  # (mushak: POW_GND)
 POWER = re.compile(r"^(?:[+-]\d+(?:[.,V]\d*)?V?\w*|\d+V\d*\w*|V(?:CC|DD|BAT|IN|BUS|SYS|MOT\w*|BB|PP|IO)\w*|\+\w+)$", re.I)
 W_DECOUPLE, W_SATELLITE, W_CRYSTAL = 12.0, 6.0, 10.0
 DISCRETE = ("Q", "D", "LED", "F", "SW", "TP", "BT", "K", "T")
@@ -111,6 +111,8 @@ def derive(nl: Netlist) -> Roles:
         if r.kind[ref] != "crystal":
             continue
         for pin, (net, _, _) in p.pins.items():
+            if net in r.ground or net in r.power or len(nl.nets.get(net, [])) > 4:
+                continue  # a case pin on ground, not an oscillator line (mushak's Y1 pulled to every GND pin)
             for ic, icpin in ic_pins_on(net):
                 r.pairs.append((ref, pin, ic, icpin, W_CRYSTAL))
                 r.owner.setdefault(ref, (ic, icpin))

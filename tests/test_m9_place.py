@@ -56,6 +56,22 @@ def test_function_rules():
     assert "J1" in r.edge and "H1" in r.corner and "GND" in r.ground and "+3V3" in r.power
 
 
+
+def test_crystal_case_pins_on_a_prefixed_ground_pair_with_nothing():
+    """mushak: a 4-pin crystal's case pins on POW_GND were paired with every IC ground pin (weight 10 each)."""
+    nl = nl_small()
+    for n in list(nl.nets):  # rename GND -> POW_GND
+        if n == "GND":
+            nl.nets["POW_GND"] = nl.nets.pop("GND")
+    for p in nl.parts.values():
+        p.pins = {k: ("POW_GND" if v[0] == "GND" else v[0], *v[1:]) for k, v in p.pins.items()}
+    nl.parts["Y1"].pins.update({"3": ("POW_GND", "passive", ""), "4": ("POW_GND", "passive", "")})
+    nl.nets["POW_GND"] += [("Y1", "3"), ("Y1", "4")]
+    r = function.derive(nl)
+    assert "POW_GND" in r.ground
+    assert sorted((a, ap, b, bp) for a, ap, b, bp, _ in r.pairs if "Y1" in (a, b)) == [("Y1", "1", "U1", "4"), ("Y1", "2", "U1", "5")]
+
+
 def test_rotation_and_flip_convention():
     # KiCad: board offset = rotate(local, orientation) with y down; bottom mirrors local y first
     assert placer.local_to_board(1, 0, 90, False) == pytest.approx((0, -1))
