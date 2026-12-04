@@ -221,3 +221,42 @@ pic 1401 -> 1417 / 37.6 -> 36.3, stick 491 -> 491 / 215 -> 206, dual 944 -> 996 
 Routing (GPU router, 300 s, same pod, 3 seeds): KiCad unconnected dual_esc 24 -> 14, stickhub 13 -> 13;
 router unrouted 67 -> 61 and 14 -> 13. Kept. None of the six placements routes fully in 300 s: placement
 room for routing is still the gap on these two designs.
+
+## Update 2026-12-04: placement on the 43-board corpus
+
+Test: the designer's board minus every part except the mechanical ones (connectors, holes, switches, keys,
+pots / encoders, displays, M.2 / bracket outlines, and any part whose box reaches over 0.3 mm past the outline:
+a fader, a module antenna, a motor), our placement of the schematic into that frame with the designer's own
+footprint copies, then the same router and budget as the hand-placement run s40l (300 s, the 3070 machine). The difference
+is what our placement costs the router. Script: `place_one.py` + `p43_run.sh` (scratch), one board per job,
+4 jobs with `OMP_NUM_THREADS=4` (without it each torch process starts 28 threads and the run is ~3x slower).
+
+First run: 38 of 43 boards failed or left parts out. Causes, each fixed (a15d991 .. 185940c):
+
+| cause | boards | fix |
+|---|---|---|
+| footprint library missing in the repo | 35 | the designer's copy from the board, by fpid or reference |
+| newer library footprint than the designer's (ESP32-WROOM courtyard now spans the antenna keep-out, 48 x 41 mm) | sra, pocketmage | the designer's copy first, the library after |
+| `\n` in board text read as `n`: a 3-line label became a 38 mm wall | logicanalyzer | unquote fix |
+| KiCad 6 `fp_text reference` not read: connectors not pinned | KiCad 6 boards | read both forms |
+| KiCad 6 library reference / value silk text counted as part of the part | ottercast (30 unplaced) | only user text counts |
+| a module's printed pin labels widened it 21 -> 31 mm | logicanalyzer | silk text reaches 1 mm past the body at most |
+| no other rotation tried when a part fits nowhere | logicanalyzer | the other quarter turns, once escape room is gone |
+| a THT part blocked by bottom silk labels over its whole body | pmw3360 | other-side obstacles meet THT parts with pins only |
+| across sides a THT body blocked everything under it | faderbuddy (24) | only what reaches through clashes (THT pads, fine-pitch pins); THT against THT pads only; a THT part may take the other side as a last resort |
+| outline with a 0.009 mm gap between a line and an arc: shape left open | funbox | chain gaps under 0.05 mm, as KiCad does |
+| panel parts placed freely (pots, keys, displays, the fader, motors) | 4mix, keyboard, buspirate, faderbuddy, ukmarsbot, cm4 | pinned in the frame (above) |
+| designer labels for re-placed parts left in the frame | tanen | labels under a re-placed part's box dropped |
+
+Speed, same layouts (checked part by part): ring batches built with numpy, the board-shape test last in
+`_free`, only against cut-outs near the part, and skipped on a grid of cells no outline edge touches;
+`local_cost` only over the part's own nets; refine prices a move against its nets' other pins boxed once.
+am32 264 -> 34 s, anthracite 319 -> 138 s, quiver over 30 min -> 22 min (laptop).
+
+Left out on purpose:
+- funbox-v3: the designer put 16 THT parts under the socketed Daisy Seed module. Whether parts fit under a module
+  depends on its header height, which the footprint does not say; we keep the module's whole box clear.
+- ukmarsbot U2: fits only with courtyards overlapping; the designer's own U1 / U2 boxes overlap by 3.5 mm (no
+  courtyards in their footprints, our box is fab + pads + 0.25 mm).
+- pocketmage U1: an ESP32-S3 module flush with the board edge (antenna out), on a board packed with 46 pinned
+  keys. Our courtyards keep 0.5 mm from the edge; relaxing that to copper only would move every board's edge.
