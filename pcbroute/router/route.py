@@ -42,6 +42,7 @@ CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pi
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
 TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
 NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
+TRACE = None  # optional callable(stage, router): per-round snapshots for the demo animation (docs/demo)
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
@@ -737,6 +738,8 @@ class Router:
                 rounds.append({"iter": it, "routed": n_ok, "of": len(todo), "conflicted": len(bad), "failed": len(failed),
                                "s": round(time.monotonic() - t0, 1)})
                 log(rounds[-1])
+                if TRACE is not None:
+                    TRACE("round", self)
                 ids = {id(j) for j in bad}
                 todo = bad + [j for j in failed if id(j) not in ids]
                 grown = [j for j in failed if self._grow(j)]  # no way at all inside its window: look further

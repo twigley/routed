@@ -32,6 +32,7 @@ MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its
 MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
 MACRO_ROT = False    # macro_search also tries quarter turns (owned parts turn with the IC)
 BIG_AREA = 25.0      # mm^2 of footprint box: a part this big is legalised with the ICs
+TRACE = None         # optional callable(stage, problem, pos): snapshots for the demo animation (docs/demo)
 TIDY = True          # after refine: small 2-pad parts turn to their neighbours' orientation and slide into rows
 TIDY_REACH = 1.5     # mm a part may slide to line up with a neighbour
 TIDY_SLACK = 0.05    # extra weighted wirelength a tidy move may cost, as a share of the part's own (min 0.5)
@@ -336,6 +337,8 @@ class Problem:
                 loss = loss + max(lam, DENSITY_FLOOR) * W_DENSITY * dens(c, s if logit is not None else side)
             loss.backward()
             opt.step()
+            if TRACE is not None and t % 10 == 0:
+                TRACE("solve", self, pos.detach())
         with torch.no_grad():
             for k, it in enumerate(self.items):
                 if not it.fixed:
