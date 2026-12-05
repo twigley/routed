@@ -191,6 +191,9 @@ def _auto_schematic(args) -> int:
         if rep["clean_pass"]:
             break
     summary = {"attempts": tries, "best": best[1] if best else None}
+    if best:  # the same top-level fields as a board run's report (output, unrouted, drv, kicad_cli, router, labels)
+        summary.update({k: v for k, v in best[1].items() if k not in ("util", "spread", "grow")},
+                       output=str(out / "best" / Path(best[1]["output"]).name))
     if best:
         shutil.copytree(best[2] / "best", out / "best", dirs_exist_ok=True)
     (out / "report.json").write_text(json.dumps(summary, indent=2, default=str))
@@ -322,7 +325,7 @@ def _cmd_report(args) -> int:
         print(json.dumps(rep, indent=2))
         return 0
     print(f"output:  {rep.get('output')}")
-    print(f"result:  {_status(labels(rep.get('best') or rep))}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}  "
+    print(f"result:  {_status(labels(rep))}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}  "
           f"vias {rep.get('vias') or rep.get('best', {}).get('vias')}")
     if "kicad_cli" in rep:
         print(f"kicad-cli {rep['kicad_cli'].get('version')}: clean={rep['kicad_cli'].get('clean')}")

@@ -80,3 +80,9 @@ def test_revise_refuses_a_run_it_cannot_use(tmp_path, capsys):
     (tmp_path / "report.json").write_text(json.dumps({"router": "gpu", "output": "x"}))
     assert cli.main(["revise", str(tmp_path), "--guides", "g.yaml"]) == 1
     assert "revise needs" in capsys.readouterr().err
+
+
+def test_report_reads_every_backend_the_same_way(tmp_path, capsys):
+    (tmp_path / "report.json").write_text(json.dumps({"router": "gpu", "output": "x", **_gpu_rep(errors=0)}))
+    assert cli.main(["report", str(tmp_path)]) == 0
+    assert "BOARD CLEAN" in capsys.readouterr().out
