@@ -438,3 +438,9 @@ paired with the the 3070 machine baselines. Sum of unconnected over seeds, basel
 am32 42 -> 34, ottercast 305 -> 301, mushak 133 -> 157, eurorack 5 -> 5, pmw3360 0 -> 0, debugger 38 -> 38; total
 893 -> 820 (-8 %). The board it targets (pico-ice, crystal stranded 24 mm from XIN) improves most; mushak's loss is
 within its seed spread and bitaxe moves with any perturbation. Kept: it fixes a real defect and does not hurt overall.
+
+**H1p: the designer's IC positions (and side) with our rotations.** As H1, but each pinned IC keeps the rotation our
+placer gave it (carry run, same board and seed). Sum over 4 seeds, ours -> H1p -> H1 (designer rotation too): bitaxe
+64 -> 28 -> 20, mushak 133 -> 103 -> 103, ottercast 305 -> 16 -> 8, pico-ice 306 -> 4 -> 0, am32 42 -> 21 -> 28,
+debugger 38 -> 0 -> 0; total 888 -> 172 -> 159. Where the ICs sit is the gap; which way they face is worth ~13 of
+~730. Rotation work is off the list; IC position is the target.
