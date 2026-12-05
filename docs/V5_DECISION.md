@@ -41,3 +41,17 @@ Also supported: routing an already placed board (`pcbroute auto board.kicad_pcb`
 4. Fixed-part invariant end to end (exact x / y / rotation / side in the written and routed board); hybrid
    baseline at 4 seeds with designer replay and the three clean counts.
 5. Then: placement work against that baseline; a current FreeRouting comparison on the small / mid stratum.
+
+## Progress
+- 1 done (3571bfa).
+- 2 done for the parts that misled users (636fa3a): board input honours `--router gpu`; options it cannot honour
+  (`-c`, `--guides`, existing copper without `--rip-existing`) are refused, not ignored; every command prints
+  connected / router_clean / board_clean; `revise` refuses runs it cannot use. Still open: one report schema for
+  both backends; constraints and guides carried into the GPU router (until then they are refused).
+- 3 done (bc24d89, 19cc183): one torch CPU thread and a per-test timeout in tests/conftest.py; a deadline inside the
+  router's Python search loops (the Rust/CUDA loop does not check it yet); `run_drc` no longer rewrites the board
+  it checks (it did with `PCBROUTE_REFILL_POURS=1`, including a user's board under `pcbroute verify`); a fast
+  GitHub CI lane (156 passed, 37 skipped without KiCad / engine / GPU). Full local suite: 177 passed, 19 skipped,
+  ~45 s.
+- 4: the invariant is in (e307e8d): placement fails if a frame part is missing or moved; checked through routing.
+  The 4-seed baseline with replay is running (router frozen at e307e8d on the GPU machine).
