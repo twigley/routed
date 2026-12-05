@@ -708,3 +708,19 @@ def test_led_resistor_belongs_to_its_led():
         for pin, (n, _, _) in p.pins.items():
             nets.setdefault(n, []).append((ref, pin))
     assert function.derive(Netlist(parts, nets)).owner["R14"] == ("D1", "1")
+
+
+def test_tidy_lines_small_parts_up():
+    """Owner's review: designers put passives in rows with one orientation. R3 is 0.6 mm off R1 / R2's row and
+    turned 90 degrees; tidy slides it onto the row and turns it to match, at no real wiring cost."""
+    parts = {f"R{k}": Part(f"R{k}", "10k", "Resistor_SMD:R_0603", f"/r{k}",
+                           pins={"1": (f"N{k}", "passive", ""), "2": (f"M{k}", "passive", "")}) for k in (1, 2, 3)}
+    nets = {n: [(f"R{k}", p)] for k in (1, 2, 3) for p, n in (("1", f"N{k}"), ("2", f"M{k}"))}
+    nl = Netlist(parts, nets)
+    roles = function.derive(nl)
+    items = [placer.Item("R1", fp(), "passive", x=10, y=10), placer.Item("R2", fp(), "passive", x=14, y=10),
+             placer.Item("R3", fp(), "passive", x=18, y=10.6, rot=90)]
+    pr = placer.Problem(items, nl, roles, (0, 0, 30, 20))
+    assert pr.tidy() >= 1
+    r3 = items[2]
+    assert (r3.y, r3.rot % 180) == (10, 0) and abs(r3.x - 18) <= placer.TIDY_REACH

@@ -32,6 +32,9 @@ MACRO_SEARCH = True  # before that, each big part tries a grid of spots with its
 MACRO_FIRST = True   # legalise ICs and big parts first, then re-solve the rest round them
 MACRO_ROT = False    # macro_search also tries quarter turns (owned parts turn with the IC)
 BIG_AREA = 25.0      # mm^2 of footprint box: a part this big is legalised with the ICs
+TIDY = True          # after refine: small 2-pad parts turn to their neighbours' orientation and slide into rows
+TIDY_REACH = 1.5     # mm a part may slide to line up with a neighbour
+TIDY_SLACK = 0.05    # extra weighted wirelength a tidy move may cost, as a share of the part's own (min 0.5)
 DENSITY_FLOOR = 1.0  # density weight from the first step (the overlap ramp starts near 0: all collapses to a clump)
 W_DENSITY = 1.0      # density overflow (mm^2) against the overlap term, both ramped by lam
 GAMMA = 1.0          # LSE wirelength smoothing (mm)
@@ -734,6 +737,51 @@ class Problem:
                 break
         return before - self.hpwl(weighted=True)
 
+    def tidy(self, passes: int = 2, near: float = 8.0) -> int:
+        """Designers line small parts up (owner's review: rows, one orientation, easier assembly): each free 2-pad part
+        tries its neighbours' orientation (mod 180) and short slides that put its centre on a neighbour's x or y,
+        and keeps the legal candidate that lines up with the most neighbours if it costs at most TIDY_SLACK more
+        wirelength. Returns the moves kept."""
+        stay = self.roles.edge | self.roles.corner
+        small = [i for i, it in enumerate(self.items)
+                 if not it.fixed and not it.anchor and it.ref not in stay and len(it.fp.pads) == 2]
+        kept = 0
+        for _ in range(passes):
+            moved = 0
+            for i in small:
+                it = self.items[i]
+                nb = [self.items[k] for k in small if k != i and self.items[k].bottom == it.bottom
+                      and math.hypot(self.items[k].x - it.x, self.items[k].y - it.y) < near]
+                if not nb:
+                    continue
+                rots = [q.rot % 180 for q in nb]
+                maj = max(set(rots), key=rots.count)
+
+                def lined(x, y, r):
+                    return sum(abs(q.x - x) < 0.05 or abs(q.y - y) < 0.05 for q in nb) + (r % 180 == maj)
+                home = (it.x, it.y, it.rot)
+                c0 = self.local_cost(i)
+                limit = c0 + max(0.5, TIDY_SLACK * c0)
+                best = (lined(*home), -c0, home)
+                others = [_occ(q) for k, q in enumerate(self.items) if k != i]
+                for r in {it.rot, maj, (maj + 180) % 360}:
+                    spots = {(it.x, it.y)} | {(x, y) for q in nb for x, y in ((q.x, it.y), (it.x, q.y))
+                                              if math.hypot(x - it.x, y - it.y) <= TIDY_REACH}
+                    for x, y in spots:
+                        it.x, it.y, it.rot = x, y, r
+                        n = lined(x, y, r)
+                        if n <= best[0] or not self._free(it, x, y, others):
+                            continue
+                        c = self.local_cost(i)
+                        if c <= limit and (n, -c) > best[:2]:
+                            best = (n, -c, (x, y, r))
+                it.x, it.y, it.rot = best[2]
+                moved += best[2] != home
+            kept += moved
+            if not moved:
+                break
+        return kept
+
     def _swap_legal(self, i: int, j: int) -> bool:
         """Same-size parts can still differ in origin offset, pads and escape room: check both new spots."""
         rest = [_occ(q) for k, q in enumerate(self.items) if k not in (i, j)]
@@ -1055,10 +1103,14 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 pr.relaxed = rel
                 if not failed:
                     pr.refine()
+                    if TIDY:
+                        pr.tidy()
                     return pr, failed
         failed = pr.legalize()
         if not failed:
             pr.refine()
+            if TIDY:
+                pr.tidy()
         return pr, failed
 
     escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))
