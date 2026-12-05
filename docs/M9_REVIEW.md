@@ -271,3 +271,22 @@ the designer's IC spots by 22-27 % on ottercast / mushak / debugger and barely s
   have every IC on top in both layouts and still gain (42 -> 21, 38 -> 0); mushak we put 3-4 ICs on the bottom
   (designer none).
 - Astra: the 888 baseline predates carry (the six boards' carry sum is 815); label cohorts. Noted.
+
+## Review 8: top-down challenge of goals, approach and process (Astra only, 2026-12-05, $0.50)
+Asked by the owner after a run of null placement A/Bs. Verdict: "Keep the router. Stop trying to automate the
+floorplan." Main points:
+- Goal: replace "autonomous schematic -> board" with "unattended completion of an approved floorplan" (user /
+  expert places the key ICs, connectors and critical circuits; the tool places passives, routes, verifies). H1
+  (designer ICs pinned: 888 -> 159) is the evidence that this division of labour works with what exists.
+- Measure accepted boards (parity, DRC under real fab rules, reviewed intent) and hands-on time, not aggregate
+  unconnected counts; the 43-board corpus becomes a regression set.
+- Build vs buy: keep the KiCad workflow pieces (import / write-back, locks, ownership roles, verification,
+  replay). Keep our router only if it beats Freerouting on identical placements (never compared fairly since the
+  pilot). Park autonomous IC placement, plan search, LLM revision (5 wins in 58 rounds).
+- Technique: HPWL + greedy legalisation is the wrong tool for floorplanning, not mis-tuned; routing must protect
+  planes (pico-ice retry split +3V3).
+- Process: one immutable worktree per job with a manifest (commit, inputs, host, seeds); boards not seeds are the
+  independent cases; ablate before tuning; reviewers to falsify one claim, not to generate backlog (both promoted
+  the poured rule; it lost).
+- Plan: owner picks one real board and an experienced reviewer; ten untuned framed designs; hybrid workflow vs
+  Freerouting on identical placements; go / no-go at 8 / 10 clean and the owner's board approved for fabrication.
