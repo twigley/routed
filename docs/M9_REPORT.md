@@ -444,3 +444,30 @@ placer gave it (carry run, same board and seed). Sum over 4 seeds, ours -> H1p -
 64 -> 28 -> 20, mushak 133 -> 103 -> 103, ottercast 305 -> 16 -> 8, pico-ice 306 -> 4 -> 0, am32 42 -> 21 -> 28,
 debugger 38 -> 0 -> 0; total 888 -> 172 -> 159. Where the ICs sit is the gap; which way they face is worth ~13 of
 ~730. Rotation work is off the list; IC position is the target.
+
+## Ground rules for placement tests (from 2026-12-05, owner's direction)
+
+The product: the user places the parts that carry design intent; everything the user placed stays exactly where it
+is (`--frame`: every footprint in the frame is fixed, no rule of ours overrides it); the tool places the rest and
+routes. To test that on corpus boards we must stand in for the user, always the same way:
+
+1. **Pinned at the designer's pose (x, y, rotation, side)** — what a user would place:
+   - connectors and anything on / over the edge: reference prefixes J, P, CN, CON, USB, XS, XP (sockets, jacks,
+     BNC, headers, USB), parts the netlist roles call connectors or mounting parts, switches, keys, pots,
+     encoders, displays (SW, KEY, RV, POT, VR, ENC, LCD, DISP, OLED), batteries (BT), mounting holes (H, MH),
+     parts drawn on Edge.Cuts, card / bracket outlines, and anything overhanging the outline
+     (`bench/corpus.py:pinned`);
+   - ICs and modules: U<n> and IC<n>.
+2. **Placed by the tool:** everything else (passives, crystals, diodes, LEDs not on the edge, inductors, ...).
+3. Board outline, holes, keep-outs and the designer's inner-layer planes come from the frame; outer pours drawn
+   round the old parts are dropped (see "Fair baseline").
+4. Each run: one clean code snapshot (separate worktree at a named commit), a manifest (commit, script hash,
+   seeds, hosts, budget), 4 placement seeds, 300 s routing on the GPU machine; results compared per board, with
+   fully connected and DRC-clean board counts as the headline. The designer's full layout through the same
+   pipeline (replay) is the reference.
+5. Boards are the independent cases, not seeds. The 14 Tier-1 small / mid boards are the working set; the 43-board
+   corpus is the regression set. Big FPGA / SoC boards are out of scope.
+
+Not yet in the rule: diodes / LEDs / test points the designer put at the edge without a connector-like prefix
+(they are placed by the tool, so a front-panel LED may move). If that shows up in failures, extend the rule
+rather than special-casing a board.
