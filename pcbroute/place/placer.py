@@ -1032,8 +1032,9 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 finally:
                     for it in held:
                         it.fixed = False
+                rel = {**sub.relaxed, **pr.relaxed}  # big parts relaxed in sub, the rest in the full legalise
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
-                pr.relaxed = dict(sub.relaxed)
+                pr.relaxed = rel
                 if not failed:
                     pr.refine()
                     return pr, failed
