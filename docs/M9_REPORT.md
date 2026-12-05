@@ -477,3 +477,13 @@ machine, paired with carry; 22 of 32 placements came out identical (their carry 
 changed (pico-ice 4, ottercast 3, eurorack 2, mushak 1): 514 -> 457; 8-board total 820 -> 763 (-7 %), 6 better,
 2 tied, 2 worse. Kept as a correctness fix (an IC left on an illegal spot was dragged far by the legaliser). With
 the user placing ICs (ground rules above) it now matters mainly for big non-IC parts.
+
+**RETRACTION (2026-12-05, late): H1, H1p and H0 are invalid.** The ablation wrapper pinned ICs by marking them
+fixed inside the placer; the board writer only writes fixed parts that come from the frame, so every pinned IC was
+**left off the written board**. The router then had far fewer connections (ottercast s0: 337 instead of 589), and the
+low counts (888 -> 159 / 172, H0 187) measured missing parts, not placement. The conclusions drawn from them ("IC
+position is ~80 % of the gap", "rotation ~2 %", "our passives beat the designer round good ICs") have no support.
+Weighted-HPWL comparisons in those sections were computed in the placer before writing and are unaffected, but they
+are only the objective, not routability. Reviews 7 and 8 were briefed on these numbers. Fix: pin through the frame
+(`corpus.make_frame(..., ics=True)`, the same path a user's placed parts take), with a check that every pinned ref is
+on the written board. The runs are being redone under the ground rules above.

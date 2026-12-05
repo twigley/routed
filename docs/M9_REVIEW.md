@@ -297,3 +297,6 @@ floorplan." Main points:
 - **Owner's decisions (2026-12-05):** aims are a mix of own use (maybe others), a general tool and learning; no
   target board yet; the user places the parts that carry design intent (connectors, edge parts, key ICs), the tool
   places the rest and routes; small / mid boards only. Autonomous placement of every part is dropped as a goal.
+- **Retraction:** the H1 / H1p / H0 results that briefed reviews 7 and 8 were invalid: the pinned ICs were missing
+  from the written boards (docs/M9_REPORT.md, "RETRACTION"). The owner's product decisions stand on their own
+  (user-placed parts fixed; the tool does the rest), but nothing yet shows how well the tool does in that setup.
