@@ -290,3 +290,10 @@ floorplan." Main points:
   the poured rule; it lost).
 - Plan: owner picks one real board and an experienced reviewer; ten untuned framed designs; hybrid workflow vs
   Freerouting on identical placements; go / no-go at 8 / 10 clean and the owner's board approved for fabrication.
+- **Correction to our brief:** we told the reviewer the router had not been compared fairly with FreeRouting since
+  the pilot. It had, on the 16 pilot boards with identical inputs and scoring (docs/M10_REVIEW.md, T1): FreeRouting
+  produced no result on 8 boards in 300 s (4 still none at 1800 s), left more unconnected on 4 of the 8 it finished,
+  and broke rules Specctra does not carry; ours 0 errors on 15 of 16. Router kept as the default.
+- **Owner's decisions (2026-12-05):** aims are a mix of own use (maybe others), a general tool and learning; no
+  target board yet; the user places the parts that carry design intent (connectors, edge parts, key ICs), the tool
+  places the rest and routes; small / mid boards only. Autonomous placement of every part is dropped as a goal.
