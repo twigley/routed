@@ -354,3 +354,10 @@ ottercast 52 -> 70. Within single-run noise; a second seed of the same code and 
 (SEED_SLACK 0.1) are running.
 
 RUDY in the placer now matches the proxy (multi-pin allowance, power nets left to pours).
+
+**Noise and the congestion seed pick (Tier-1, 300 s, the 3070 machine).** Same code (0cc838c), placement seed 0 vs 10: total
+592 vs 626 (per board up to 6 -> 11, 1 -> 7, 50 -> 63). With SEED_SLACK 0.1 (of the 4 seeds within 10 % of the
+shortest weighted wirelength, keep the lowest placer-RUDY p95), seed 0: **512**. Boards fully routed 3 / 3 / 4
+(hand 9). Excess over hand without cm4: 278 / 315 / 232; cm4 215 / 212 / 181. Paired with seed-0: better on 8,
+tied on 4, worse on pico-ice 50 -> 71 and stereo-hat 0 -> 1. One seed and pre-dating the restart-isolation fix, so
+promising, not settled; the candidate-headroom run (4 seeds routed per board) says how much a selector can win.
