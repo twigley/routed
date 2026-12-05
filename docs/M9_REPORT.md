@@ -361,3 +361,29 @@ shortest weighted wirelength, keep the lowest placer-RUDY p95), seed 0: **512**.
 (hand 9). Excess over hand without cm4: 278 / 315 / 232; cm4 215 / 212 / 181. Paired with seed-0: better on 8,
 tied on 4, worse on pico-ice 50 -> 71 and stereo-hat 0 -> 1. One seed and pre-dating the restart-isolation fix, so
 promising, not settled; the candidate-headroom run (4 seeds routed per board) says how much a selector can win.
+
+## Update 2026-12-05: controls and candidate headroom (the third reviewer's plan)
+
+Code a1dceb5 + the Edge.Cuts frame fix; each seed placed alone (one attempt), routed 300 s. Four boards on a
+Runpod 4090 ($0.97), four on the 3070 machine; each board's seeds on one machine.
+
+**Controls.** Routing the same saved board twice gives the same count (mushak 52 / 52, am32 6 / 6): the router is
+deterministic, so run-to-run swings are placement. The designer's layout pushed through our schematic -> board
+path (pads and nets identical to the original, checked pad by pad) routes like the original on mushak (0) and
+am32 (0) but not m2-pcie (4 vs 0): on that board part of our loss is reconstruction, not placement.
+
+**Headroom** (seeds 0-3: weighted HPWL / unconnected; pick = today's min-HPWL selector):
+```
+bitaxe-ultra                   0:1647/7 1:1507/14 2:1471/19 3:1437/24    24  16.5     7     17
+mushak-micromouse              0:1398/31 1:1427/23 2:1550/34 3:1525/52    31  32.5    23      8
+ottercast-audio-v2             0:4143/79 1:4244/65 2:4004/65 3:4375/62    65  65.0    62      3
+pico-ice-rev3                  0:2878/70 1:2808/69 2:2859/63 3:2968/82    69  69.5    63      6
+am32-esc-development-board     0:1375/9 1:1560/10 2:1602/16 3:1617/7     9   9.5     7      2
+eurorack-pmod                  0:2972/1 1:3179/2 2:3005/1 3:3946/1      1   1.0     1      0
+pmw3360-breakout               0:213/0 1:247/0 2:189/0 3:247/0          0   0.0     0      0
+twistedfields-rp2040-debugger  0:1329/8 1:1456/15 2:1321/9 3:1371/6     9   8.5     6      3
+```
+Eight boards: min-HPWL pick 208, lowest proxy RUDY p95 ~190, best of four 169, designer 35. The HPWL pick is no
+better than the median and on bitaxe it is inverted (shortest wiring 24, longest 7). Selection is worth 10-20 %;
+the remaining ~5x is in what we generate. So the GPU-probe selector is the smaller prize; arrangement moves
+(rotation-aware macro moves first) come before it.
