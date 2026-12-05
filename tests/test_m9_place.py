@@ -594,12 +594,3 @@ def test_edge_loops_reads_kicad5_arcs():
                        ' (gr_line (start 0 10) (end 0 0) (layer "Edge.Cuts")))')
     loops = edge_loops(root)
     assert len(loops) == 1 and abs(loops[0][0][0] - loops[0][-1][0]) < 0.05 and abs(loops[0][0][1] - loops[0][-1][1]) < 0.05
-
-
-def test_unpoured_local_supply_weighs_like_a_signal():
-    r = function.Roles(ground={"GND", "GND_s"}, power={"+3V3_s"})
-    assert placer.net_weight("GND_s", 4, r) == 0.3  # unknown pours: as before
-    r.poured = {"GND"}
-    assert placer.net_weight("GND_s", 4, r) == 1.0 and placer.net_weight("+3V3_s", 3, r) == 1.0
-    assert placer.net_weight("GND", 40, r) == 0.02 and placer.net_weight("GND", 4, r) == 0.3  # poured: discounted
-    assert placer.net_weight("GND_s", 30, r) == 0.02  # a big unpoured rail is left alone (bounded test)

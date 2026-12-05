@@ -122,8 +122,6 @@ def pin_offset(it: Item, pin: str) -> tuple[float, float]:
 
 
 def net_weight(net: str, n: int, roles: Roles) -> float:
-    if roles.poured is not None and net not in roles.poured and n <= 8:
-        return 1.0  # a local supply no zone carries (mushak's sensor sheets' +3V3_s / GND_s) is routed like a signal
     if net in roles.ground:
         return 0.02 if n > 6 else 0.3   # pours / planes carry big ground nets
     if net in roles.power:

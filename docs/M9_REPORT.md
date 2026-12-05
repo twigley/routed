@@ -406,3 +406,11 @@ left off.
 **Where mushak fails** (best seed 23, worst 52; replay of the designer's layout 0): the best seed's failures are the
 sensor sheets' local supplies (+3V3_s, GND_s, GND_1..4) and signals to the pinned sensor connectors (J4-J6, J17);
 the worst seed's cluster on the MCU (U6: 10 of 52) and the main ground / 3.3 V.
+
+**Unpoured local supplies weighed like signals (the poured rule, reverted).** A power / ground net with <= 8 pads that
+no frame zone carries got signal weight instead of the plane weight (aimed at mushak's sensor-sheet supplies). Same
+8 boards x 4 seeds, each board paired on one host (ottercast and pico-ice on one 4090 pod, the rest on the 3070 machine). Sum of
+unconnected over seeds, baseline -> rule: ottercast 302 -> 279, pico-ice 300 -> 291, bitaxe 64 -> 40, debugger 38 -> 35,
+mushak 133 -> 186, am32 42 -> 57, eurorack 5 -> 9, pmw3360 0 -> 0; total 884 -> 897. Four wins, three losses, and the
+board it was aimed at got clearly worse; within seed noise overall. Reverted. (bitaxe 64 -> 40 again matches the
+MACRO_ROT run: any perturbation seems to help bitaxe, so a bitaxe gain alone means little.)

@@ -34,7 +34,6 @@ class Roles:
     stack: dict[str, list[str]] = field(default_factory=dict)  # driver IC -> the switches it drives
     ground: set[str] = field(default_factory=set)
     power: set[str] = field(default_factory=set)
-    poured: set[str] | None = None  # nets a zone / plane will carry on the board routed; None = unknown (assume all)
     notes: list[str] = field(default_factory=list)
 
 
