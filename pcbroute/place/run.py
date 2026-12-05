@@ -352,6 +352,10 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         froot = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
         renames = board.frame_net_map(froot, nl.parts)
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
+        roles.poured = {renames.get(n, n) for z in froot.children("zone") if z.child("keepout") is None
+                        and (q := z.child("net_name") or z.child("net")) is not None and (n := sexpr.unquote(q[-1]))}
+        if not froot.children("zone"):  # board.write then adds the ground pour
+            roles.poured.add(max(roles.ground, key=lambda n: len(nl.nets[n]), default=""))
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
                      for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
