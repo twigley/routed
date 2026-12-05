@@ -611,6 +611,33 @@ def test_macro_search_leaves_anchored_parts():
     assert (u1.x, u1.y) == (2.0, 2.0)
 
 
+def test_macro_search_moves_a_legal_but_costly_part():
+    """Astra review 7: the first fallback loop skipped the grid whenever the current spot was legal."""
+    nl = nl_small()
+    roles = function.derive(nl)
+    items = [placer.Item(r, fp(), roles.kind[r], x=30 + 4 * k, y=25, fixed=True) for k, r in enumerate(nl.parts)]
+    u1 = items[0]  # legal at (2, 2), its nets all pull it to the far corner
+    u1.fixed, u1.x, u1.y = False, 2.0, 2.0
+    pr = placer.Problem(items, nl, roles, (0, 0, 40, 30))
+    assert pr._free(u1, 2.0, 2.0, [placer._occ(q) for q in items if q.fixed])
+    pr.macro_search([u1])
+    assert u1.x > 20
+
+
+def test_macro_search_tries_a_finer_grid_when_nothing_fits():
+    """pico-ice: with escape / inflate margins U2, U3, U6 had no legal grid spot, so they stayed at an illegal
+    home and the legaliser dragged them far from what they connect to."""
+    nl = nl_small()
+    roles = function.derive(nl)
+    u1 = placer.Item("U1", fp(), roles.kind["U1"], x=2.0, y=2.0)
+    _, cy, _, hh = placer.rect(u1, inflated=False)
+    u1.inflate = 14.0 - hh  # legal centres y in [14.5, 15.5] - cy: between the coarse rows (13.75, 16.25), on fine ones
+    u1.y -= cy
+    pr = placer.Problem([u1], nl, roles, (0, 0, 40, 30))
+    pr.macro_search([u1])
+    assert pr._free(u1, u1.x, u1.y, [])
+
+
 def test_shape_test_sees_a_slot_through_a_box():
     """Astra review 6: a thin slot crossing one end of a box, with no slot vertex inside it and none of the five
     samples (corners, centre) in the slot, was accepted."""

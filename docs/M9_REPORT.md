@@ -471,3 +471,9 @@ routes. To test that on corpus boards we must stand in for the user, always the 
 Not yet in the rule: diodes / LEDs / test points the designer put at the edge without a connector-like prefix
 (they are placed by the tool, so a front-panel LED may move). If that shows up in failures, extend the rule
 rather than special-casing a board.
+
+**Finer-grid fallback in macro_search (no legal grid spot -> 3x finer grid).** Same 8 boards x 4 seeds on the GPU
+machine, paired with carry; 22 of 32 placements came out identical (their carry results reused). On the 10 that
+changed (pico-ice 4, ottercast 3, eurorack 2, mushak 1): 514 -> 457; 8-board total 820 -> 763 (-7 %), 6 better,
+2 tied, 2 worse. Kept as a correctness fix (an IC left on an illegal spot was dragged far by the legaliser). With
+the user placing ICs (ground rules above) it now matters mainly for big non-IC parts.

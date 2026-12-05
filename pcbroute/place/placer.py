@@ -347,8 +347,6 @@ class Problem:
         big IC tends to stay mid-board when its connectors want it at one side (mushak's U6)."""
         X0, Y0, X1, Y1 = self.outline
         step = max(1.0, min(X1 - X0, Y1 - Y0) / 12)
-        xs = np.arange(X0 + step / 2, X1, step)
-        ys = np.arange(Y0 + step / 2, Y1, step)
         fixed = [_occ(q) for q in self.items if q.fixed]
         hi = {id(it) for it in held}
         for _ in range(sweeps):
@@ -380,12 +378,17 @@ class Problem:
                         q.x, q.y, q.rot = x + ox, y + oy, (hr + dr) % 360
                 best = (cost() if self._free(it, it.x, it.y, others) else math.inf, it.x, it.y, 0)  # an illegal home can't win
                 turns = (0, 90, 180, 270) if MACRO_ROT and it.ref not in self.roles.edge and not it.anchor else (0,)
-                for dr in turns:
-                    for x in xs:
-                        for y in ys:
-                            put(x, y, dr)
-                            if self._free(it, x, y, others):
-                                best = min(best, (cost(), x, y, dr))
+                # nowhere legal on the grid (crowded board, big margins: pico-ice's U2 / U3 / U6): a 3x finer grid
+                # rather than an illegal spot the legaliser then drags far from what it connects to
+                for f in (1, 3):
+                    if f > 1 and best[0] < math.inf:
+                        break
+                    for dr in turns:
+                        for x in np.arange(X0 + step / f / 2, X1, step / f):
+                            for y in np.arange(Y0 + step / f / 2, Y1, step / f):
+                                put(x, y, dr)
+                                if self._free(it, x, y, others):
+                                    best = min(best, (cost(), x, y, dr))
                 put(*best[1:])
 
     density = True  # spread parts to a target fill in solve()
