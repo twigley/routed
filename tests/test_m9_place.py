@@ -589,8 +589,13 @@ def test_footprint_drawing_on_edge_cuts_is_pinned_in_the_frame():
     fp = sexpr.parse('(kicad_pcb (footprint "lib:motor" (layer "F.Cu") (at 10 10) (property "Reference" "M1")'
                      ' (fp_circle (center 0 0) (end 3 0) (layer "Edge.Cuts"))))').children("footprint")[0]
     plain = sexpr.parse('(kicad_pcb (footprint "lib:R_0603" (layer "F.Cu") (at 10 10) (property "Reference" "R1")'
-                        ' (fp_line (start 0 0) (end 1 0) (layer "F.SilkS"))))').children("footprint")[0]
+                        ' (fp_line (start 0 0) (end 1 0) (layer "F.SilkS")) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))))').children("footprint")[0]
     assert pinned(fp) and not pinned(plain)
+    # ground rules 2026-12-06 (owner's review): LEDs and pad-less graphics (logos) are designer-placed
+    mk = lambda fpid, ref, pad=True: sexpr.parse(f'(kicad_pcb (footprint "{fpid}" (layer "F.Cu") (at 1 1) (property "Reference" "{ref}")'  # noqa: E731
+                                                 + (' (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))' if pad else '') + '))').children("footprint")[0]
+    assert pinned(mk("LED_SMD:LED_0603_1608Metric", "D1")) and pinned(mk("MyLib:LED_WS2812", "D7"))
+    assert pinned(mk("Symbol:OSHW-Logo", "LOGO3", pad=False)) and not pinned(mk("Diode_SMD:D_SOD-123", "D2"))
 
 
 def test_edge_loops_reads_kicad5_arcs():

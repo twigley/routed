@@ -553,3 +553,16 @@ Reading: with the user's floorplan fixed, the tool matches the designer on the s
 it leaves 1.5-10x the designer's unconnected count. The remaining gap is the placement of the parts the tool
 places (passives and small parts round fixed ICs and connectors), plus router-caused errors on am32. This is the
 baseline for v5 placement work; changes are judged per board against it (boards, not seeds, are the cases).
+
+**Ground rules, revision 2 (2026-12-06, from the owner's review of four routed boards).**
+- LEDs (footprint library or name `LED*`) and pad-less footprints (logos, graphics) are designer-placed: pinned.
+  (pico-ice's LOGO1-4 and every board's indicator LEDs had been re-placed by us.)
+- A pad-less graphic on the bottom no longer counts as "the designer used the bottom": werkzeug (designer: no parts on
+  the bottom; one bottom logo) had been given both sides and got 20 of our parts underneath. Designers favour one
+  side for assembly; the bottom is used only where the designer put real parts there.
+- Mechanical areas the designer kept clear without a drawn keep-out get one in the test frame
+  (`bench/corpus.py:KEEPOUTS`): am32's motor mount, its slots and the wire cut-out (board top to y 75, full
+  width; the motor is a 1404, ~18.75 mm body). A real user would draw this rule area in KiCad.
+- mushak-micromouse leaves the scored set: its IR parts sit on snap-off boards that are broken off and remounted, an
+  unusual mechanical scheme we will not model. Kept as an informational board.
+- Owner's observation for placement work: designers line passives up in rows in a common orientation (assembly).

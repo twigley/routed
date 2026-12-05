@@ -35,9 +35,17 @@ def _ref(fp) -> str:  # KiCad 7+ property, or KiCad 6 fp_text reference
                 next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))
 
 
+# Mechanical areas a designer kept clear of parts without drawing a keep-out (docs/M9_REPORT.md, ground rules): a user
+# would draw a rule area there. slug -> [(x0, y0, x1, y1)] in board mm.
+KEEPOUTS = {"am32-esc-development-board": [(132.5, 40.0, 167.5, 75.0)]}  # motor mount, its slots and the wire cut-out
+
+
 def pinned(fp, box=None) -> bool:
     ref = _ref(fp)
+    fpid = sexpr.unquote(fp[1])
     return (function._prefix(ref) in PIN_PREFIX
+            or not fp.children("pad")  # logos and other graphics: placed by the designer, never by us
+            or "led" in fpid.split(":")[0].lower() or fpid.split(":")[-1].upper().startswith("LED")  # indicators
             or function.classify(ref, sexpr.unquote(fp[1]), len(fp.children("pad"))) in ("connector", "mount")
             or "mech" in sexpr.unquote(fp[1]).split(":")[-1].lower()  # a card / bracket outline (cm4's M.2 2280)
             or _cuts_board(fp)
@@ -96,7 +104,7 @@ def make_frame(board: Path, dst: Path, ics: bool = False) -> dict:
             if pinned(fp, box) or ics and is_ic(_ref(fp)):
                 pins.append(_ref(fp))
                 held.add(a)
-            else:
+            else:  # (pad-less graphics are pinned above, so a bottom logo no longer opens the bottom side)
                 bottom |= sexpr.unquote(fp.child("layer")[1]) == "B.Cu"
                 if c := _courtyard(fp):
                     gone.append((min(p[0] for p in c), min(p[1] for p in c), max(p[0] for p in c), max(p[1] for p in c)))
@@ -115,7 +123,15 @@ def make_frame(board: Path, dst: Path, ics: bool = False) -> dict:
             keep.append(text[a:b])
         last = b
     keep.append(text[last:])
-    Path(dst).write_text("".join(keep), encoding="utf-8")
+    out = "".join(keep)
+    parts = Path(board).resolve().parts
+    slug = parts[parts.index("corpus") + 1] if "corpus" in parts[:-1] else None
+    for x0, y0, x1, y1 in KEEPOUTS.get(slug, []):
+        out = out[:out.rstrip().rfind(")")] + (
+            f'(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (name "ground-rules keep-out") (hatch edge 0.5) '
+            f'(keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints not_allowed)) '
+            f'(polygon (pts (xy {x0} {y0}) (xy {x1} {y0}) (xy {x1} {y1}) (xy {x0} {y1}))))\n)\n')
+    Path(dst).write_text(out, encoding="utf-8")
     return {"pinned": pins, "both_sides": bottom}
 
 
