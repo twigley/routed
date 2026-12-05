@@ -387,3 +387,11 @@ Eight boards: min-HPWL pick 208, lowest proxy RUDY p95 ~190, best of four 169, d
 better than the median and on bitaxe it is inverted (shortest wiring 24, longest 7). Selection is worth 10-20 %;
 the remaining ~5x is in what we generate. So the GPU-probe selector is the smaller prize; arrangement moves
 (rotation-aware macro moves first) come before it.
+
+**Fair baseline: the designer's layout through our pipeline (all 14 Tier-1 boards, the 3070 machine, 300 s).** The frame
+drops the designer's outer copper pours (drawn around the old parts; m2-pcie had +5V / +12V / +3V3 on F.Cu and a
+GND patch on B.Cu), so the original board routes with copper our placements never get. Replay (designer
+positions, our frame / writer / refill): total 137 vs 109 for the original (m2-pcie 0 -> 5, ottercast 24 -> 33 with
+two parts the designer left unfitted, pocketmage 39 -> 52, stereo 0 -> 1, pico-ice 10 -> 9, RP2040_base 25 -> 26).
+The artifact is real but small; against the fair baseline our placement is still 512 (a2) vs 137. On m2-pcie a2 (0)
+now beats the replay (5). From here, "hand" in Tier-1 tables means the replay.
