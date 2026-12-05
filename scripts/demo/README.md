@@ -12,5 +12,13 @@ $P -P scripts/demo/route_rec.py /tmp/demo/wz/machdyne-werkzeug/werkzeug.kicad_pc
 $P -P scripts/demo/render.py /tmp/demo/wz /tmp/demo/werkzeug_demo.mp4
 ```
 
+Realistic version (KiCad's own 3D renderer, part models, mask and silkscreen; airwire and track overlays so the
+work under the mask is visible):
+
+```bash
+$P -P scripts/demo/frames3d.py /tmp/demo/wz /tmp/demo/f3d        # one KiCad board per frame + overlays
+$P -P scripts/demo/render3d.py /tmp/demo/f3d /tmp/demo/werkzeug_3d.mp4 --gif /tmp/demo/werkzeug_3d.gif
+```
+
 The recording uses `placer.TRACE` and `route.TRACE` (both `None` in normal runs). The last frame is drawn from the
 routed board file and its report (KiCad DRC), not from the recording.

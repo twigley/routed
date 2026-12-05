@@ -36,7 +36,8 @@ X0, X1, Y0, Y1 = min(xs), max(xs), min(ys), max(ys)
 W, H = X1 - X0, Y1 - Y0
 
 # nets and pad positions (footprint frame) from the placed board
-placed = [f for f in glob.glob(str(a.rec / "*" / "*.kicad_pcb")) if "frame" not in Path(f).name][0]
+pdir = next(a.rec.glob("*/placement.json")).parent  # the placed board (not routed/), next to its placement record
+placed = [f for f in glob.glob(str(pdir / "*.kicad_pcb")) if "frame" not in Path(f).name][0]
 pads = {}  # ref -> [(local x, y, net)]
 for f in sexpr.parse(Path(placed).read_text()).children("footprint"):
     ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
