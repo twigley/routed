@@ -54,4 +54,7 @@ Also supported: routing an already placed board (`pcbroute auto board.kicad_pcb`
   GitHub CI lane (156 passed, 37 skipped without KiCad / engine / GPU). Full local suite: 177 passed, 19 skipped,
   ~45 s.
 - 4: the invariant is in (e307e8d): placement fails if a frame part is missing or moved; checked through routing.
-  The 4-seed baseline with replay is running (router frozen at e307e8d on the GPU machine).
+  Baseline done (docs/M9_REPORT.md, "v5 baseline"): 404-453 unconnected per seed over 14 boards vs 137 for replay;
+  connected on 11 of 56 runs (replay 6 of 14 boards); 1 board better than replay, 2 tied, 11 worse.
+- 2 (rest): report.json has the same top-level fields for every path (b9999d9). Constraints / guides into the GPU
+  router: still refused, not implemented.

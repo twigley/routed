@@ -515,3 +515,41 @@ Fully connected: 2-3 of 14 (replay 6). Against our fully automatic placement on 
 pick) pinning the ICs helps somewhat, but the gap to the designer stays ~3x: with the user's floorplan given, the
 placement of the remaining parts (passives round the ICs, mushak's sensor sheets) is now the measured problem.
 This is the baseline for further work under the ground rules.
+
+## v5 baseline (2026-12-06): user floorplan stand-in, 14 Tier-1 boards x 4 seeds, with replay
+
+Frame pins connectors / edge parts / holes and the designer's ICs (U<n>, IC<n>); our placer places the rest;
+every frame part checked present and unmoved (`place.run.fixed_moved`). Code and router e307e8d (router frozen on
+the GPU machine as fz_t/v5), 300 s, all on the GPU machine. Replay: every part at the designer's pose through the
+same frame / writer / refill. Manifest: scratchpad v5b/MANIFEST.json (commit, script hashes, seeds, hosts).
+
+Unconnected per seed (0 / 1 / 2 / 3) and replay:
+
+| board | ours | replay |
+|---|---|---|
+| machdyne-werkzeug | 0 / 0 / 0 / 0 | 0 |
+| pmw3360-breakout | 0 / 0 / 0 / 0 | 0 |
+| stereo-hat | 0 / 1 / 0 / 0 | 1 |
+| antmicro-m2-pcie | 8 / 4 / 5 / 4 | 4 |
+| eurorack-pmod | 4 / 5 / 2 / 1 | 0 |
+| am32-esc | 9 / 5 / 5 / 5 | 0 |
+| twistedfields-debugger | 6 / 9 / 7 / 8 | 1 |
+| bitaxe-ultra | 8 / 8 / 10 / 7 | 0 |
+| mushak-micromouse | 22 / 20 / 35 / 30 | 0 |
+| twistedfields-rp2040-base | 40 / 57 / 43 / 53 | 29 |
+| ottercast-audio-v2 | 49 / 59 / 47 / 45 | 31 |
+| pico-ice | 43 / 60 / 52 / 47 | 10 |
+| pocketmage-keyboard | 79 / 78 / 81 / 86 | 48 |
+| cm4-baseboard | 136 / 121 / 149 / 167 | 13 |
+| **total** | **404 / 427 / 436 / 453** | **137** |
+
+Result words over runs: ours connected 11 / 56 (werkzeug and pmw3360 every seed, stereo-hat 3 of 4),
+router_clean 11, board_clean 11; replay connected 6 / 14, board_clean 2 / 14 (the designers' boards carry their own
+DRC errors through the pipeline: eurorack 42, mushak 39, pocketmage 56). Per board against replay: 1 better
+(stereo-hat), 2 tied (werkzeug, pmw3360), 11 worse. Router-caused DRC errors appear in our placements on am32
+(16-26), eurorack (1-8) and pocketmage (17-22; replay 16).
+
+Reading: with the user's floorplan fixed, the tool matches the designer on the simplest boards only; on the rest
+it leaves 1.5-10x the designer's unconnected count. The remaining gap is the placement of the parts the tool
+places (passives and small parts round fixed ICs and connectors), plus router-caused errors on am32. This is the
+baseline for v5 placement work; changes are judged per board against it (boards, not seeds, are the cases).
