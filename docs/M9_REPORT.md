@@ -383,7 +383,7 @@ eurorack-pmod                  0:2972/1 1:3179/2 2:3005/1 3:3946/1      1   1.0 
 pmw3360-breakout               0:213/0 1:247/0 2:189/0 3:247/0          0   0.0     0      0
 twistedfields-rp2040-debugger  0:1329/8 1:1456/15 2:1321/9 3:1371/6     9   8.5     6      3
 ```
-Eight boards: min-HPWL pick 208, lowest proxy RUDY p95 ~190, best of four 169, designer 35. The HPWL pick is no
+Eight boards: min-HPWL pick 208, lowest proxy RUDY p95 ~190, best of four 169, designer 35 on the original boards (43 for the designer layout through our pipeline, the fair baseline). The HPWL pick is no
 better than the median and on bitaxe it is inverted (shortest wiring 24, longest 7). Selection is worth 10-20 %;
 the remaining ~5x is in what we generate. So the GPU-probe selector is the smaller prize; arrangement moves
 (rotation-aware macro moves first) come before it.

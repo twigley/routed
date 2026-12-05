@@ -231,3 +231,23 @@ median / best; build a selector only if the gap is large, and judge it by within
 clear one exit) on a persistent failure; (4) then rotation-aware macro moves (joint position x quarter-turn,
 owned passives transformed with the IC). Reporting: keep all 14 boards visible, paired wins/ties/losses, median
 excess, cm4 separate, pocketmage in a labelled stratum rather than dropped.
+
+## Review 6: both models on "what generates designer-like arrangements?" (2026-12-05, Neon $0.35, Astra $0.45)
+Brief: docs/M9_REVIEW6_BRIEF.md. Both put the same item first:
+- **Unpoured local supplies weighted as if poured.** `net_weight` gives any power / ground-named net 0.02-0.5 and
+  `congestion` drops it, whether or not a zone carries it in the routed board (mushak's sensor sheets' +3V3_s /
+  GND_s; mushak's frame has no pour at all). **Checked:** of 844 unconnected items over 32 routed seeds, 136 are on
+  unpoured power / ground nets (mushak 79 of 140), 169 on poured ones, 539 on signals. Implemented the bounded test
+  Astra proposed (<= 8 pads, no zone in the frame -> signal weight; big rails unchanged); A/B running.
+- Gemini: ICs are locked at rot 0 because `local_cost` includes the IC's own follower pairs. **Partly confirmed:**
+  our IC rotations skew to 0 (bitaxe 29 of 48 vs designer 5 of 12; debugger 11 of 16 vs 0 of 4), not locked.
+  It also proposes an ablation (designer's ICs pinned, our placer for the rest) to split the gap into macro vs
+  local placement; and outward pin-normal targets for owned passives, a freer post-macro re-solve.
+- Astra: find the missing arrangement on saved routes before building (pin access, bank order inversions, follower
+  side relative to its owner pin, block position behind connectors), then one counterfactual edit; second choice a
+  pin-side-aware detailed-placement move after refine. Code: anchored / hold parts can be translated by
+  macro_search (not exercised by the corpus frame, which has no anchors; matters for `hint` runs); the exact
+  outline test misses a slot crossing a courtyard between samples; the side solve snapshots geometry from the start
+  side. Our brief said "designer 35" for eight boards where the fair baseline sums to 43; corrected.
+- Both: ~3.7x the fair baseline is a credible prototype result, not parity; expect much better on boards whose
+  replay routes to 0; no published PCB auto-placer number to compare against.
