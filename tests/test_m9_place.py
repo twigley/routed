@@ -620,3 +620,19 @@ def test_shape_test_sees_a_slot_through_a_box():
     box = [np.array([v]) for v in (7.8, 12.0, 14.0, 18.0)]  # x 7.8..14: centre 10.9, left of the slot
     assert not pr._in_shape_exact(*box)[0]
     assert pr._in_shape_exact(*[np.array([v]) for v in (20.0, 12.0, 26.0, 18.0)])[0]  # clear of it
+
+
+def test_carry_moves_owned_parts_with_their_owner():
+    """pico-ice: legalising moved U3 20 mm and left its crystal (and the crystal's load cap) behind."""
+    nl = nl_small()
+    roles = function.derive(nl)
+    nl.parts["C2"] = Part("C2", "22p", "C", "/c2", pins={"1": ("XI", "passive", ""), "2": ("GND", "passive", "")})
+    roles.owner["C2"] = ("Y1", "1")  # owned by the crystal, which U1 owns
+    items = [placer.Item(r, fp(), roles.kind.get(r, "passive"), x=1.0, y=1.0) for r in nl.parts]
+    by = {it.ref: it for it in items}
+    by["J1"].fixed = True
+    by["U1"].x, by["U1"].y = 21.0, 11.0  # legalised from (1, 1)
+    placer.carry(items, roles, {"U1": (1.0, 1.0)})
+    assert (by["Y1"].x, by["Y1"].y) == (21.0, 11.0) and (by["C2"].x, by["C2"].y) == (21.0, 11.0)
+    assert (by["C1"].x, by["R1"].x) == (21.0, 21.0)  # its decoupling cap and pull-up
+    assert (by["J1"].x, by["H1"].x) == (1.0, 1.0)  # fixed, and not U1's

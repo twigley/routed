@@ -961,6 +961,19 @@ def fine_pitch(fp: Footprint, pitch: float = 0.6, min_pads: int = 8) -> bool:
     return float(np.median(d.min(axis=1))) < pitch
 
 
+def carry(items: list[Item], roles: Roles, was: dict[str, tuple[float, float]]) -> None:
+    """Parts were moved from `was` (ref -> x, y): what each owns, and what that owns, moves by the same amount, or
+    the next solve starts it where its owner was (pico-ice: legalising moved U3 20 mm, its crystal stayed)."""
+    by = {it.ref: it for it in items}
+    for q in items:
+        o, seen = q.ref, set()
+        while o not in was and o not in seen:
+            seen.add(o)
+            o = roles.owner.get(o, ("",))[0]
+        if o in was and not q.fixed and q.ref not in was:
+            q.x, q.y = q.x + by[o].x - was[o][0], q.y + by[o].y - was[o][1]
+
+
 def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None,
                skip: set[str] = frozenset()) -> list[str]:
     """Fan-out room around fine-pitch ICs on their side, and (clear_other) the other side kept clear above /
@@ -1022,7 +1035,9 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             if MACRO_SEARCH:
                 pr.macro_search(held)
             sub = Problem([it for it in items if it.fixed or it in held], nl, roles, box, both_sides, shape, obstacles)
+            was = {it.ref: (it.x, it.y) for it in held}
             if not sub.legalize():
+                carry(items, roles, was)
                 for it in held:
                     it.fixed = True
                 try:
