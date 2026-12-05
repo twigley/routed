@@ -487,3 +487,31 @@ Weighted-HPWL comparisons in those sections were computed in the placer before w
 are only the objective, not routability. Reviews 7 and 8 were briefed on these numbers. Fix: pin through the frame
 (`corpus.make_frame(..., ics=True)`, the same path a user's placed parts take), with a check that every pinned ref is
 on the written board. The runs are being redone under the ground rules above.
+
+**Ground-rules baseline (frame pins connectors / edge parts / holes + the designer's ICs; our placer the rest).**
+14 Tier-1 boards x 2 seeds, code 98567eb (eurorack at 1fc64e7, frame holes kept), 300 s on the GPU machine; every
+pinned part checked present on the written board. Unconnected per seed (s0 / s1) vs the designer's full layout
+through the same pipeline (replay):
+
+| board | ours, ICs pinned | replay |
+|---|---|---|
+| machdyne-werkzeug | 0 / 0 | 0 |
+| pmw3360-breakout | 0 / 0 | 0 |
+| stereo-hat | 0 / 1 | 1 |
+| antmicro-m2-pcie | 6 / 4 | 5 |
+| am32-esc | 9 / 5 | 0 |
+| bitaxe-ultra | 9 / 8 | 0 |
+| eurorack-pmod | 6 / 7 | 0 |
+| twistedfields-debugger | 7 / 7 | 1 |
+| mushak-micromouse | 22 / 30 | 0 |
+| pico-ice | 38 / 53 | 9 |
+| ottercast-audio-v2 | 50 / 53 | 33 |
+| twistedfields-rp2040-base | 49 / 57 | 26 |
+| pocketmage-keyboard | 76 / 74 | 52 |
+| cm4-baseboard | 122 / 143 | 10 |
+| **total** | **394 / 442** | **137** |
+
+Fully connected: 2-3 of 14 (replay 6). Against our fully automatic placement on the same set (512, single seed
+pick) pinning the ICs helps somewhat, but the gap to the designer stays ~3x: with the user's floorplan given, the
+placement of the remaining parts (passives round the ICs, mushak's sensor sheets) is now the measured problem.
+This is the baseline for further work under the ground rules.
