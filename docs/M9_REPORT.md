@@ -414,3 +414,11 @@ unconnected over seeds, baseline -> rule: ottercast 302 -> 279, pico-ice 300 -> 
 mushak 133 -> 186, am32 42 -> 57, eurorack 5 -> 9, pmw3360 0 -> 0; total 884 -> 897. Four wins, three losses, and the
 board it was aimed at got clearly worse; within seed noise overall. Reverted. (bitaxe 64 -> 40 again matches the
 MACRO_ROT run: any perturbation seems to help bitaxe, so a bitaxe gain alone means little.)
+
+**IC rotations vs the designer's.** Over the same 8 boards x 4 seeds (224 IC placements) our ICs sit at 0 / 90 / 180 /
+270 degrees 110 / 51 / 22 / 41 times; the designers' 40 / 60 / 40 / 80 (+4 at 135). We match the designer's rotation
+on 47 of 224, about chance (25 %). One suspected cause (review 6, Gemini): `choose_rotations` scores an IC's turn with
+its own decoupling caps and pull-ups left where the solve put them round the unturned IC, so they vote against any
+turn. Turning the IC together with the parts it owns did not change it (122 / 37 / 29 / 36; 50 of 224 match), so that
+is not it; not routed, not kept. Our rotation is close to arbitrary relative to the designer's; whether that costs
+routes is what the H1 ablation (designer ICs pinned) measures.
