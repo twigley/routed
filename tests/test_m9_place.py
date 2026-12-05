@@ -686,3 +686,25 @@ def test_fixed_moved_reports_moved_and_missing_frame_parts(tmp_path):
     out.write_text(f'(kicad_pcb {fpx("J1", 1.5)} {fpx("U1", 10, 180)} {fpx("R1", 30)})')
     bad = fixed_moved(frame, out)
     assert [b.split(":")[0] for b in bad] == ["J1", "U1", "H1"] and bad[2] == "H1: missing"
+
+
+def test_mask_openings_keep_parts_off():
+    """Owner's review of am32: parts placed on a drawn solder-mask opening (bare power copper) would short."""
+    from pcbroute.place.run import frame_obstacles
+    root = sexpr.parse('(kicad_pcb (gr_rect (start 1 1) (end 4 6) (layer "F.Mask"))'
+                       ' (gr_poly (pts (xy 10 10) (xy 14 10) (xy 12 14)) (layer "B.Mask"))'
+                       ' (gr_rect (start 1 1) (end 4 6) (layer "F.SilkS")))')
+    assert [(k, s, len(p)) for k, s, _, p in frame_obstacles(root)] == [("keepout", False, 4), ("keepout", True, 3)]
+
+
+def test_led_resistor_belongs_to_its_led():
+    """Owner's review of werkzeug: R14 between an MCU pin and LED D1 sits at the LED (it went to the MCU)."""
+    parts = {"U1": Part("U1", "MCU", "Package_QFP:LQFP-32", "/u1", pins={"31": ("LED1", "", ""), "1": ("A", "", ""),
+                                                                         "2": ("B", "", ""), "3": ("C", "", "")}),
+             "R14": Part("R14", "536R", "Resistor_SMD:R_0402", "/r14", pins={"2": ("LED1", "", ""), "1": ("LEDC1", "", "")}),
+             "D1": Part("D1", "LEDG", "LED_SMD:LED_0603", "/d1", pins={"1": ("LEDC1", "", ""), "2": ("+3V3", "", "")})}
+    nets: dict = {}
+    for ref, p in parts.items():
+        for pin, (n, _, _) in p.pins.items():
+            nets.setdefault(n, []).append((ref, pin))
+    assert function.derive(Netlist(parts, nets)).owner["R14"] == ("D1", "1")

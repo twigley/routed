@@ -153,8 +153,13 @@ def derive(nl: Netlist) -> Roles:
                 if net not in r.ground and net not in r.power:
                     r.pairs += [(ic, icpin, ref, pin, W_DECOUPLE) for ic, icpin in ic_pins_on(net) if ic not in switches]
 
-    # satellites: a 2-pin passive with one pin on a small signal net that reaches exactly one IC or transistor pin;
-    # a transistor pin wins (gate resistor at the gate: dual_smd's designer has all 12 at 1.3 mm, same side)
+    # satellites: a 2-pin passive with one pin on a small signal net that reaches exactly one IC, transistor or LED
+    # pin; a transistor pin wins (gate resistor at the gate: dual_smd's designer has all 12 at 1.3 mm, same side), then
+    # an LED (its current-limiting resistor beside it: werkzeug's R14 / R15), then an IC
+    leds = {ref for ref, p in nl.parts.items() if r.kind[ref] != "passive" and len(p.pins) <= 4
+            and ("led" in p.footprint.split(":")[0].lower() or p.footprint.split(":")[-1].upper().startswith("LED")
+                 or p.value.upper().startswith("LED"))}
+    rank = lambda a: 0 if a in switches else 1 if a in leds else 2  # noqa: E731
     for ref, p in nl.parts.items():
         if r.kind[ref] != "passive" or ref in r.owner or len(p.pins) > 3:
             continue
@@ -162,9 +167,9 @@ def derive(nl: Netlist) -> Roles:
         for pin, (net, _, _) in p.pins.items():
             if net in r.ground or net in r.power:
                 continue
-            hits = [(a, b) for a, b in nl.nets[net] if a in switches or a in ics]  # FETs in Package_ libs are ICs
+            hits = [(a, b) for a, b in nl.nets[net] if a in switches or a in ics or a in leds]  # (FETs in Package_ libs are ICs)
             if len(hits) == 1 and len(nl.nets[net]) <= 4:
-                cand = (hits[0][0] not in switches, len(nl.nets[net]), pin, hits[0])
+                cand = (rank(hits[0][0]), len(nl.nets[net]), pin, hits[0])
                 best = min(best, cand) if best else cand
         if best:
             _, _, pin, (ic, icpin) = best

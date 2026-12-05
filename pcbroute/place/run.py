@@ -169,6 +169,16 @@ def frame_obstacles(root) -> list[tuple]:
             if round(ang) % 180:  # vertical text: rotate the box about the anchor
                 box = [(x + (py - y), y - (px - x)) for px, py in box]
             out.append(("text", _side([sexpr.unquote(g.child("layer")[1])]), None, box))
+        elif g.head in ("gr_rect", "gr_poly") and g.child("layer") is not None and \
+                sexpr.unquote(g.child("layer")[1]) in ("F.Mask", "B.Mask"):
+            # a drawn solder-mask opening: bare copper on purpose (am32's power / phase copper, left open for heat
+            # and extra solder); a part there would short to it
+            if g.head == "gr_rect":
+                (x0, y0), (x1, y1) = [(float(g.child(k)[1]), float(g.child(k)[2])) for k in ("start", "end")]
+                pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            else:
+                pts = [(float(q[1]), float(q[2])) for q in g.child("pts").children("xy")]
+            out.append(("keepout", _side([sexpr.unquote(g.child("layer")[1])]), None, pts))
         elif g.head == "zone":
             ko = g.child("keepout")
             if ko is not None:
