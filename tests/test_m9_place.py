@@ -594,3 +594,16 @@ def test_edge_loops_reads_kicad5_arcs():
                        ' (gr_line (start 0 10) (end 0 0) (layer "Edge.Cuts")))')
     loops = edge_loops(root)
     assert len(loops) == 1 and abs(loops[0][0][0] - loops[0][-1][0]) < 0.05 and abs(loops[0][0][1] - loops[0][-1][1]) < 0.05
+
+
+def test_macro_search_leaves_anchored_parts():
+    """Astra review 6: macro_search moved held / anchored big parts to their cheapest electrical spot."""
+    nl = nl_small()
+    roles = function.derive(nl)
+    items = [placer.Item(r, fp(), roles.kind[r], x=30 + 4 * k, y=25, fixed=True) for k, r in enumerate(nl.parts)]
+    u1 = items[0]  # its nets all pull it to the far corner
+    u1.fixed = False
+    u1.x, u1.y, u1.anchor, u1.hold = 2.0, 2.0, (2.0, 2.0), True
+    pr = placer.Problem(items, nl, roles, (0, 0, 40, 30))
+    pr.macro_search([u1])
+    assert (u1.x, u1.y) == (2.0, 2.0)

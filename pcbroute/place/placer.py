@@ -352,6 +352,8 @@ class Problem:
         hi = {id(it) for it in held}
         for _ in range(sweeps):
             for it in held:
+                if it.anchor:  # a designer's spot (or a held connector) is not the search's to move
+                    continue
                 g = [self.idx[it.ref]] + [k for k, q in enumerate(self.items) if not q.fixed and id(q) not in hi
                                          and self.roles.owner.get(q.ref, ("",))[0] == it.ref]
                 gs = set(g)
