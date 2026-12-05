@@ -1,8 +1,15 @@
 # pcbroute
 
-Plan-search PCB router for KiCad: searches over routing plans and executes them with KiCad's own
-push-and-shove router (PNS) through the PCBWorld engine. Spec: [`PCB_ROUTER_SPEC.md`](PCB_ROUTER_SPEC.md).
-Progress reports: [`docs/`](docs/).
+Schematic + your floorplan -> placed and routed KiCad board, for small / mid boards. You place the parts that carry
+design intent (connectors, edge parts, key ICs) in a frame board; pcbroute places the rest without moving yours,
+routes with its own GPU router, and checks the result with KiCad's DRC. It also routes an already placed board.
+
+Current decision: [`docs/V5_DECISION.md`](docs/V5_DECISION.md) (supersedes parts of the v4 spec,
+[`PCB_ROUTER_SPEC.md`](PCB_ROUTER_SPEC.md), which described plan search over KiCad's push-and-shove router).
+Project review: [`docs/PROJECT_REVIEW.md`](docs/PROJECT_REVIEW.md). Progress reports: [`docs/`](docs/).
+
+Known gaps being fixed (v5 work order): `--router gpu` is honoured only for schematic input; "clean" means
+router-clean for the GPU router, not whole-board DRC; large FPGA / SoC boards are not qualified.
 
 ## Setup (WSL2 Ubuntu 24.04, no sudo needed)
 

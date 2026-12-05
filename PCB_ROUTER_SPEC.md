@@ -1,5 +1,8 @@
 # pcbroute — Build Spec (v4) for a Plan-Search PCB Router for KiCad
 
+> **Superseded in part (2026-12-05):** see [`docs/V5_DECISION.md`](docs/V5_DECISION.md). The product is now schematic +
+> user floorplan -> placed and routed board with our own GPU router; this v4 text is kept as history.
+
 > **For Claude Code:** Treat this file as the source of truth. Build it milestone by milestone (§12). Each milestone has
 > acceptance criteria, and you must not start one until the previous milestone passes. When the spec says "verify", check it
 > against the real library, repository or tool. Where the spec and reality disagree, stop and report the difference instead of
