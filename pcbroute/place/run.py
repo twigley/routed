@@ -223,15 +223,36 @@ def routing_layers(root, copper: int, outline) -> int:
     return 2 + sum(1 for k in range(1, copper - 1) if cover.get(f"In{k}.Cu", 0.0) < 0.5 * area) if copper >= 4 else copper
 
 
-def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], int, list]:
-    """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
-    root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
-    pinned = {}
+def poses(root) -> dict:
+    """ref -> (x, y, rot, bottom) of a board's footprints."""
+    out = {}
     for f in root.children("footprint"):
         ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
         at = f.child("at")
-        pinned[ref] = (float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 else 0.0,
-                       sexpr.unquote(f.child("layer")[1]) == "B.Cu")
+        out[ref] = (float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked")
+                    else 0.0, sexpr.unquote(f.child("layer")[1]) == "B.Cu")
+    return out
+
+
+def fixed_moved(frame: Path, board_path: Path) -> list[str]:
+    """Parts placed in the frame that are missing from, or not at exactly their frame pose in, the written board
+    (docs/V5_DECISION.md: a user's placed part is never moved). Empty when the contract holds."""
+    want = poses(sexpr.parse(Path(frame).read_text(encoding="utf-8")))
+    got = poses(sexpr.parse(Path(board_path).read_text(encoding="utf-8")))
+    bad = []
+    for ref, (x, y, r, b) in want.items():
+        g = got.get(ref)
+        if g is None:
+            bad.append(f"{ref}: missing")
+        elif abs(g[0] - x) > 1e-4 or abs(g[1] - y) > 1e-4 or abs((g[2] - r + 180) % 360 - 180) > 1e-3 or g[3] != b:
+            bad.append(f"{ref}: at {g} instead of {(x, y, r, b)}")
+    return bad
+
+
+def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], int, list]:
+    """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
+    root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+    pinned = poses(root)
     loops = edge_loops(root)
     obstacles = frame_obstacles(root)
     if not loops:
@@ -411,6 +432,10 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     if pro.exists():
         shutil.copy(pro, dst.with_suffix(".kicad_pro"))
     log["kicad_check"] = _refill_and_check(dst)
+    if frame and not hint:  # the user's placed parts: present, and exactly where they put them
+        bad = fixed_moved(frame, dst)
+        if bad:
+            raise RuntimeError(f"placement moved or dropped parts placed in the frame: {bad}")
     x0, y0, x1, y1 = res["outline"]
     log.update(board=str(dst), outline_mm=[round(x1 - x0, 2), round(y1 - y0, 2)], hpwl_mm=res["hpwl_mm"],
                refs_hidden=res["refs_hidden"], congestion_peak=res["congestion_peak"], net_renames=renames,

@@ -668,3 +668,16 @@ def test_carry_moves_owned_parts_with_their_owner():
     assert (by["Y1"].x, by["Y1"].y) == (21.0, 11.0) and (by["C2"].x, by["C2"].y) == (21.0, 11.0)
     assert (by["C1"].x, by["R1"].x) == (21.0, 21.0)  # its decoupling cap and pull-up
     assert (by["J1"].x, by["H1"].x) == (1.0, 1.0)  # fixed, and not U1's
+
+
+def test_fixed_moved_reports_moved_and_missing_frame_parts(tmp_path):
+    """docs/V5_DECISION.md: a part the user placed is never moved; placement raises when the check finds one."""
+    from pcbroute.place.run import fixed_moved
+    fpx = lambda ref, x, rot=0, side="F.Cu": f'(footprint "L:X" (layer "{side}") (at {x} 5 {rot}) (property "Reference" "{ref}"))'  # noqa: E731
+    frame, out = tmp_path / "f.kicad_pcb", tmp_path / "o.kicad_pcb"
+    frame.write_text(f'(kicad_pcb {fpx("J1", 1)} {fpx("U1", 10, 90)} {fpx("H1", 20)})')
+    out.write_text(f'(kicad_pcb {fpx("J1", 1)} {fpx("U1", 10, 90)} {fpx("H1", 20)} {fpx("R1", 30)})')
+    assert fixed_moved(frame, out) == []
+    out.write_text(f'(kicad_pcb {fpx("J1", 1.5)} {fpx("U1", 10, 180)} {fpx("R1", 30)})')
+    bad = fixed_moved(frame, out)
+    assert [b.split(":")[0] for b in bad] == ["J1", "U1", "H1"] and bad[2] == "H1: missing"
