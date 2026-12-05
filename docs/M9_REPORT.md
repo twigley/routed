@@ -395,3 +395,14 @@ positions, our frame / writer / refill): total 137 vs 109 for the original (m2-p
 two parts the designer left unfitted, pocketmage 39 -> 52, stereo 0 -> 1, pico-ice 10 -> 9, RP2040_base 25 -> 26).
 The artifact is real but small; against the fair baseline our placement is still 512 (a2) vs 137. On m2-pcie a2 (0)
 now beats the replay (5). From here, "hand" in Tier-1 tables means the replay.
+
+**Rotation-aware macro moves (MACRO_ROT: each IC with its owned parts tries quarter turns at every grid spot).**
+Same 8 boards x 4 seeds, each board on one machine (four on a 4090 pod with the baselines re-routed on that same
+host: a different pod host had changed ottercast 79 -> 93 and pico-ice 70 -> 58 on identical boards; four on the 3070 machine).
+Sum of unconnected over seeds, baseline -> MACRO_ROT: bitaxe 64 -> 40, mushak 140 -> 149, ottercast 289 -> 326,
+pico-ice 302 -> 273, am32 42 -> 47, eurorack 5 -> 6, pmw3360 0 -> 0, debugger 38 -> 30; total 880 -> 871. No effect;
+left off.
+
+**Where mushak fails** (best seed 23, worst 52; replay of the designer's layout 0): the best seed's failures are the
+sensor sheets' local supplies (+3V3_s, GND_s, GND_1..4) and signals to the pinned sensor connectors (J4-J6, J17);
+the worst seed's cluster on the MCU (U6: 10 of 52) and the main ground / 3.3 V.
