@@ -432,3 +432,9 @@ face is most of the gap: with them fixed, our passives route better than the des
 pico-ice, and debugger and pico-ice route completely on every seed. Mushak is the exception (still ~26 per seed with
 its MCU placed by the designer): its losses are in the sensor sheets, i.e. passive and connector-side arrangement.
 So the next work is IC placement (position and rotation of the held parts), not passives or selection.
+
+**Carry (owned parts move with a big part the legaliser shifts; 427617f).** Same 8 boards x 4 seeds, all on the 3070 machine,
+paired with the the 3070 machine baselines. Sum of unconnected over seeds, baseline -> carry: pico-ice 306 -> 253, bitaxe 64 -> 32,
+am32 42 -> 34, ottercast 305 -> 301, mushak 133 -> 157, eurorack 5 -> 5, pmw3360 0 -> 0, debugger 38 -> 38; total
+893 -> 820 (-8 %). The board it targets (pico-ice, crystal stranded 24 mm from XIN) improves most; mushak's loss is
+within its seed spread and bitaxe moves with any perturbation. Kept: it fixes a real defect and does not hurt overall.
