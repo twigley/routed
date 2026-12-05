@@ -1,6 +1,8 @@
 """M9 placement: footprint geometry, function rules, placer maths and legalisation, board writer (no KiCad needed)."""
 import math
 
+import numpy as np
+
 import pytest
 
 from pcbroute.io import sexpr
@@ -607,3 +609,14 @@ def test_macro_search_leaves_anchored_parts():
     pr = placer.Problem(items, nl, roles, (0, 0, 40, 30))
     pr.macro_search([u1])
     assert (u1.x, u1.y) == (2.0, 2.0)
+
+
+def test_shape_test_sees_a_slot_through_a_box():
+    """Astra review 6: a thin slot crossing one end of a box, with no slot vertex inside it and none of the five
+    samples (corners, centre) in the slot, was accepted."""
+    board = [(0, 0), (40, 0), (40, 30), (0, 30)]
+    slot = [(11.0, 5), (11.4, 5), (11.4, 25), (11.0, 25)]  # 0.4 mm wide, vertical
+    pr = placer.Problem([], nl_small(), function.derive(nl_small()), (0, 0, 40, 30), shape=[board, slot])
+    box = [np.array([v]) for v in (7.8, 12.0, 14.0, 18.0)]  # x 7.8..14: centre 10.9, left of the slot
+    assert not pr._in_shape_exact(*box)[0]
+    assert pr._in_shape_exact(*[np.array([v]) for v in (20.0, 12.0, 26.0, 18.0)])[0]  # clear of it
