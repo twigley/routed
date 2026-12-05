@@ -251,3 +251,23 @@ Brief: docs/M9_REVIEW6_BRIEF.md. Both put the same item first:
   side. Our brief said "designer 35" for eight boards where the fair baseline sums to 43; corrected.
 - Both: ~3.7x the fair baseline is a credible prototype result, not parity; expect much better on boards whose
   replay routes to 0; no published PCB auto-placer number to compare against.
+
+## Review 7: both models on "IC position is the gap; how do we find it?" (2026-12-05, Neon $0.30, Astra $0.37)
+Brief: H1 / H1p (designer IC positions pinned: 888 -> 159 / 172 with our rotations), our own weighted HPWL prefers
+the designer's IC spots by 22-27 % on ottercast / mushak / debugger and barely separates them elsewhere.
+- Both rank (a) search over IC arrangements first, a calibrated route probe or targeted IC objective next, learned
+  position priors last ("chasing a dream" with ~100 boards, one label per design).
+- Astra: **bug in our pending fallback** (finer grid when no grid spot is legal): the loop broke before the first
+  grid pass whenever the current spot was legal, so legal ICs were never searched. **Confirmed**; the routing batch
+  was stopped and discarded. Fixed (always the normal grid; the finer grid only if nothing was legal), with a test
+  that a legal but costly IC still moves. The "bare part" last pass was dropped: both point out the legaliser
+  re-applies inflate (it steps escape down but never inflate) and drags the part off again. **Confirmed** in code.
+- Both: macro_search scores a move with only the IC's direct followers carried; other connected passives stay at
+  coordinates solved round the old spot, so moving an IC towards its connector looks expensive. **Confirmed**
+  (`g` takes direct owners only). Gemini: pin the best IC arrangement and re-run the full passive solve (what H1 does);
+  Astra: generate several legal IC arrangements, place the passives round each, keep the lowest weighted HPWL.
+- Astra's control: pin our own IC poses and re-place the rest (H0), to separate "IC positions" from "pin + fresh
+  passive solve". Running. Gemini's confound: H1p also gives the designer's side. **Checked:** am32 and debugger
+  have every IC on top in both layouts and still gain (42 -> 21, 38 -> 0); mushak we put 3-4 ICs on the bottom
+  (designer none).
+- Astra: the 888 baseline predates carry (the six boards' carry sum is 815); label cohorts. Noted.
