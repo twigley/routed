@@ -422,3 +422,13 @@ its own decoupling caps and pull-ups left where the solve put them round the unt
 turn. Turning the IC together with the parts it owns did not change it (122 / 37 / 29 / 36; 50 of 224 match), so that
 is not it; not routed, not kept. Our rotation is close to arbitrary relative to the designer's; whether that costs
 routes is what the H1 ablation (designer ICs pinned) measures.
+
+**H1 ablation: the designer's IC positions pinned, our placer does the rest.** ICs (refs U*) fixed at the designer's
+x, y, rotation and side; every other part placed by us as usual (restarts 1, seeds 0-3, 300 s, all on the 3070 machine;
+ottercast and pico-ice baselines re-routed in the same batch). Sum of unconnected over 4 seeds, ours -> H1 (replay of
+the full designer layout per run in brackets): bitaxe 64 -> 20 (0), mushak 133 -> 103 (0), ottercast 305 -> 8 (33),
+pico-ice 306 -> 0 (9), am32 42 -> 28 (0), debugger 38 -> 0; total 888 -> 159. Where the ICs go and which way they
+face is most of the gap: with them fixed, our passives route better than the designer's own layout on ottercast and
+pico-ice, and debugger and pico-ice route completely on every seed. Mushak is the exception (still ~26 per seed with
+its MCU placed by the designer): its losses are in the sensor sheets, i.e. passive and connector-side arrangement.
+So the next work is IC placement (position and rotation of the held parts), not passives or selection.
