@@ -32,3 +32,16 @@ def test_parse_drc_json():
 def test_kicad_cli_drc_runs():
     r = drc_kicad.run_drc(FIX / "ecc83_k10/ecc83-pp.kicad_pcb")
     assert r.kicad_version.startswith("10.") and r.unconnected == [] and r.errors == []
+
+
+@pytest.mark.skipif(drc_kicad.find_kicad_cli() is None, reason="no kicad-cli")
+def test_kicad_cli_drc_with_refill_leaves_the_board_alone(tmp_path, monkeypatch):
+    """With PCBROUTE_REFILL_POURS=1, DRC used to --save-board into whatever it checked (a user's board, a fixture)."""
+    import shutil
+    b = tmp_path / "b.kicad_pcb"
+    shutil.copy(FIX / "ecc83_k10/ecc83-pp.kicad_pcb", b)
+    shutil.copy(FIX / "ecc83_k10/ecc83-pp.kicad_pro", b.with_suffix(".kicad_pro"))
+    before = b.read_bytes()
+    monkeypatch.setenv("PCBROUTE_REFILL_POURS", "1")
+    drc_kicad.run_drc(b)
+    assert b.read_bytes() == before

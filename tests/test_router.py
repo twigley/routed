@@ -270,6 +270,21 @@ def test_scan_relaxation_matches_the_plain_one():
     assert torch.allclose(a, b, rtol=1e-5) and torch.isfinite(a).sum() > 1000 and nb < na
 
 
+def test_relax_stops_at_the_deadline(monkeypatch):
+    """Project review: the budget was only checked between negotiation rounds; one CPU search could run 100 s past a
+    60 s budget. Past grid.DEADLINE the plain relaxation stops within 8 rounds (unreached targets: unrouted)."""
+    from pcbroute.router import grid
+    D = torch.full((1, 1, 400, 400), float("inf"))
+    D[0, 0, 0, 0] = 0
+    C = torch.ones_like(D)
+    step = {(dy, dx): C for dy, dx, _ in grid.DIRS}
+    CV = torch.full((1, 1, 400, 400), 20.0)
+    monkeypatch.setattr(grid, "DEADLINE", 0.0)  # long past
+    assert grid.relax(D.clone(), step, CV, 10_000, scan=False) == 8
+    monkeypatch.setattr(grid, "DEADLINE", None)
+    assert grid.relax(D.clone(), step, CV, 10_000, scan=False) > 300  # the far corner is ~400 rounds away
+
+
 def test_blocked_connection_rips_the_one_in_its_way(tmp_path):
     # a keep-out wall with a one-track gap: Y can only pass through the gap; B fits through it or over the wall's
     # top end. B is routed first (net order) and takes the gap; Y then rips B, and B goes over the top.

@@ -708,6 +708,13 @@ class Router:
         return [out[id(j)] for j in self.jobs]
 
     def run(self, iters: int = 2000, budget_s: float = 600.0, log=print) -> dict:
+        gridmod.DEADLINE = time.monotonic() + budget_s  # searches stop relaxing past the budget (grid._late)
+        try:
+            return self._run(iters, budget_s, log)
+        finally:
+            gridmod.DEADLINE = None
+
+    def _run(self, iters: int, budget_s: float, log) -> dict:
         t0 = time.monotonic()
         rounds, todo, kept = [], list(self.jobs), None
         # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
@@ -1423,7 +1430,7 @@ def main(argv=None) -> int:
         import os
         from ..verify import drc_kicad
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
-        d = drc_kicad.run_drc(dst)
+        d = drc_kicad.run_drc(dst, save=True)
         ours = [v for v in d.errors if any(i.get("description", "").startswith(("Track", "Via")) for i in v.get("items", []))]
         rep["kicad_drc"] = {"unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "routing_errors": len(ours),  # violations involving our tracks / vias (not the design's own)

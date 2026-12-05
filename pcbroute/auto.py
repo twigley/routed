@@ -135,7 +135,7 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
     if best.get("saved"):
         log["si"] = si_rules.si_report(Path(best["saved"]), crep, crep.get("stackup", {}))
     if verify and final.exists() and drc_kicad.find_kicad_cli():
-        d = drc_kicad.run_drc(final)
+        d = drc_kicad.run_drc(final, save=True)
         log["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
                             "clean": d.clean, "agrees_with_engine": d.clean == best["clean_pass"]}
     if final.exists():

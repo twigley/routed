@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -37,6 +38,7 @@ GROUND = re.compile(r"GND|VSS", re.I)
 PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus: pico-ice runs 1/3 of its tracks on one)
 SQ2 = math.sqrt(2.0)
 GRAPHS = True  # replay each search's rounds as a CUDA graph
+DEADLINE: float | None = None  # time.monotonic() after which a search stops relaxing (Router.run sets it from its budget)
 _POOL = None
 TIE = 0.0  # relative: predecessors this close to the best count as equal in the backtrace and the previous direction
 # wins (straight runs); off while negotiating (it packs routes into the same channels), on in route._straighten
@@ -383,6 +385,8 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
     B, L, Hb, Wb = D.shape
     pc = _core.load() if scan and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
     if pc is not None:  # the whole loop in the Rust core: same rounds and stopping rule, no Python per round
+        # shortcut: DEADLINE is not checked inside the Rust loop (CUDA, ms per search); add it there if a GPU
+        # search is ever seen to overrun a budget
         cv = CVb.reshape(B, Hb, Wb).contiguous()
         C = step.contiguous()
         Ct, Dt = torch.empty_like(C), torch.empty_like(D)
@@ -429,11 +433,11 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
                         graph = None
             changed, held = res.tolist()
             if tgt is None:
-                if not changed:
+                if not changed or _late(it):
                     break
                 continue
             stable = stable + 1 if held else 0
-            if not changed or stable >= 2:
+            if not changed or stable >= 2 or _late(it):
                 break
         return it + 1
     cand = torch.empty_like(D)
@@ -445,9 +449,15 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
             torch.minimum(D, cand, out=D)
         if L > 1:  # through via: from the best layer at this cell to every other layer
             torch.minimum(D, D.amin(1, keepdim=True) + CVb, out=D)
-        if old is not None and it and torch.equal(D, old):
+        if old is not None and it and torch.equal(D, old) or _late(it):
             break
     return it + 1
+
+
+def _late(it: int) -> bool:
+    """Past the run's deadline (checked every 8 rounds): stop relaxing; targets not reached yet come back unrouted
+    rather than the search overrunning the user's budget (a slow CPU host ran 100 s searches on a 60 s budget)."""
+    return DEADLINE is not None and it % 8 == 7 and time.monotonic() > DEADLINE
 
 
 def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Tensor, max_iter: int | None = None):

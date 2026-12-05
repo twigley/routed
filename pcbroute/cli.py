@@ -97,7 +97,7 @@ def _cmd_route(args) -> int:
     if best.get("saved"):
         report["si"] = si_rules.si_report(Path(best["saved"]), crep, crep.get("stackup", {}))
     if args.verify and final.exists() and drc_kicad.find_kicad_cli():
-        d = drc_kicad.run_drc(final)
+        d = drc_kicad.run_drc(final, save=True)
         report["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
                                "clean": d.clean, "by_type": d.by_type(), "agrees_with_engine": d.clean == best["clean_pass"]}
     (out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")

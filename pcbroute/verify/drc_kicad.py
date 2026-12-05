@@ -78,14 +78,17 @@ def parse_drc_json(data: dict) -> DrcResult:
     )
 
 
-def run_drc(board: Path, cli: str | None = None, timeout: float = 600) -> DrcResult:
+def run_drc(board: Path, cli: str | None = None, timeout: float = 600, save: bool = False) -> DrcResult:
+    """kicad-cli DRC. With PCBROUTE_REFILL_POURS=1 the pours are refilled first; only with `save` (a board pcbroute
+    wrote) is the refilled board written back. Never save a user's input or a fixture."""
     cli = cli or find_kicad_cli()
     if not cli:
         raise FileNotFoundError("kicad-cli not found (set PCBROUTE_KICAD_CLI)")
     board = Path(board)
     with tempfile.TemporaryDirectory(dir=board.parent, prefix=".drc-") as td:
         out = Path(td) / "drc.json"
-        refill = ["--refill-zones", "--save-board"] if os.environ.get("PCBROUTE_REFILL_POURS") == "1" else []  # see worker.copper_zones
+        refill = (["--refill-zones"] + (["--save-board"] if save else [])
+                  if os.environ.get("PCBROUTE_REFILL_POURS") == "1" else [])  # see worker.copper_zones
         cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", *refill,
                "-o", _arg_path(cli, out), _arg_path(cli, board)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

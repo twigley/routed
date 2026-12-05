@@ -90,7 +90,7 @@ def _verify(row: dict, board: Path) -> dict:
     out = Path(row["saved"])
     _copy_project(board, out)
     try:
-        d = drc_kicad.run_drc(out)
+        d = drc_kicad.run_drc(out, save=True)
     except Exception as e:  # noqa: BLE001
         return {"kicad_cli": {"error": str(e)}}
     return {"kicad_cli": {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
