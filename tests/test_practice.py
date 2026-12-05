@@ -53,6 +53,9 @@ def test_corpus_frame_keeps_mechanics_and_inner_planes(tmp_path):
     assert [corpus._ref(f) for f in root.children("footprint")] == ["J1"]
     assert not root.children("segment") and not root.children("via")
     assert len(root.children("zone")) == 2  # the inner plane and the keep-out; the outer pour was drawn around U1
+    info = corpus.make_frame(b, tmp_path / "frame2.kicad_pcb", ics=True)  # a user placed the IC too
+    assert info["pinned"] == ["J1", "U1"]
+    assert [corpus._ref(f) for f in sexpr.parse((tmp_path / "frame2.kicad_pcb").read_text()).children("footprint")] == ["J1", "U1"]
 
 
 def test_corpus_frame_pins_overhanging_parts_and_drops_their_labels(tmp_path):

@@ -76,8 +76,14 @@ def _outer_copper_zone(z) -> bool:
     return any(not re.fullmatch(r"In\d+\.Cu", n) for n in names)  # F.Cu / B.Cu / *.Cu: drawn around the old parts
 
 
-def make_frame(board: Path, dst: Path) -> dict:
-    """Write the frame; returns pinned refs and whether the designer used the bottom for placed parts."""
+def is_ic(ref: str) -> bool:
+    """U<n> / IC<n>: what a user places themselves along with the connectors (docs/M9_REPORT.md, ground rules)."""
+    return bool(re.fullmatch(r"(U|IC)\d+\w*", ref))
+
+
+def make_frame(board: Path, dst: Path, ics: bool = False) -> dict:
+    """Write the frame; returns pinned refs and whether the designer used the bottom for placed parts. With `ics`,
+    the ICs are kept too (standing in for a user who placed them)."""
     text = Path(board).read_text(encoding="utf-8")
     from ..place.run import edge_loops
     pts = [p for lp in edge_loops(sexpr.parse(text)) for p in lp]
@@ -87,7 +93,7 @@ def make_frame(board: Path, dst: Path) -> dict:
     for head, a, b in spans:
         if head == "footprint":
             fp = sexpr.parse(text[a:b])
-            if pinned(fp, box):
+            if pinned(fp, box) or ics and is_ic(_ref(fp)):
                 pins.append(_ref(fp))
                 held.add(a)
             else:
