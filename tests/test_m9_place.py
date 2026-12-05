@@ -303,6 +303,9 @@ def test_pinned_frame_footprint_kept_as_drawn(tmp_path):
     fps = sexpr.parse(out.read_text()).children("footprint")
     assert len(fps) == 1 and sexpr.unquote(fps[0][1]) == "My:Custom" and fps[0].children("fp_line")
     assert sexpr.unquote(fps[0].children("pad")[0].child("net")[1]) == "NEW" and sexpr.unquote(fps[0].child("path")[1]) == "/q1"
+    parts["Q1"] = Part("Q1", "MountingHole", "", "/q1", "/", "x.kicad_sch")  # symbol without a footprint field
+    out = board.write(tmp_path / "o2.kicad_pcb", [], parts, (0, 0, 10, 10), frame=frame)
+    assert [sexpr.unquote(f[1]) for f in sexpr.parse(out.read_text()).children("footprint")] == ["My:Custom"]  # was dropped
 
 
 def test_agent_escape_room_overrides_rule():
@@ -444,6 +447,8 @@ def test_foreign_frame_footprints_block_their_courtyard():
     for (_, pts), (x, y) in zip(obs[:2], ((5, 5), (50, 40))):
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         assert min(xs) == pytest.approx(x - 3.45) and max(ys) == pytest.approx(y + 3.45)
+    no_fp = Part("H1", "MountingHole", "", "/h1")  # in the schematic but with no footprint: the frame's copy stays
+    assert _foreign(root.children("footprint")[0], {"REF**": no_fp}) is not None
 
 
 def test_connector_keeps_to_the_edge_when_legalised():

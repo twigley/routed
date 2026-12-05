@@ -192,9 +192,10 @@ def frame_obstacles(root) -> list[tuple]:
 
 def _foreign(f, parts) -> tuple | None:
     """A frame footprint the schematic does not have (a mounting hole, a logo; several may share "REF**"): it stays
-    and blocks its courtyard, as (side, polygon). None for a schematic part (placed as an item)."""
+    and blocks its courtyard, as (side, polygon). None for a schematic part (placed as an item); a schematic part
+    with no footprint field is not placed, so the frame's copy stays (eurorack-pmod's mounting holes)."""
     ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
-    if ref in parts:
+    if ref in parts and getattr(parts[ref], "footprint", True):
         return None
     fp = footprints.info("", f)  # (a board's footprint graphics are stored flipped already: no mirror)
     at = f.child("at")
