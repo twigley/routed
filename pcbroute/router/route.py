@@ -40,6 +40,7 @@ POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives 
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
+UNVIA = float(os.environ.get("PCBROUTE_UNVIA", "3"))  # via cost x this in the via clean-up pass (0: no pass)
 TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
 NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
 TRACE = None  # optional callable(stage, router): per-round snapshots for the demo animation (docs/demo)
@@ -811,6 +812,7 @@ class Router:
             coupled = self._couple(t0, budget_s)
             tuned = self._tune_pairs(t0, budget_s)
             improved = self._improve(t0, budget_s)
+            unvia = self._unvia(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             widened = self._widen()
         finally:
@@ -818,7 +820,7 @@ class Router:
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                "improved": improved, "straightened": straightened, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
+                "improved": improved, "vias_removed": unvia, "straightened": straightened, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
 
     # --- after routing: straight runs
     def _straighten(self, t0: float, budget_s: float) -> int:
@@ -1056,6 +1058,37 @@ class Router:
         """Length in cells (diagonal sqrt 2) plus the via cost per via: what the search minimises without congestion."""
         d = np.abs(np.diff(p[:, 1:], axis=0))
         return float(np.where(d.sum(1) == 2, SQ2, d.sum(1)).sum() + self.via_cost * len(self._vias(j)))
+
+    def _unvia(self, t0: float, budget_s: float, mult: float = UNVIA) -> int:
+        """Vias negotiation kept as a cheap hop over another net's track (werkzeug: 22 short dips, 44 vias, against
+        the designer's 3). With every route legal, each connection with a via re-routes alone, hard, around everything
+        else, with the via cost raised mult times; the new path is kept if it has fewer vias and costs less at that
+        price (one via less buys up to (mult - 1) via costs of extra length). Pairs are skipped (coupled already).
+        Returns how many vias went. shortcut: moves only the hopping connection, never the track it hops over."""
+        if mult <= 1:
+            return 0
+        cand = [j for j in self.jobs if j["path"] is not None and len(self._vias(j))
+                and j["net"] not in self.follow and j["net"] not in self.follow.values()]
+        cand.sort(key=lambda j: -len(self._vias(j)))
+        base, removed = self.via_cost, 0
+        self.via_cost = base * mult
+        try:
+            for j in cand:
+                if time.monotonic() - t0 > budget_s:
+                    break
+                p = j["path"]
+                n, cost = len(self._vias(j)), self._cost(p, j)
+                j["path"] = None
+                self._refresh({j["net"]})
+                self.route_batch([j], 1.0, hard=True)
+                if j["path"] is None or len(self._vias(j)) >= n or self._cost(j["path"], j) > cost - 1e-6:
+                    j["path"] = p
+                else:
+                    removed += n - len(self._vias(j))
+                self._refresh({j["net"]})
+        finally:
+            self.via_cost = base
+        return removed
 
     def _improve(self, t0: float, budget_s: float) -> int:
         """With every route legal: each 2-pin connection of a multi-pin net, in turn, is re-routed (hard, around

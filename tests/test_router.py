@@ -965,3 +965,25 @@ def test_text_box_expands_variables_and_drops_trailing_blank_lines():
     xs, ys = [p[0] for p in poly], [p[1] for p in poly]
     assert max(xs) - min(xs) == pytest.approx(len("Rev. 1.2")) and max(ys) - min(ys) == pytest.approx(2 * 1.6)
 
+
+
+def test_via_cleanup_takes_out_a_hop_a_short_detour_avoids(tmp_path):
+    # A1-A2 with a short B wall between (not edge to edge): routed with vias nearly free, A hops under the wall;
+    # the clean-up pass at the normal price goes round it on one layer instead
+    pad = lambda ref, x, y, net, code, h=1: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                             f'(pad "1" smd rect (at 0 0) (size 1 {h}) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "u.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "B") '
+                 f'{pad("A1", 3, 5, "A", 1)} {pad("A2", 17, 5, "A", 1)} {pad("B1", 10, 5, "B", 2, 3)} {pad("B2", 10, 9, "B", 2)} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2,
+                                           "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}]}}))
+    r = Router(bmod.load(p), 0.1, "cpu")
+    normal = r.via_cost
+    r.via_cost = 0.01  # vias nearly free: the straight line under the wall wins
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    assert sum(len(r._vias(j)) for j in r.jobs) == 2  # (B1-B2 runs beside the wall: no via)
+    r.via_cost = normal
+    assert r._unvia(time.monotonic(), 60) == 2
+    assert sum(len(r._vias(j)) for j in r.jobs) == 0 and all(j["path"] is not None for j in r.jobs)
