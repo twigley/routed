@@ -992,3 +992,23 @@ def test_via_cleanup_takes_out_a_hop_a_short_detour_avoids(tmp_path):
     del b["att"]
     assert r._unvia(time.monotonic(), 60) == 2
     assert sum(len(r._vias(j)) for j in r.jobs) == 0 and all(j["path"] is not None for j in r.jobs)
+
+
+def test_via_cleanup_moves_the_crossed_track_out_of_the_way(tmp_path, monkeypatch):
+    # A1-A2 across the board, B1-B2 straight across A: one of them hops; with B rerouted round A's end, neither has to
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "x.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "B") '
+                 f'{pad("A1", 4, 5, "A", 1)} {pad("A2", 16, 5, "A", 1)} {pad("B1", 10, 2, "B", 2)} {pad("B2", 10, 8, "B", 2)} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2,
+                                           "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}]}}))
+    r = Router(bmod.load(p), 0.1, "cpu")
+    unvia = Router._unvia
+    monkeypatch.setattr(Router, "_unvia", lambda *a, **k: 0)
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    assert sum(len(r._vias(j)) for j in r.jobs) == 2  # the crossing
+    assert unvia(r, time.monotonic(), 60) == 2
+    assert sum(len(r._vias(j)) for j in r.jobs) == 0 and all(j["path"] is not None for j in r.jobs)

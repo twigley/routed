@@ -41,6 +41,7 @@ CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger 
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
 UNVIA = float(os.environ.get("PCBROUTE_UNVIA", "3"))  # via cost x this in the via clean-up pass (0: no pass)
+UNVIA_MOVE = 2  # the via clean-up pass moves at most this many connections out of a hop's way
 TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
 NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
 TRACE = None  # optional callable(stage, router): per-round snapshots for the demo animation (docs/demo)
@@ -1063,8 +1064,11 @@ class Router:
         """Vias negotiation kept as a cheap hop over another net's track (werkzeug: 22 short dips, 44 vias, against
         the designer's 3). With every route legal, each connection with a via re-routes alone, hard, around everything
         else, with the via cost raised mult times; the new path is kept if it has fewer vias and costs less at that
-        price (one via less buys up to (mult - 1) via costs of extra length). Pairs are skipped (coupled already).
-        Returns how many vias went. shortcut: moves only the hopping connection, never the track it hops over."""
+        price (one via less buys up to (mult - 1) via costs of extra length). Most hops are real crossings, so if that
+        fails: a soft route (overlap allowed) names the connections in the way; with at most UNVIA_MOVE of them, they
+        are ripped, j re-routes hard, then they do; kept if all route and the group has fewer vias and costs less at
+        that price, else everything goes back. Pairs and connections tied to another's track never move.
+        Returns how many vias went."""
         if mult <= 1:
             return 0
         # _improve can hang a connection on another's track (Steiner): neither end of such a tie may move
@@ -1076,19 +1080,52 @@ class Router:
         base, removed = self.via_cost, 0
         self.via_cost = base * mult
         try:
+            fixed = lambda v: id(v) in tied or v["net"] in self.follow or v["net"] in self.follow.values()  # noqa: E731
             for j in cand:
                 if time.monotonic() - t0 > budget_s:
                     break
+                if j["path"] is None or not len(self._vias(j)):  # (moved as another's blocker meanwhile)
+                    continue
                 p = j["path"]
                 n, cost = len(self._vias(j)), self._cost(p, j)
                 j["path"] = None
                 self._refresh({j["net"]})
                 self.route_batch([j], 1.0, hard=True)
-                if j["path"] is None or len(self._vias(j)) >= n or self._cost(j["path"], j) > cost - 1e-6:
-                    j["path"] = p
-                else:
+                if j["path"] is not None and len(self._vias(j)) < n and self._cost(j["path"], j) < cost - 1e-6:
                     removed += n - len(self._vias(j))
-                self._refresh({j["net"]})
+                    self._refresh({j["net"]})
+                    continue
+                # alone it can't: who is in the way of a one-layer path?
+                j["path"] = None
+                self.route_batch([j], 1.0)
+                victims = self._blockers(j) if j["path"] is not None and len(self._vias(j)) < n else []
+                if not victims or len(victims) > UNVIA_MOVE or any(fixed(v) for v in victims):
+                    j["path"] = p
+                    self._refresh({j["net"]})
+                    continue
+                group = [j] + victims
+                old = {id(o): (o["path"] if o is not j else p, o["win"], o.get("grown", 0)) for o in group}
+                n_old = sum(len(self._vias(o)) for o in victims) + n
+                c_old = sum(self._cost(o["path"], o) for o in victims) + cost
+                w = [o["win"] for o in group]  # all search the group's box: a moved track may need to go round j's end
+                box = (min(x[0] for x in w), max(x[1] for x in w), min(x[2] for x in w), max(x[3] for x in w))
+                for o in group:
+                    o["path"], o["win"] = None, box
+                nets = {o["net"] for o in group}
+                self._refresh(nets)
+                for o in group:  # j first: it takes the one-layer way, the others go round or over
+                    self.route_batch([o], 1.0, hard=True)
+                    while o["path"] is None and self._grow(o):  # going round can leave its window
+                        self.route_batch([o], 1.0, hard=True)
+                    self._refresh({o["net"]})
+                ok = all(o["path"] is not None for o in group)
+                n_new = sum(len(self._vias(o)) for o in group) if ok else n_old
+                if ok and n_new < n_old and sum(self._cost(o["path"], o) for o in group) < c_old - 1e-6:
+                    removed += n_old - n_new
+                else:
+                    for o in group:
+                        o["path"], o["win"], o["grown"] = old[id(o)]
+                self._refresh(nets)
         finally:
             self.via_cost = base
         return removed
