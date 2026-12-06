@@ -8,8 +8,7 @@ Current decision: [`docs/V5_DECISION.md`](docs/V5_DECISION.md) (supersedes parts
 [`PCB_ROUTER_SPEC.md`](PCB_ROUTER_SPEC.md), which described plan search over KiCad's push-and-shove router).
 Project review: [`docs/PROJECT_REVIEW.md`](docs/PROJECT_REVIEW.md). Progress reports: [`docs/`](docs/).
 
-Known gaps being fixed (v5 work order): `--router gpu` is honoured only for schematic input; "clean" means
-router-clean for the GPU router, not whole-board DRC; large FPGA / SoC boards are not qualified.
+What it does not do yet: see [Known limitations](#known-limitations) before you order a board.
 
 ## Setup (WSL2 Ubuntu 24.04, no sudo needed)
 
@@ -53,6 +52,31 @@ MCP servers and read-only tools; measured cost ≈ $0.003–0.005 per call. Cap 
 
 KiCad 10 boards are down-converted to KiCad 9 for the engine and the routed copper is spliced back
 into the original file (docs/M0_REPORT.md, R1). Existing copper is kept and locked unless `--rip-existing`.
+
+## Known limitations
+
+Found by routing open-source KiCad boards and checking every result with KiCad's own DRC, against the designer's
+own routing of the same placement. Always run KiCad's DRC and look over the result before you order a board.
+
+- **What it is for.** Small and mid-size boards of slow digital logic, microcontrollers and USB. Not RF, fast
+  memory or high-speed serial buses, or high-current switching: those still need routing by hand.
+- **Signal integrity.** Differential pairs (found by name, `_P`/`_N` and similar) are routed side by side and length
+  matched; impedance is checked on outer layers only. No crosstalk control; return paths only in a rough way (a
+  cost on an outer layer that carries a ground pour, and plane islands repaired after routing).
+- **Power.** No currents are known to the router: supply nets are found by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` ...)
+  and get 2x the track width (0.5–1 mm) or their net class's width, narrowed at tight pins. Give high-current nets
+  a wide net class.
+- **Design rules.** Clearance, hole and edge rules from `.kicad_dru` are read, but their conditions are only scanned
+  for net names, not evaluated; other rule types are not used. One via size for the whole board. Every rule it
+  skips is printed at the start of a run and listed in `report.json` (`skipped_rules`); details in
+  [`docs/DRU_AUDIT.md`](docs/DRU_AUDIT.md).
+- **Vias.** Through vias only. It uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the via
+  clean-up pass.
+- **Big boards.** There is no built-in time limit: dense boards simply take longer (`--budget` caps a run). Large
+  FPGA / SoC / BGA boards are not qualified.
+- **Results.** `report.json` labels a run *connected* (nothing left open), *router clean* (no DRC error from our
+  copper) and *board clean* (no DRC error at all), and gives length, vias, acute corners, Y joins and slack next to
+  the designer's where the input board had routing.
 
 ## Licensing
 
