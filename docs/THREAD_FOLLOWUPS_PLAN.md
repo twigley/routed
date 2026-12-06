@@ -67,7 +67,9 @@ routing of the same board, so every number has a human baseline.
 ## 6. Power: track width for current
 - **Said:** "high amperage switching current"; "thin traces ... is this manufacturable"; WeaveEngine uses net class
   widths as given.
-- **We have:** IPC-2221 width from current (`constraints/`), clearance per net class.
+- **We have (corrected by `docs/DRU_AUDIT.md`):** the GPU router does NOT use the IPC-2221 code in `constraints/` (that
+  feeds the older PNS path). It gives supply/ground nets by name 2x the track width, 0.5–1 mm (`route.py` ~146), a
+  wider net class width where set, and caps the Default width at 0.25 mm. Clearance per net class.
 - **Investigate:** on WERKZEUG and two more boards, list power nets: our width vs the designer's vs the class. Check
   that power nets aren't necked down far from tight pins.
 - **Done when:** a table shows our power widths are at least the designer's, or we know why not.
@@ -84,7 +86,8 @@ routing of the same board, so every number has a human baseline.
 ## 8. Rules coverage
 - **Said:** (a user's review of WeaveEngine) rule areas ignored, one via size for the whole board, `.kicad_dru` not read,
   locked tracks not counted, no run cap.
-- **We have:** rule areas for tracks, vias and pours (`router/board.py`), `.kicad_dru` read, a deadline. **One via size
+- **We have:** rule areas for tracks, vias and pours (`router/board.py`), `.kicad_dru` only partly read (clearance / hole / edge rules; conditions scanned for names, not evaluated;
+  everything else skipped silently: `docs/DRU_AUDIT.md`), a deadline. **One via size
   per board, like them** (`board.py` `via_d`).
 - **Investigate:** list which `.kicad_dru` conditions and constraints we honour vs skip (an audit table); check locked
   tracks are kept and count as connections.
