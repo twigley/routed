@@ -1442,6 +1442,13 @@ def main(argv=None) -> int:
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
         rep["quality"]["score"] = {"designer": score(a.board, d0["width"]), "ours": score(dst, d0["width"])}
+    from ..verify.geometry import geometry  # acute corners, Y joins, slack; never fails the route
+    for name, src in (("geometry", dst), ("geometry_designer", a.board if d0["length_mm"] else None)):
+        if src is not None:
+            try:
+                rep[name] = geometry(src)
+            except Exception as e:  # noqa: BLE001
+                rep[name] = {"error": f"{type(e).__name__}: {e}"}
     (a.out / "report.json").write_text(json.dumps(rep, indent=1))
     print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
     return 0
