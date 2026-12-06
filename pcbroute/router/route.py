@@ -1067,7 +1067,10 @@ class Router:
         Returns how many vias went. shortcut: moves only the hopping connection, never the track it hops over."""
         if mult <= 1:
             return 0
-        cand = [j for j in self.jobs if j["path"] is not None and len(self._vias(j))
+        # _improve can hang a connection on another's track (Steiner): neither end of such a tie may move
+        tied = {a[1] for o in self.jobs for a in o.get("att", ()) if a[0] == "job"}
+        tied |= {id(o) for o in self.jobs if any(a[0] == "job" for a in o.get("att", ()))}
+        cand = [j for j in self.jobs if j["path"] is not None and len(self._vias(j)) and id(j) not in tied
                 and j["net"] not in self.follow and j["net"] not in self.follow.values()]
         cand.sort(key=lambda j: -len(self._vias(j)))
         base, removed = self.via_cost, 0

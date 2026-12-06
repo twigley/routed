@@ -24,3 +24,11 @@ def test_supply(prefix, name):
 @pytest.mark.parametrize("name", SIGNAL)
 def test_signal(prefix, name):
     assert not _power(prefix + name), prefix + name
+
+
+def test_is_power_review_cases():
+    from pcbroute.constraints.infer import is_power
+    for n in ["+VBATT", "+HV", "+5V", "VIN", "3V3", "PWR3V3", "USB_VBUS"]:
+        assert is_power(n), n
+    for n in ["+IN", "+OUT", "3V3_SW", "5V_SW", "VINP", "VIN_N", "IRQ_3V3", "TX_3V3", "SPI_3V3"]:  # signals / switch nodes
+        assert not is_power(n), n

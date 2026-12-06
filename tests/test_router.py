@@ -985,5 +985,10 @@ def test_via_cleanup_takes_out_a_hop_a_short_detour_avoids(tmp_path):
     assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
     assert sum(len(r._vias(j)) for j in r.jobs) == 2  # (B1-B2 runs beside the wall: no via)
     r.via_cost = normal
+    a = next(j for j in r.jobs if len(r._vias(j)))
+    b = next(j for j in r.jobs if j is not a)
+    b["att"] = (("job", id(a)), ("pad", b["pads"][1]))  # something hangs on A's track: A must not move
+    assert r._unvia(time.monotonic(), 60) == 0
+    del b["att"]
     assert r._unvia(time.monotonic(), 60) == 2
     assert sum(len(r._vias(j)) for j in r.jobs) == 0 and all(j["path"] is not None for j in r.jobs)

@@ -10,7 +10,7 @@ from .engine import base_netclass_value
 # Supply-rail name test on a net leaf (hierarchy prefix stripped): a supply shape, and no signal marker token.
 _SUPPLY = re.compile(r"""^(?:
     [+-]?(?:VBUS|VCC|VDD).*                        # VBUS, VCC_IO, +VDD, VCC-DDR
-  | \+\d+(?:V\d*)?.* | \+[A-Z]\w*                  # +5V, +3.3V, +VBATT, +HV
+  | \+\d+(?:V\d*)?.* | \+(?:V|HV)\w*               # +5V, +3.3V, +VBATT, +HV (not +IN, +OUT: signals)
   | .*_(?:PWR|VIN)                                 # MOTOR_PWR, BULK_VIN
   | (?:\w*_)?\w{0,4}(?:VCC|VDD|VBUS)\w*            # USB1_VBUS, ADC_AVDD, MGTAVCC_x
   | [+-]?V(?:IN|BAT|SYS|MOT|IO|PP|EE|CORE|REG)\w*  # VIN, Vbat, VSYS_5V
@@ -20,9 +20,9 @@ _SUPPLY = re.compile(r"""^(?:
 # signal markers: whole tokens (split on _ . - +) that mean enable/feedback/sense/ref/bus signal, not a rail
 _NOT = re.compile(r"""^[~\\]|^(?:I2C|GPIO)|ADC_VBAT|VBAT_ADC|(?:^|[_.\-+])(?:
     EN|FB|SNS|SEN|PG|GOOD|GD|SS|ILIM|MODE|BST|BS|BOOT|GATE|SCL|SDA|SCK|CS|MOSI|MISO|DAT|RXD|TXD|CLK|SYNC|RST|NRST|RESET
-  | MON|HOTPLUG|FSW|PHASE|ISET|CTRL|CTL|ON|OFF|OK|FAULT|PWM|PMW|PEN|CEC|HPD|TACH|UART|GPIO|COMP|DATA\w*|\d*MHZ
+  | MON|HOTPLUG|FSW|PHASE|ISET|CTRL|CTL|ON|OFF|OK|FAULT|PWM|PMW|PEN|CEC|HPD|TACH|UART|GPIO|COMP|SW|IRQ|INT|TX|RX|SWD|SPI|BTN|DATA\w*|\d*MHZ
   | \w*(?:VREF|VSENS|SENSE|VSYNC|RSVD|OVP|PWRGD|PGOOD|ENABLE|DET|MEAS)\w*
-  | \w*(?:VCC|VDD|VBUS)\w*EN | \d+V\d*(?:EN|FB|COMP)\w*
+  | \w*(?:VCC|VDD|VBUS)\w*EN | \d+V\d*(?:EN|FB|COMP)\w* | VIN_?[PN]       # VINP / VIN_N: a differential input
 )\d*(?=$|[_.\-+])""", re.I | re.X)
 
 

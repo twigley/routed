@@ -420,14 +420,13 @@ def _rules(pro: Path) -> Rules:
             and ring <= 0.15:
         vd, vh = (0.5 if ring <= 0.1 and (mins.get("min_via_diameter") or 0) <= 0.5 else 0.6), 0.3  # smaller than a 1 mm
         # default via, still within every minimum (0.5 where the ring allows: eurorack-pmod's LED pads, a via between them)
-    dflt_vd = default.get("via_diameter") or 0.6
-    if dflt_vd > 0.6 and vd != dflt_vd:
-        r.skipped.append(f"Default via {dflt_vd:g} mm is larger than 0.6 mm; shrunk to {vd:g} mm")
     if (default.get("track_width") or 0) > r.track + 0.01:
-        r.skipped.append(f"Default track width {default['track_width']:g} mm; every track is at most {r.track:g} mm")
+        r.skipped.append(f"Default track width {default['track_width']:g} mm; plain tracks are at most {r.track:g} mm (wider only for power nets and wider net classes)")
     r.via_d = max(vd, mins.get("min_via_diameter") or 0)
     r.via_drill = max(vh, mins.get("min_through_hole_diameter") or 0)
     r.via_d = max(r.via_d, r.via_drill + 2 * ring)  # the annular ring minimum
+    if (default.get("via_diameter") or 0) > r.via_d + 1e-6:
+        r.skipped.append(f"Default via {default['via_diameter']:g} mm is larger than 0.6 mm; shrunk to {r.via_d:g} mm")
     # an explicit 0 lets copper reach the edge (eurorack-pmod: an LED pad 0.16 mm from it, its via beside the pad):
     # a fab's usual routed-edge minimum then, not KiCad's 0.5 mm default for an unset rule
     # shortcut: other small values (0.01, 0.025) are taken as set; floor them too if a fab rejects one
