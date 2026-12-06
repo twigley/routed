@@ -1442,6 +1442,8 @@ def main(argv=None) -> int:
     t_grid = time.monotonic() - t0
     print(f"{a.board.name}: {len(b.pads)} pads, {len(b.nets)} nets, {len(r.jobs)} connections, grid {r.g.L}x{r.g.H}x{r.g.W} "
           f"@ {pitch} mm, rules {b.rules}, setup {t_grid:.1f}s")
+    for w in b.rules.skipped:
+        print(f"warning: {w}")
     rep = r.run(a.iters, a.budget)
     segs, vias = r.items()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -1451,7 +1453,7 @@ def main(argv=None) -> int:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
-               total_s=round(time.monotonic() - t0, 1), device=a.device)
+               total_s=round(time.monotonic() - t0, 1), device=a.device, skipped_rules=b.rules.skipped)
     q, d0 = r.quality(segs, vias), design_stats(a.board)
     routed, ours = {s[5] for s in segs}, {}
     for s in segs:

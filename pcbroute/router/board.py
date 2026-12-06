@@ -63,6 +63,7 @@ class Rules:
     net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
+    skipped: list = field(default_factory=list, repr=False)  # design rules we do not (fully) honour, one sentence each
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
@@ -289,6 +290,7 @@ def _net_clearances(ns: dict, member: dict[str, set], base: float) -> dict[str, 
     return {n: v for n, v in out.items() if v > base}
 
 
+_DRU_USED = {"clearance", "hole_clearance", "hole_to_hole", "edge_clearance"}
 _UNIT = {"mm": 1.0, "mil": 0.0254, "um": 0.001, "in": 25.4}
 
 
@@ -304,12 +306,36 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
     text = "\n".join(x for x in path.read_text(encoding="utf-8").splitlines() if not x.lstrip().startswith("#"))
     for rule in sexpr.parse("(dru " + text + ")").children("rule"):
         cond = " ".join(sexpr.unquote(c[1]) for c in rule.children("condition") if len(c) > 1)
+        rn = f"rule '{sexpr.unquote(rule[1])}'" if len(rule) > 1 else "an unnamed rule"
+        unused = [con[1] for con in rule.children("constraint") if con[1] not in _DRU_USED]
+        if unused:
+            r.skipped.append(f"{rn}: constraint type {', '.join(dict.fromkeys(unused))} is not used by the router; ignored")
         for con in rule.children("constraint"):
             mn = con.child("min")
             m = re.fullmatch(r"([-\d.]+)\s*(mm|mil|um|in)?", sexpr.unquote(mn[1])) if mn is not None and len(mn) > 1 else None
+            if con[1] not in _DRU_USED:
+                continue
             if m is None:
+                r.skipped.append(f"{rn}: {con[1]} constraint has no min (a max/opt only); ignored")
                 continue
             v = float(m[1]) * _UNIT[m[2] or "mm"]
+            if cond and con[1] != "clearance":
+                r.skipped.append(f"{rn}: {con[1]} has a condition; applied board-wide")
+            if con[1] == "clearance":
+                why = []
+                if v < r.clearance:
+                    why.append("is below the board's clearance (a relaxation)")
+                if rule.child("layer") is not None:
+                    why.append("has a (layer ...) clause")
+                if "||" in cond:
+                    why.append("uses ||")
+                if "!=" in re.sub(r"[AB]\.Type\s*!=\s*'pad'", "", cond, flags=re.I):
+                    why.append("uses !=")
+                why += [f"uses {w}" for w in ("insideArea", "intersectsArea", "A.Layer", "B.Layer", "Reference", "courtyard",
+                                              "Component_Class", "ComponentClass") if w.lower() in cond.lower()]
+                if why:
+                    r.skipped.append(f"{rn}: clearance {'; '.join(why)}; conditions are only scanned for net names and "
+                                     "item types, so it is applied to the nets/types it names (ignored if none)")
             if con[1] == "hole_clearance":
                 r.hole_clearance = max(r.hole_clearance, v)
             elif con[1] == "hole_to_hole":
@@ -394,6 +420,11 @@ def _rules(pro: Path) -> Rules:
             and ring <= 0.15:
         vd, vh = (0.5 if ring <= 0.1 and (mins.get("min_via_diameter") or 0) <= 0.5 else 0.6), 0.3  # smaller than a 1 mm
         # default via, still within every minimum (0.5 where the ring allows: eurorack-pmod's LED pads, a via between them)
+    dflt_vd = default.get("via_diameter") or 0.6
+    if dflt_vd > 0.6 and vd != dflt_vd:
+        r.skipped.append(f"Default via {dflt_vd:g} mm is larger than 0.6 mm; shrunk to {vd:g} mm")
+    if (default.get("track_width") or 0) > r.track + 0.01:
+        r.skipped.append(f"Default track width {default['track_width']:g} mm; every track is at most {r.track:g} mm")
     r.via_d = max(vd, mins.get("min_via_diameter") or 0)
     r.via_drill = max(vh, mins.get("min_through_hole_diameter") or 0)
     r.via_d = max(r.via_d, r.via_drill + 2 * ring)  # the annular ring minimum
@@ -452,6 +483,7 @@ def load(path: Path) -> Board:
     masks[:n_masks] = [(lay, poly, sw, (net,) if net else under(poly) or None) for lay, poly, sw, net in bm]
     cu[:n_cu] = [(lay, poly, sw, (net,) if net else under(poly)) for lay, poly, sw, net in bc]
     keepouts, zones, no_pour = [], [], []
+    ko_skipped: set = set()
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
         k = z.child("keepout")
         if k is None:
@@ -468,6 +500,9 @@ def load(path: Path) -> Board:
         pts = poly.child("pts") if poly is not None else None
         if pts is None:
             continue
+        for what in ("pads", "footprints"):
+            if no.get(what) == "not_allowed":
+                ko_skipped.add(f"a keepout forbids {what}; the router does not enforce that")
         keepouts.append((_layers(z.child("layer") or z.child("layers"), copper), no.get("tracks") == "not_allowed",
                          no.get("vias") == "not_allowed", _pts(pts)))
         if no.get("copperpour") == "not_allowed":
@@ -481,6 +516,16 @@ def load(path: Path) -> Board:
         if path.with_suffix(".kicad_pro").exists() else {}
     member = _net_classes(ns, {p.net for p in pads if p.net})
     rules.net_clr = _net_clearances(ns, member, rules.clearance)
+    dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})
+    dp = [c.get("name") for c in ns.get("classes", []) if c.get("name") != "Default"  # (KiCad writes 0.2/0.25 on every class)
+          and any(c.get(k) and c.get(k) != dflt.get(k) for k in ("diff_pair_width", "diff_pair_gap"))]
+    if dp:
+        rules.skipped.append(f"net classes {', '.join(dp)} set a differential pair width/gap; not used")
+    for c in ns.get("classes", []):
+        vd, vh = c.get("via_diameter"), c.get("via_drill")
+        if c.get("name") != "Default" and ((vd and abs(vd - rules.via_d) > 1e-6) or (vh and abs(vh - rules.via_drill) > 1e-6)):
+            rules.skipped.append(f"net class '{c.get('name')}' asks for via {vd}/{vh} mm; every via is "
+                                 f"{rules.via_d:g}/{rules.via_drill:g} mm")
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
     widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
     rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs)) > rules.track + 1e-9}
@@ -494,6 +539,7 @@ def load(path: Path) -> Board:
             for lay, w in (cls_prof.get(c) or {}).items():
                 rules.net_layer_max.setdefault(n, {})[lay] = min(w, rules.net_layer_max.get(n, {}).get(lay, math.inf))
     _dru(path.with_suffix(".kicad_dru"), member, rules)
+    rules.skipped = list(dict.fromkeys(rules.skipped + sorted(ko_skipped)))
     tb = root.child("title_block")
     var = {k: sexpr.unquote(tb.child(c)[1]) for k, c in (("TITLE", "title"), ("REVISION", "rev"), ("ISSUE_DATE", "date"),
                                                          ("COMPANY", "company")) if tb is not None and tb.child(c) is not None}
