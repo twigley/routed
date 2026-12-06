@@ -123,11 +123,18 @@ routing of the same board, so every number has a human baseline.
 - **Do:** when the owner has a real small board, route it with pcbroute, fix by hand what needs fixing, log every fix
   (that list is the best to-do list we can get), and have it made. Owner's call on when.
 
-## Order of work
-1. Point 1 (quality report) and point 11 (README limits): measuring and honesty first.
-2. With the report: points 2 and 3 (slack, joins); they hit how it looks and are local changes.
-3. Points 4 and 5 (spreading, return paths): bigger router changes; only if the numbers say so.
-4. Points 6–10: audits and small fixes.
-5. Point 12 when a real board exists.
+## What the WeaveEngine head-to-head showed (2026-12-06, two boards, `out/compare_weave/RESULTS.md`)
+- pcbroute: 100 % routed, 0 routing errors on both; 0 acute corners; slack median 1.03–1.09 (designer 1.16–1.17).
+- WeaveEngine (teardrops off): 23 open + 68 clearance errors on werkzeug; tighter slack (1.01–1.04); far fewer vias
+  (33 vs our 77 vs designer 41 on werkzeug); 2–3x faster.
+- So: slack and joins (points 2, 3) are already at or better than the designer's; **vias are our clear weak spot**.
 
-The WeaveEngine head-to-head (`docs/WEAVE_COMPARISON_PLAN.md`) gives the first numbers for points 1–4 on two boards.
+## Order of work (revised after the head-to-head)
+1. Point 1 (quality report: make score.py's geometry checks permanent) and point 11 (README limits).
+2. **New: via reduction.** Why 77 vs 41 on werkzeug: per-via cause (layer change forced by a crossing, plane fan-out,
+   escape), then a pass that re-routes each via'd connection one layer only with everything else fixed and keeps it if
+   clean and not much longer; raise the via cost if negotiation is the cause. Done when vias are within ~1.2x the
+   designer's on the corpus with no completion loss.
+3. Points 4 and 5 (spreading, return paths), measured first.
+4. Points 2 and 3 only where the report shows outliers.
+5. Points 6–10: audits and small fixes. Point 12 when a real board exists.
