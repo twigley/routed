@@ -24,7 +24,7 @@ from matplotlib.path import Path as MplPath
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from ..constraints.infer import POWER, _leaf
+from ..constraints.infer import _leaf, is_power
 from ..io import sexpr
 from . import board as bmod
 from .grid import pad_dist
@@ -36,7 +36,7 @@ GND = re.compile(r"GND|VSS", re.I)
 
 
 def _power(net: str) -> bool:
-    return bool(POWER.match(_leaf(net)) or GND.search(_leaf(net)))
+    return bool(is_power(_leaf(net)) or GND.search(_leaf(net)))
 
 
 def _copper(path: Path, b: bmod.Board):

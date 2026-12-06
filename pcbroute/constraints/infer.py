@@ -7,7 +7,29 @@ import re
 
 from .engine import base_netclass_value
 
-POWER = re.compile(r"^(VBUS.*|\+\d+(V\d*)?.*|VCC.*|VDD.*|.*_PWR)$", re.I)
+# Supply-rail name test on a net leaf (hierarchy prefix stripped): a supply shape, and no signal marker token.
+_SUPPLY = re.compile(r"""^(?:
+    [+-]?(?:VBUS|VCC|VDD).*                        # VBUS, VCC_IO, +VDD, VCC-DDR
+  | \+\d+(?:V\d*)?.* | \+[A-Z]\w*                  # +5V, +3.3V, +VBATT, +HV
+  | .*_(?:PWR|VIN)                                 # MOTOR_PWR, BULK_VIN
+  | (?:\w*_)?\w{0,4}(?:VCC|VDD|VBUS)\w*            # USB1_VBUS, ADC_AVDD, MGTAVCC_x
+  | [+-]?V(?:IN|BAT|SYS|MOT|IO|PP|EE|CORE|REG)\w*  # VIN, Vbat, VSYS_5V
+  | PWR\d+V\d*\w* | V\d+V\d*                      # PWR3V3, V3V3
+  | (?:[A-Z][A-Z0-9]*_){0,3}[+-]?\d+(?:\.\d+)?V\d*[A-Z]{0,2}(?:[_.\-+]\w*)?   # 3V3, 1.8V_LDO, CAM_1V8, -5V
+)$""", re.I | re.X)
+# signal markers: whole tokens (split on _ . - +) that mean enable/feedback/sense/ref/bus signal, not a rail
+_NOT = re.compile(r"""^[~\\]|^(?:I2C|GPIO)|ADC_VBAT|VBAT_ADC|(?:^|[_.\-+])(?:
+    EN|FB|SNS|SEN|PG|GOOD|GD|SS|ILIM|MODE|BST|BS|BOOT|GATE|SCL|SDA|SCK|CS|MOSI|MISO|DAT|RXD|TXD|CLK|SYNC|RST|NRST|RESET
+  | MON|HOTPLUG|FSW|PHASE|ISET|CTRL|CTL|ON|OFF|OK|FAULT|PWM|PMW|PEN|CEC|HPD|TACH|UART|GPIO|COMP|DATA\w*|\d*MHZ
+  | \w*(?:VREF|VSENS|SENSE|VSYNC|RSVD|OVP|PWRGD|PGOOD|ENABLE|DET|MEAS)\w*
+  | \w*(?:VCC|VDD|VBUS)\w*EN | \d+V\d*(?:EN|FB|COMP)\w*
+)\d*(?=$|[_.\-+])""", re.I | re.X)
+
+
+def is_power(leaf: str) -> bool:
+    return bool(_SUPPLY.match(leaf)) and not _NOT.search(leaf)
+
+
 AGGRESSOR = re.compile(r"^(SW.*|.*_SW)$", re.I)
 SENSITIVE = re.compile(r"^(AUDIO.*|.*_IN)$", re.I)
 PAIR_SUFFIXES = [("_P", "_N"), ("+", "-")]
@@ -25,7 +47,7 @@ def infer(facts: dict) -> dict:
     out: dict = {"nets": {}, "diff_pairs": [], "keepaway": []}
     for n in nets:
         leaf = _leaf(n)
-        if POWER.match(leaf):
+        if is_power(leaf):
             out["nets"][n] = {"role": "power", "width_mm": round(2 * default_w, 4), "confidence": 0.3,
                               "source": "heuristic: power net name; 2x Default width (no current known)"}
         elif AGGRESSOR.match(leaf):
