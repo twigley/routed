@@ -141,3 +141,15 @@ routing of the same board, so every number has a human baseline.
 3. Points 4 and 5 (spreading, return paths), measured first.
 4. Points 2 and 3 only where the report shows outliers.
 5. Points 6–10: audits and small fixes. Point 12 when a real board exists.
+
+## Progress (2026-12-06)
+- Done: point 1 (geometry in report.json, 6fc68dc), point 11 (README Known limitations, 743f236), point 8 partly
+  (`docs/DRU_AUDIT.md`; skipped rules named at run time, 989aeec), point 6 (`docs/POWER_WIDTHS.md`: ours >= the
+  designer's except short necks at pins; supply names widened, 59c7f67 / c735ace).
+- Vias: raising VIA_COST globally (16, 24) cut vias 4 % and lost ~15 connections: rejected. Clean-up pass after
+  routing (db95945, 18f7771): moves the hop, or up to 2 connections in its way; never loses a connection. 14 boards,
+  300 s: vias -3.5 % (13 boards; cm4 had no time left), werkzeug 72 -> 63 (designer 41). The 300 s is a bench limit
+  only: judge the pass on big boards with long runs. The rest of the gap is structural (designer: long runs on the
+  bottom; ours: many short layer changes) -> layer direction preference is the candidate if vias are revisited.
+- Open: points 4 (spreading), 5 (return paths), 9 (merge collinear segments on write), 10 (save on interrupt),
+  per-net-class via sizes.
