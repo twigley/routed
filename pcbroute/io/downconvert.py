@@ -8,7 +8,7 @@ Changes undone (measured by diffing the same board saved by KiCad 9.0 and 10.0.6
     `(net N) (net_name "X")` on zones;
   * setup: `(tenting (front yes) (back yes))` -> `(tenting front back)`; drop covering/plugging/capping/filling
     (also per via, with via tenting); footprint `(units ...)` and `(point ...)` items dropped;
-  * footprint `(duplicate_pad_numbers_are_jumpers ...)`, `(jumper_pad_groups ...)` dropped;
+  * footprint `(duplicate_pad_numbers_are_jumpers ...)`, `(jumper_pad_groups ...)`, setup `(zone_defaults ...)` dropped;
   * zone `(island_removal_mode ...)` inside fill is accepted by K9 and kept; zones regain
     `(filled_areas_thickness no)` (K10 omits it; K9 would otherwise inflate fills by min_thickness/2);
 Anything else unknown to KiCad 9 makes the engine's parser fail loudly; extend DROP_HEADS when that happens.
@@ -21,7 +21,8 @@ from . import sexpr
 from .sexpr import Node
 
 K9_VERSION = "20241229"
-DROP_HEADS = {"duplicate_pad_numbers_are_jumpers", "jumper_pad_groups", "units", "point"}  # K10-only footprint data
+DROP_HEADS = {"duplicate_pad_numbers_are_jumpers", "jumper_pad_groups", "units", "point",
+              "zone_defaults"}  # K10-only footprint data; setup defaults for new zones (KiCad 10 20260206+)
 VIA_PROTECTION = {"covering", "plugging", "capping", "filling"}  # K10 via-protection settings (setup + per via)
 HATCH_FILLS = {"hatch", "reverse_hatch", "cross_hatch"}  # graphic fills newer KiCad writes even into K9-version files
 ENGINE_DROP = {"generated", "image"}  # tuning patterns, bitmaps: the engine fails to load them ("Failed to read image data")
