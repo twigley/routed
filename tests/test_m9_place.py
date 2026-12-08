@@ -680,7 +680,8 @@ def test_fixed_moved_reports_moved_and_missing_frame_parts(tmp_path):
     from pcbroute.place.run import fixed_moved
     fpx = lambda ref, x, rot=0, side="F.Cu": f'(footprint "L:X" (layer "{side}") (at {x} 5 {rot}) (property "Reference" "{ref}"))'  # noqa: E731
     frame, out = tmp_path / "f.kicad_pcb", tmp_path / "o.kicad_pcb"
-    frame.write_text(f'(kicad_pcb {fpx("J1", 1)} {fpx("U1", 10, 90)} {fpx("H1", 20)})')
+    frame.write_text(f'(kicad_pcb {fpx("J1", 1)} {fpx("U1", 10, 90)} {fpx("H1", 20)} '
+                     '(gr_rect (start 0 0) (end 40 10) (layer "Edge.Cuts")))')
     out.write_text(f'(kicad_pcb {fpx("J1", 1)} {fpx("U1", 10, 90)} {fpx("H1", 20)} {fpx("R1", 30)})')
     assert fixed_moved(frame, out) == []
     out.write_text(f'(kicad_pcb {fpx("J1", 1.5)} {fpx("U1", 10, 180)} {fpx("R1", 30)})')
@@ -724,3 +725,16 @@ def test_tidy_lines_small_parts_up():
     assert pr.tidy() >= 1
     r3 = items[2]
     assert (r3.y, r3.rot % 180) == (10, 0) and abs(r3.x - 18) <= placer.TIDY_REACH
+
+
+def test_frame_parts_left_off_the_board_are_not_pinned(tmp_path):
+    # KiCad's "Update PCB from Schematic" drops new parts beside the outline: those are unplaced, not the user's
+    # choice; a connector hanging over the edge with a pad on the board is still pinned
+    from pcbroute.place.run import frame_parts
+    fp = lambda ref, x, y: (f'(footprint "X" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                            f'(pad "1" smd rect (at 2 0) (size 1 1) (layers "F.Cu")))')
+    src = tmp_path / "f.kicad_pcb"
+    src.write_text('(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) '
+                   f'{fp("U1", 20, 10)} {fp("J1", -2.5, 10)} {fp("R1", -40, 10)} '
+                   '(gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts")))')
+    assert sorted(frame_parts(src)[0]) == ["J1", "U1"]

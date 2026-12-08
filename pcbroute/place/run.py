@@ -233,12 +233,23 @@ def routing_layers(root, copper: int, outline) -> int:
     return 2 + sum(1 for k in range(1, copper - 1) if cover.get(f"In{k}.Cu", 0.0) < 0.5 * area) if copper >= 4 else copper
 
 
-def poses(root) -> dict:
-    """ref -> (x, y, rot, bottom) of a board's footprints."""
+def _unplaced(f, box) -> bool:
+    """No pad of the footprint can reach the outline box: KiCad's "Update PCB from Schematic" pile, not placed yet."""
+    at, (X0, Y0, X1, Y1) = f.child("at"), box
+    x, y = float(at[1]), float(at[2])
+    reach = max((math.hypot(float(q.child("at")[1]), float(q.child("at")[2])) + max(map(float, q.child("size")[1:3]))
+                 for q in f.children("pad") if q.child("at") and q.child("size")), default=0.0)
+    return math.hypot(max(X0 - x, 0.0, x - X1), max(Y0 - y, 0.0, y - Y1)) > reach
+
+
+def poses(root, box=None) -> dict:
+    """ref -> (x, y, rot, bottom) of a board's footprints (with box: only those placed on it)."""
     out = {}
     for f in root.children("footprint"):
         ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
         at = f.child("at")
+        if box is not None and _unplaced(f, box):
+            continue
         out[ref] = (float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked")
                     else 0.0, sexpr.unquote(f.child("layer")[1]) == "B.Cu")
     return out
@@ -247,7 +258,10 @@ def poses(root) -> dict:
 def fixed_moved(frame: Path, board_path: Path) -> list[str]:
     """Parts placed in the frame that are missing from, or not at exactly their frame pose in, the written board
     (docs/V5_DECISION.md: a user's placed part is never moved). Empty when the contract holds."""
-    want = poses(sexpr.parse(Path(frame).read_text(encoding="utf-8")))
+    root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+    loop = (edge_loops(root) or [None])[0]
+    want = poses(root, loop and (min(x for x, _ in loop), min(y for _, y in loop),
+                                 max(x for x, _ in loop), max(y for _, y in loop)))
     got = poses(sexpr.parse(Path(board_path).read_text(encoding="utf-8")))
     bad = []
     for ref, (x, y, r, b) in want.items():
@@ -262,14 +276,14 @@ def fixed_moved(frame: Path, board_path: Path) -> list[str]:
 def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], int, list]:
     """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
-    pinned = poses(root)
     loops = edge_loops(root)
     obstacles = frame_obstacles(root)
     if not loops:
         raise ValueError(f"{frame}: no Edge.Cuts outline")
     xs, ys = [p[0] for p in loops[0]], [p[1] for p in loops[0]]
+    box = (min(xs), min(ys), max(xs), max(ys))
     copper = sum(1 for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu"))
-    return pinned, (min(xs), min(ys), max(xs), max(ys)), copper, loops, obstacles
+    return poses(root, box), box, copper, loops, obstacles
 
 
 def translate_constraints(path: Path, renames: dict[str, str], out: Path) -> Path:
