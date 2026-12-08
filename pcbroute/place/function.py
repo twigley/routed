@@ -129,18 +129,21 @@ def derive(nl: Netlist) -> Roles:
     # designer put each DRV8300 2 mm from its FET row's centre, the placer had drifted it 11 mm to the MCU)
     small = lambda n: n not in r.ground and n not in r.power and len(nl.nets.get(n, [])) <= 4  # noqa: E731
     switches = {ref for ref in nl.parts if _prefix(ref) == "Q"}
+    # a bipolar pin (B / C / E) is no gate: esp32_canbus's USB-UART drives the auto-reset pair through bases and
+    # emitters, and as a "driver" it lost its fan-out room (C9, C15 sealed two pins in)
+    driven = lambda q, pin: q in switches and not re.match(r"[BCE](_|$)", nl.parts[q].pins[pin][2])  # noqa: E731
     for ic in ics:
         found = set()
         for net, _, _ in nl.parts[ic].pins.values():
             if not small(net):
                 continue
-            for ref, _ in nl.nets[net]:
+            for ref, pin in nl.nets[net]:
                 if ref in switches:
-                    found.add(ref)
+                    found |= {ref} if driven(ref, pin) else set()
                 elif r.kind.get(ref) == "passive" and len(nl.parts[ref].pins) == 2:
                     other = next((n for n, _, _ in nl.parts[ref].pins.values() if n != net), None)
                     if other and small(other):
-                        found |= {q for q, _ in nl.nets[other] if q in switches}
+                        found |= {q for q, qp in nl.nets[other] if driven(q, qp)}
         if len(found) >= 2:
             r.stack[ic] = sorted(found)
             r.pairs += [(ic, "", q, "", W_STACK) for q in sorted(found)]

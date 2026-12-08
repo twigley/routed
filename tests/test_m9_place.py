@@ -738,3 +738,19 @@ def test_frame_parts_left_off_the_board_are_not_pinned(tmp_path):
                    f'{fp("U1", 20, 10)} {fp("J1", -2.5, 10)} {fp("R1", -40, 10)} '
                    '(gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts")))')
     assert sorted(frame_parts(src)[0]) == ["J1", "U1"]
+
+
+def test_auto_reset_transistors_are_not_a_power_stage():
+    # esp32_canbus: a USB-UART's DTR / RTS reach two bipolar transistors (bases, emitters): the ESP32 auto-reset
+    # circuit, not a gate driver; as a "driver" the QFN lost its fan-out room and two of its pins were sealed in
+    parts = {"U1": Part("U1", "CP2102", "Package_DFN_QFN:QFN-24", "/u1",
+                        pins={"1": ("DTR", "", "DTR"), "2": ("RTS", "", "RTS"), **{str(k): (f"X{k}", "", "") for k in range(3, 9)}}),
+             "R1": Part("R1", "10k", "L:R", "/r1", pins={"1": ("RTS", "", ""), "2": ("Q1_B", "", "")}),
+             "R2": Part("R2", "10k", "L:R", "/r2", pins={"1": ("DTR", "", ""), "2": ("Q2_B", "", "")}),
+             "Q1": Part("Q1", "MMBT2222A", "L:SOT-23", "/q1", pins={"1": ("Q1_B", "", "B_1"), "2": ("DTR", "", "E_2"), "3": ("EN", "", "C_3")}),
+             "Q2": Part("Q2", "MMBT2222A", "L:SOT-23", "/q2", pins={"1": ("Q2_B", "", "B_1"), "2": ("RTS", "", "E_2"), "3": ("IO0", "", "C_3")})}
+    nets: dict = {}
+    for ref, p in parts.items():
+        for pin, (n, _, _) in p.pins.items():
+            nets.setdefault(n, []).append((ref, pin))
+    assert function.derive(Netlist(parts, nets)).stack == {}

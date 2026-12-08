@@ -1028,6 +1028,10 @@ def carry(items: list[Item], roles: Roles, was: dict[str, tuple[float, float]]) 
             q.x, q.y = q.x + by[o].x - was[o][0], q.y + by[o].y - was[o][1]
 
 
+LANE = 0.3  # every fine-pitch IC: half a track lane (0.2 track + 2 x 0.2 clearance) past its courtyard, so a pin
+# between a neighbour's pad and its row can get out (esp32_canbus: C15 0.575 mm off U1's row sealed USB D- in)
+
+
 def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None,
                skip: set[str] = frozenset()) -> list[str]:
     """Fan-out room around fine-pitch ICs on their side, and (clear_other) the other side kept clear above /
@@ -1036,7 +1040,8 @@ def set_escape(items: list[Item], margin: float, clear_other: bool = True, only:
     out = []
     for it in items:
         fine = it.kind == "ic" and it.ref not in skip and (it.ref in only if only is not None else fine_pitch(it.fp))
-        it.escape, it.clear_other = (margin if fine else 0.0), (clear_other and fine)
+        lane = LANE if it.kind == "ic" and it.ref not in skip and fine_pitch(it.fp) else 0.0
+        it.escape, it.clear_other = (max(margin, lane) if fine else lane), (clear_other and fine)
         if fine and (margin or clear_other):
             out.append(it.ref)
     return out
