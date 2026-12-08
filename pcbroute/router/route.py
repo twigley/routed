@@ -40,6 +40,8 @@ POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives 
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
+RETRY_MISSES = 3  # failed retries in a row before giving up: 766 bench logs had gains after 1 miss (4x); without a
+# cap a connection with no way at all spun 2 h of a 4 h budget (esp32_canbus, 0 of 13 on every retry)
 UNVIA = float(os.environ.get("PCBROUTE_UNVIA", "3"))  # via cost x this in the via clean-up pass (0: no pass)
 UNVIA_MOVE = 2  # the via clean-up pass moves at most this many connections out of a hop's way
 TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal paths differ by order: relative)
@@ -719,7 +721,7 @@ class Router:
 
     def _run(self, iters: int, budget_s: float, log) -> dict:
         t0 = time.monotonic()
-        rounds, todo, kept = [], list(self.jobs), None
+        rounds, todo, kept, misses = [], list(self.jobs), None, 0
         # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
         # negotiate again from that legal state (unrouted first, the history costs kept) and keep the better
         # (pico-ice: 4 conflicts stuck from round 120, 9 unrouted at 120 s of a 3600 s budget)
@@ -803,6 +805,11 @@ class Router:
                         j["path"] = kept[1].get(id(j))
                     self._refresh(set(self.by_net))
                     left = sum(1 for j in self.jobs if j["path"] is None)
+                    misses += 1
+                    if misses >= RETRY_MISSES:
+                        break
+                else:
+                    misses = 0
             if not left or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
                 break
             kept = (left, {id(j): j["path"] for j in self.jobs})
