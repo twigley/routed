@@ -396,6 +396,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             frame = out_dir / ("frame_" + Path(frame).name.removeprefix("frame_"))
             frame.write_text(text, encoding="utf-8")
         froot = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+        # the frame's footprints as drawn: a part whose board footprint differs from the schematic's (esp32_canbus:
+        # PCM_Espressif WROOM on the board, RF_Module in the schematic) was sized from the library and had C3 on its pins
+        spare = {**board.library_footprints(frame), **spare}
         renames = board.frame_net_map(froot, nl.parts)
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
