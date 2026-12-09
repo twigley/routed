@@ -1,0 +1,111 @@
+"""Work-arounds for PyTorch XPU ops that return wrong results on some stacks (seen: torch 2.15+xpu, Lunar Lake iGPU,
+WSL2: nonzero / boolean indexing / masked_select / unique drop elements; sort, cumsum, count_nonzero are right).
+
+install() patches only tensors on an XPU device; everything else goes to the original op unchanged. Remove this
+module when `python -m pcbroute.router.xpu_compat` reports the stock ops correct.
+"""
+from __future__ import annotations
+
+import torch
+
+_ORIG = {}
+
+
+def _is_xpu(t) -> bool:
+    return isinstance(t, torch.Tensor) and t.device.type == "xpu"
+
+
+def _flat_nonzero(t: torch.Tensor) -> torch.Tensor:
+    """Flat indices of the nonzero entries, ascending (a stable sort puts the True entries first)."""
+    m = t.reshape(-1) != 0
+    return torch.argsort(~m, stable=True)[:int(m.sum())]
+
+
+def _nonzero(self, *, as_tuple=False):
+    if not _is_xpu(self):
+        return _ORIG["nonzero"](self, as_tuple=as_tuple)
+    flat = _flat_nonzero(self)
+    cols = []
+    for size in reversed(self.shape):
+        cols.append(flat % size)
+        flat = flat // size
+    cols.reverse()
+    if as_tuple:
+        return tuple(cols)
+    return torch.stack(cols, 1) if cols else flat.new_zeros((int(self != 0), 0))
+
+
+def _fix_key(key):
+    """Boolean masks in an index become the equivalent integer index tensors."""
+    keys = key if isinstance(key, tuple) else (key,)
+    if not any(_is_xpu(k) and k.dtype == torch.bool for k in keys):
+        return key
+    out = []
+    for k in keys:
+        if _is_xpu(k) and k.dtype == torch.bool:
+            out.extend(_nonzero(k, as_tuple=True) if k.dim() else (k,))
+        else:
+            out.append(k)
+    return tuple(out)
+
+
+def _getitem(self, key):
+    return _ORIG["getitem"](self, _fix_key(key) if _is_xpu(self) else key)
+
+
+def _setitem(self, key, value):
+    return _ORIG["setitem"](self, _fix_key(key) if _is_xpu(self) else key, value)
+
+
+def _masked_select(self, mask):
+    if _is_xpu(self):
+        a, b = torch.broadcast_tensors(self, mask)
+        return a.reshape(-1)[_flat_nonzero(b)]
+    return _ORIG["masked_select"](self, mask)
+
+
+def _unique(x, *a, **k):
+    if not _is_xpu(x) or a or k.get("return_inverse") or k.get("return_counts") or k.get("dim") is not None:
+        return _ORIG["unique"](x, *a, **k)
+    s = x.reshape(-1).sort().values
+    if not len(s):
+        return s
+    return s[torch.cat([s.new_ones(1, dtype=torch.bool), s[1:] != s[:-1]])]  # (bool index: via _fix_key)
+
+
+def install() -> None:
+    if _ORIG:
+        return
+    _ORIG.update(nonzero=torch.Tensor.nonzero, getitem=torch.Tensor.__getitem__, setitem=torch.Tensor.__setitem__,
+                 masked_select=torch.Tensor.masked_select, unique=torch.unique)
+    torch.Tensor.nonzero = _nonzero
+    torch.nonzero = lambda t, *, as_tuple=False: _nonzero(t, as_tuple=as_tuple)
+    torch.Tensor.__getitem__ = _getitem
+    torch.Tensor.__setitem__ = _setitem
+    torch.Tensor.masked_select = _masked_select
+    torch.unique = _unique
+
+
+if __name__ == "__main__":  # self-check: patched XPU ops against the CPU's
+    import warnings
+    warnings.simplefilter("ignore")
+    stock = {n: getattr(torch.Tensor, n) for n in ("nonzero",)}
+    g = torch.Generator().manual_seed(0)
+    bad_stock = bad = 0
+    for n in (4, 10, 100, 1000, 100_000):
+        m = torch.rand(n, generator=g) < 0.4
+        v = torch.randint(0, 50, (n,), generator=g)
+        bad_stock += int(stock["nonzero"](m.to("xpu")).numel() != m.nonzero().numel())
+        m2 = torch.rand(7, 9, 11, generator=g) < 0.3
+        ref = (m.nonzero(), v[m], torch.unique(v), m2.nonzero(), m2.nonzero(as_tuple=True))
+        install()
+        mx, vx, m2x = m.to("xpu"), v.to("xpu"), m2.to("xpu")
+        got = (mx.nonzero(), vx[mx], torch.unique(vx), m2x.nonzero(), m2x.nonzero(as_tuple=True))
+        ok = all(torch.equal(a.cpu(), b) for a, b in zip(got[:4], ref[:4])) and \
+            all(torch.equal(a.cpu(), b) for a, b in zip(got[4], ref[4]))
+        w = torch.zeros(n, dtype=torch.long, device="xpu")
+        w[mx] = 7
+        ok &= torch.equal(w.cpu(), torch.where(m, 7, 0))
+        print(n, "ok" if ok else "MISMATCH")
+        bad += not ok
+    print("stock XPU nonzero wrong in", bad_stock, "of 5 sizes; patched mismatches:", bad)

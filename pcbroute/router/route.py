@@ -1,6 +1,6 @@
 """pcbroute's own router (prototype, milestone 1): negotiated-congestion routing on the GPU.
 
-    python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda] [--iters N] [--no-drc]
+    python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda|xpu|cpu] [--iters N] [--no-drc]
 
 Every net becomes 2-pin connections (minimum spanning tree over its pads). Each iteration routes the
 connections in batched GPU searches (grid.search); a cell inside another net's footprint (its track centre
@@ -103,6 +103,9 @@ def _offsets(K: torch.Tensor) -> torch.Tensor:
 
 class Router:
     def __init__(self, b: bmod.Board, pitch: float, device: str):
+        if str(device).startswith("xpu"):
+            from . import xpu_compat  # (stock XPU nonzero / boolean indexing / unique are wrong on some stacks)
+            xpu_compat.install()
         self.b, self.g = b, Grid(b, pitch, device)
         g, r, dev = self.g, b.rules, device
         self.dev = dev
@@ -427,7 +430,7 @@ class Router:
         occ_t, occ_v = self.occ_t.view(L, g.H, g.W), self.occ_v.view(g.H, g.W)
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
-        pc = _core.load() if self.g.device != "cpu" and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
+        pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
         if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)):
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
@@ -1476,7 +1479,7 @@ def main(argv=None) -> int:
     ap.add_argument("board", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--pitch", type=float)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cpu")
     ap.add_argument("--iters", type=int, default=2000, help="negotiation rounds at most (a safety cap: the router stops "
                     "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")

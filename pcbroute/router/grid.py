@@ -383,7 +383,7 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
     is finite and has not changed for two rounds (the rest of the window may still be settling; the traced path is
     valid, rarely not the best)."""
     B, L, Hb, Wb = D.shape
-    pc = _core.load() if scan and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
+    pc = _core.load() if scan and D.is_cuda and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
     if pc is not None:  # the whole loop in the Rust core: same rounds and stopping rule, no Python per round
         # shortcut: DEADLINE is not checked inside the Rust loop (CUDA, ms per search); add it there if a GPU
         # search is ever seen to overrun a budget
@@ -418,8 +418,8 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
                 graph.replay()
             else:
                 one_round()
-                if it == 2 and GRAPHS:  # a search still going after 3 rounds: record one round, replay it (no
-                    global _POOL      # per-launch Python); one memory pool for every recorded round
+                if it == 2 and GRAPHS and D.is_cuda:  # a search still going after 3 rounds: record one round, replay it (no
+                    global _POOL      # per-launch Python); one memory pool for every recorded round (CUDA only)
                     try:  # (capture_begin / end directly: torch.cuda.graph() also syncs, garbage-collects and
                         _POOL = _POOL or torch.cuda.graph_pool_handle()  # empties the cache on every capture)
                         graph, side = torch.cuda.CUDAGraph(), torch.cuda.Stream()

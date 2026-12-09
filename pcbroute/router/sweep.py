@@ -172,7 +172,7 @@ def trace(D: torch.Tensor, C: torch.Tensor, CV: torch.Tensor, start: torch.Tenso
 
 def available(D: torch.Tensor) -> bool:
     global _OK
-    if triton is None or not D.is_cuda or D.dtype != torch.float32:
+    if triton is None or D.device.type not in ("cuda", "xpu") or D.dtype != torch.float32:
         return False
     if _OK is None:  # one trial launch: no compiler, an unsupported GPU ... -> the plain relaxation
         try:
