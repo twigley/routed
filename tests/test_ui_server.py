@@ -111,7 +111,7 @@ def test_ls_and_resolve(server, tmp_path):
     assert projects.resolve(str(tmp_path / "a" / "p.kicad_pcb"))[0]["sch"] is None
 
 
-def test_windows_paths():
+def test_windows_paths(wsl):
     assert projects.win_path("/mnt/c/Users/x/a b") == "C:\\Users\\x\\a b"
     assert projects.resolve("C:\\definitely\\not\\here")[1].startswith("I cannot find")
 

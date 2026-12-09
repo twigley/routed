@@ -29,7 +29,7 @@ def test_ui_wiring(monkeypatch):
     assert got == [["--port", "9000", "--no-browser"], []]
 
 
-def test_make_and_remove_shortcut(tmp_path, capsys):
+def test_make_and_remove_shortcut(wsl, tmp_path, capsys):
     assert cli.main(["ui", "--make-shortcut", "--dest", str(tmp_path)]) == 0
     f = tmp_path / "pcbroute.cmd"
     assert b"\r\n" in f.read_bytes() and b"pcbroute.cli ui" in f.read_bytes()

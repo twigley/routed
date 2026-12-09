@@ -17,7 +17,7 @@ def test_route_on_schematic_points_to_auto(tmp_path, capsys):
     ("\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\a.kicad_pcb", "/home/me/a.kicad_pcb"),
     ("/home/me/a.kicad_pcb", "/home/me/a.kicad_pcb"),
 ])
-def test_windows_paths(given, want):
+def test_windows_paths(wsl, given, want):
     assert to_wsl_path(given) == want
 
 

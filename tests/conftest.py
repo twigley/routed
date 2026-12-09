@@ -48,3 +48,11 @@ def pytest_runtest_call(item):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
+
+
+@pytest.fixture
+def wsl(monkeypatch):
+    """Behave as under WSL2 whatever the host is (CI runs on plain Linux): for tests of Windows-path handling."""
+    for v in ("PCBROUTE_NO_WSL", "PCBROUTE_FAKE_WINDOWS", "PCBROUTE_FAKE_MACOS"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr("platform.release", lambda: "5.15.0-microsoft-standard-WSL2")
