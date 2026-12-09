@@ -1,4 +1,5 @@
 # Third-opinion brief: PCB auto-placer direction (2026-12-04)
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 You are a third reviewer. Another model (Gemini) reviewed this project's placement direction twice today; both
 reviews and our checks of them are in docs/M9_REVIEW.md (included). Judge independently: are we, and is the other

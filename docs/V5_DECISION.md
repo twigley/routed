@@ -1,4 +1,5 @@
 # v5 product and architecture decision (2026-12-05)
+Status: current decision (2026-12-05); the Progress list at the end is a log as of that date. How to run the tool: README.
 
 Supersedes the goal, operating model, non-goals and architecture of `PCB_ROUTER_SPEC.md` (v4) where they conflict.
 The v4 spec and the M0-M10 reports stay as history. Basis: the owner's decisions after review 8 (docs/M9_REVIEW.md)

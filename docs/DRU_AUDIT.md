@@ -1,6 +1,10 @@
 # pcbroute: custom rules / board settings audit (read-only)
 
-Paths relative to /home/user/routed/pcbroute. Two routers exist; `pcbroute auto` defaults to --router portfolio (cli.py:504).
+Status: reference, audit of 2026-12-06. File:line references are from that date and have drifted. One finding is
+out of date: the GPU router now reports skipped rules at run time (see "Run-time reporting of skipped rules" below).
+Everything else was not re-checked on 2026-12-09.
+
+Paths relative to the repository's `pcbroute/` package. Two routers exist; `pcbroute auto` defaults to --router portfolio (cli.py:504).
 - GPU router (router/board.py + router/route.py): reads .kicad_pro / .kicad_dru itself. Everything below is about this one unless marked PNS.
 - Portfolio (executor/worker.py + patched KiCad PNS engine): the patch (third_party/patches/pcbworld-engine-0001-router-rules.patch) makes PNS load <project>.kicad_dru, so PNS evaluates rules with KiCad's own DRC engine (full condition language, as far as PNS consults each constraint: PNS itself only consults clearance/hole/width/via/diff-pair type constraints; unclear for the rest). Not audited line by line. constraints/writeback.py:93-119 adds prt_* netclasses + keep-away/skew rules and copies user .kicad_dru (drop_rules removes rules containing "?." layers, writeback.py:49-66, SILENTLY, for the 9.0.8 engine).
 
@@ -55,7 +59,14 @@ Status: H = honoured, R = read but not (fully) used, N = not read.
 Rules.via_d / via_drill (board.py:~52-53) are set once from the Default netclass and board minimums (board.py:393-403). No per-net via size exists anywhere in Rules (net_clr, net_width, net_pad_clr, pair_clr, net_layer_max only). Every via written is `(size via_d)(drill via_drill)` (route.py:1344). Per-netclass via_diameter/via_drill (the .kicad_pro classes) and `via_diameter`/`hole_size` DRU rules are not read. A Default via larger than 0.6 mm is actively shrunk to 0.6/0.5 (board.py:396-400) -- so a board whose Default via is 0.8/0.4 gets 0.6/0.3 vias. If a netclass or rule demands bigger vias for power (min via_diameter in a DRU rule) the result fails DRC.
 
 ## Run-time reporting of skipped rules
-No. The GPU router has no log/warn in router/board.py (grep for warn/log/print: none). _dru skips unknown constraint types, unevaluated conditions and relaxations silently (docstring "shortcut" comment board.py:299-301 only documents it). Only the post-hoc kicad-cli DRC (route.py:1432-1440, report.json `kicad_drc.routing_by_type`) reveals consequences, and only for rules KiCad enforces. The one explicit refusal: `auto --router gpu` rejects -c/--constraints, --guides and existing tracks without --rip-existing (cli.py:223-234). On the PNS/portfolio path drop_rules (writeback.py:49-66, called ~112) silently removes user rules containing "?." layer names (silkscreen/text rules).
+**Update 2026-12-09: fixed for the GPU router.** `Rules.skipped` (router/board.py) collects one sentence per rule or
+setting not honoured (unused constraint types, conditions applied board-wide, Default track width capped, Default via
+shrunk, netclass via sizes, differential pair settings, keepouts the router cannot enforce). The router prints each as
+`warning: ...` at the start of a run and writes the list to `report.json` as `skipped_rules`
+(`out/best/report.json` for `pcbroute auto`). Not covered by it: the PNS/portfolio path (below). The text that follows
+is the original finding, kept for the record.
+
+Original finding (2026-12-06): No. The GPU router has no log/warn in router/board.py (grep for warn/log/print: none). _dru skips unknown constraint types, unevaluated conditions and relaxations silently (docstring "shortcut" comment board.py:299-301 only documents it). Only the post-hoc kicad-cli DRC (route.py:1432-1440, report.json `kicad_drc.routing_by_type`) reveals consequences, and only for rules KiCad enforces. The one explicit refusal: `auto --router gpu` rejects -c/--constraints, --guides and existing tracks without --rip-existing (cli.py:223-234). On the PNS/portfolio path drop_rules (writeback.py:49-66, called ~112) silently removes user rules containing "?." layer names (silkscreen/text rules).
 
 ## Top gaps (could give DRC-failing or wrong board, GPU router)
 1. One via for the whole board; per-netclass via sizes and via_diameter/hole_size rules ignored; Default via >0.6 shrunk. (board.py:393-403, route.py:1344)
@@ -63,4 +74,4 @@ No. The GPU router has no log/warn in router/board.py (grep for warn/log/print: 
 3. Condition language is regex-scanned: area (insideArea), layer, reference, `!=`, `||`/`&&`, priorities not evaluated; scoped rules either become board-wide or vanish; any later-rule override ignored (max-merge). Unscoped hole/edge rules apply board-wide.
 4. diff_pair_gap / uncoupled / length / skew / via_count / disallow / zone_connection / thermal / silk / courtyard rules not read; diff pairs identified by net-name guess, gap not from rule (route.py:864, quality.py:33).
 5. Keepout "no pads"/"no footprints" not read; netclass priority ignored (largest value used, not KiCad's priority class).
-6. No user-visible warning for any of the above.
+6. No user-visible warning for any of the above. (Fixed since for the GPU router: `skipped_rules`, see above.)

@@ -1,4 +1,5 @@
 # Demo animation
+Status: current (developer tool for the demo animation; MP4 output via ffmpeg, the realistic version through KiCad's 3D renderer). Not needed to use pcbroute.
 
 Floorplan (designer-placed parts) -> pcbroute placement -> routing rounds -> finished board.
 

@@ -1,4 +1,5 @@
 # M9 review: placement and routing direction (2026-12-04)
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 The owner asked for a second opinion on direction ("in case you're chasing your tail"). Reviewer:
 google/gemini-4-neon via OpenRouter. Packet: a brief with the aims, results and current experiments, the M9 report,

@@ -1,4 +1,5 @@
 # M6 — Autonomous agent loop (2026-11-24)
+Status: historical (milestone report, 2026-11-22/24). Describes the legacy KiCad push-and-shove (PNS) path as built then; for how to run the tool today see the README.
 
 `pcbroute auto` runs constraints → scripted revision → headless Claude planner escalation → verify → report with
 no human input. `bench --auto` drives it per board with the board's own rules (`constraints="none"`).

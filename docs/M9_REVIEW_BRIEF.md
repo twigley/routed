@@ -1,4 +1,5 @@
 # Review 3 brief: are we chasing our tail? (placement + routing direction, 2026-12-04)
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 You reviewed this project twice before (router design, then speed / GPU use). This time the owner asks for a
 second pair of eyes on **direction**, not code style: are the current aims and experiments sound, or are we

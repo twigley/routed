@@ -1,6 +1,8 @@
 # AMD (ROCm / HIP) plan for the GPU router
 
-Status: audit only. Nobody here has an AMD GPU; **nothing below has been run on AMD**. Statements about ROCm
+Status: plan, untested, 2026-12-09. Audit only. Nobody here has an AMD GPU; **nothing below has been run on AMD**; the
+patch in section 5 is not applied. Line numbers are those of the audit and may have moved. For users: on AMD the router
+would run on the CPU today unless the ROCm torch wheel makes it visible as `cuda`, which is unverified. Statements about ROCm
 behaviour come from docs and general knowledge and are marked "unverified" where they matter.
 
 Premise: PyTorch's ROCm build reports itself as `torch.cuda` / device `"cuda"` (`torch.version.hip` is set,

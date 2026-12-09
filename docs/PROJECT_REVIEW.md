@@ -1,4 +1,5 @@
 # Project review: direction, testing and goals
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 Date: 2026-12-05  
 Reviewed revision: `1fc64e7` on `pcbroute-m0-m8`  

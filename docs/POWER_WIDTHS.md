@@ -1,10 +1,11 @@
 # Power-net track widths, designer vs pcbroute
+Status: reference, measurement of 2026-12-06 (three boards, designer routing against pcbroute GPU router output). A snapshot, not regenerated since. `<corpus>` and `<out>` stand for local folders of boards and run results.
 
 ### werkzeug
 
-designer `/home/user/routed/.work/corpus/machdyne-werkzeug/werkzeug.kicad_pcb`
+designer `<corpus>/machdyne-werkzeug/werkzeug.kicad_pcb`
 
-pcbroute `/home/user/routed/out/compare_weave/werkzeug/pcbroute/werkzeug.kicad_pcb`
+pcbroute `<out>/compare_weave/werkzeug/pcbroute/werkzeug.kicad_pcb`
 
 | net | netclass w | zone D/P | D len mm | D min/med/max | P len mm | P min/med/max | P med >= D med |
 |---|---|---|---|---|---|---|---|
@@ -32,9 +33,9 @@ Longest pcbroute power segments thinner than the designer's median for that net:
 
 ### pic-programmer
 
-designer `/home/user/routed/tests/fixtures/pic_programmer/pic_programmer.kicad_pcb`
+designer `tests/fixtures/pic_programmer/pic_programmer.kicad_pcb`
 
-pcbroute `/home/user/routed/out/compare_weave/pic-programmer/pcbroute/pic-programmer.kicad_pcb`
+pcbroute `<out>/compare_weave/pic-programmer/pcbroute/pic-programmer.kicad_pcb`
 
 | net | netclass w | zone D/P | D len mm | D min/med/max | P len mm | P min/med/max | P med >= D med |
 |---|---|---|---|---|---|---|---|
@@ -63,9 +64,9 @@ Longest pcbroute power segments thinner than the designer's median for that net:
 
 ### am32 (out/review/2-am32/designer)
 
-designer `/home/user/routed/.work/corpus/am32-esc-development-board/vimdrones_esc_development_board.kicad_pcb`
+designer `<corpus>/am32-esc-development-board/vimdrones_esc_development_board.kicad_pcb`
 
-pcbroute `/home/user/routed/out/review/2-am32/designer/vimdrones_esc_development_board.kicad_pcb`
+pcbroute `<out>/review/2-am32/designer/vimdrones_esc_development_board.kicad_pcb`
 
 | net | netclass w | zone D/P | D len mm | D min/med/max | P len mm | P min/med/max | P med >= D med |
 |---|---|---|---|---|---|---|---|

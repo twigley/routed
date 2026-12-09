@@ -1,13 +1,21 @@
 # Intel GPU (PyTorch XPU)
 
-The router runs on an Intel GPU through PyTorch XPU, on the pure-torch path, and gives the same result as the CPU.
+Status: current, 2026-12-09. The sections up to "Known limits" describe the first port (eager path, no Triton);
+the last section, "Triton scans on XPU", is newer and supersedes their statements that Triton was untested.
+
+The router runs on an Intel GPU through PyTorch XPU and gives the same result as the CPU. For the best speed install
+`libze-dev` (Ubuntu: `sudo apt install libze-dev`) so the Triton scan kernels build.
 Tested only on one machine: Intel Lunar Lake iGPU (Arc), WSL2 (`/dev/dxg`), torch 2.15.0+xpu, triton 3.9.0.
 
 ## Run
 
+The normal way: `pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu -o out` (see the README); the
+router picks the device itself. To run the router alone on a placed board:
+
     python -W ignore -m pcbroute.router.route board.kicad_pcb out_dir --device xpu
 
-`--device` now defaults to cuda, else xpu, else cpu. The "Level Zero Sysman" warning is harmless.
+`--device` defaults to cuda, else xpu, else cpu (`pcbroute check-env` shows what torch sees). Stock torch prints
+`UserWarning: Can't initialize Level Zero Sysman` when it starts on Intel; it is harmless (`-W ignore` hides it).
 
 ## What works
 
@@ -19,7 +27,8 @@ Tested only on one machine: Intel Lunar Lake iGPU (Arc), WSL2 (`/dev/dxg`), torc
   launch 0.7 s. The time is in routing: one cell per round over shifted tensors, ~20 small ops a round. A round is
   launch-bound on small windows (0.36 ms at 1x2x100x100) and memory-bound on large ones (22 ms at 8x2x700x1000,
   3x the CPU), and the si grid is 751x1109 cells, so its rounds are the large kind.
-- `ecc83` (bigger): CPU hit the 600 s budget unconverged (4 conflicts left), so it is no fair comparison; not rerun on XPU after the fix.
+- `ecc83` (bigger): CPU hit the 600 s budget unconverged (4 conflicts left), so it is no fair comparison; rerun on XPU
+  in the last section.
 
 ## What was changed
 
@@ -27,7 +36,7 @@ Tested only on one machine: Intel Lunar Lake iGPU (Arc), WSL2 (`/dev/dxg`), torc
 |---|---|
 | `torch.cuda.current_stream().cuda_stream` (grid.py relax, route.py `_costs_core`) | only used with the Rust core (`pcbroute_core`), which is NVRTC/CUDA-only; no XPU equivalent. Now gated on a CUDA tensor/device, so XPU never loads it. |
 | `torch.cuda.CUDAGraph`, `graph_pool_handle`, `Stream` (grid.py relax) | gated on `D.is_cuda`, XPU launches round by round (eager). torch 2.15+xpu does have `torch.xpu.XPUGraph` (untried): it would only help the launch-bound small windows. |
-| Triton kernels (sweep.py) | `available()` now accepts xpu. Triton 3.9 has an intel backend, but compiling the launcher needs `level_zero/ze_api.h` (not installed) and an unversioned `libze_loader.so` symlink. Both missing, so the trial launch fails, one warning is printed, and the plain shifted-tensor relaxation is used (same fixed point as CPU). With the level-zero dev package installed the Triton scans would be tried; **untested**. |
+| Triton kernels (sweep.py) | `available()` now accepts xpu. Triton 3.9 has an intel backend, but compiling the launcher needs `level_zero/ze_api.h` and an unversioned `libze_loader.so` symlink. Without them (no `libze-dev`) the trial launch fails, one warning is printed, and the plain shifted-tensor relaxation is used (same fixed point as CPU). With `libze-dev` installed the Triton scans run: measured in the last section. |
 | `--device` default | cuda, else xpu, else cpu. |
 
 CUDA behaviour is unchanged (every new branch is guarded by a device check; the CUDA path was not run here).
@@ -44,7 +53,8 @@ Delete the module once a newer torch/driver passes the self-check.
 
 ## Known limits
 
-- No Rust core, no Triton scans, no graphs: XPU is the slow "shifted tensor" path, only ~3x the CPU here.
+- No Rust core and no graphs. Without `libze-dev` (no Triton scans) XPU is the slow "shifted tensor" path, only ~3x the
+  CPU here; with it, see the last section.
 - The pytest router tests that need CUDA still skip on XPU (13 skipped: they test the CUDA/Triton/core paths); no XPU test was added.
 - Only one small board compared end to end; bigger boards and other Intel GPUs/drivers untested.
 

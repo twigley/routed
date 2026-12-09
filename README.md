@@ -1,57 +1,164 @@
 # pcbroute
 
-Schematic + your floorplan -> placed and routed KiCad board, for small / mid boards. You place the parts that carry
-design intent (connectors, edge parts, key ICs) in a frame board; pcbroute places the rest without moving yours,
-routes with its own GPU router, and checks the result with KiCad's DRC. It also routes an already placed board.
+Schematic + your floorplan -> placed and routed KiCad board, for small and mid-size boards. You place the parts that
+carry design intent (connectors, edge parts, key ICs) and draw the outline in KiCad; pcbroute places the rest without
+moving yours, routes with its own GPU router, and checks the result with KiCad's own DRC. It also routes an
+already placed board.
 
-Current decision: [`docs/V5_DECISION.md`](docs/V5_DECISION.md) (supersedes parts of the v4 spec,
-[`PCB_ROUTER_SPEC.md`](PCB_ROUTER_SPEC.md), which described plan search over KiCad's push-and-shove router).
-Project review: [`docs/PROJECT_REVIEW.md`](docs/PROJECT_REVIEW.md). Progress reports: [`docs/`](docs/).
+New to PCB design? Start with [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md). Every document is listed in
+[`docs/README.md`](docs/README.md). Read [Known limitations](#known-limitations) before you order a board.
 
-What it does not do yet: see [Known limitations](#known-limitations) before you order a board.
+Status of this file: current, 2026-12-09.
 
-## Setup (WSL2 Ubuntu 24.04, no sudo needed)
+## Quick start (WSL2, KiCad 10 on Windows)
+
+1. In KiCad: assign footprints, open the PCB editor, run *Tools > Update PCB from Schematic*, draw the board outline
+   on `Edge.Cuts`, move your connectors and key ICs inside it, leave all other parts in KiCad's pile outside, save.
+2. In a WSL terminal (Windows `C:\Users\you\...` is `/mnt/c/Users/you/...`; quote paths with spaces):
 
 ```bash
-bash scripts/setup_env.sh          # micromamba env, pinned engine build (KiCad 9.0.8 + PCBWorld patches + ours),
-                                   # torch: CUDA + CuPy if an NVIDIA GPU is visible, else Intel XPU
-bash scripts/prepare_data.sh       # optional: benchmark boards (D3 from PCBench, D2-A) + Freerouting jar
-P=.work/mamba/envs/pcbroute/bin
-$P/pcbroute check-env              # WSL2, engine route+DRC, torch device, kicad-cli, askiff round-trip
+cd ~/pcbroute                                    # where you cloned this repo
+export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
+pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_sch" \
+    --frame "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --router gpu -o ~/out/board
+pcbroute report ~/out/board                      # result in words
 ```
+
+3. Open `~/out/board/best/board.kicad_pcb` in KiCad (from Windows: `\\wsl.localhost\<distro>\home\<you>\out\board\best`).
+   Your input files are never changed.
+
+`pcbroute auto` takes a schematic (`.kicad_sch`, place then route) or an already placed board (`.kicad_pcb`, route
+only). `--router gpu` selects our GPU router; without it the older KiCad push-and-shove router is used (legacy, see
+[Other commands](#other-commands)). Do not give `pcbroute route` a schematic: it takes only a placed `.kicad_pcb`
+and crashes with `AttributeError: 'NoneType' object has no attribute 'children'`.
+
+## Install
+
+Needs WSL2 Ubuntu 24.04 (Linux only; no native Windows), `git`, `curl`, and KiCad 10 installed on Windows in its
+default folder (pcbroute finds `/mnt/c/Program Files/KiCad/*/bin/kicad-cli.exe`). A native `kicad-cli` on `PATH` or
+the variable `PCBROUTE_KICAD_CLI` (full path to `kicad-cli`) also work.
+
+```bash
+bash scripts/setup_env.sh          # no sudo: micromamba env, pinned engine build (KiCad 9.0.8 + patches), torch, pcbroute;
+                                   # about 1 h on 8 cores, safe to re-run
+.work/mamba/envs/pcbroute/bin/pcbroute check-env
+```
+
+`check-env` prints one line per check; `overall: OK` needs platform, askiff round-trip, kicad-cli DRC and engine
+route. The `torch` and `claude_cli` lines are information only.
+
+Where the GPU router runs (`check-env`, `torch` line, shows which):
+
+| Hardware | Status |
+|---|---|
+| Nvidia (CUDA), WSL2 with the Windows Nvidia driver | fastest; setup installs CUDA torch and CuPy when `nvidia-smi` works |
+| Intel GPU (PyTorch XPU) | works, tested on one Lunar Lake iGPU; Triton scans need `sudo apt install libze-dev` (Ubuntu), see [`docs/INTEL_XPU.md`](docs/INTEL_XPU.md) |
+| CPU | works, slower |
+| AMD (ROCm) | a plan only, never run: [`docs/AMD_ROCM_PLAN.md`](docs/AMD_ROCM_PLAN.md) |
+
+Setup picks the Intel XPU torch build when no Nvidia GPU is visible; the router then uses `xpu` if the Intel device
+is visible and otherwise the CPU. The router's default device is cuda, else xpu, else cpu.
+
+Optional: the `claude` command (Claude Code) on `PATH` or in `~/.local/bin`. The placement step uses it to read the
+netlist for functional blocks (about $0.002 in the one run checked); without it, or with `--rules-only` / `--no-agent`,
+rule-based placement is used and nothing else changes.
 
 ## Use
 
 ```bash
-$P/pcbroute auto board.kicad_pcb -o out/ [--budget 30m] [--no-agent]   # the default: fully unattended
-#   constraints (inferred if no -c) -> routing rounds -> optional Claude planner -> verify
-#   out/best/<board>.kicad_pcb  your board + routed copper (KiCad 9 or 10, original untouched)
-#   out/report.json             phases, failures, SI checks, kicad-cli verification, agent cost
-$P/pcbroute auto design.kicad_sch -o out/ [--both-sides] [--frame outline.kicad_pcb] [--layers 4] [--rules-only]
-#   schematic in: function-aware placement first (docs/M9_REPORT.md), then the same routing
-$P/pcbroute place design.kicad_sch -o placed/           # placement only -> placed/design.kicad_pcb
-$P/pcbroute plan board.kicad_pcb                         # optional: chat -> guides.yaml / constraints.yaml
-$P/pcbroute infer-constraints board.kicad_pcb            # -> constraints.inferred.yaml (review it)
-$P/pcbroute route board.kicad_pcb -c constraints.yaml -o out/ --budget 10m   # one portfolio, no revision
-$P/pcbroute revise out/ --guides patch.yaml              # re-route only the guided nets of a previous run
-$P/pcbroute verify out/best/board.kicad_pcb [--fab pcbway]   # engine DRC + kicad-cli DRC + practice / fab checks
-$P/pcbroute report out/
-$P/pcbroute bench --split D3-A --k 1,3,5 [--early-stop] [--planner] [--compare freerouting]
+pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu -o out/   # schematic + your floorplan (the usual case)
+pcbroute auto board.kicad_sch --layers 4 --both-sides --router gpu -o out/   # schematic only: auto-sized outline
+pcbroute auto board.kicad_pcb --router gpu -o out/ [--rip-existing]          # placed board, route only
+pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/           # placement only
+pcbroute verify out/best/board.kicad_pcb [--fab jlcpcb|pcbway|none]         # DRC and fab / practice checks
+pcbroute report out/
 ```
 
-Standards and fab rules (`pcbroute/constraints/standards.py`, `pcbroute/verify/practice.py`):
-- Fab profile: JLCPCB's standard minimums by default (`fab: {profile: pcbway}` or `none` in constraints.yaml);
-  they only ever raise the board's own minimums, in the working copy. `-c none` (benchmarks) applies none.
-- Voltage clearance: IPC-2221B B2 (external, uncoated) for nets with `voltage_v`, or named like `+48V` when
-  constraints are inferred; your own `fab.voltage_clearance_table` wins.
-- `report.json` -> `practice`: must (the fab cannot build it), cost (extra charge), should (decoupling,
-  crystal, Kelvin shunt and buck-converter placement distances; limits in `practice.LIMIT`).
+Options that matter:
 
-The Claude planner (auto escalation) runs `claude -p` with Haiku, a replaced system prompt, no user settings or
-MCP servers and read-only tools; measured cost ≈ $0.003–0.005 per call. Cap it with `--agent-budget` (USD).
+| Option | Meaning |
+|---|---|
+| `--frame F.kicad_pcb` | the board with your outline and placed parts. Parts on the board are pinned, parts left in KiCad's "Update PCB from Schematic" pile outside the outline are placed by pcbroute |
+| `--hint` | with `--frame`: your layout is a starting point; passives and parts that serve one pin are re-placed, the rest start where drawn and may move |
+| `--budget 30m` | a ceiling, not a duration: the router stops when everything is routed or it stops improving. Default 30m for `auto` |
+| `--layers N`, `--both-sides` | schematic without a frame: copper layers (default 2), parts allowed on the bottom |
+| `--rules-only`, `--no-agent` | no Claude pass in placement |
+| `--rip-existing` | board input: remove existing tracks first. The GPU router refuses a board with tracks or vias unless you give this, and it refuses `-c` and `--guides` |
 
-KiCad 10 boards are down-converted to KiCad 9 for the engine and the routed copper is spliced back
-into the original file (docs/M0_REPORT.md, R1). Existing copper is kept and locked unless `--rip-existing`.
+### What you get
+
+For `pcbroute auto <sch> --frame <pcb> --router gpu -o out`:
+
+```
+out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, drc_detail.json)
+out/best/report.json          the router's report for that board (quality, skipped_rules, geometry, DRC)
+out/report.json               summary over all placement attempts (the file `pcbroute report` reads)
+out/framed_s1/placed/         that attempt's placed board, placement.json, netlist, Claude answer
+out/framed_s1/best/           that attempt's routed board
+out/framed_s1.6/...           a second attempt (more spacing), only if the first was not clean
+```
+
+Without `--frame` the attempt folders are `u65`, `u55`, `u45` (tight to roomy auto-sized outlines). For a board
+input, `out/best/<name>.kicad_pcb` is your file plus the new copper.
+
+### Reading report.json
+
+Top of `out/report.json` (the best attempt, also repeated under `best` and in `attempts`):
+
+| Field | Meaning |
+|---|---|
+| `connected` | nothing left unconnected (KiCad DRC after a pour refill) |
+| `router_clean` | connected, and no DRC violation involves the router's tracks or vias |
+| `board_clean` | connected and no KiCad DRC error on the whole board; `null` if `kicad-cli` did not run |
+| `unrouted`, `drv` | connections left open; DRC violations involving router copper |
+| `unplaced` | parts the placer could not fit inside the outline (that attempt is not routed) |
+| `outline_mm` | board size, width and height |
+| `kicad_cli` | `unconnected`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included) |
+
+`pcbroute report` prints one of: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`, `ROUTER CLEAN (board DRC not
+run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`. `pcbroute auto` exits 0 when the result is clean and 2 when not.
+
+`out/best/report.json` adds:
+
+- `skipped_rules`: design rules from your `.kicad_pro` / `.kicad_dru` that the router does not honour (also printed
+  at the start of a run). Read it: an empty list means nothing was skipped.
+- `quality`: track length, via count, `netclass_wider` (nets whose class asks for wider tracks),
+  `narrower_than_designer` (nets the input board ran wider than we did), plane fill; the designer's own numbers
+  (`designer`, `length_ratio`, `via_ratio`) next to ours when the input board had routing.
+- `geometry`: acute corners, Y joins, slack (routed length against the shortest possible) per net.
+- `device` and `total_s`: where it ran and how long.
+
+The GPU path does not fill `practice` (placement-distance and fab checks); run `pcbroute verify` on the result for
+those. Always run KiCad's own DRC and look at the board before you order it.
+
+### Other commands
+
+`pcbroute route board.kicad_pcb -c constraints.yaml -o out/` and `auto` without `--router gpu` use the legacy
+portfolio router (KiCad's push-and-shove router driven through the PCBWorld engine). It keeps existing copper
+locked unless `--rip-existing`, accepts `-c` rules and `--guides`, and can call a Claude planner (`claude -p`,
+Haiku) when routing stalls; cap its cost with `--agent-budget` (USD, default 1.0). `pcbroute infer-constraints`,
+`constraints`, `plan` (chat with Claude to write `guides.yaml` / `constraints.yaml`), `revise` (re-route guided nets of
+a portfolio run) and `bench` (PCBWorld benchmark splits) belong to this path. KiCad 10 boards are down-converted to
+KiCad 9 for the engine and the routed copper is spliced back into your original file
+([`docs/M0_REPORT.md`](docs/M0_REPORT.md), R1). Fab profiles and IPC-2221B voltage clearance
+(`pcbroute/constraints/standards.py`) apply on this path through `constraints.yaml` (`fab: {profile: ...}`).
+
+## Troubleshooting
+
+| What you see | Cause and fix |
+|---|---|
+| `AttributeError: 'NoneType' object has no attribute 'children'` from `pcbroute route` | you gave it a `.kicad_sch`. Use `pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu` |
+| `kicad-cli (KiCad 10) not found` | install KiCad 10 on Windows in the default folder, or set `PCBROUTE_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
+| `no Edge.Cuts outline` | the frame board has no closed outline on `Edge.Cuts`; draw one and save |
+| `NOT PLACED: [...]` or `unplaced` in the report, `nothing placed` | those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
+| parts did not move / moved | a part on the board is pinned exactly where you put it; a part left in KiCad's pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
+| `pcbroute auto --router gpu: not supported: ...` | the GPU router refuses `-c`, `--guides`, and existing tracks or vias without `--rip-existing` rather than ignore them |
+| `no_footprint` lists parts in `placement.json` | those symbols have no footprint in the schematic and are not placed; assign footprints in KiCad first |
+| no GPU, slow | the router falls back to the CPU; see the hardware table above. `check-env` shows which device torch sees |
+| `UserWarning: Can't initialize Level Zero Sysman` on Intel | harmless, ignore it (or run `python -W ignore`) |
+| `claude CLI not on PATH` in `placement.json` | harmless: the Claude pass is skipped and rule-based placement is used |
+| WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
+| `ok: False` for `engine_route` in `check-env` | the engine build failed or did not finish: re-run `bash scripts/setup_env.sh` |
 
 ## Known limitations
 
@@ -60,11 +167,15 @@ own routing of the same placement. Always run KiCad's DRC and look over the resu
 
 - **What it is for.** Small and mid-size boards of slow digital logic, microcontrollers and USB. Not RF, fast
   memory or high-speed serial buses, or high-current switching: those still need routing by hand.
+- **Placement from a schematic is the weaker half.** On the 14-board baseline of 2026-12-05, 11 of 56
+  placed-from-schematic runs came out fully connected, and one board did better than the designer's own
+  placement ([`docs/V5_DECISION.md`](docs/V5_DECISION.md)). The more you place yourself, the better the result.
+  Expect to finish a few connections by hand ([`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)).
 - **Signal integrity.** Differential pairs (found by name, `_P`/`_N` and similar) are routed side by side and length
   matched; impedance is checked on outer layers only. No crosstalk control; return paths only in a rough way (a
   cost on an outer layer that carries a ground pour, and plane islands repaired after routing).
 - **Power.** No currents are known to the router: supply nets are found by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` ...)
-  and get 2x the track width (0.5–1 mm) or their net class's width, narrowed at tight pins. Give high-current nets
+  and get 2x the track width (0.5-1 mm) or their net class's width, narrowed at tight pins. Give high-current nets
   a wide net class.
 - **Design rules.** Clearance, hole and edge rules from `.kicad_dru` are read, but their conditions are only scanned
   for net names, not evaluated; other rule types are not used. One via size for the whole board. Every rule it
@@ -72,15 +183,16 @@ own routing of the same placement. Always run KiCad's DRC and look over the resu
   [`docs/DRU_AUDIT.md`](docs/DRU_AUDIT.md).
 - **Vias.** Through vias only. It uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the via
   clean-up pass.
-- **Big boards.** There is no built-in time limit: dense boards simply take longer (`--budget` caps a run). Large
-  FPGA / SoC / BGA boards are not qualified.
-- **Results.** `report.json` labels a run *connected* (nothing left open), *router clean* (no DRC error from our
-  copper) and *board clean* (no DRC error at all), and gives length, vias, acute corners, Y joins and slack next to
-  the designer's where the input board had routing.
+- **The GPU router takes no rules files.** `-c` and `--guides` are refused with `--router gpu`; it reads the
+  board's own `.kicad_pro` / `.kicad_dru`.
+- **Big boards.** Dense boards simply take longer (`--budget` is the ceiling). Large FPGA / SoC / BGA boards are not
+  qualified.
+- **Platform.** Linux / WSL2 only. KiCad 10 for the schematic and frame; older frames are upgraded to KiCad 10 with
+  `kicad-cli` on a copy.
 
 ## Licensing
 
 GPLv3 if distributed: the executor drives the PCBWorld engine (GPLv3, links KiCad); our engine patches are in
-`third_party/patches/` (applied by `scripts/setup_env.sh` to a pinned engine checkout in `.work/engine`). PCBWorld's environment code (benchmark splits, SES converter) is BSD-3-Clause and
-vendored with attribution. Benchmark boards come from PCBench via PCBWorld's scripts; check their licences
-before redistributing results that include boards.
+`third_party/patches/` (applied by `scripts/setup_env.sh` to a pinned engine checkout in `.work/engine`). PCBWorld's
+environment code (benchmark splits, SES converter) is BSD-3-Clause and vendored with attribution. Benchmark boards
+come from PCBench via PCBWorld's scripts; check their licences before redistributing results that include boards.
