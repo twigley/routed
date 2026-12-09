@@ -85,8 +85,11 @@ def check_askiff() -> dict:
             sub = Path(td) / p.parent.name
             sub.mkdir()
             res.append(kicad_pcb.roundtrip_check(p, sub))
-    # Lossless = byte-identical after EOL normalization. Pre-KiCad-9 files may gain default fields.
-    k9plus = [r for r in res if (r["version"] or 0) >= kicad_pcb.KICAD9_VERSION]
+    # Lossless = byte-identical after EOL normalization, for boards KiCad itself saved (generator "pcbnew"): askiff
+    # re-prints in KiCad's style, so our own compact test boards (generator "pcbroute") and pre-KiCad-9 files differ.
+    for r, p in zip(res, sorted(FIXTURES.glob("*/*.kicad_pcb"))):
+        r["kicad_written"] = b'(generator "pcbnew")' in p.read_bytes()[:400]
+    k9plus = [r for r in res if (r["version"] or 0) >= kicad_pcb.KICAD9_VERSION and r["kicad_written"]]
     return {"ok": bool(k9plus) and all(r["identical"] for r in k9plus), "files": res}
 
 
