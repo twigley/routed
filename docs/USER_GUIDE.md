@@ -28,6 +28,11 @@ Words you will see:
 | via | a plated hole that moves a track between layers |
 | pour | a filled copper area, normally ground |
 
+> **Not on Windows?** This guide is written for Windows with WSL2. On a native Linux desktop the steps are the same
+> once pcbroute is installed: follow the install steps in [`NATIVE_LINUX.md`](NATIVE_LINUX.md) (KiCad 10 from your
+> distribution's package, then `bash scripts/setup_env.sh`), start the page with `pcbroute ui`, and read "Windows"
+> paths below as your own folders. macOS and native Windows are not supported.
+
 ## 1. Prepare in KiCad (about 15 minutes)
 
 1. **Schematic complete.** Every part needs a footprint: in the schematic editor use *Tools > Assign Footprints*

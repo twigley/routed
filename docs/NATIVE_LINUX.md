@@ -20,20 +20,40 @@ simulated with `PCBROUTE_NO_WSL=1` and monkeypatched detection (`tests/test_nati
 
 All of this lives in `pcbroute/platform_env.py`; the other modules call it.
 
-## Install steps (native KiCad 10)
+## Install steps (native Linux, step by step)
 
-KiCad's own page for distribution packages (https://www.kicad.org/download/linux-distros/, read 2026-12-09) gives:
+Tested only as far as the status line says: follow them in order and run the checks in step 5 after each change.
 
-- Ubuntu (PPA): `sudo add-apt-repository ppa:kicad/kicad-10.0-releases`, `sudo apt update`, `sudo apt install kicad`
-- Debian (Trixie): `sudo apt install kicad` (Trixie Backports: `sudo apt install kicad/trixie-backports`)
-- Fedora: `dnf install kicad kicad-packages3d kicad-doc` (or the Copr `@kicad/kicad-stable`)
-- AppImage and the rest: https://www.kicad.org/download/linux/
+1. **Basics.** You need `git`, `curl` and Python 3 (any recent one; used only to unpack the environment manager when
+   `bzip2` is missing). Ubuntu / Debian: `sudo apt install git curl`. Fedora: `sudo dnf install git curl`.
+2. **KiCad 10.** pcbroute needs KiCad's `kicad-cli`, version 10 (it reads your schematics and checks the final
+   board), and KiCad's footprint libraries. Use your distribution's normal package, from KiCad's own page
+   (https://www.kicad.org/download/linux-distros/, read 2026-12-09):
+   - Ubuntu: `sudo add-apt-repository ppa:kicad/kicad-10.0-releases`, then `sudo apt update`, then `sudo apt install kicad`
+   - Debian (Trixie): `sudo apt install kicad` (Trixie Backports: `sudo apt install kicad/trixie-backports`)
+   - Fedora: `sudo dnf install kicad kicad-packages3d kicad-doc` (or the Copr `@kicad/kicad-stable`)
+   - Other distributions and the AppImage: https://www.kicad.org/download/linux/
 
-Check the installed version is 10 (`kicad-cli --version`); a distro package may be older, and pcbroute warns when
-it is not 10. If `kicad-cli` is not on `PATH`, set `PCBROUTE_KICAD_CLI` to its full path.
+   Check: `kicad-cli --version` must print 10.x. A distribution package may be older; pcbroute warns when it is not 10.
+   If `kicad-cli` is installed somewhere not on `PATH`, set `PCBROUTE_KICAD_CLI` to its full path (add the line to
+   `~/.bashrc` or `~/.zshrc`).
+3. **GPU (optional but much faster).**
+   - NVIDIA: install your distribution's NVIDIA driver so that `nvidia-smi` works; setup then installs the CUDA build
+     of PyTorch by itself.
+   - Intel: see [`INTEL_XPU.md`](INTEL_XPU.md) (compute runtime, `libze-dev`).
+   - AMD: a plan only, [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md). Without a supported GPU the router runs on the CPU, slower.
+4. **pcbroute.** `git clone <this repository> ~/pcbroute`, `cd ~/pcbroute`, then `bash scripts/setup_env.sh --dry-run`
+   to see what it will do, then `bash scripts/setup_env.sh` (no sudo; it installs a private Python environment under
+   `.work/` inside the repository). The default is the lite install; the KiCad 9 routing engine is optional
+   (`--with-engine`, only for the older router).
+5. **Check.** `export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"` (add it to your shell profile to keep it), then
+   `pcbroute check-env` (look for `overall: OK`) and `python -m pcbroute.ui.doctor` (each problem comes with its fix).
+6. **Run.** `pcbroute ui` opens the web page in your browser (via `xdg-open`). `pcbroute ui --make-shortcut` adds a
+   "pcbroute" entry to your applications menu; `pcbroute ui --remove-shortcut` removes it. Command-line use is in the
+   README.
 
-Then `bash scripts/setup_env.sh` (try `--dry-run` first), `pcbroute check-env`, `python -m pcbroute.ui.doctor`,
-`pcbroute ui`.
+Not supported: Flatpak KiCad. Use the distribution package from step 2 (or point `PCBROUTE_KICAD_CLI` at the
+`kicad-cli` of an AppImage; not verified).
 
 ## GPU
 
@@ -70,17 +90,13 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 
 ## Flatpak and AppImage
 
-- **Flatpak KiCad is not supported.** Its `kicad-cli` is `flatpak run --command=kicad-cli org.kicad.KiCad`, a command
-  prefix, and the sandbox only sees some paths, so every file argument would need checking. `find_kicad_cli()` returns
-  one executable path and the callers build `[cli, ...]` lists in four places. A wrapper script on `PATH` that execs
-  that command, pointed to by `PCBROUTE_KICAD_CLI`, may work for files in the home folder: untested.
-- The footprint-library lookup does include the Flatpak config/data dirs, but nothing was checked against a real
-  Flatpak install.
+- **Flatpak KiCad is not supported** (decision 2026-12-09: the normal package routes above are enough). Its
+  `kicad-cli` is a command prefix and its sandbox hides most folders, which the code does not handle.
 - AppImage: not searched for automatically; set `PCBROUTE_KICAD_CLI` if the AppImage provides a runnable `kicad-cli`
   (not verified).
 
 ## Known gaps
 
 - Never run on a real native Linux machine; everything above is simulated.
-- `docs/USER_GUIDE.md` describes Windows + WSL2 only.
+- `docs/USER_GUIDE.md` is written for Windows + WSL2; it points here for native Linux.
 - A distro KiCad older than 10 gives a warning in the doctor; the schematic/DRC steps expect 10.
