@@ -1,5 +1,6 @@
 """Work-arounds for PyTorch XPU ops that return wrong results on some stacks (seen: torch 2.15+xpu, Lunar Lake iGPU,
-WSL2: nonzero / boolean indexing / masked_select / unique drop elements; sort, cumsum, count_nonzero are right).
+WSL2: nonzero / boolean indexing / masked_select / unique drop elements, repeat_interleave with a tensor of
+counts returns the wrong rows; sort, cumsum, gather, count_nonzero and repeat_interleave(int) are right).
 
 install() patches only tensors on an XPU device; everything else goes to the original op unchanged. Remove this
 module when `python -m pcbroute.router.xpu_compat` reports the stock ops correct.
@@ -73,17 +74,28 @@ def _unique(x, *a, **k):
     return s[torch.cat([s.new_ones(1, dtype=torch.bool), s[1:] != s[:-1]])]  # (bool index: via _fix_key)
 
 
+def _repeat_interleave(x, repeats=None, dim=None, *, output_size=None):
+    if not _is_xpu(x) or not isinstance(repeats, torch.Tensor):  # (an int count is right on XPU)
+        return _ORIG["repeat_interleave"](x, repeats, dim=dim, output_size=output_size)
+    # shortcut: on the CPU and back (a host sync and a copy); a sort/cumsum version was wrong at some sizes
+    return _ORIG["repeat_interleave"](x.cpu(), repeats.cpu(), dim=dim, output_size=output_size).to(x.device)
+
+
 def install() -> None:
     if _ORIG:
         return
     _ORIG.update(nonzero=torch.Tensor.nonzero, getitem=torch.Tensor.__getitem__, setitem=torch.Tensor.__setitem__,
-                 masked_select=torch.Tensor.masked_select, unique=torch.unique)
+                 masked_select=torch.Tensor.masked_select, unique=torch.unique,
+                 repeat_interleave=torch.repeat_interleave)
     torch.Tensor.nonzero = _nonzero
     torch.nonzero = lambda t, *, as_tuple=False: _nonzero(t, as_tuple=as_tuple)
     torch.Tensor.__getitem__ = _getitem
     torch.Tensor.__setitem__ = _setitem
     torch.Tensor.masked_select = _masked_select
     torch.unique = _unique
+    torch.repeat_interleave = _repeat_interleave
+    torch.Tensor.repeat_interleave = lambda self, repeats=None, dim=None, *, output_size=None: _repeat_interleave(
+        self, repeats, dim=dim, output_size=output_size)
 
 
 if __name__ == "__main__":  # self-check: patched XPU ops against the CPU's
@@ -103,6 +115,9 @@ if __name__ == "__main__":  # self-check: patched XPU ops against the CPU's
         got = (mx.nonzero(), vx[mx], torch.unique(vx), m2x.nonzero(), m2x.nonzero(as_tuple=True))
         ok = all(torch.equal(a.cpu(), b) for a, b in zip(got[:4], ref[:4])) and \
             all(torch.equal(a.cpu(), b) for a, b in zip(got[4], ref[4]))
+        cnt = torch.randint(0, 40, (n // 20 + 3,), generator=g)  # tensor repeat counts (stock XPU: wrong rows)
+        ok &= torch.equal(torch.repeat_interleave(torch.arange(len(cnt), device="xpu"), cnt.to("xpu")).cpu(),
+                          torch.repeat_interleave(torch.arange(len(cnt)), cnt))
         w = torch.zeros(n, dtype=torch.long, device="xpu")
         w[mx] = 7
         ok &= torch.equal(w.cpu(), torch.where(m, 7, 0))

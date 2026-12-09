@@ -47,3 +47,19 @@ Delete the module once a newer torch/driver passes the self-check.
 - No Rust core, no Triton scans, no graphs: XPU is the slow "shifted tensor" path, only ~3x the CPU here.
 - The pytest router tests that need CUDA still skip on XPU (13 skipped: they test the CUDA/Triton/core paths); no XPU test was added.
 - Only one small board compared end to end; bigger boards and other Intel GPUs/drivers untested.
+
+## Triton scans on XPU (measured after installing `libze-dev`)
+
+`sudo apt install libze-dev` (Ubuntu 24.04, Intel graphics PPA; it also moved `libze1` 1.26.2 -> 1.34.0) supplies the
+missing `level_zero/ze_api.h`, and the Triton scan kernels then build and run on the Intel GPU:
+
+| board | plain path (XPU) | Triton scans (XPU) | CPU |
+|---|---|---|---|
+| `si` | 75.6 s, 11,537 rounds | 3.9 s, 70 rounds | 325 s |
+| `ecc83` | 43.8 s, 11,639 rounds | 3.9 s, 232 rounds | not converged at 600 s |
+
+Same result each time (si: 8/8, 255.2 mm, 0 vias, 0 DRC errors; ecc83: 20/20, 0 vias, 0 DRC errors).
+
+A fourth stock-XPU bug turned up on ecc83: `torch.repeat_interleave(x, tensor_of_counts)` returns wrong rows
+(it aborted in `_foot_group` with a gather out-of-bounds assert). `xpu_compat` now does that op on the CPU. The integer
+form, `gather`, `sort` and `cumsum` are right. `tests/test_xpu_compat.py` checks the shim on an XPU machine.
