@@ -14,8 +14,11 @@ Tested only on one machine: Intel Lunar Lake iGPU (Arc), WSL2 (`/dev/dxg`), torc
 - Whole router on XPU, eager (no graphs): `tests/fixtures/si` routed 8/8, 0 unconnected, 0 DRC errors, 0 vias.
 - Same as CPU: identical relaxation rounds (11537), length (255.2 mm), vias (0), unconnected (0), DRC.
 - Speed on `si` (laptop otherwise idle, one job at a time): routing 106.9 s on XPU vs 325.1 s on CPU (3.0x).
-  Whole process wall 154.9 s vs 330.2 s (2.1x): XPU spends ~48 s outside the routing timer
-  (device start, kernel JIT; not investigated).
+  The first measurement saw ~48 s outside the routing timer; a repeat did not (81 s wall for 75.6 s of routing).
+  Start-up is small: import torch 1.0 s, GPU init 0.2 s, first kernels 0.1-0.2 s, Router set-up ~1.4 s, Triton trial
+  launch 0.7 s. The time is in routing: one cell per round over shifted tensors, ~20 small ops a round. A round is
+  launch-bound on small windows (0.36 ms at 1x2x100x100) and memory-bound on large ones (22 ms at 8x2x700x1000,
+  3x the CPU), and the si grid is 751x1109 cells, so its rounds are the large kind.
 - `ecc83` (bigger): CPU hit the 600 s budget unconverged (4 conflicts left), so it is no fair comparison; not rerun on XPU after the fix.
 
 ## What was changed
@@ -23,7 +26,7 @@ Tested only on one machine: Intel Lunar Lake iGPU (Arc), WSL2 (`/dev/dxg`), torc
 | CUDA-only spot | On XPU |
 |---|---|
 | `torch.cuda.current_stream().cuda_stream` (grid.py relax, route.py `_costs_core`) | only used with the Rust core (`pcbroute_core`), which is NVRTC/CUDA-only; no XPU equivalent. Now gated on a CUDA tensor/device, so XPU never loads it. |
-| `torch.cuda.CUDAGraph`, `graph_pool_handle`, `Stream` (grid.py relax) | torch has no SYCL-graph API here; gated on `D.is_cuda`, XPU launches round by round (eager). |
+| `torch.cuda.CUDAGraph`, `graph_pool_handle`, `Stream` (grid.py relax) | gated on `D.is_cuda`, XPU launches round by round (eager). torch 2.15+xpu does have `torch.xpu.XPUGraph` (untried): it would only help the launch-bound small windows. |
 | Triton kernels (sweep.py) | `available()` now accepts xpu. Triton 3.9 has an intel backend, but compiling the launcher needs `level_zero/ze_api.h` (not installed) and an unversioned `libze_loader.so` symlink. Both missing, so the trial launch fails, one warning is printed, and the plain shifted-tensor relaxation is used (same fixed point as CPU). With the level-zero dev package installed the Triton scans would be tried; **untested**. |
 | `--device` default | cuda, else xpu, else cpu. |
 
