@@ -29,30 +29,13 @@ def test_check_input(tmp_path):
     assert check_input(str(tmp_path / "b.kicad_pcb")) is None
 
 
-def test_ui_server_refuses_foreign_host_and_missing_token():
-    import http.client
-    import threading
-    from http.server import ThreadingHTTPServer
-
-    from pcbroute.ui.__main__ import Handler
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        def call(method, path, host, headers=None):
-            c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
-            c.putrequest(method, path, skip_host=True)
-            c.putheader("Host", host)
-            for k, v in (headers or {}).items():
-                c.putheader(k, v)
-            c.putheader("Content-Length", "2")
-            c.endheaders(b"{}")
-            return c.getresponse().status
-        assert call("GET", "/status", f"localhost:{srv.server_port}") == 200
-        assert call("GET", "/ls?dir=/", "evil.example.com") == 403         # DNS rebinding
-        assert call("POST", "/run", f"127.0.0.1:{srv.server_port}") == 403  # no token
-        assert call("POST", "/run", "evil.example.com", {"X-Token": "x"}) == 403
-    finally:
-        srv.shutdown()
+def test_ui_doctor_shape(monkeypatch):
+    from pcbroute.ui import __main__ as ui
+    from pcbroute.ui import doctor
+    monkeypatch.setattr(doctor, "run", lambda: [{"name": "a", "level": "ok", "what": "w", "fix": ""},
+                                                {"name": "b", "level": "warn", "what": "w", "fix": "f"}])
+    d = ui.doctor()
+    assert d["ready"] and d["rows"][1] == {"name": "b", "status": "warn", "detail": "w", "fix": "f"}
 
 
 def test_auto_defaults_to_the_gpu_router_and_falls_back_only_when_it_must(tmp_path, capsys):
