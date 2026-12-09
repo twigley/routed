@@ -99,5 +99,30 @@ Sources used for the KiCad IPC facts (treated as untrusted, summarised): the KiC
   to the portfolio router, with a note, only for `-c`, `--guides` or a board with tracks to keep (no `--rip-existing`);
   an explicit `--router` is never overridden.
 - Open question 1 (a GPU-router-only install as the default for newcomers): answered "GPU should be the default",
-  read as yes. Not done yet: `scripts/setup_env.sh` still builds the KiCad 9 engine; making that step opt-in (a lite
-  install) is stage 1 of the plan above.
+  read as yes. Done the same day: the engine build in `scripts/setup_env.sh` is opt-in (`--with-engine`), see the
+  last section.
+
+## Stage 1 "lite install": done in code, 2026-12-09
+
+What changed: `scripts/setup_env.sh` is lite by default (micromamba env from the new `scripts/env-lite.yml`, torch,
+askiff, pcbroute, a kicad-cli check). `--with-engine` adds the KiCad 9 engine (toolchain added to the existing env,
+clone, patches, build) and skips every finished step; `--dry-run` prints the steps and changes nothing. Without the
+engine, `pcbroute check-env` is `overall: OK` (engine route and engine KiCad 10 load show SKIP, the askiff round-trip WARN
+at worst), `pcbroute.ui.doctor` shows the engine as optional, and every command that needs it
+(`auto --router portfolio` or the automatic fallback to it, `route`, `revise`, `plan`, `bench`) stops at once with the
+install command (`pcbroute/executor/engine_client.py`: `require_engine`, also checked in `EngineClient`). `verify` runs only
+kicad-cli and the practice checks without the engine. The UI page now offers the GPU router first.
+
+Which commands need the engine (checked in code, and run with the engine path pointed at an empty folder):
+`auto --router portfolio` / `-c` / `--guides` / tracks to keep, `route`, `revise`, `plan`, `bench`: yes. `auto` (GPU,
+board or schematic), `place`, `verify` (kicad-cli + practice part), `report`, `constraints`, `infer-constraints`,
+`check-env`, doctor: no.
+
+Verified: `pcbroute auto <si fixture> --router gpu --no-agent` ran to BOARD CLEAN with no engine available;
+every engine command above stopped with the message; `check-env` gave `overall: OK`; `bash -n` and `--dry-run` of the
+script on an empty work folder (lite and `--with-engine`) and on the existing full install (all finished steps skipped);
+new tests in `tests/test_lite_install.py`. Not verified: the real install path of the script (no run of it here: no
+download, no micromamba create, no pip install), the lite environment's size and install time (not measured; only the old
+full install was measured), `--with-engine` on top of a real lite install, a `.kicad_sch` run without the engine (no
+schematic fixture; the placement code imports no engine module, checked by an import test), `shellcheck` (not installed).
+Still open: `-c`, `--guides` and existing copper in the GPU router (the plan's parity check), and a lock for torch.

@@ -12,7 +12,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .executor.engine_client import EngineClient, EngineError, engine_paths
+from .executor.engine_client import ENGINE_INSTALL, EngineClient, EngineError, engine_installed, engine_paths
 from .io import kicad_pcb
 from .verify import drc_kicad
 
@@ -98,6 +98,11 @@ def check_kicad_cli() -> dict:
             "errors": len(r.errors), "unconnected": len(r.unconnected), "by_type": r.by_type()}
 
 
+def _no_engine() -> dict:
+    return {"ok": True, "skipped": True,
+            "note": f"engine not installed (only needed for --router portfolio): {ENGINE_INSTALL}"}
+
+
 def _engine_python() -> str:
     return os.environ.get("PCBROUTE_ENGINE_PYTHON", sys.executable)
 
@@ -105,9 +110,8 @@ def _engine_python() -> str:
 @_guard
 def check_engine_route() -> dict:
     """Load a KiCad 9 board, rip up all routing, route one ratsnest edge through PNS, read DRC back."""
-    p = engine_paths()
-    if not (p["module_dir"] / "kicad_rl_router.so").exists():
-        return {"ok": False, "error": f"engine module not built at {p['module_dir']}"}
+    if not engine_installed():
+        return _no_engine()
     with EngineClient(python=_engine_python()) as eng, tempfile.TemporaryDirectory() as td:
         src = Path(td) / K9_FIXTURE.name
         shutil.copy(K9_FIXTURE, src)
@@ -148,9 +152,8 @@ def check_engine_route() -> dict:
 @_guard
 def check_engine_k10() -> dict:
     """R1: does the KiCad 9.0.8 engine load boards saved by KiCad 10?"""
-    p = engine_paths()
-    if not (p["module_dir"] / "kicad_rl_router.so").exists():
-        return {"ok": False, "error": "engine module not built"}
+    if not engine_installed():
+        return _no_engine()
     from .io.downconvert import downconvert_file
 
     def try_load(path: Path) -> dict:
@@ -201,5 +204,9 @@ CHECKS = {
 
 def run_all(only: list[str] | None = None) -> dict:
     results = {name: fn() for name, fn in CHECKS.items() if not only or name in only}
-    required = [k for k in ("platform", "askiff_roundtrip", "kicad_cli_drc", "engine_route") if k in results]
+    # a lite install (no engine) is complete: the askiff round-trip and the engine route only matter with the engine
+    if not engine_installed() and not results.get("askiff_roundtrip", {"ok": True})["ok"]:
+        results["askiff_roundtrip"]["optional"] = True  # shown as WARN, does not fail a lite install
+    required = [k for k in ("platform", "askiff_roundtrip", "kicad_cli_drc", "engine_route") if k in results
+                and (engine_installed() or k not in ("askiff_roundtrip", "engine_route"))]
     return {"ok": all(results[k]["ok"] for k in required), "checks": results}

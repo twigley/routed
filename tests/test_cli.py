@@ -38,6 +38,7 @@ def stubs(monkeypatch):
                 "seconds": 1, "kicad_cli": {"unconnected": 0, "errors": 0, "clean": True}}
     monkeypatch.setattr(cli, "_route_gpu", gpu)
     monkeypatch.setattr("pcbroute.auto.run_auto", portfolio)
+    monkeypatch.setattr("pcbroute.executor.engine_client.engine_installed", lambda: True)  # the stub stands in for it
     return calls
 
 

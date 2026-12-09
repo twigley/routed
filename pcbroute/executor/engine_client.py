@@ -45,10 +45,34 @@ def engine_paths() -> dict:
     }
 
 
+ENGINE_INSTALL = "bash scripts/setup_env.sh --with-engine"
+
+
+class EngineMissing(RuntimeError):
+    """The KiCad 9 routing engine is not installed (the lite install); the message says how to add it."""
+
+
+def engine_installed() -> bool:
+    p = engine_paths()
+    return p["server"].exists() and (p["module_dir"] / "kicad_rl_router.so").exists()
+
+
+def engine_missing_message(what: str) -> str:
+    return (f"{what} needs the KiCad 9 routing engine, which is not installed (this is the lite install).\n"
+            f"Add it once (it builds KiCad: the hour-long, 2.2 GB step):  {ENGINE_INSTALL}\n"
+            "Without it, the default GPU router still works: pcbroute auto <board> (no -c, no --guides, no --router portfolio).")
+
+
+def require_engine(what: str) -> None:
+    if not engine_installed():
+        raise EngineMissing(engine_missing_message(what))
+
+
 class EngineClient:
     """Spawns one engine server and proxies calls: ``client.call("start_route", x, y, layer)`` or ``client.r.start_route(...)``."""
 
     def __init__(self, python: str | None = None, connect_timeout: float = 60.0):
+        require_engine("This step")
         p = engine_paths()
         self._dir = tempfile.mkdtemp(prefix="krl_ipc_")
         sock_path = os.path.join(self._dir, "s.sock")

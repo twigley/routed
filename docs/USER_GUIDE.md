@@ -159,6 +159,6 @@ board matters, have someone experienced look at it.
 See the Troubleshooting table in the [README](../README.md#troubleshooting). Two checks first:
 
 ```bash
-pcbroute check-env      # engine, kicad-cli, torch device
+pcbroute check-env      # kicad-cli, torch device (the engine only if you added it: setup_env.sh --with-engine)
 cat ~/out/board/framed_s1/placed/placement.json    # what was placed, no_footprint, unplaced
 ```

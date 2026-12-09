@@ -1,0 +1,13 @@
+# Lite install (default of scripts/setup_env.sh): Python + the libraries the GPU router needs. No compiler, no KiCad build.
+# torch / cupy are added by the script (they depend on the GPU). The engine's toolchain is scripts/env-engine.yml.
+channels:
+- conda-forge
+dependencies:
+- python=3.12
+- pip
+- numpy
+- scipy
+- pyyaml
+- jsonschema
+- pytest
+name: pcbroute
