@@ -48,15 +48,20 @@ def _torch():
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
+    fast = importlib.util.find_spec("numba") is not None  # optional fast CPU scans (docs/CPU_SCAN.md)
+    hint = "" if fast else f" Faster CPU routing (much fewer router seconds in tests, same routes): {sys.executable} -m pip install numba (optional)."
     if dev == "cpu" and is_macos():
-        return OK, f"PyTorch {torch.__version__}, running on the CPU (the normal choice on a Mac)", "The Apple GPU (--device mps) works but was no faster than the CPU on a small board; see docs/APPLE_MPS.md."
+        mps = "The Apple GPU (--device mps) works but was no faster than the CPU on a small board; see docs/APPLE_MPS.md."
+        if fast:
+            return OK, f"PyTorch {torch.__version__}, running on the CPU with numba scans (the normal choice on a Mac)", mps
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU (works; faster with numba)", mps + hint
     if dev == "cpu" and is_windows():
-        return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
-            ("Works, but 3-100x slower than a GPU. Nvidia: update the driver. Intel Arc / Core Ultra: update the Intel graphics "
-             "driver (32.0.101.9175 or newer), then run scripts\\setup_env.ps1 -Xpu (it prints the command that replaces a CPU torch); see docs/NATIVE_WINDOWS.md.")
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
+            ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the driver. Intel Arc / Core Ultra: update the Intel graphics "
+             "driver (32.0.101.9175 or newer), then run scripts\\setup_env.ps1 -Xpu (it prints the command that replaces a CPU torch); see docs/NATIVE_WINDOWS.md." + hint)
     if dev == "cpu":
-        return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
-            "Works, but 3-100x slower than a GPU. Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md."
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
+            ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md." + hint)
     msg = f"PyTorch {torch.__version__} on {dev}: {name}"
     if dev == "cuda" and is_windows() and importlib.util.find_spec("triton") is None:
         return WARN, msg + " (no Triton: plain path)", \

@@ -66,3 +66,22 @@ def test_frame_with_tracks_gets_a_warning(tmp_path):
     assert cli._frame_copper_warning(bare) is None
     w = cli._frame_copper_warning(routed)
     assert "1 track segment(s) and 1 via(s)" in w and "removes all existing" in w
+
+
+def test_doctor_cpu_rows_hint_numba_only_when_missing(monkeypatch):
+    import types
+    from pcbroute.ui import doctor
+    fake = types.SimpleNamespace(__version__="2.15.0", cuda=types.SimpleNamespace(is_available=lambda: False),
+                                 xpu=types.SimpleNamespace(is_available=lambda: False))
+    monkeypatch.setitem(__import__("sys").modules, "torch", fake)
+    real = doctor.importlib.util.find_spec
+    for have, level_mac in ((False, doctor.WARN), (True, doctor.OK)):
+        monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda n, r=real, h=have: object() if n == "numba" and h else (None if n == "numba" else r(n)))
+        monkeypatch.setattr(doctor, "is_macos", lambda: True)
+        level, what, fix = doctor._torch()
+        assert level == level_mac and ("numba scans" in what) == have
+        assert ("pip install numba" in fix) == (not have)
+        monkeypatch.setattr(doctor, "is_macos", lambda: False)
+        monkeypatch.setattr(doctor, "is_windows", lambda: False)
+        level, what, fix = doctor._torch()
+        assert ("pip install numba" in fix) == (not have)
