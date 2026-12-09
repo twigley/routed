@@ -204,6 +204,16 @@ if ((Test-Path $Py) -and (Test-Quiet $Py @('-c', 'import askiff, pytest, matplot
 Step "pcbroute (editable install from $Root)"
 Run-It $Py @('-m', 'pip', 'install', '-q', '-e', $Root)
 
+Step 'numba (optional: routing on the CPU is 14-35x faster with it; same routes)'
+if (-not $DryRun -and (Test-Quiet $Py @('-c', 'import numba'))) {
+    Skip 'numba is already importable'
+} elseif ($DryRun) {
+    Write-Host "    would run: $Py -m pip install -q numba   (non-fatal: pcbroute works without it)"
+} else {
+    try { Run-It $Py @('-m', 'pip', 'install', '-q', 'numba') }
+    catch { Write-Warning "numba could not be installed; routing on the CPU stays slow (optional: $Py -m pip install numba)" }
+}
+
 if ($kind -eq 'xpu') {
     Step 'Intel GPU check (torch.xpu and the stock-op self-check)'
     if ($DryRun) {

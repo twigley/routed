@@ -1,6 +1,6 @@
 # CPU scans with numba (prototype)
 
-Status: prototype, 2026-12-09. Measured on Linux/WSL2 x86_64 (8 cores) only; **not run on a Mac or on Windows**. The
+Status: wired into the default setup scripts (2026-12-09) after a real run on an Apple-silicon Mac (section 4b); **not yet run on native Windows**. Section 4 was measured on Linux/WSL2 x86_64 (8 cores). The
 Triton scans (`pcbroute/router/sweep.py`) cut the relaxation from ~11,000 rounds to 70-232 on CUDA and Intel XPU. The
 CPU had only the plain shifted-tensor path. `pcbroute/router/cpu_scan.py` (+ `_cpu_scan_kernels.py`) is a numba port of
 the same kernels. numba is optional: without it nothing changes.
@@ -101,6 +101,19 @@ identical routes, prints a JSON summary; `--board X` adds boards). Single runs:
 `PCBROUTE_CPU_SCAN=0|1 NUMBA_NUM_THREADS=n python -m pcbroute.router.route <board> <outdir> --device cpu --budget 300`.
 Tests: `pytest tests/test_cpu_scan.py`.
 
+## 4b. Measured on a real Mac (2026-12-09, Apple silicon, macOS 26.6.2, Python 3.12.16, numba 0.68.1, 12 threads)
+
+`python scripts/cpu_scan_bench.py`, output pasted by the owner:
+
+| board | plain CPU | numba cold | numba warm | rounds plain / numba | speed-up | routes | KiCad DRC errors |
+|---|---|---|---|---|---|---|---|
+| si | 24.8 / 25.4 s | 5.5 s | 0.7 s | 11,537 / 70 | x35.4 | identical | 0 |
+| ecc83 | 13.2 / 13.3 s | (cached) | 0.9 / 0.9 s | 11,639 / 232 | x14.7 | identical | 0 |
+
+numba's threading layer did not clash with torch's `libomp` (the Mac that needed `scripts/omp_fix.sh` ran numba with 12
+threads without problems), so no `NUMBA_THREADING_LAYER` override is needed there. Apple's GPU through MPS was no faster
+than the plain CPU (docs/APPLE_MPS.md section 0), so on a Mac the numba CPU scans are the fast path.
+
 ## 5. Packaging
 
 Installed for this work in the project env only: `numba 0.68.1` and `llvmlite 0.50.0` (numpy 2.5.5 and torch untouched,
@@ -110,7 +123,8 @@ checked with `pip install --dry-run` first). Remove: `pip uninstall numba llvmli
 - numba 0.68.1 (current): Python >= 3.10 (3.10-3.15 listed), `numpy >= 1.22, < 2.6`; wheels for Linux x86_64/aarch64,
   macOS x86_64/arm64, Windows x64, no compiler needed. The env's numpy 2.5.5 is inside the range (a future numpy 2.6
   would need a newer numba; pip resolves that by itself).
-- Proposed change when going default (not done): `scripts/setup_env.sh` and `scripts/setup_env.ps1`: add `numba` to the pip
+- **Done 2026-12-09:** `scripts/setup_env.sh` and `scripts/setup_env.ps1` have a separate, non-fatal step "numba (optional)" after the editable install (skipped when numba already imports; a failure only warns). `scripts/env-lite.yml` is unchanged (pip keeps numpy free). `ui/doctor.py` hints `pip install numba` on CPU-only runs.
+- Original proposal (superseded): `scripts/setup_env.sh` and `scripts/setup_env.ps1`: add `numba` to the pip
   line that installs `torch` (`pip install -q torch numba`; on Windows also; failure should only warn). `scripts/env-lite.yml`:
   add `- numba` (conda-forge has it, but conda's numba pins its own numpy range: prefer the pip line so the numpy stays free).
   `ui/doctor.py` could print one OK line "CPU scans: numba x.y" or a hint `pip install numba` on a CPU-only run.

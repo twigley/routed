@@ -124,6 +124,15 @@ fi
 step "pcbroute (editable install from $ROOT)"
 do_ "$PY" -m pip install -q -e "$ROOT"
 
+step "numba (optional: routing on the CPU is 14-35x faster with it; same routes)"
+if [ -x "$PY" ] && "$PY" -c "import numba" >/dev/null 2>&1; then
+    skip "numba is already importable"
+elif [ "$DRY" = 1 ]; then
+    echo "    would run: $PY -m pip install -q numba   (non-fatal: pcbroute works without it)"
+elif ! "$PY" -m pip install -q numba; then
+    echo "    WARNING: numba could not be installed; routing on the CPU stays slow (optional: $PY -m pip install numba)" >&2
+fi
+
 step "kicad-cli (KiCad 10: reads schematics, final DRC)"
 if [ "$DRY" = 1 ]; then
     echo "    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, the usual native dirs, the KiCad.app bundle on macOS, or the Windows KiCad folder under WSL2) and warn if it is missing"
