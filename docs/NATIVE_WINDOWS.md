@@ -204,3 +204,11 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 - No `.lnk` shortcut; no installer; no PowerShell 7 test.
 - CUDA without Triton is slower (unmeasured); `triton-windows` is optional and untried.
 - Intel XPU on Windows: set up by the script but never run on native Windows (see the next section). AMD is not set up.
+
+
+## Which device pcbroute uses
+
+On Windows the Intel GPU has no Triton scans unless you set up MSVC Build Tools + the Level Zero SDK by hand, so it runs the
+slow plain path. pcbroute therefore routes on the CPU with numba scans (installed by `setup_env.ps1`) and only takes the GPU
+if its Triton scans work. Measured on an Arc 140V laptop: `si` 99 s on the GPU plain path, 3.1 s on the CPU with numba
+(docs/CPU_SCAN.md section 4c). Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.

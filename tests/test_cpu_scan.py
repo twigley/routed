@@ -67,3 +67,16 @@ def test_off_switch_and_dtype(monkeypatch):
     assert not cpu_scan.available(torch.zeros(1, 1, 2, 2))
     monkeypatch.delenv("PCBROUTE_CPU_SCAN")
     assert not cpu_scan.available(torch.zeros(1, 1, 2, 2, dtype=torch.float64))
+
+
+def test_xpu_without_triton_scans_yields_to_cpu_numba(monkeypatch):
+    import torch
+    from pcbroute import device
+    from pcbroute.router import sweep
+    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch, "xpu", type("X", (), {"is_available": staticmethod(lambda: True)}), raising=False)
+    monkeypatch.setattr(sweep, "available", lambda D: False)  # slow XPU path, as on Windows
+    assert device.pick_device() == "cpu"
+    monkeypatch.setattr(sweep, "available", lambda D: True)
+    assert device.pick_device() == "xpu"

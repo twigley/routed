@@ -29,11 +29,7 @@ def prime(argv=None) -> bool:
 
 
 def default_device() -> str:
-    """cuda > xpu > cpu (the router's --device default). mps is opt-in (--device mps) until a Mac run shows it is
-    correct and faster than the CPU (scripts/mps_smoke.py)."""
-    import torch
-    if torch.cuda.is_available():
-        return "cuda"
-    if hasattr(torch, "xpu") and torch.xpu.is_available():
-        return "xpu"
-    return "cpu"
+    """cuda > xpu > cpu (the router's --device default; an Intel GPU without Triton scans yields to the CPU when numba
+    is installed, see device.pick_device). mps is opt-in (--device mps): no faster than the CPU (docs/APPLE_MPS.md)."""
+    from ..device import pick_device
+    return pick_device()

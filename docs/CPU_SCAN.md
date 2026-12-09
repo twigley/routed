@@ -114,6 +114,19 @@ numba's threading layer did not clash with torch's `libomp` (the Mac that needed
 threads without problems), so no `NUMBA_THREADING_LAYER` override is needed there. Apple's GPU through MPS was no faster
 than the plain CPU (docs/APPLE_MPS.md section 0), so on a Mac the numba CPU scans are the fast path.
 
+## 4c. Native Windows, Intel Arc 140V (2026-12-09)
+
+`python scripts\cpu_scan_bench.py` (8 cores, numba 0.68.1): `si` plain CPU 75.9 s -> numba 3.1 s (x24.5; first run compiles,
+21.7 s), `ecc83` 41.8 s -> 2.3 s (x18.2); identical routes, 0 DRC errors. The same laptop's Intel GPU on the plain path (no
+Triton scans on Windows) needed 99 s for `si` in `scripts/xpu_smoke.py`. On the user's pic_programmer run through the UI the GPU
+plain path used the whole 600 s budget (32,183 rounds) and left 48 of 125 connections unrouted; the CPU with numba routes the
+same board completely in 35.6 s (1,409 rounds, 0 unrouted, 0 DRC errors, WSL2 8 cores).
+
+So the default device is no longer "xpu whenever present": `pcbroute/device.py::pick_device` takes an Intel GPU only if its
+Triton scans work (`sweep.available`) or the CPU has no numba scans; otherwise it takes the CPU. CUDA is unchanged.
+Windows also sets `MKL_THREADING_LAYER=SEQUENTIAL` (`pcbroute/__init__.py`): conda's numpy and PyTorch each load their own
+`libiomp5md.dll`, which made `check-env` die with `OMP: Error #15`.
+
 ## 5. Packaging
 
 Installed for this work in the project env only: `numba 0.68.1` and `llvmlite 0.50.0` (numpy 2.5.5 and torch untouched,

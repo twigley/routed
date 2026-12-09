@@ -94,6 +94,7 @@ def _fake_torch(monkeypatch, dev):
     t.cuda = types.SimpleNamespace(is_available=lambda: False, get_device_name=lambda i: "x")
     t.xpu = types.SimpleNamespace(is_available=lambda: dev == "xpu", get_device_name=lambda i: "Intel(R) Arc(TM) 140V GPU (16GB)")
     monkeypatch.setitem(sys.modules, "torch", t)
+    monkeypatch.setattr("pcbroute.device.pick_device", lambda prefer=None: dev)  # fake torch cannot run the Triton probe
 
 
 def test_doctor_torch_row_windows_xpu_has_no_level_zero_warning(win, monkeypatch):
@@ -118,6 +119,7 @@ def test_pick_device_order_cuda_before_xpu(monkeypatch):
     t.cuda = types.SimpleNamespace(is_available=lambda: True)
     t.xpu = types.SimpleNamespace(is_available=lambda: True)
     monkeypatch.setitem(sys.modules, "torch", t)
+    monkeypatch.setattr(device, "_xpu_beats_cpu", lambda: True)  # fake torch: no real XPU to probe
     assert device.pick_device() == "cuda"
     t.cuda = types.SimpleNamespace(is_available=lambda: False)
     assert device.pick_device() == "xpu"
@@ -132,3 +134,10 @@ def test_xpu_compat_import_and_needed_independent_of_platform(win, monkeypatch):
     xpu_compat._NEEDED.clear()
     assert xpu_compat.needed() is False  # a forced answer: no probe, nothing OS specific
     xpu_compat.install()  # no-op when not needed
+
+
+def test_doctor_xpu_present_but_cpu_numba_chosen_is_ok(win, monkeypatch):
+    _fake_torch(monkeypatch, "xpu")
+    monkeypatch.setattr("pcbroute.device.pick_device", lambda prefer=None: "cpu")
+    level, what, fix = doctor._torch()
+    assert level == "ok" and "CPU with numba" in what and "Triton" in fix

@@ -15,6 +15,7 @@ def _avail(monkeypatch, cuda=False, xpu=False, mps=False):
                                         (dict(mps=1), "cpu"), (dict(), "cpu")])
 def test_default_device_order(monkeypatch, flags, want):
     _avail(monkeypatch, **flags)
+    monkeypatch.setattr("pcbroute.device._xpu_beats_cpu", lambda: True)  # the faked XPU cannot run the Triton probe
     assert mps_env.default_device() == want
 
 

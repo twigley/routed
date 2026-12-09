@@ -44,10 +44,15 @@ def _torch():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # the Level Zero Sysman warning is harmless
             import torch
-            dev = "cuda" if torch.cuda.is_available() else "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cpu"
+            from ..device import pick_device
+            dev = pick_device()
+            xpu_present = bool(hasattr(torch, "xpu") and torch.xpu.is_available())
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
+    if dev == "cpu" and xpu_present:  # device.pick_device: Intel GPU without Triton scans < CPU with numba scans
+        return OK, f"PyTorch {torch.__version__}: Intel GPU found, routing on the CPU with numba scans (faster here)", \
+            "The GPU only wins with Triton scans (20-60x fewer rounds); setting those up on Windows is manual, see docs/INTEL_XPU.md."
     fast = importlib.util.find_spec("numba") is not None  # optional fast CPU scans (docs/CPU_SCAN.md)
     hint = "" if fast else f" Faster CPU routing (much fewer router seconds in tests, same routes): {sys.executable} -m pip install numba (optional)."
     if dev == "cpu" and is_macos():
