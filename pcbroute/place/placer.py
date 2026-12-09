@@ -36,6 +36,7 @@ TRACE = None         # optional callable(stage, problem, pos): snapshots for the
 TIDY = True          # after refine: small 2-pad parts turn to their neighbours' orientation and slide into rows
 TIDY_REACH = 1.5     # mm a part may slide to line up with a neighbour
 TIDY_SLACK = 0.05    # extra weighted wirelength a tidy move may cost, as a share of the part's own (min 0.5)
+DEFAULT_ASSEMBLY_GAP = 1.0  # post-legalisation courtyard spacing kept through refine / tidy (mm, per pair)
 DENSITY_FLOOR = 1.0  # density weight from the first step (the overlap ramp starts near 0: all collapses to a clump)
 W_DENSITY = 1.0      # density overflow (mm^2) against the overlap term, both ramped by lam
 GAMMA = 1.0          # LSE wirelength smoothing (mm)
@@ -696,11 +697,44 @@ class Problem:
             first = list(dict.fromkeys(first + failed))
         return failed
 
-    def refine(self, passes: int = 3, step: float = 0.25) -> float:
+    def _spacing_floors(self, cap: float) -> np.ndarray | None:
+        """Same-side courtyard gaps to retain during detailed placement, capped at `cap` per pair.
+
+        The starting layout is legal, so these constraints always have at least its positions as a solution. Pairs
+        already closer than `cap` keep their current gap instead of forcing a dense board back through legalisation.
+        """
+        if cap <= 0.0:
+            return None
+        n = len(self.items)
+        floors = np.zeros((n, n))
+        for i, a in enumerate(self.items):
+            for j in range(i + 1, n):
+                b = self.items[j]
+                if a.bottom != b.bottom:
+                    continue
+                owned = self.roles.owner.get(a.ref, ("",))[0] == b.ref or \
+                    self.roles.owner.get(b.ref, ("",))[0] == a.ref
+                base = 0.0 if owned else GAP
+                gap = max(base, min(cap, _courtyard_gap(a, b)))
+                floors[i, j] = floors[j, i] = gap
+        return floors
+
+    def _spacing_ok(self, i: int, floors: np.ndarray | None) -> bool:
+        """Whether item i's current pose retains every pairwise gap in the floors matrix."""
+        if floors is None:
+            return True
+        a = self.items[i]
+        return all(_courtyard_gap(a, self.items[j]) + 1e-6 >= floors[i, j]
+                   for j in np.nonzero(floors[i])[0])
+
+    def refine(self, passes: int = 3, step: float = 0.25, assembly_gap: float = 0.0) -> float:
         """Detailed placement on a legal layout: each free part moves toward its optimal spot (weighted median of
         what it connects to) if a legal spot there lowers its cost; then same-size parts swap when that helps.
-        Edge, corner and fixed parts stay. Returns the weighted wirelength gain."""
+        Edge, corner and fixed parts stay. `assembly_gap` retains up to that much of each pair's post-legalisation
+        courtyard gap, stopping the wirelength pass from collapsing an otherwise spacious layout into a brick.
+        Returns the weighted wirelength gain."""
         before = self.hpwl(weighted=True)
+        floors = self._spacing_floors(assembly_gap)
         inc: dict[int, list] = {i: [] for i in range(len(self.items))}
         for w, pins in self.nets:
             for i in {j for j, _ in pins}:
@@ -720,7 +754,7 @@ class Problem:
                 best = None
                 for x, y in self._spots(it, tx, ty, math.hypot(tx - it.x, ty - it.y), step, others):
                     it.x, it.y = x, y
-                    if cost() < cost0 - 1e-6:
+                    if self._spacing_ok(i, floors) and cost() < cost0 - 1e-6:
                         best = (x, y)
                         break
                 it.x, it.y = best or home
@@ -732,7 +766,8 @@ class Problem:
                         continue
                     c0 = self.local_cost(i) + self.local_cost(j)
                     (p.x, p.y, p.rot), (q.x, q.y, q.rot) = (q.x, q.y, q.rot), (p.x, p.y, p.rot)
-                    if self.local_cost(i) + self.local_cost(j) < c0 - 1e-6 and self._swap_legal(i, j):
+                    if self.local_cost(i) + self.local_cost(j) < c0 - 1e-6 and self._swap_legal(i, j) and \
+                            self._spacing_ok(i, floors) and self._spacing_ok(j, floors):
                         moved += 1
                     else:
                         (p.x, p.y, p.rot), (q.x, q.y, q.rot) = (q.x, q.y, q.rot), (p.x, p.y, p.rot)
@@ -740,12 +775,14 @@ class Problem:
                 break
         return before - self.hpwl(weighted=True)
 
-    def tidy(self, passes: int = 2, near: float = 8.0) -> int:
+    def tidy(self, passes: int = 2, near: float = 8.0, assembly_gap: float = 0.0) -> int:
         """Designers line small parts up (owner's review: rows, one orientation, easier assembly): each free 2-pad part
         tries its neighbours' orientation (mod 180) and short slides that put its centre on a neighbour's x or y,
         and keeps the legal candidate that lines up with the most neighbours if it costs at most TIDY_SLACK more
-        wirelength. Returns the moves kept."""
+        wirelength. `assembly_gap` carries the same pairwise courtyard-spacing constraint as refine(). Returns the
+        moves kept."""
         stay = self.roles.edge | self.roles.corner
+        floors = self._spacing_floors(assembly_gap)
         small = [i for i, it in enumerate(self.items)
                  if not it.fixed and not it.anchor and it.ref not in stay and len(it.fp.pads) == 2]
         kept = 0
@@ -773,7 +810,7 @@ class Problem:
                     for x, y in spots:
                         it.x, it.y, it.rot = x, y, r
                         n = lined(x, y, r)
-                        if n <= best[0] or not self._free(it, x, y, others):
+                        if n <= best[0] or not self._free(it, x, y, others) or not self._spacing_ok(i, floors):
                             continue
                         c = self.local_cost(i)
                         if c <= limit and (n, -c) > best[:2]:
@@ -866,6 +903,17 @@ def _wmedian(v: list[float], w: list[float]) -> float:
         if acc >= half:
             return v[k]
     return v[order[-1]]
+
+
+def _courtyard_gap(a: Item, b: Item) -> float:
+    """Euclidean separation of two uninflated courtyard rectangles (0 when they touch or overlap)."""
+    acx, acy, ahw, ahh = rect(a, inflated=False)
+    bcx, bcy, bhw, bhh = rect(b, inflated=False)
+    ab = (a.x + acx - ahw, a.y + acy - ahh, a.x + acx + ahw, a.y + acy + ahh)
+    bb = (b.x + bcx - bhw, b.y + bcy - bhh, b.x + bcx + bhw, b.y + bcy + bhh)
+    dx = max(bb[0] - ab[2], ab[0] - bb[2], 0.0)
+    dy = max(bb[1] - ab[3], ab[1] - bb[3], 0.0)
+    return math.hypot(dx, dy)
 
 
 def _box(it: Item, x: float, y: float) -> tuple[float, float, float, float]:
@@ -1060,10 +1108,13 @@ def auto_outline(items: list[Item], both_sides: bool, util: float = 0.5, aspect:
 def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides: bool = False, seed: int = 0,
           iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
-          min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0) -> dict:
+          min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
+          assembly_gap: float = DEFAULT_ASSEMBLY_GAP) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
     seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %). With `pitch`
-    (track + clearance, mm), parts in areas the RUDY estimate over-subscribes are spaced out before legalising."""
+    (track + clearance, mm), parts in areas the RUDY estimate over-subscribes are spaced out before legalising.
+    Detailed moves retain up to `assembly_gap` of each legalised pair's courtyard spacing; 0 restores compact,
+    wirelength-only refinement."""
     auto = outline is None
     box = outline or auto_outline(items, both_sides, util)
 
@@ -1110,15 +1161,15 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
                 pr.relaxed = rel
                 if not failed:
-                    pr.refine()
+                    pr.refine(assembly_gap=assembly_gap)
                     if TIDY:
-                        pr.tidy()
+                        pr.tidy(assembly_gap=assembly_gap)
                     return pr, failed
         failed = pr.legalize()
         if not failed:
-            pr.refine()
+            pr.refine(assembly_gap=assembly_gap)
             if TIDY:
-                pr.tidy()
+                pr.tidy(assembly_gap=assembly_gap)
         return pr, failed
 
     escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))
@@ -1168,6 +1219,6 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None
     return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
             "grow_steps": tries, "refs_hidden": place_refs(items, box, min_h=min_text, shape=shape), "congestion_peak": cong,
-            "dropped_to_fit": dropped,
+            "dropped_to_fit": dropped, "assembly_gap_mm": assembly_gap,
             "escape_room": {r: {"margin_mm": best[4].get(r, (round(escape * spread, 3), True))[0],
                                 "other_side_clear": best[4].get(r, (0, True))[1]} for r in escaped}}

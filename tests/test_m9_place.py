@@ -584,6 +584,34 @@ def test_density_term_spreads_a_clump():
     assert spread(True) > 1.5 * spread(False)
 
 
+def test_refine_and_tidy_preserve_assembly_spacing():
+    """esp32_canbus: refinement took a legal ~1 mm layout and pulled 37-41 of 47 parts back to 0.2-0.24 mm.
+    Keep the legalised gaps (up to 1 mm) while still optimising wirelength; zero selects the old compact behaviour."""
+    parts = {f"R{i}": Part(f"R{i}", "1k", "L:R", f"/{i}", pins={"1": (f"N{i}", "", ""), "2": (f"N{i + 1}", "", "")})
+             for i in range(30)}
+    nets = {f"N{i}": [(f"R{j}", p) for j, p in ((i - 1, "2"), (i, "1")) if 0 <= j < 30] for i in range(31)}
+    nl = Netlist(parts, nets)
+
+    def problem():
+        items = [placer.Item(r, fp(), "passive", x=5 + 4 * (i % 6), y=5 + 4 * (i // 6)) for i, r in enumerate(parts)]
+        return placer.Problem(items, nl, function.Roles(), (0, 0, 40, 40))
+
+    compact, spaced = problem(), problem()
+    before = spaced.hpwl(weighted=True)
+    floors = spaced._spacing_floors(1.0)
+    compact.refine(assembly_gap=0.0)  # negative control: the old objective really does collapse this layout
+    spaced.refine(assembly_gap=1.0)
+    spaced.tidy(assembly_gap=1.0)
+
+    def violations(pr):
+        return [(i, j) for i in range(len(pr.items)) for j in range(i + 1, len(pr.items))
+                if placer._courtyard_gap(pr.items[i], pr.items[j]) + 1e-6 < floors[i, j]]
+
+    assert violations(compact)
+    assert not violations(spaced)
+    assert spaced.hpwl(weighted=True) < before
+
+
 def test_footprint_drawing_on_edge_cuts_is_pinned_in_the_frame():
     from pcbroute.bench.corpus import pinned
     fp = sexpr.parse('(kicad_pcb (footprint "lib:motor" (layer "F.Cu") (at 10 10) (property "Reference" "M1")'

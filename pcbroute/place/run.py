@@ -466,8 +466,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     x0, y0, x1, y1 = res["outline"]
     log.update(board=str(dst), outline_mm=[round(x1 - x0, 2), round(y1 - y0, 2)], hpwl_mm=res["hpwl_mm"],
                refs_hidden=res["refs_hidden"], congestion_peak=res["congestion_peak"], net_renames=renames,
-               escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"], power_stage=roles.stack,
-               unplaced=res["failed"], no_footprint=skipped, bottom=sorted(it.ref for it in items if it.bottom),
+               assembly_gap_mm=res["assembly_gap_mm"], escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"],
+               power_stage=roles.stack, unplaced=res["failed"], no_footprint=skipped,
+               bottom=sorted(it.ref for it in items if it.bottom),
                roles={"edge": sorted(roles.edge), "corner": sorted(roles.corner), "owners": len(roles.owner),
                       "blocks": roles.blocks, "apart": roles.apart, "notes": roles.notes},
                seconds=round(time.monotonic() - t0, 1))
