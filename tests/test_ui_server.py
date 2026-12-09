@@ -130,8 +130,6 @@ def test_run_status_result(server, tmp_path):
 
 
 def test_run_refusals(server, tmp_path):
-    make_project(tmp_path / "c", pcb=False)
-    assert "draw the outline" in server("POST", "/api/run", {"path": str(tmp_path / "c")})[1]["error"]
     assert not server("POST", "/api/run", {"path": str(tmp_path)})[1]["ok"]
     make_project(tmp_path / "a")
     assert not server("POST", "/api/run", {"path": str(tmp_path / "a"), "budget": "soon"})[1]["ok"]
@@ -163,3 +161,10 @@ def test_stop_and_one_job_at_a_time(server, tmp_path):
     assert server("GET", "/api/status")[1]["phase"] == "routing"
     assert server("POST", "/api/stop", {})[1] == {"ok": True}
     assert wait_state(server, {"stopped"})["result"] is None
+
+
+def test_schematic_only_project_is_placed_with_an_auto_outline(server, tmp_path):
+    make_project(tmp_path / "c", pcb=False)
+    r = server("POST", "/api/run", {"path": str(tmp_path / "c")})[1]
+    assert r["ok"], r
+    server("POST", "/api/stop", {})

@@ -67,10 +67,8 @@ def start_job(d: dict) -> dict:
                     "error": f"The portfolio router needs the KiCad 9 routing engine, which is not installed. "
                              f"Add it once with: {ENGINE_INSTALL} (or choose the GPU router, the default)."}
     sch, pcb = proj["sch"], proj["pcb"]
-    if sch and not pcb:
-        return {"ok": False, "error": proj["note"]}
     warnings = []
-    if sch and router == "gpu" and (w := _copper_warning(pcb)):
+    if sch and pcb and router == "gpu" and (w := _copper_warning(pcb)):
         warnings.append(w)
     rip = bool(not sch and router == "gpu" and pcb and has_tracks(Path(pcb)))
     if rip:

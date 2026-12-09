@@ -16,7 +16,7 @@ Port busy: the next 20 ports are tried. One job at a time; a job is `python -m p
 | `POST /api/open` `{what: folder/board}` | `{ok}` (Explorer / default app) |
 
 `path` is a folder, a `.kicad_sch` (its `<name>.kicad_pcb` sibling becomes `--frame`) or a `.kicad_pcb` (route only).
-A schematic without a board file is refused (draw the outline in KiCad first). Default output:
+A schematic without a board file is placed with an auto-sized 2-layer outline (draw your own in KiCad for control). Default output:
 `<project>/pcbroute-out/<name>-<YYYYmmdd-HHMMSS>`; an explicit `out` that already has files, or lies inside `.git`, is refused.
 `phase` while running: `placing` (schematic jobs at start), `routing`, `checking`, else `working`.
 `result`: `{verdict, tone, headline, unrouted, drv, vias, size_mm (null for a board-only run), seconds, board, board_win, report}`.

@@ -91,7 +91,7 @@ def resolve(path: str) -> tuple[dict | None, str | None]:
         if has_tracks(pcb):
             note += " (tracks already in the floorplan will be removed)"
     elif sch:
-        note = "no board file: draw the outline in KiCad first (File > New board, save it next to the schematic)"
+        note = ("no board file: pcbroute will size the board outline itself (2 copper layers). For a board of your own shape and size, draw the outline in KiCad first (File > New board, save it next to the schematic)")
     elif pcb:
         note = "a routed board: will route only" if has_tracks(pcb) else "a board with parts placed: will route only"
     else:
