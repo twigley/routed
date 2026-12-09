@@ -182,3 +182,37 @@ def remove_shortcut(dest: str | None) -> Path | None:
         return None
     p.unlink()
     return p
+
+
+# --- GPU choice for the PyTorch build (mirrors Select-Gpu / the index choice in scripts/setup_env.ps1) --------------
+TORCH_INDEX = "https://download.pytorch.org/whl/"
+INTEL_DRIVER_MIN = "32.0.101.9175"  # the Windows graphics driver PyTorch's Intel page names as validated (newer is fine)
+_INTEL_RE = re.compile(r"^Intel\(R\)", re.I)
+_INTEL_GPU_RE = re.compile(r"Arc|Graphics|Iris|UHD|Xe", re.I)
+
+
+def pick_gpu(adapters: list[dict], nvidia_smi_ok: bool) -> dict:
+    """adapters: [{"Name":..., "DriverVersion":...}] as Win32_VideoController lists them. NVIDIA (nvidia-smi works)
+    wins, then Intel, else cpu. Returns {kind: cuda|xpu|cpu, name, driver}."""
+    names = [a for a in adapters if a.get("Name")]
+    if nvidia_smi_ok:
+        nv = next((a for a in names if "nvidia" in a["Name"].lower()), None)
+        return {"kind": "cuda", "name": nv["Name"] if nv else "NVIDIA GPU", "driver": (nv or {}).get("DriverVersion", "")}
+    intel = [a for a in names if _INTEL_RE.match(a["Name"]) and _INTEL_GPU_RE.search(a["Name"])]
+    if intel:
+        a = next((x for x in intel if "arc" in x["Name"].lower()), intel[0])
+        return {"kind": "xpu", "name": a["Name"], "driver": a.get("DriverVersion", "")}
+    return {"kind": "cpu", "name": "", "driver": ""}
+
+
+def torch_index(kind: str, cuda_index: str = "cu128", override: str | None = None) -> tuple[str, str]:
+    """(kind, index url). An override is a full URL or a suffix (xpu, cpu, cu126); its kind follows its name."""
+    if override:
+        url = override if override.startswith("http") else TORCH_INDEX + override
+        tail = url.rstrip("/").rsplit("/", 1)[-1]
+        return ("xpu" if tail == "xpu" else "cpu" if tail == "cpu" else "cuda"), url
+    return kind, TORCH_INDEX + {"cuda": cuda_index, "xpu": "xpu", "cpu": "cpu"}[kind]
+
+
+def driver_older(version: str, minimum: str = INTEL_DRIVER_MIN) -> bool:
+    return bool(version) and _vkey(version) < _vkey(minimum)

@@ -1,4 +1,4 @@
-"""Torch device selection: xpu -> cuda -> cpu (override with PCBROUTE_DEVICE, e.g. mps: opt-in, untested)."""
+"""Torch device selection: cuda -> xpu -> cpu (override with PCBROUTE_DEVICE, e.g. mps: opt-in, untested)."""
 from __future__ import annotations
 
 import os
@@ -12,8 +12,8 @@ def pick_device(prefer: str | None = None) -> str:
         return want
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # "Can't initialize Level Zero Sysman" is harmless on WSL2
+        if torch.cuda.is_available():
+            return "cuda"
         if hasattr(torch, "xpu") and torch.xpu.is_available():
             return "xpu"
-    if torch.cuda.is_available():
-        return "cuda"
     return "cpu"

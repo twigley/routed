@@ -64,9 +64,10 @@ known gaps: [`docs/MACOS.md`](docs/MACOS.md).
 
 **Native Windows** (no WSL; Windows 10/11 with KiCad 10 installed natively): supported in code, **untested on a real
 native Windows machine**. In PowerShell: `.\scripts\setup_env.ps1 -DryRun` to see the steps, then
-`.\scripts\setup_env.ps1` (private Python environment under `.work\`, PyTorch CUDA or CPU build). The older KiCad 9
-engine (`--router portfolio`) is not available there; the GPU router (the default) is. Without Triton (not shipped for
-Windows) the GPU router uses a slower plain path. Details, audit and known gaps:
+`.\scripts\setup_env.ps1` (private Python environment under `.work\`, PyTorch CUDA, **Intel GPU (XPU)** or CPU build, picked from what Windows
+reports; `scripts\xpu_smoke.py` checks an Intel GPU). The older KiCad 9
+engine (`--router portfolio`) is not available there; the GPU router (the default) is. Triton scans on Windows need a
+manual compiler setup; without it the GPU router uses a slower plain path. Details, audit and known gaps:
 [`docs/NATIVE_WINDOWS.md`](docs/NATIVE_WINDOWS.md). The WSL2 route above keeps working.
 
 ```bash

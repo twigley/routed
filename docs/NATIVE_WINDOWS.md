@@ -30,6 +30,13 @@ a stock Python 3.14 without pcbroute's environment; every file created on the Wi
 - `winget search KiCad.KiCad` lists the id `KiCad.KiCad` (10.0.8). `nvidia-smi` is not on this host's PATH (no
   NVIDIA GPU): the CUDA branch of the setup script was never exercised.
 
+- Intel GPU detection (2026-12-09, real Windows PowerShell 5.1 started from WSL): `Get-CimInstance Win32_VideoController` returns
+  Name `Intel(R) Arc(TM) 140V GPU (16GB)`, DriverVersion `32.0.101.9175`, AdapterCompatibility `Intel Corporation`.
+  `setup_env.ps1 -DryRun` there decides "Intel GPU ... -> Intel XPU wheels (https://download.pytorch.org/whl/xpu)" and prints the
+  pip command; with `-AdaptersJson` (fake adapter lists) the same real PowerShell gave the NVIDIA / AMD / `-NoXpu` / `-Xpu` /
+  `-TorchIndex` / old-driver decisions (`tests/test_windows_xpu.py`, skipped where no `powershell.exe` is reachable).
+  Nothing was installed.
+
 **Not verified at all:** the micromamba install and conda env creation, `pip install` of torch/askiff/pcbroute on Windows,
 the whole UI (browser opening via `os.startfile`, Stop button, preview) on a real session, `.desktop`-style Desktop
 icon double-click, any GPU, Intel XPU, paths with non-ASCII user names, OneDrive-redirected folders (only simulated),
@@ -59,9 +66,18 @@ Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`,
 1. **KiCad 10** for Windows: https://www.kicad.org/download/windows/ (default folder) or `winget install KiCad.KiCad`.
    If you installed elsewhere, set `PCBROUTE_KICAD_CLI` to the full path of `kicad-cli.exe` (`setx PCBROUTE_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"`).
 2. **git** (for askiff): `winget install Git.Git`. Windows 10 1803+ already has `tar.exe` (used to unpack micromamba).
-3. **GPU (optional).** NVIDIA: a current driver so `nvidia-smi` works; the script then installs the CUDA build of
-   PyTorch (default index `cu128`, `-CudaIndex cu126` for an old driver; see https://pytorch.org/get-started/locally/).
-   Otherwise the CPU build. Intel XPU and AMD are not set up by the script.
+3. **GPU (optional).** The script decides from what Windows reports (`-DryRun` prints the decision and the exact pip command):
+   - NVIDIA: a current driver so `nvidia-smi` works -> CUDA build (default index `cu128`, `-CudaIndex cu126` for an old
+     driver; see https://pytorch.org/get-started/locally/).
+   - else an Intel GPU in `Get-CimInstance Win32_VideoController` (name starts with `Intel(R)` and has Arc, Graphics, Iris,
+     UHD or Xe in it) -> **XPU build** from `https://download.pytorch.org/whl/xpu`. Install the Intel graphics driver
+     first: PyTorch names **32.0.101.9175 WHQL** as the validated Windows driver and recommends it or newer. No oneAPI
+     install is needed: "the runtime libraries come with the wheel dependencies" (see the table below).
+   - else the CPU build. AMD is not set up.
+   Switches: `-Xpu` forces the XPU build, `-NoXpu` forbids it, `-TorchIndex xpu|cpu|cu126|<url>` overrides the index.
+   Re-running skips torch when the right build is importable (for XPU: `torch.xpu.is_available()`); a CPU torch next to an
+   Intel GPU gets a printed replace command (`pip uninstall -y torch`, then the install) and nothing is uninstalled for
+   you. After an XPU install the script runs the `xpu_compat` self-check and says in plain words if `torch.xpu` is not available.
 4. **pcbroute.** In PowerShell: `git clone <this repository>`, `cd pcbroute`, `.\scripts\setup_env.ps1 -DryRun`, then
    `.\scripts\setup_env.ps1` (no administrator rights; everything goes under `.work\`; safe to run again). If scripts are
    blocked: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_env.ps1`.
@@ -92,6 +108,50 @@ the choice of `cu128` as default is from the index and the selector's published 
   degradation as on a Linux box without the module (`tests/test_core_load.py`). Confirmed here: `pcbroute_core` is not importable.
 - **CPU**: works; the doctor warns that it is slower.
 - **CuPy** is only used by `bench/gpu_kernels.py`; the setup script does not install it.
+
+## Intel GPU (XPU) on native Windows
+
+Researched 2026-12-09. Target machine of the author: Intel Arc 140V iGPU (Lunar Lake), Windows graphics driver
+32.0.101.9175, which already runs the XPU path under WSL2 (`docs/INTEL_XPU.md`). Labels: **verified** (source, date),
+**inferred**, **unknown**.
+
+| Question | Answer | Label |
+|---|---|---|
+| Official XPU wheels for native Windows? | Yes: `https://download.pytorch.org/whl/xpu/torch/` lists `torch-<v>+xpu-cp312-cp312-win_amd64.whl` for 2.8.0 ... 2.15.0 (also cp310, cp311, cp313, cp314) | verified: index listing, 2026-12-09 |
+| Same version as the Linux env (2.15.0+xpu)? | Yes: 2.15.0+xpu, cp312 win_amd64 present next to the Linux wheel; plain `pip install torch --index-url .../whl/xpu` takes the newest | verified: index, 2026-12-09 |
+| Runtime bundled? | Yes, as pip dependencies: the 2.15.0+xpu wheel requires `intel-sycl-rt`, `intel-cmplr-lib-rt`, `intel-opencl-rt`, `onemkl-sycl-*`, `mkl`, `tbb`, `umf`, `intel-pti` ... (all `==2026.1.x`), pulled by pip. Intel's prerequisites page: for the official wheels "you only need the Intel GPU driver"; "the runtime libraries come with the wheel dependencies" | verified: wheel METADATA (Requires-Dist), 2026-12-09; Intel page (version 2.16 of it), 2026-12-09 |
+| Windows version | "Windows 11" is the listed OS for client GPUs; no build number given. Windows 10: not listed | verified (PyTorch 2.15 `get_start_xpu` page, 2026-12-09); Win 10 behaviour unknown |
+| Supported GPUs | The page lists Arc A-/B-Series, Core Ultra (Series 1) Meteor Lake-H, Core Ultra (Series 2) Arrow Lake-H and "Core Ultra Mobile Processors (Series 2) with Intel Arc Graphics (Lunar Lake)", Panther Lake. The name "Arc 140V" is not written out; Lunar Lake is the 140V/130V iGPU | verified (page); 140V = Lunar Lake: inferred (general knowledge) |
+| Driver | Intel: "validated against Windows graphics driver 32.0.101.9175 WHQL Certified. We recommend using this version or newer." The author's driver is exactly that one. Older drivers: unknown | verified: Intel prerequisites page, 2026-12-09 |
+| Visual C++ redistributable, Windows build minimum | not mentioned by either page | unknown (a missing VC++ runtime would show as a DLL load error on `import torch`; that is the generic torch-on-Windows cause, inferred) |
+| `torch.xpu` prints warnings on Windows? | None known. On Linux/WSL2 stock torch prints "Can't initialize Level Zero Sysman"; the Windows behaviour was not seen. pcbroute's own code suppresses it around `is_available()` | unknown |
+| Triton for XPU on Windows? | Yes, wheels exist: `triton_xpu-3.6.0 ... 3.9.0-cp312-cp312-win_amd64.whl` (about 247 MB for 3.9.0), and torch 2.15.0+xpu **requires `triton-xpu~=3.9.0`** on every platform, so pip installs it with torch (same 3.9.0 as the Linux env) | verified: index + METADATA, 2026-12-09 |
+| What does Triton-XPU need on Windows to compile kernels? | A C compiler (MSVC, from Visual Studio / Build Tools: needs an administrator install) and Level Zero headers. PyTorch's Intel page: "include LevelZeroSDK in the installation package for `torch.compile` usage on Windows". Community reports: the headers are not in the driver; a `level-zero-win-sdk-*.zip` from https://github.com/oneapi-src/level-zero/releases unzipped with `ZE_PATH` pointing at it (tested with v1.19.2 by that report) | Intel page: verified 2026-12-09; the rest: web search of Intel xpu-backend issue 3386 and a torch-xpu-ops discussion, not reproduced here; whether the wheel bundles headers/launcher sources: unknown (the wheel was not downloaded) |
+| Optional flag in the script? | **No**: MSVC Build Tools need administrator rights, so this stays a manual step (below); nothing is installed for you | decision |
+| Stock-op bugs (nonzero, bool index, unique, repeat_interleave) on Windows drivers? | **Unknown.** Seen on Linux compute runtime 26.01, fixed by 26.40 under WSL2. Windows ships its own user-mode driver (32.0.101.9175); whether it has the same bug was not measured | unknown |
+
+What this means for pcbroute: nothing breaks if Triton cannot compile. `sweep.available()` does one trial launch; any
+exception (no compiler, no headers) prints one warning "Triton scans unavailable, using the plain relaxation" and the router
+runs the plain path (same answer, about 20-60x more rounds on Linux: si 75.6 s plain vs 3.9 s Triton, `docs/INTEL_XPU.md`).
+The `xpu_compat` shim is probe-based (`PCBROUTE_XPU_SHIM=0|1` forces it) and has no OS-specific code; `tests/test_windows_xpu.py`
+runs it under `PCBROUTE_FAKE_WINDOWS=1`. Only an XPU run on a real Windows machine shows whether it is needed there.
+
+**Optional manual step for Triton scans** (untested; do it only after the plain XPU path works): install Visual Studio Build
+Tools with the "Desktop development with C++" workload (administrator), unzip the Level Zero SDK, set `ZE_PATH` to it, and run
+from a "Developer Command Prompt" (so `cl.exe` is on PATH). The doctor then still says OK for the torch row; the speed shows in
+`scripts\xpu_smoke.py` (the route time) and by the absence of the "Triton scans unavailable" warning.
+
+**Smoke script and what to send back.** After `setup_env.ps1`:
+
+    .\.work\mamba\envs\pcbroute\python.exe scripts\xpu_smoke.py            (add --skip-cpu to skip the 5 minute CPU route)
+
+It prints torch version, XPU availability, device and driver (note: `driver` there is the Level Zero driver version, not the Windows
+one), the stock-op probe, routes `tests/fixtures/si` on xpu and cpu, compares them and ends with a JSON block. Send back: the whole
+output from `==== SUMMARY`; the setup script's output of the "PyTorch" and "Intel GPU check" steps; `Get-CimInstance
+Win32_VideoController | Select Name,DriverVersion`; and any "Triton scans unavailable" warning text. If `torch.xpu` is not
+available the script says why in plain words (driver, CPU build of torch, or remote desktop).
+Run on this author's WSL2 machine (Linux, torch 2.15.0+xpu, triton 3.9.0, compute runtime 26.40): si on xpu 3.3 s routing (6.6 s wall),
+on cpu 85.1 s, both 49 segments, 0 vias, 0 unrouted, 255.2 mm; the four stock ops ok.
 
 ## Audit
 
@@ -143,4 +203,4 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 - `--router portfolio`, `-c`/`--guides` (the older router) are unavailable: they need the Linux-only KiCad 9 engine; the tool says so.
 - No `.lnk` shortcut; no installer; no PowerShell 7 test.
 - CUDA without Triton is slower (unmeasured); `triton-windows` is optional and untried.
-- Intel XPU and AMD on Windows are not set up.
+- Intel XPU on Windows: set up by the script but never run on native Windows (see the next section). AMD is not set up.

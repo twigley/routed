@@ -50,6 +50,10 @@ def _torch():
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
     if dev == "cpu" and is_macos():
         return WARN, f"PyTorch {torch.__version__}, running on the CPU", "Expected on a Mac: the Apple GPU (MPS) is opt-in and untested; see docs/MACOS.md."
+    if dev == "cpu" and is_windows():
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
+            ("Works, but 3-100x slower than a GPU. Nvidia: update the driver. Intel Arc / Core Ultra: update the Intel graphics "
+             "driver (32.0.101.9175 or newer), then run scripts\\setup_env.ps1 -Xpu (it prints the command that replaces a CPU torch); see docs/NATIVE_WINDOWS.md.")
     if dev == "cpu":
         return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
             "Works, but 3-100x slower than a GPU. Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md."
@@ -57,6 +61,9 @@ def _torch():
     if dev == "cuda" and is_windows() and importlib.util.find_spec("triton") is None:
         return WARN, msg + " (no Triton: plain path)", \
             "Works. The fast Triton scans need `pip install triton-windows` (community build, optional, not tested here); see docs/NATIVE_WINDOWS.md."
+    if dev == "xpu" and is_windows():  # torch's wheel pulls triton-xpu; whether it builds needs MSVC + Level Zero SDK
+        return OK, msg, ("Triton scans (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK here "
+                         "(manual, see docs/INTEL_XPU.md); without them the plain path runs. The 'Level Zero Sysman' warning is harmless.")
     if dev == "xpu" and not Path("/usr/include/level_zero/ze_api.h").exists():
         return WARN, msg + " (slow path)", "Optional 20x speed-up on Intel: sudo apt install libze-dev. The 'Level Zero Sysman' warning is harmless."
     return OK, msg, ""

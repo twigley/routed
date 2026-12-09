@@ -80,7 +80,8 @@ def check_torch() -> dict:
            "xpu_device": name, "matmul_rel_err": rel}
     if not xpu:
         out["xpu_reason"] = ("torch build has no XPU support" if "+xpu" not in torch.__version__
-                             else "XPU build present but no device visible (check /dev/dxg and the Intel driver)")
+                             else ("XPU build present but no device visible (update the Intel graphics driver: Windows "
+                              "32.0.101.9175 or newer; on WSL2 also check /dev/dxg)"))
     return out
 
 

@@ -51,6 +51,16 @@ On this stack `nonzero`, boolean-mask indexing, `masked_select` and `torch.uniqu
 Self-check: `python -m pcbroute.router.xpu_compat` (compares each stock op with the CPU, and says whether the shim is
 still needed on your stack). It adds a host sync per call. Compute runtime 26.40 fixes all four ops: see the last section.
 
+## Native Windows (no WSL), researched 2026-12-09, not yet run
+
+PyTorch publishes the same build for Windows: `pip install torch --index-url https://download.pytorch.org/whl/xpu` gives
+`torch 2.15.0+xpu` (cp312 win_amd64, runtime libraries come as pip dependencies; only the Intel graphics driver is needed,
+32.0.101.9175 or newer is the validated one) and also pulls `triton-xpu 3.9.0` for Windows. `scripts\setup_env.ps1` picks this
+build when Windows lists an Intel GPU and no NVIDIA driver works; `scripts\xpu_smoke.py` checks it. The Triton scans there need
+MSVC Build Tools and the Level Zero SDK (manual; the Windows analogue of `libze-dev`), otherwise the plain path runs. Whether
+the Windows driver has the four stock-op bugs of Linux runtime 26.01 is unknown (the shim probes). Details and sources:
+[`NATIVE_WINDOWS.md`](NATIVE_WINDOWS.md), "Intel GPU (XPU) on native Windows".
+
 ## Known limits
 
 - No Rust core and no graphs. Without `libze-dev` (no Triton scans) XPU is the slow "shifted tensor" path, only ~3x the

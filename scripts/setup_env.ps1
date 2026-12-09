@@ -5,9 +5,12 @@
   Untested on a real native Windows machine (see docs/NATIVE_WINDOWS.md). ASCII only on purpose: Windows PowerShell 5.1
   reads a BOM-less file in the ANSI code page.
 
-    .\scripts\setup_env.ps1            LITE: micromamba env, PyTorch (CUDA build if nvidia-smi works, else CPU), askiff,
-                                       pcbroute, a kicad-cli check. Enough for `pcbroute auto` with the GPU router.
-    .\scripts\setup_env.ps1 -DryRun    print what each step would do; downloads and installs nothing
+    .\scripts\setup_env.ps1            LITE: micromamba env, PyTorch (CUDA build if nvidia-smi works, else the Intel XPU build
+                                       if Windows lists an Intel GPU, else CPU), askiff, pcbroute, a kicad-cli check.
+                                       Enough for `pcbroute auto` with the GPU router.
+    .\scripts\setup_env.ps1 -DryRun    print what each step would do (incl. the GPU decision and the exact pip command);
+                                       downloads and installs nothing
+    -Xpu / -NoXpu                      force / forbid the Intel XPU build; -TorchIndex xpu|cpu|cu126|<url> overrides the index
 
   Re-running is safe: finished steps are skipped.
   -WithEngine is NOT supported on Windows: the KiCad 9 routing engine build is Linux-only (use WSL2 for the older
@@ -16,11 +19,24 @@
 .PARAMETER CudaIndex
   PyTorch CUDA wheel index suffix, default cu128 (https://download.pytorch.org/whl/cu128). Change it if your driver is
   too old (cu126) or to follow the selector on https://pytorch.org/get-started/locally/.
+.PARAMETER Xpu
+  Use the Intel XPU PyTorch build (https://download.pytorch.org/whl/xpu) even if no Intel GPU or an NVIDIA GPU is seen.
+.PARAMETER NoXpu
+  Never use the XPU build: an Intel GPU then gets the CPU build.
+.PARAMETER TorchIndex
+  Full PyTorch wheel index URL, or a suffix such as xpu, cpu, cu126. Wins over the automatic choice.
+.PARAMETER AdaptersJson
+  For tests: a JSON list of {"Name":..,"DriverVersion":..} used instead of Win32_VideoController (an NVIDIA name then
+  counts as a working nvidia-smi).
 #>
 [CmdletBinding()]
 param(
     [switch]$DryRun,
     [switch]$WithEngine,
+    [switch]$Xpu,
+    [switch]$NoXpu,
+    [string]$TorchIndex = '',
+    [string]$AdaptersJson = '',
     [string]$CudaIndex = 'cu128'
 )
 $ErrorActionPreference = 'Stop'
@@ -89,18 +105,89 @@ if (Test-Path $Py) {
     Run-It $MM @('create', '-y', '-f', (Join-Path $Root 'scripts\env-lite.yml'))
 }
 
-Step 'PyTorch'
-if ((Test-Path $Py) -and (Test-Quiet $Py @('-c', 'import torch'))) {
-    Skip 'torch is already importable in the environment'
+# Get-Out exe args...: the command's output as one string (stderr dropped), '' on failure.
+function Get-Out {
+    param([string]$Exe, [string[]]$Arguments)
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { return ((& $Exe @Arguments 2>$null) -join "`n") } catch { return '' } finally { $ErrorActionPreference = $old }
+}
+
+# The GPU decision: NVIDIA (nvidia-smi works) -> cuda, else an Intel GPU Windows lists -> xpu, else cpu.
+# Mirrors pcbroute/platform_windows.py pick_gpu / torch_index (tests/test_windows_xpu.py checks both).
+$adapters = @()
+if ($AdaptersJson) {
+    $adapters = @($AdaptersJson | ConvertFrom-Json)
+    $smiOk = [bool]($adapters | Where-Object { $_.Name -match 'NVIDIA' })
 } else {
+    try { $adapters = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Select-Object Name, DriverVersion) } catch { }
     $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-    if ($smi -and (Test-Quiet $smi.Source @('-L'))) {
-        Write-Host "    NVIDIA GPU found: CUDA build from the $CudaIndex index"
-        Run-It $Py @('-m', 'pip', 'install', '-q', 'torch', '--index-url', "https://download.pytorch.org/whl/$CudaIndex")
-    } else {
-        Write-Host '    no NVIDIA GPU found (nvidia-smi): CPU build (works, slower). Intel XPU on Windows: see docs/INTEL_XPU.md, not set up here.'
-        Run-It $Py @('-m', 'pip', 'install', '-q', 'torch', '--index-url', 'https://download.pytorch.org/whl/cpu')
+    $smiOk = [bool]($smi -and (Test-Quiet $smi.Source @('-L')))
+}
+$gpuKind = 'cpu'; $gpuName = ''; $gpuDriver = ''
+if ($smiOk) {
+    $gpuKind = 'cuda'; $gpuName = 'NVIDIA GPU (nvidia-smi works)'
+} else {
+    $intel = @($adapters | Where-Object { $_.Name -match '^Intel\(R\)' -and $_.Name -match 'Arc|Graphics|Iris|UHD|Xe' })
+    if ($intel.Count -gt 0) {
+        $pick = @($intel | Where-Object { $_.Name -match 'Arc' })
+        if ($pick.Count -eq 0) { $pick = $intel }
+        $gpuKind = 'xpu'; $gpuName = $pick[0].Name; $gpuDriver = [string]$pick[0].DriverVersion
     }
+}
+$indexBase = 'https://download.pytorch.org/whl/'
+$kind = $gpuKind
+if ($Xpu -and $NoXpu) { Write-Error '-Xpu and -NoXpu together make no sense.'; exit 2 }
+if ($TorchIndex) {
+    $indexUrl = if ($TorchIndex -match '^https?://') { $TorchIndex } else { $indexBase + $TorchIndex }
+    $tail = ($indexUrl.TrimEnd('/') -split '/')[-1]
+    $kind = if ($tail -eq 'xpu') { 'xpu' } elseif ($tail -eq 'cpu') { 'cpu' } else { 'cuda' }
+} else {
+    if ($Xpu) { $kind = 'xpu' } elseif ($NoXpu -and $kind -eq 'xpu') { $kind = 'cpu' }
+    $suffix = if ($kind -eq 'cuda') { $CudaIndex } else { $kind }
+    $indexUrl = $indexBase + $suffix
+}
+$pipArgs = @('-m', 'pip', 'install', '-q', 'torch', '--index-url', $indexUrl)
+
+Step 'PyTorch'
+switch ($kind) {
+    'cuda' { Write-Host "    decision: NVIDIA GPU (nvidia-smi works) -> CUDA wheels ($indexUrl)" }
+    'xpu'  {
+        $why = if ($gpuName) { "Intel GPU '$gpuName' (driver $gpuDriver)" } else { 'forced by -Xpu / -TorchIndex' }
+        Write-Host "    decision: $why -> Intel XPU wheels ($indexUrl)"
+        if ($gpuDriver -match '^\d+(\.\d+){1,3}$' -and ([version]$gpuDriver -lt [version]'32.0.101.9175')) {
+            Write-Warning "Intel graphics driver $gpuDriver is older than 32.0.101.9175, the version PyTorch's Intel page names as validated. Update it (Intel Driver and Support Assistant, or the laptop maker's page) if torch.xpu is not available afterwards."
+        }
+    }
+    default {
+        $why = if ($NoXpu -and $gpuKind -eq 'xpu') { "-NoXpu given although '$gpuName' was found" } elseif ($TorchIndex) { '-TorchIndex' } else { 'no NVIDIA (nvidia-smi) or Intel GPU found' }
+        Write-Host "    decision: $why -> CPU wheels ($indexUrl; works, slower)"
+    }
+}
+Write-Host "    pip command: $Py $($pipArgs -join ' ')"
+$torchInfo = ''
+if (Test-Path $Py) {
+    $torchInfo = Get-Out $Py @('-W', 'ignore', '-c', "import torch; print(torch.__version__); print(int(hasattr(torch, 'xpu') and torch.xpu.is_available())); print(int(torch.cuda.is_available()))")
+}
+$ti = @($torchInfo -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($ti.Count -ge 3) {
+    $tv = $ti[0]; $tXpu = ($ti[1] -eq '1'); $tCuda = ($ti[2] -eq '1')
+    if ($kind -eq 'xpu' -and $tXpu) {
+        Skip "torch $tv is installed and torch.xpu.is_available() is True"
+    } elseif ($kind -eq 'xpu') {
+        if ($tv -match '\+xpu') {
+            Write-Warning "torch $tv is an XPU build but sees no Intel GPU. Update the Intel graphics driver (32.0.101.9175 or newer); not reinstalling torch."
+            Skip 'XPU build already present'
+        } else {
+            Write-Warning "torch $tv here has no Intel GPU support, but an Intel GPU is the target. Nothing is uninstalled automatically. To switch, run:"
+            Write-Host "      & '$Py' -m pip uninstall -y torch"
+            Write-Host "      & '$Py' $($pipArgs -join ' ')"
+            Write-Host '    (or delete .work\mamba\envs\pcbroute and run this script again). Continuing with the current torch.'
+        }
+    } else {
+        Skip "torch $tv is already importable in the environment"
+    }
+} else {
+    Run-It $Py $pipArgs
 }
 
 Step 'askiff, pytest, matplotlib'
@@ -116,6 +203,27 @@ if ((Test-Path $Py) -and (Test-Quiet $Py @('-c', 'import askiff, pytest, matplot
 
 Step "pcbroute (editable install from $Root)"
 Run-It $Py @('-m', 'pip', 'install', '-q', '-e', $Root)
+
+if ($kind -eq 'xpu') {
+    Step 'Intel GPU check (torch.xpu and the stock-op self-check)'
+    if ($DryRun) {
+        Write-Host "    would run: $Py -W ignore -m pcbroute.router.xpu_compat   (only if torch.xpu.is_available())"
+    } else {
+        $avail = Get-Out $Py @('-W', 'ignore', '-c', "import torch; print(int(hasattr(torch, 'xpu') and torch.xpu.is_available())); print(torch.__version__); print(torch.xpu.get_device_name(0) if hasattr(torch, 'xpu') and torch.xpu.is_available() else '')")
+        $av = @($avail -split "`n" | ForEach-Object { $_.Trim() })
+        if ($av.Count -ge 2 -and $av[0] -eq '1') {
+            Write-Host "    torch $($av[1]) sees the Intel GPU: $($av[2])"
+            $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            $rep = & $Py -W ignore -m pcbroute.router.xpu_compat 2>&1 | Select-Object -First 3
+            $ErrorActionPreference = $old
+            $rep | ForEach-Object { Write-Host "    $_" }
+            Write-Host '    verdict: XPU works. "shim still needed" is fine: pcbroute installs it by itself only when this probe finds a wrong op.'
+            Write-Host '    next: python scripts\xpu_smoke.py   (routes a test board on XPU and CPU; please send back its summary)'
+        } else {
+            Write-Warning 'torch.xpu is NOT available. Plain words: PyTorch cannot see the Intel GPU. Usual causes: (1) the Intel graphics driver is older than 32.0.101.9175 or a generic Microsoft driver is active: install the current driver from Intel or the laptop maker and reboot; (2) the CPU build of torch got installed: run the two pip commands printed above under PyTorch; (3) a remote desktop session (no GPU there). pcbroute still works on the CPU.'
+        }
+    }
+}
 
 Step 'kicad-cli (KiCad 10: reads schematics, final DRC)'
 if ($DryRun) {
@@ -133,6 +241,7 @@ if ($DryRun) {
 } else {
     Write-Host "installed: micromamba env 'pcbroute' ($EnvDir), torch, askiff, pcbroute"
 }
+if ($kind -eq 'xpu') { Write-Host 'Triton scans on Intel (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK: manual, see docs/INTEL_XPU.md. Without them the plain path runs.' }
 Write-Host 'KiCad 9 routing engine: not available on Windows (only --router portfolio needs it; use WSL2 for that).'
 Write-Host "check:  & '$Py' -m pcbroute.cli check-env"
 Write-Host "run:    & '$Py' -m pcbroute.cli ui          (add --make-shortcut for a Desktop icon)"
