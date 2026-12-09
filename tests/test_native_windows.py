@@ -160,3 +160,10 @@ def test_console_setup_survives_odd_streams(monkeypatch):
 def test_setup_script_is_ascii_and_refuses_engine():
     s = (Path(__file__).parents[1] / "scripts" / "setup_env.ps1").read_bytes()
     assert s.isascii() and b"-DryRun" in s and b"WithEngine" in s
+
+
+def test_package_import_sets_sequential_mkl_on_windows():
+    import subprocess, sys
+    code = "import sys; sys.platform = 'win32'; import pcbroute, os; print(os.environ.get('MKL_THREADING_LAYER'))"
+    env = {k: v for k, v in __import__("os").environ.items() if k != "MKL_THREADING_LAYER"}
+    assert subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.strip() == "SEQUENTIAL"
