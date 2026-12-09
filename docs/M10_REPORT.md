@@ -1,4 +1,5 @@
 # M10: pcbroute's own router (GPU, negotiated congestion)
+Status: reference (2026-12-03). Design and results of the GPU router; the CLI route to it is `pcbroute auto ... --router gpu` (README). Numbers are for the dates given.
 
 Goal (user, 2026-11-29): our own code does the routing, optimised for speed, multi-core and GPU, instead of
 KiCad's push-and-shove router (single-threaded C++, built for interactive use). KiCad stays the file format and
@@ -383,7 +384,7 @@ before jobs settle). A per-job stopping rule (each job stops as if searched alon
 over 9 boards, m2-pcie 0 -> 7 and pico-ice 5 -> 7 unconnected, eurorack 17 -> 433 rounds: reverted.
 Straightening batched by window levels (c255fc6): same results, 2-8 % on small boards (windows mostly overlap).
 
-**Pods.** Runpod, image `ghcr.io/twigley/pcbroute-pod:k10-torch2150` (official torch 2.15 / CUDA 13.2 image + KiCad
+**Pods.** Runpod, image `ghcr.io/<owner>/pcbroute-pod:k10-torch2150` (official torch 2.15 / CUDA 13.2 image + KiCad
 10, built by `.github/workflows/pod-image.yml`), up in ~4 min; `pcbroute/bench/pod_run.sh` copies code, boards and the
 Rust wheel, runs, fetches results. A 4090 routed hw-pdnode in 47 s vs the 3070 machine's 336 s; host CPU clock matters (a
 2.4 GHz EPYC host ran 1.7-2x slower on the same GPU).

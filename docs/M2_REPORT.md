@@ -1,4 +1,5 @@
 # M2 — Baseline executor (2026-11-22)
+Status: historical (milestone report, 2026-11-22/24). Describes the legacy KiCad push-and-shove (PNS) path as built then; for how to run the tool today see the README.
 
 **Acceptance: passed.** Single attempt, seed 0, engine DRC under PCBWorld's DRV protocol (error severity +
 dangling via/track + net conflict; unconnected items count as unrouted).

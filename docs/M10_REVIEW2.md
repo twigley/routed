@@ -1,4 +1,5 @@
 # M10 review 2: speed and GPU use (2026-12-01)
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 The owner asked for a second review by google/gemini-4-neon (OpenRouter), focused on speed and using the GPU
 fully. Packet: the router source (grid, sweep, route, escape, quality, board), a brief with measured profiles
 (below) and review 1; personal details scrubbed. 59.8k tokens in, 28.6k out, 280 s, $0.61.

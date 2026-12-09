@@ -1,5 +1,8 @@
 # Plan: what to take from the r/PCB WeaveEngine thread
 
+Status: plan, partly done as of 2026-12-06 (see "Progress" at the end). Open: spreading, return paths, merging
+collinear segments on write, saving on interrupt, per-net-class via sizes.
+
 Source: the r/PCB post "I made an open-source super efficient PCB autorouter that routes boards using topology!"
 (WeaveEngine, Nov 2026, 165 comments) and the repo `c28ba/WeaveEngine`. The thread rejected a router that finished
 boards with zero DRC errors, because of how it routed, not whether. Each point below: what was said, where pcbroute

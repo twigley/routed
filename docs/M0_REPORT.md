@@ -1,4 +1,5 @@
 # M0 — Platform proof (2026-11-22)
+Status: historical (2026-11-22). Platform proof and the KiCad 10 bridge (R1: down-convert for the KiCad 9 engine, splice copper back), which is still how KiCad 10 boards are handled. For how to run the tool today see the README.
 
 `pcbroute check-env --json` → all checks OK. `pytest`: 10 passed.
 

@@ -1,4 +1,5 @@
 # M4 — Differentiable planner (2026-11-23)
+Status: historical (milestone report, 2026-11-22/24). Describes the legacy KiCad push-and-shove (PNS) path as built then; for how to run the tool today see the README.
 
 ## What it is
 `pcbroute/planner/`: 1 mm gcell grid with per-layer edge capacity from a 0.2 mm blockage raster;

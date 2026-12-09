@@ -1,6 +1,7 @@
 # Known gaps (living list)
+Status: living list. Last reviewed 2026-12-04; the router section is partly dated: differential pair coupling and length tuning, skipped-rule reporting (`skipped_rules`) and the Intel GPU path exist in the code now, see README (Known limitations) and DRU_AUDIT.md. Open/done markers below are as of their dates.
 
-Status: open / doing / done (date) / parked. Most valuable first within each group.
+Legend: open / doing / done (date) / parked. Most valuable first within each group.
 
 ## Placement (schematic in)
 **Caveat (2026-11-29):** the dual_smd "hand" layout used as the reference below was itself laid out by Claude

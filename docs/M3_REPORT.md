@@ -1,4 +1,5 @@
 # M3 — Portfolio and selection (2026-11-22)
+Status: historical (milestone report, 2026-11-22/24). Describes the legacy KiCad push-and-shove (PNS) path as built then; for how to run the tool today see the README.
 
 **Acceptance: passed.** D3-A best-of-5 CP **0.899** > M2 single-attempt 0.818.
 

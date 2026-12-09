@@ -1,4 +1,5 @@
 # M5 — Scripted revision and history costs (2026-11-23)
+Status: historical (milestone report, 2026-11-22/24). Describes the legacy KiCad push-and-shove (PNS) path as built then; for how to run the tool today see the README.
 
 ## Result on the full D3-B medium pool (286 boards)
 `pcbroute bench --split D3-B --part train --revise 5 --k 3 --planner` (6 workers, 300 s per candidate,

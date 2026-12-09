@@ -1,4 +1,5 @@
 # M10 external review (2026-12-01)
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 Reviewer: `google/gemini-4-neon` via OpenRouter, given the router code (`pcbroute/router/`), its tests,
 `docs/M10_REPORT.md`, the router part of `docs/GAPS.md` and a brief on goals, method, results and plans

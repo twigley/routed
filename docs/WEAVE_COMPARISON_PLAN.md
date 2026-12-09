@@ -1,5 +1,8 @@
 # Plan: pcbroute vs WeaveEngine, head to head
 
+Status: historical, executed 2026-12-06 (results summarised in THREAD_FOLLOWUPS_PLAN.md). Paths such as
+`.work/corpus/` and `~/routed` are the maintainer's local layout.
+
 Goal: one table and one picture per board, both routers scored by the same scripts, on
 - **A. machdyne-werkzeug**: our board (`.work/corpus/machdyne-werkzeug/`), the designer's placement;
 - **B. pic-programmer**: in WeaveEngine's own `boards/` and in KiCad's demos (and our fixtures). Use WeaveEngine's copy
@@ -30,7 +33,7 @@ Arms per board: **designer** (the routing on the original file, reference only),
    call with `WeaveEngine <board.dsn> -o <board.ses> --kicad-pro <board.kicad_pro> --time-limit 5`. Keep the rest:
    DSN export and SES import through KiCad 10's own python (Windows `python.exe`), refill, DRC, report.json. Note that
    WeaveEngine reads the `.kicad_pcb` / `.kicad_pro` beside the DSN: keep them next to it with the same stem.
-4. **pcbroute arm**: on the GPU machine (`ssh user@gpu-host`), copy the bare boards to `~/t1/weave/b/<board>/`, then
+4. **pcbroute arm**: on the GPU machine (`ssh <gpu-host>`), copy the bare boards to `~/t1/weave/b/<board>/`, then
    per board, from `~/routed`:
    `PYTHONPATH=~/fz_t/v5 timeout 900 .work/mamba/envs/pcbroute/bin/python -u -P -m pcbroute.router.route <bare.kicad_pcb> ~/t1/weave/r/<board> --budget 300`
    (the frozen v5 router, the same one as the earlier WERKZEUG numbers). rsync the results back.

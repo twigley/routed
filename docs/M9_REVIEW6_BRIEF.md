@@ -1,4 +1,5 @@
 # Review 6 brief: placement generation is the gap. What generates designer-like arrangements? (2026-12-05)
+Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 You are one of two outside reviewers (the other is a different model); both of you reviewed this project before
 (docs/M9_REVIEW.md, included, has every earlier review and our check of each claim). The owner is new to PCB

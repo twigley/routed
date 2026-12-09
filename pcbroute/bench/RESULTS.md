@@ -1,4 +1,5 @@
 # M8 — GPU kernel benchmarks
+Status: historical (last changed 2026-11-28, GPU kernel benchmarks on the machine named below).
 
 Machine: Core Ultra 7 258V (8 cores), Arc 140V via WSL2; torch 2.15.0+xpu; XPU available: True. Median of 3 timed runs after a warm-up (seconds); every kernel was checked against its CPU reference first.
 

@@ -1,4 +1,5 @@
 # M1 — Constraints (2026-11-22)
+Status: historical (milestone report, 2026-11-22/24). Describes the legacy KiCad push-and-shove (PNS) path as built then; for how to run the tool today see the README.
 
 `pytest`: 29 passed (19 for M1: formulas, derivation, inference, writeback, and 4 tests that route through PNS
 or check with KiCad 10 DRC).
