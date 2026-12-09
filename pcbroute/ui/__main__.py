@@ -1,84 +1,247 @@
-"""`python -m pcbroute.ui [--port 8765]`: a local page to pick a board, press Route, watch the log, get the result.
+"""`python -m pcbroute.ui [--port 8765]` (also `pcbroute ui`): a local page to pick a project, press Route, watch it, see the board.
 
-Binds to 127.0.0.1 only. One job at a time. It just runs `python -m pcbroute.cli auto ...` as a subprocess.
-shortcut: stdlib http.server + polling, no auth/CSRF beyond localhost + a per-start token, no image preview;
-upgrade to FastAPI/SSE only if the page grows past this.
+Binds to 127.0.0.1 only. One job at a time; a job is `python -m pcbroute.cli auto ...` in its own process group.
+Every /api call except the preview image needs the per-run token (header X-Token) and a localhost Host header.
+API: docs/UI_API.md. shortcut: stdlib http.server + polling; upgrade to SSE only if the page needs live push.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import secrets
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import webbrowser
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import check_input, to_wsl_path
+from . import to_wsl_path
 from .page import PAGE
+from .projects import has_tracks, listing, resolve, win_path, windows_users
 
 TOKEN = secrets.token_urlsafe(16)  # a web page you visit cannot start jobs on your machine without it
-JOB: dict = {"proc": None, "log": [], "out": None, "started": 0.0, "summary": ""}
 LOCK = threading.Lock()
+IDLE = {"state": "idle", "proc": None, "log": [], "warnings": [], "project": None, "out": None, "started": 0.0,
+        "ended": 0.0, "phase": "", "result": None, "image": None, "stopped": False, "gen": 0}
+JOB: dict = dict(IDLE)
 
 
-def start_job(board: str, router: str, budget: str, agent: bool) -> str | None:
-    """Start `pcbroute auto`; returns a plain-words error, or None."""
-    b = to_wsl_path(board)
-    if err := check_input(b):
-        return err
-    with LOCK:
-        if JOB["proc"] and JOB["proc"].poll() is None:
-            return "A run is already going. Wait for it to finish."
-        out = Path(b).parent / "pcbroute-out" / Path(b).stem
-        cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", b, "-o", str(out),
-               "--budget", budget, "--router", router] + ([] if agent else ["--no-agent"])
-        JOB.update(proc=subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True),
-                   log=[" ".join(cmd)], out=out, started=time.time(), summary="")
-        threading.Thread(target=_pump, args=(JOB["proc"],), daemon=True).start()
-    return None
+def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget: str, agent: bool,
+              rip_existing: bool = False) -> list[str]:
+    cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
+           "--budget", budget, "--router", router]
+    return cmd + (["--frame", frame] if frame else []) + ([] if agent else ["--no-agent"]) + (["--rip-existing"] if rip_existing else [])
 
 
-def _pump(proc) -> None:
-    for line in proc.stdout:
-        JOB["log"].append(line.rstrip())
-    proc.wait()
-    JOB["log"].append(f"-- finished (exit code {proc.returncode}); 0 = clean, 2 = routed but not clean, 1 = could not start")
-    rep = Path(JOB["out"]) / "report.json"
-    if rep.exists():
-        r = subprocess.run([sys.executable, "-W", "ignore", "-m", "pcbroute.cli", "report", str(JOB["out"])],
-                           capture_output=True, text=True)
-        JOB["summary"] = r.stdout
+def _phase(line: str, cur: str) -> str:
+    """Map `pcbroute auto` output lines to a phase word; unknown lines leave it as is."""
+    low = line.lower()
+    if line.startswith("placed:") or " pads, " in line:
+        return "routing"
+    if "drc" in low or "checking" in low or line.startswith("  routed:"):
+        return "checking"
+    return cur or "working"
+
+
+def start_job(d: dict) -> dict:
+    proj, err = resolve(str(d.get("path") or ""))
+    if err:
+        return {"ok": False, "error": err}
+    router = "portfolio" if d.get("router") == "portfolio" else "gpu"
+    budget = str(d.get("budget") or "10m").strip().lower()
+    if not re.fullmatch(r"\d+(\.\d+)?[smh]?", budget):
+        return {"ok": False, "error": "The time budget should look like 10m, 90s or 1h."}
+    if router == "portfolio":
+        from ..executor.engine_client import ENGINE_INSTALL, engine_installed
+        if not engine_installed():
+            return {"ok": False, "warnings": ["The portfolio router needs the KiCad 9 routing engine, which is not installed."],
+                    "error": f"The portfolio router needs the KiCad 9 routing engine, which is not installed. "
+                             f"Add it once with: {ENGINE_INSTALL} (or choose the GPU router, the default)."}
+    sch, pcb = proj["sch"], proj["pcb"]
+    if sch and not pcb:
+        return {"ok": False, "error": proj["note"]}
+    warnings = []
+    if sch and router == "gpu" and (w := _copper_warning(pcb)):
+        warnings.append(w)
+    rip = bool(not sch and router == "gpu" and pcb and has_tracks(Path(pcb)))
+    if rip:
+        warnings.append("This board already has tracks. The GPU router removes them and routes every connection itself.")
+    if d.get("out"):
+        out = Path(to_wsl_path(str(d["out"])))
+        if out.exists() and any(out.iterdir() if out.is_dir() else [1]):
+            return {"ok": False, "error": f"{out} already has files in it. I never overwrite: choose another output folder."}
     else:
-        JOB["summary"] = "No report was written: see the log above for why."
+        out = Path(proj["dir"]) / "pcbroute-out" / f"{proj['name']}-{datetime.now():%Y%m%d-%H%M%S}"
+    if ".git" in out.parts:
+        return {"ok": False, "error": "I will not write results inside a .git folder. Choose another output folder."}
+    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, bool(d.get("agent")), rip)
+    with LOCK:
+        if JOB["state"] == "running":
+            return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}
+        gen = JOB["gen"] + 1
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                                    stdin=subprocess.DEVNULL)
+        except OSError as e:
+            return {"ok": False, "error": f"Could not start pcbroute: {e}"}
+        JOB.update(IDLE, state="running", proc=proc, log=[], warnings=warnings, project=proj, out=str(out), gen=gen,
+                   started=time.time(), phase="placing" if sch else "routing")
+    threading.Thread(target=_pump, args=(proc, gen), daemon=True).start()
+    return {"ok": True, "warnings": warnings, "out": str(out), "out_win": win_path(out)}
+
+
+def _pump(proc, gen: int) -> None:
+    for line in proc.stdout:
+        with LOCK:
+            if JOB["gen"] != gen:
+                return
+            JOB["log"].append(line.rstrip())
+            del JOB["log"][:-2000]
+            JOB["phase"] = _phase(line.rstrip(), JOB["phase"])
+    proc.wait()
+    with LOCK:
+        if JOB["gen"] != gen:
+            return
+        res = None if JOB["stopped"] else compute_result(Path(JOB["out"]), time.time() - JOB["started"])
+        JOB.update(state="stopped" if JOB["stopped"] else "done" if res and res["verdict"] != "FAILED" else "failed",
+                   result=res, ended=time.time())
+        JOB["log"].append(f"-- finished (exit code {proc.returncode})")
+    if res and res.get("board"):
+        threading.Thread(target=_render, args=(gen, res["board"], Path(JOB["out"]) / "preview.png"), daemon=True).start()
+
+
+def _copper_warning(pcb: str) -> str | None:
+    from ..cli import _frame_copper_warning
+    w = _frame_copper_warning(Path(pcb))
+    return w[len("warning: "):] if w and w.startswith("warning: ") else w
+
+
+def compute_result(out: Path, seconds: float) -> dict:
+    from ..cli import _status, labels
+    bad = {"verdict": "FAILED", "tone": "bad", "headline": "Routing did not finish: see the log for why.", "unrouted": None,
+           "drv": None, "vias": None, "size_mm": None, "seconds": round(seconds, 1), "board": None, "board_win": None,
+           "report": None}
+    rp = out / "report.json"
+    try:
+        rep = json.loads(rp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return bad
+    best = rep.get("best") or {}
+    if "attempts" in rep and not best:
+        return {**bad, "headline": "Nothing could be placed on your floorplan: see the log for why.", "report": str(rp)}
+    rep = {**rep, **{k: v for k, v in best.items() if k in ("unrouted", "drv", "kicad_cli")}}
+    st = _status({**labels(rep)})
+    verdict = "BOARD CLEAN" if st.startswith("BOARD") else "ROUTER CLEAN" if st.startswith("ROUTER") else \
+        "CONNECTED" if st.startswith("CONNECTED") else "INCOMPLETE"
+    unrouted = rep.get("unrouted")
+    boards = [Path(rep["output"])] if rep.get("output") and Path(rep["output"]).is_file() else sorted(out.glob("**/best/*.kicad_pcb"))
+    board = boards[0] if boards else None
+    say = {"BOARD CLEAN": ("good", "Every connection is routed and KiCad's own checks found no errors."),
+           "ROUTER CLEAN": ("warn", "Every connection is routed. KiCad's full board check was not clean or not run: open it in KiCad and run the check."),
+           "CONNECTED": ("warn", "Every connection is routed, but some tracks break the design rules: open the board in KiCad to see where."),
+           "INCOMPLETE": ("bad", f"{unrouted if unrouted is not None else 'Some'} connection(s) could not be routed. "
+                                 "Try a bigger outline, more time, or move parts apart in KiCad.")}[verdict]
+    return {"verdict": verdict, "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
+            "vias": rep.get("vias") if rep.get("vias") is not None else _count_vias(board),
+            "size_mm": best.get("outline_mm"), "seconds": round(seconds, 1), "board": str(board) if board else None,
+            "board_win": win_path(board) if board else None, "report": str(rp)}
+
+
+def _count_vias(board: Path | None) -> int | None:
+    try:
+        return len(re.findall(r"^\s*\(via\b", board.read_text(encoding="utf-8", errors="replace"), re.M)) if board else None
+    except OSError:
+        return None
+
+
+def _render(gen: int, board: str, png: Path) -> None:
+    """kicad-cli pcb render (3D view, top) to a PNG. A Windows kicad-cli.exe cannot write to \\\\wsl.localhost, so it
+    writes into the Windows temp dir and we copy back."""
+    try:
+        from ..verify.drc_kicad import find_kicad_cli
+        cli = find_kicad_cli()
+        if not cli:
+            return
+        exe = cli.lower().endswith(".exe")
+        tmp = next((u / "AppData/Local/Temp" for u in windows_users() if (u / "AppData/Local/Temp").is_dir()), None) if exe else None
+        work = Path(tempfile.mkdtemp(prefix="pcbroute-", dir=tmp))
+        try:
+            shutil.copy(board, work / "b.kicad_pcb")
+            a = (lambda p: win_path(p) or str(p)) if exe else str
+            subprocess.run([cli, "pcb", "render", "-o", a(work / "o.png"), "--width", "1600", "--height", "1000",
+                            "--quality", "basic", "--background", "opaque", a(work / "b.kicad_pcb")],
+                           capture_output=True, timeout=180)
+            if (work / "o.png").is_file():
+                shutil.copy(work / "o.png", png)
+                with LOCK:
+                    if JOB["gen"] == gen:
+                        JOB["image"] = str(png)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    except Exception:  # noqa: BLE001 - a missing preview must never break the result
+        pass
+
+
+def stop_job() -> dict:
+    with LOCK:
+        p = JOB["proc"]
+        if JOB["state"] != "running" or not p:
+            return {"ok": True}
+        JOB["stopped"] = True
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+    except OSError:
+        pass
+    return {"ok": True}
 
 
 def status() -> dict:
-    p = JOB["proc"]
-    best = sorted(Path(JOB["out"]).glob("**/best/*.kicad_pcb")) if JOB["out"] and p and p.poll() is not None else []
-    return {"running": bool(p and p.poll() is None), "elapsed": round(time.time() - JOB["started"]) if p else 0,
-            "log": JOB["log"][-400:], "summary": JOB["summary"], "results": [str(f) for f in best]}
+    with LOCK:
+        j = dict(JOB)
+        log = j["log"][-200:]
+    end = j["ended"] if j["state"] != "running" else time.time()
+    out = j["out"]
+    return {"state": j["state"], "phase": j["phase"] if j["state"] == "running" else "",
+            "elapsed_s": round(end - j["started"], 1) if j["started"] else 0.0, "log": log, "warnings": j["warnings"],
+            "project": j["project"], "out": out, "out_win": win_path(out) if out else None, "result": j["result"],
+            "image": "/api/image" if j["image"] else None}
 
 
-def listing(d: str) -> dict:
-    p = Path(to_wsl_path(d or "~"))
-    if not p.is_dir():
-        return {"dir": str(p), "error": "not a folder", "items": []}
-    items = [{"name": c.name, "dir": c.is_dir()} for c in sorted(p.iterdir())
-             if not c.name.startswith(".") and (c.is_dir() or c.suffix in (".kicad_pcb", ".kicad_sch"))]
-    return {"dir": str(p), "parent": str(p.parent), "items": items[:300]}
+def open_what(what: str) -> dict:
+    with LOCK:
+        target = JOB["out"] if what == "folder" else (JOB["result"] or {}).get("board") if what == "board" else None
+    if not target or not Path(target).exists():
+        return {"ok": False}
+    w = win_path(target)
+    exe = shutil.which("explorer.exe")
+    try:
+        if exe and w:
+            subprocess.Popen([exe, w])  # explorer.exe exits 1 even on success: only launching matters
+        elif shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", target])
+        else:
+            return {"ok": False}
+    except OSError:
+        return {"ok": False}
+    return {"ok": True}
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, body: bytes, ctype="application/json", code=200, name=None):
+    def _send(self, body: bytes, ctype="application/json", code=200):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        if name:
-            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
@@ -86,57 +249,112 @@ class Handler(BaseHTTPRequestHandler):
         self._send(json.dumps(obj).encode(), code=code)
 
     def _host_ok(self) -> bool:
-        """Only a page loaded from localhost may talk to us: a web page you visit could otherwise reach the server
-        through DNS rebinding and read folder listings."""
+        """Only a page loaded from localhost may talk to us (DNS rebinding would otherwise let any web page in)."""
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
         return host in ("localhost", "127.0.0.1", "::1")
 
+    def _guard(self, path: str) -> bool:
+        if not self._host_ok() or (path != "/api/image" and path.startswith("/api") and not secrets.compare_digest(
+                self.headers.get("X-Token") or "", TOKEN)):
+            self._json({"error": "forbidden"}, 403)
+            return False
+        return True
+
     def do_GET(self):
-        if not self._host_ok():
-            return self._json({"error": "forbidden"}, 403)
         u = urlparse(self.path)
+        if not self._guard(u.path):
+            return
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/":
             self._send(PAGE.replace("__TOKEN__", TOKEN).encode(), "text/html; charset=utf-8")
-        elif u.path == "/doctor":
-            from .doctor import run
-            self._json(run())
-        elif u.path == "/status":
+        elif u.path == "/api/doctor":
+            self._json(doctor())
+        elif u.path == "/api/ls":
+            body, code = listing(q.get("path", ""))
+            self._json(body, code)
+        elif u.path == "/api/status":
             self._json(status())
-        elif u.path == "/ls":
-            self._json(listing(q.get("dir", "")))
-        elif u.path == "/download":
-            f = Path(q.get("file", "")).resolve()
-            ok = JOB["out"] and Path(JOB["out"]).resolve() in f.parents and f.suffix in (".kicad_pcb", ".json", ".kicad_pro")
-            self._send(f.read_bytes(), "application/octet-stream", name=f.name) if ok and f.is_file() else self._json({"error": "no"}, 404)
+        elif u.path == "/api/image":
+            with LOCK:
+                img = JOB["image"]
+            try:
+                self._send(Path(img).read_bytes(), "image/png") if img else self._json({"error": "no image yet"}, 404)
+            except OSError:
+                self._json({"error": "no image yet"}, 404)
         else:
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
-        if not self._host_ok() or urlparse(self.path).path != "/run" or self.headers.get("X-Token") != TOKEN:
-            return self._json({"error": "forbidden"}, 403)
+        p = urlparse(self.path).path
+        if not self._guard(p):
+            return
         try:
-            d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            err = start_job(str(d["board"]), "portfolio" if d.get("router") == "portfolio" else "gpu",
-                            str(d.get("budget") or "10m"), bool(d.get("agent")))
-        except (KeyError, ValueError) as e:
-            err = f"bad request: {e}"
-        self._json({"error": err} if err else {"started": True}, 400 if err else 200)
+            n = int(self.headers.get("Content-Length") or 0)
+            d = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+            if not isinstance(d, dict):
+                raise ValueError("not an object")
+        except ValueError:
+            return self._json({"ok": False, "error": "Bad request."}, 400)
+        if p == "/api/run":
+            r = start_job(d)
+            self._json(r, 200 if r["ok"] else 400)
+        elif p == "/api/stop":
+            self._json(stop_job())
+        elif p == "/api/open":
+            self._json(open_what(str(d.get("what"))))
+        else:
+            self._json({"error": "not found"}, 404)
 
     def log_message(self, *a):  # quiet
         pass
 
 
-def main() -> int:
+def doctor() -> dict:
+    from .doctor import run
+    rows = [{"name": r["name"], "status": r["level"], "detail": r["what"], "fix": r["fix"]} for r in run()]
+    return {"rows": rows, "ready": not any(r["status"] == "fail" for r in rows)}
+
+
+def open_browser(url: str) -> None:
+    """The Windows default browser from WSL: wslview, explorer.exe, cmd.exe, then Python's webbrowser."""
+    for cmd in (["wslview", url], ["explorer.exe", url], ["cmd.exe", "/c", "start", "", url]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            except OSError:
+                continue
+    webbrowser.open(url)
+
+
+def make_server(port: int) -> ThreadingHTTPServer:
+    for p in range(port, port + 20) if port else [0]:
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", p), Handler)
+        except OSError:
+            continue
+    raise OSError(f"ports {port} to {port + 19} are all busy: close the other pcbroute window or use --port")
+
+
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m pcbroute.ui")
     ap.add_argument("--port", type=int, default=8765)
-    a = ap.parse_args()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
-    print(f"pcbroute UI: open http://localhost:{a.port} in your Windows browser (Ctrl+C to stop)")
+    ap.add_argument("--no-browser", action="store_true", help="do not open the page automatically")
+    ap.add_argument("--open-browser", action=argparse.BooleanOptionalAction, default=True, help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    try:
+        srv = make_server(a.port)
+    except OSError as e:
+        print(f"pcbroute UI: {e}", file=sys.stderr)
+        return 1
+    url = f"http://localhost:{srv.server_port}/"
+    print(f"pcbroute UI: {url}  (Ctrl+C to stop)", flush=True)
+    if a.open_browser and not a.no_browser:
+        open_browser(url)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        pass
+        stop_job()
     return 0
 
 
