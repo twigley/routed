@@ -18,7 +18,7 @@ Start here: [`../README.md`](../README.md) (install, quick start, report.json, t
 | [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md) | audit and plan for AMD ROCm; nothing run on AMD | plan, untested (2026-12-09) |
 | [`DRU_AUDIT.md`](DRU_AUDIT.md) | which `.kicad_pro` / `.kicad_dru` settings the router honours, reads, or skips | reference (2026-12-06; line numbers drift) |
 | [`POWER_WIDTHS.md`](POWER_WIDTHS.md) | measured power-net track widths, designer against pcbroute, on three boards | reference, measurement (2026-12-06) |
-| [`GAPS.md`](GAPS.md) | living list of known gaps in placement, routing, standards | living; router section partly dated (2026-12-04) |
+| [`GAPS.md`](GAPS.md) | living list of known gaps in placement, routing, standards | living; router section rewritten 2026-12-09 |
 | [`../scripts/demo/README.md`](../scripts/demo/README.md) | how the demo animation is recorded and rendered | current (developer tool) |
 | [`../examples/openesc_dual_smd/README.md`](../examples/openesc_dual_smd/README.md) | real-board test: a finished 6-layer board stripped and routed from scratch | reference (results of 2026-11-24) |
 | `../examples/bench/m9_suite.yaml` | placement A/B suite definition (run with `python -m pcbroute.bench.suite`) | reference |

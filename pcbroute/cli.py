@@ -133,6 +133,19 @@ FRAME_MIN_ROUTE_S = 1200          # a frame retry only if each attempt still get
                                   # starve when split: dual_smd at 15 min/attempt left 191 unrouted vs 76 at 30 min)
 
 
+def _frame_copper_warning(frame: Path) -> str | None:
+    """Tracks / vias drawn in the --frame board: the GPU router removes every old track and via and routes all
+    connections itself, so say so instead of silently dropping the user's hand routing."""
+    from .io import sexpr
+    heads = [h for h, _, _ in sexpr.top_level_spans(Path(frame).read_text(encoding="utf-8"))]
+    t, v = sum(h in ("segment", "arc") for h in heads), heads.count("via")
+    if not (t or v):
+        return None
+    return (f"warning: {frame.name} already has {t} track segment(s) and {v} via(s). The GPU router removes all existing "
+            "tracks and vias and routes every connection itself, so hand routing in the frame is not kept. To keep it, "
+            "route only what is missing in KiCad, or use --router portfolio.")
+
+
 def _auto_schematic(args) -> int:
     """Schematic in: place, route; if routing is incomplete, re-place roomier: a bigger auto outline, or with a
     frame (fixed outline) more spacing and another seed. Best = fully routed, then fewest unrouted, then fewest
@@ -148,6 +161,8 @@ def _auto_schematic(args) -> int:
     if bad:  # a freshly placed board has no copper to keep; rules files are what the GPU router cannot take yet
         print("pcbroute auto --router gpu: not supported: " + "; ".join(bad), file=sys.stderr)
         return 1
+    if gpu and args.frame and (w := _frame_copper_warning(Path(args.frame))):
+        print(w, file=sys.stderr)
     steps = [(None, s, 0.0) for s in FRAME_SPREADS] if args.frame else [(u, 1.0, 0.0) for u in PLACE_UTILS]
     if args.frame and args.hint:  # the designer's outline is a hint too: grown on free sides when nothing fits
         steps += [(None, FRAME_SPREADS[-1], g) for g in GROW_STEPS]
@@ -224,6 +239,22 @@ def _status(lab: dict) -> str:
             "CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE")
 
 
+def _pick_router(args) -> None:
+    """`auto` without --router: our GPU router, unless the run uses something only the older router honours (a rules
+    file, guides, tracks to keep): then the older one, said out loud. An explicit --router is never overridden."""
+    if args.router:
+        return
+    if args.board.endswith(".kicad_sch"):
+        bad = [w for w in ("-c/--constraints" if args.constraints not in (None, "none") else "",
+                           "--guides" if args.guides else "") if w]
+    else:
+        bad = _gpu_unsupported(args, Path(args.board))
+    args.router = "portfolio" if bad else "gpu"
+    if bad:
+        print("pcbroute auto: using the older (KiCad engine) router because of " + "; ".join(bad) +
+              ". Our GPU router is the default otherwise; --router gpu insists on it.", file=sys.stderr)
+
+
 def _gpu_unsupported(args, board: Path) -> list[str]:
     """Board input options our router cannot honour yet: refused, never silently ignored."""
     from .io import sexpr
@@ -261,6 +292,7 @@ def _cmd_place(args) -> int:
 def _cmd_auto(args) -> int:
     import os
     from .auto import run_auto
+    _pick_router(args)
     # real boards: KiCad refills pours, so stale fills are not obstacles (a placed dual_smd board: 106 unrouted
     # without, 60 with); off is PCBWorld's benchmark protocol, set PCBROUTE_REFILL_POURS=0 to keep it
     os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
@@ -505,9 +537,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--agent-model", default="haiku")
     p.add_argument("--rip-existing", action="store_true")
     p.add_argument("--no-planner", dest="planner", action="store_false")
-    p.add_argument("--router", choices=["portfolio", "gpu"], default="portfolio",
-                   help="gpu: our GPU router (pcbroute.router.route; CUDA for speed). Refuses options it cannot honour "
-                        "(-c, --guides, existing copper without --rip-existing)")
+    p.add_argument("--router", choices=["portfolio", "gpu"], default=None,
+                   help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine router. "
+                        "Without this option, a rules file (-c), --guides or a board with tracks (no --rip-existing) "
+                        "switch to portfolio, with a note; with --router gpu they are refused")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_auto)
     p = sub.add_parser("place", help="schematic -> placed board (no routing)")

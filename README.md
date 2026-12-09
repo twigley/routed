@@ -20,7 +20,7 @@ Status of this file: current, 2026-12-09.
 cd ~/pcbroute                                    # where you cloned this repo
 export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
 pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_sch" \
-    --frame "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --router gpu -o ~/out/board
+    --frame "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" -o ~/out/board
 pcbroute report ~/out/board                      # result in words
 ```
 
@@ -28,8 +28,10 @@ pcbroute report ~/out/board                      # result in words
    Your input files are never changed.
 
 `pcbroute auto` takes a schematic (`.kicad_sch`, place then route) or an already placed board (`.kicad_pcb`, route
-only). `--router gpu` selects our GPU router; without it the older KiCad push-and-shove router is used (legacy, see
-[Other commands](#other-commands)). `pcbroute route` takes only a placed `.kicad_pcb`; given a schematic it stops and tells you to use `pcbroute auto`.
+only). Our GPU router is the default. The older KiCad push-and-shove router (legacy, see [Other commands](#other-commands))
+is used only if you ask for it with `--router portfolio`, or when you pass `-c`, `--guides` or a board with tracks to
+keep, which the GPU router cannot honour; `auto` then says so. `pcbroute route` takes only a placed `.kicad_pcb`; given
+a schematic it stops and tells you to use `pcbroute auto`.
 
 ## Install
 
@@ -69,9 +71,9 @@ rule-based placement is used and nothing else changes.
 ## Use
 
 ```bash
-pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu -o out/   # schematic + your floorplan (the usual case)
-pcbroute auto board.kicad_sch --layers 4 --both-sides --router gpu -o out/   # schematic only: auto-sized outline
-pcbroute auto board.kicad_pcb --router gpu -o out/ [--rip-existing]          # placed board, route only
+pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic + your floorplan (the usual case)
+pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: auto-sized outline
+pcbroute auto board.kicad_pcb -o out/ [--rip-existing]                          # placed board, route only
 pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/           # placement only
 pcbroute verify out/best/board.kicad_pcb [--fab jlcpcb|pcbway|none]         # DRC and fab / practice checks
 pcbroute report out/
@@ -90,7 +92,7 @@ Options that matter:
 
 ### What you get
 
-For `pcbroute auto <sch> --frame <pcb> --router gpu -o out`:
+For `pcbroute auto <sch> --frame <pcb> -o out`:
 
 ```
 out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, drc_detail.json)
@@ -136,7 +138,7 @@ those. Always run KiCad's own DRC and look at the board before you order it.
 
 ### Other commands
 
-`pcbroute route board.kicad_pcb -c constraints.yaml -o out/` and `auto` without `--router gpu` use the legacy
+`pcbroute route board.kicad_pcb -c constraints.yaml -o out/` and `auto` with `--router portfolio` (or with `-c` / `--guides`) use the legacy
 portfolio router (KiCad's push-and-shove router driven through the PCBWorld engine). It keeps existing copper
 locked unless `--rip-existing`, accepts `-c` rules and `--guides`, and can call a Claude planner (`claude -p`,
 Haiku) when routing stalls; cap its cost with `--agent-budget` (USD, default 1.0). `pcbroute infer-constraints`,
@@ -186,7 +188,7 @@ own routing of the same placement. Always run KiCad's DRC and look over the resu
   [`docs/DRU_AUDIT.md`](docs/DRU_AUDIT.md).
 - **Vias.** Through vias only. It uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the via
   clean-up pass.
-- **The GPU router takes no rules files.** `-c` and `--guides` are refused with `--router gpu`; it reads the
+- **The GPU router takes no rules files.** `auto` switches to the legacy router, with a note, when you pass `-c` or `--guides`; with `--router gpu` they are refused. It reads the
   board's own `.kicad_pro` / `.kicad_dru`.
 - **Big boards.** Dense boards simply take longer (`--budget` is the ceiling). Large FPGA / SoC / BGA boards are not
   qualified.

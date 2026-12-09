@@ -53,3 +53,33 @@ def test_ui_server_refuses_foreign_host_and_missing_token():
         assert call("POST", "/run", "evil.example.com", {"X-Token": "x"}) == 403
     finally:
         srv.shutdown()
+
+
+def test_auto_defaults_to_the_gpu_router_and_falls_back_only_when_it_must(tmp_path, capsys):
+    from types import SimpleNamespace
+    sch = SimpleNamespace(board="x.kicad_sch", router=None, constraints=None, guides=None, rip_existing=False)
+    cli._pick_router(sch)
+    assert sch.router == "gpu"
+    sch = SimpleNamespace(board="x.kicad_sch", router=None, constraints="rules.yaml", guides=None, rip_existing=False)
+    cli._pick_router(sch)
+    assert sch.router == "portfolio" and "-c/--constraints" in capsys.readouterr().err
+    bare, routed = tmp_path / "a.kicad_pcb", tmp_path / "b.kicad_pcb"
+    bare.write_text("(kicad_pcb (version 20241229))")
+    routed.write_text('(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1)))')
+    for board, rip, want in ((bare, False, "gpu"), (routed, False, "portfolio"), (routed, True, "gpu")):
+        a = SimpleNamespace(board=str(board), router=None, constraints=None, guides=None, rip_existing=rip)
+        cli._pick_router(a)
+        assert a.router == want
+    a = SimpleNamespace(board=str(routed), router="gpu", constraints=None, guides=None, rip_existing=False)
+    cli._pick_router(a)
+    assert a.router == "gpu"  # an explicit choice is never overridden (the GPU router then refuses, loudly)
+
+
+def test_frame_with_tracks_gets_a_warning(tmp_path):
+    bare, routed = tmp_path / "a.kicad_pcb", tmp_path / "b.kicad_pcb"
+    bare.write_text("(kicad_pcb (version 20241229))")
+    routed.write_text('(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1))'
+                      ' (via (at 2 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1)))')
+    assert cli._frame_copper_warning(bare) is None
+    w = cli._frame_copper_warning(routed)
+    assert "1 track segment(s) and 1 via(s)" in w and "removes all existing" in w

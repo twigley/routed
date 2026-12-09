@@ -92,3 +92,12 @@ Tested: 15 tests pass (`tests/test_usability.py`, `tests/test_cli.py`); doctor r
 7. Privacy: is a hosted option ever wanted, or is "your board never leaves your machine" a selling point?
 
 Sources used for the KiCad IPC facts (treated as untrusted, summarised): the KiCad developer docs page "For Add-on Developers" (dev-docs.kicad.org, IPC API) and the `kicad-python` docs (docs.kicad.org/kicad-python-main). Not independently confirmed against KiCad 10 release notes.
+
+## Decisions (2026-12-09)
+
+- The GPU router is the default. Done in `pcbroute auto`: with no `--router`, it uses the GPU router and falls back
+  to the portfolio router, with a note, only for `-c`, `--guides` or a board with tracks to keep (no `--rip-existing`);
+  an explicit `--router` is never overridden.
+- Open question 1 (a GPU-router-only install as the default for newcomers): answered "GPU should be the default",
+  read as yes. Not done yet: `scripts/setup_env.sh` still builds the KiCad 9 engine; making that step opt-in (a lite
+  install) is stage 1 of the plan above.

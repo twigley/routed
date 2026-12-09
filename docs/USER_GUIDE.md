@@ -65,7 +65,7 @@ quotes around paths with spaces.
 cd ~/pcbroute
 export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
 pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_sch" \
-    --frame "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --router gpu -o ~/out/board
+    --frame "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" -o ~/out/board
 ```
 
 What happens, and what you see:

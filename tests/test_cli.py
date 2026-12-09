@@ -49,9 +49,14 @@ def test_board_input_honours_router_gpu(board, stubs, tmp_path, capsys):
     assert rc == 0 and "ROUTER CLEAN (board DRC has errors)" in capsys.readouterr().out
 
 
-def test_board_input_defaults_to_portfolio(board, stubs, tmp_path):
+def test_board_input_defaults_to_gpu(board, stubs, tmp_path):
     assert cli.main(["auto", str(board()), "-o", str(tmp_path / "out"), "-c", "none", "--no-agent"]) == 0
-    assert stubs["portfolio"] and not stubs["gpu"]
+    assert stubs["gpu"] and not stubs["portfolio"]
+
+
+def test_rules_file_without_router_choice_falls_back_to_portfolio(board, stubs, tmp_path, capsys):
+    assert cli.main(["auto", str(board()), "-o", str(tmp_path / "out"), "-c", "rules.yaml", "--no-agent"]) == 0
+    assert stubs["portfolio"] and not stubs["gpu"] and "older (KiCad engine) router" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("extra, copper, why", [

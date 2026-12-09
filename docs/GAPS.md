@@ -1,5 +1,5 @@
 # Known gaps (living list)
-Status: living list. Last reviewed 2026-12-04; the router section is partly dated: differential pair coupling and length tuning, skipped-rule reporting (`skipped_rules`) and the Intel GPU path exist in the code now, see README (Known limitations) and DRU_AUDIT.md. Open/done markers below are as of their dates.
+Status: living list. Router section rewritten 2026-12-09; the placement and routing items before it were last reviewed 2026-12-04, open/done markers as of their dates. See README (Known limitations) for the user-facing view.
 
 Legend: open / doing / done (date) / parked. Most valuable first within each group.
 
@@ -122,15 +122,27 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
   Steiner improvement pass, window growth, escapes done; FreeRouting baseline run (it finishes 8 of 16 pilot
   boards in 300 s; on those, as many unconnected as ours on 4 (all 0) and more on 4). Open there: CPU A* for small batches (P3), preferred
   directions (M1), per-class occupancy (Q8), small outer-layer pours split by our tracks (moteus +3V).
-- Open, router: one track width / via for every net (width capped at 0.25 mm) plus one neck width (clearance is
-  per netclass since rt7); power widths; pours / inner planes (connections through a plane, not tracks; a fan-out can
-  find no via spot within 2.5 mm: mikoto C22); blind / buried / micro vias (through only); diff pairs and
-  length matching; custom pads as bounding boxes; the negotiation does not always settle (rvpc: 2 connections
-  conflict for 40 rounds, then the one-by-one pass); negotiation on the densest boards (pico-ice 21 left,
-  FPGA-to-header channel); net ties placed against other
-  pads (moteus Kelvin shunts: 0.254 mm pads 0.254 mm apart, inside each other's clearance) cannot be reached
-  legally, the designer's own board has shorts there (33 of moteus's connections); short dangling stubs on
-  inner layers inside a net's own THT pads (mp2-esc: 10 warnings; likely pads without inner copper).
+- **Router status, 2026-12-09** (replaces the 2026-11-29 "open" list, which had gone stale):
+  - Done since: differential pair coupling and length tuning (`_couple`, `_tune_pairs`); per-netclass clearance and
+    widths; plane repair (`_repair_planes`: pads a track cut off a pour); skipped-rule reporting (`skipped_rules`,
+    docs/DRU_AUDIT.md); supply nets found by name (`infer.is_power`, docs/POWER_WIDTHS.md); via clean-up pass
+    (`_unvia`: werkzeug 72 -> 63 vias, the designer has 41); geometry report in report.json (acute corners, Y-joins,
+    slack against the designer's); Intel GPU (PyTorch XPU) path, docs/INTEL_XPU.md; the GPU router is the default
+    for `pcbroute auto` (2026-12-09; the older router only when `-c`, `--guides` or tracks to keep ask for it);
+    a warning when the `--frame` board already has tracks (the GPU router removes them).
+  - Open: one via size for the whole board (a Default via over 0.6 mm is shrunk, with a warning) and per-netclass via
+    sizes; the Default track width is capped at 0.25 mm (power nets and wider netclasses widen); power width comes from
+    the net name, not from current (IPC-2221 only in the legacy router path); blind / buried / micro vias (through
+    only); `.kicad_dru` rules other than clearance, hole_clearance, hole_to_hole and edge_clearance are not used and
+    conditions are scanned for names, not evaluated; spreading tracks into free space; return paths (not slicing
+    ground pours); merge touching collinear track pieces when writing the board; save the best result on Ctrl+C;
+    big FPGA / SoC / DDR boards are not qualified (docs/THREAD_FOLLOWUPS_PLAN.md).
+  - Open, older and still valid: custom pads as bounding boxes; the negotiation does not always settle (rvpc: 2
+    connections conflict for 40 rounds, then the one-by-one pass); the densest boards (pico-ice 21 left,
+    FPGA-to-header channel); net ties placed against other pads (moteus Kelvin shunts: 0.254 mm pads 0.254 mm apart,
+    inside each other's clearance) cannot be reached legally, the designer's own board has shorts there (33 of
+    moteus's connections); short dangling stubs on inner layers inside a net's own THT pads (mp2-esc: 10 warnings;
+    likely pads without inner copper); a pour-fan-out can find no via spot within 2.5 mm (mikoto C22).
 
 ## Standards and good practice
 - **Fab profiles** — done (2026-11-29): JLCPCB (default) / PCBWay standard minimums from their capability pages
