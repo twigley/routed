@@ -14,7 +14,8 @@ from pathlib import Path
 
 from .executor.engine_client import ENGINE_INSTALL, EngineClient, EngineError, engine_installed, engine_paths
 from .io import kicad_pcb
-from .platform_env import is_native_linux, is_wsl, kicad_install_hint
+from . import platform_macos as mac
+from .platform_env import is_macos, is_native_linux, is_wsl, kicad_install_hint
 from .verify import drc_kicad
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,9 +46,11 @@ def check_platform() -> dict:
         kv = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)
         distro = kv.get("PRETTY_NAME", "").strip('"')
     wsl2 = is_wsl()
-    out = {"ok": sys.platform == "linux", "wsl2": wsl2, "kernel": rel, "distro": distro,
+    out = {"ok": sys.platform == "linux" or is_macos(), "wsl2": wsl2, "kernel": rel, "distro": distro,
            "python": sys.version.split()[0], "cpus": os.cpu_count()}
-    if is_native_linux():
+    if is_macos():  # shortcut: no Apple GPU yet (MPS is a separate piece of work); torch runs on the CPU
+        out.update(macos=mac.mac_version(), arch=mac.arch(), note=f"macOS: {mac.GPU_NOTE}; untested on a real Mac, see docs/MACOS.md")
+    elif is_native_linux():
         out["note"] = "native Linux (wsl2: false); untested on a real native machine, see docs/NATIVE_LINUX.md"
     return out
 

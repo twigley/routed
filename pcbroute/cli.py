@@ -511,9 +511,9 @@ def _place_opts(p) -> None:
 def _cmd_ui(args) -> int:
     if args.make_shortcut or args.remove_shortcut:
         from . import launcher
-        from .platform_env import is_wsl
+        from .platform_env import is_macos, is_wsl
         if args.make_shortcut:
-            where = "double-click 'pcbroute' on the Desktop" if is_wsl() else "find 'pcbroute' in your application menu"
+            where = "double-click 'pcbroute' on the Desktop" if is_wsl() or is_macos() else "find 'pcbroute' in your application menu"
             print(f"wrote {launcher.make_shortcut(args.dest)}; {where} to start")
         else:
             p = launcher.remove_shortcut(args.dest)

@@ -58,6 +58,10 @@ native machine**. Same `setup_env.sh`; `kicad-cli` is found on `PATH` or via `PC
 opens your browser with `xdg-open` and `pcbroute ui --make-shortcut` adds an application-menu entry. Details, install
 steps and known gaps: [`docs/NATIVE_LINUX.md`](docs/NATIVE_LINUX.md).
 
+**macOS** (Apple Silicon first): supported in code, **untested on a real Mac**, CPU only for now (no Apple GPU yet), lite
+install only. KiCad 10 from the dmg or `brew install --cask kicad`, then the same `setup_env.sh`. Steps, audit and
+known gaps: [`docs/MACOS.md`](docs/MACOS.md).
+
 ```bash
 bash scripts/setup_env.sh          # lite, no sudo: micromamba env, torch, pcbroute, a kicad-cli check. Safe to re-run
 .work/mamba/envs/pcbroute/bin/pcbroute check-env

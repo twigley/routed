@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible, sudo-free setup for pcbroute on Linux / WSL2 (tested: WSL2 Ubuntu 24.04).
+# Reproducible, sudo-free setup for pcbroute on Linux / WSL2 (tested: WSL2 Ubuntu 24.04) and macOS (untested).
 #
 #   bash scripts/setup_env.sh                # LITE (default): micromamba env, torch (CUDA + CuPy if an NVIDIA GPU is
 #                                            #   visible, else the Intel XPU build), pcbroute, a kicad-cli check.
@@ -22,6 +22,19 @@ for a in "$@"; do
         *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
     esac
 done
+# Platform for micromamba (portable: BSD/macOS tools, bash 3.2).
+OS="$(uname -s)"
+case "$OS/$(uname -m)" in
+    Linux/x86_64) MM_PLAT=linux-64 ;;
+    Linux/aarch64|Linux/arm64) MM_PLAT=linux-aarch64 ;;
+    Darwin/arm64) MM_PLAT=osx-arm64 ;;
+    Darwin/x86_64) MM_PLAT=osx-64 ;;
+    *) echo "unsupported platform: $OS/$(uname -m)" >&2; exit 2 ;;
+esac
+if [ "$OS" = Darwin ] && [ "$WITH_ENGINE" = 1 ]; then
+    echo "--with-engine is Linux-only (the KiCad 9 engine build is not supported on macOS). Use the default lite install." >&2
+    exit 2
+fi
 WORK="${PCBROUTE_WORK:-$ROOT/.work}"
 export MAMBA_ROOT_PREFIX="$WORK/mamba"
 MM="$WORK/mm/bin/micromamba"
@@ -44,11 +57,12 @@ step "micromamba"
 if [ -x "$MM" ]; then
     skip "already at $MM"
 elif [ "$DRY" = 1 ]; then
-    echo "    would download micromamba (linux-64) from micro.mamba.pm into $WORK/mm"
+    echo "    would download micromamba ($MM_PLAT) from https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest into $WORK/mm"
 elif command -v bzip2 >/dev/null 2>&1; then
-    curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C "$WORK" --one-top-level=mm bin/micromamba
+    mkdir -p "$WORK/mm"
+    curl -sSL "https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest" | tar -xj -C "$WORK/mm" bin/micromamba
 else  # minimal images (Ubuntu 26.04 WSL) have no bzip2: unpack with Python
-    curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest -o "$WORK/mm.tar.bz2"
+    curl -sSL "https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest" -o "$WORK/mm.tar.bz2"
     python3 -c "import tarfile,sys; tarfile.open(sys.argv[1]).extract('bin/micromamba', sys.argv[2])" "$WORK/mm.tar.bz2" "$WORK/mm"
     rm -f "$WORK/mm.tar.bz2"
 fi
@@ -63,9 +77,14 @@ else
 fi
 
 step "PyTorch"
-NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"  # WSL: not on PATH
+NVSMI=""
+if [ "$OS" = Linux ]; then NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"; fi  # WSL: not on PATH
 if [ -x "$PY" ] && "$PY" -c "import torch" >/dev/null 2>&1; then
     skip "torch is already importable in the environment"
+elif [ "$OS" = Darwin ]; then
+    # macOS: the PyPI wheel (arm64: CPU + Apple MPS; no CUDA). Recent PyTorch has no Intel-Mac wheels: this may fail there.
+    if [ "$MM_PLAT" = osx-64 ]; then echo "    WARNING: Intel Mac: PyTorch may have no wheel for it; this step can fail" >&2; fi
+    do_ "$PY" -m pip install -q torch
 elif [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then
     # NVIDIA (native Linux or WSL2 with the Windows NVIDIA driver): CUDA torch + CuPy (exact GPU EDT, PBA+)
     do_ "$PY" -m pip install -q torch cupy-cuda12x
@@ -78,7 +97,7 @@ if [ -x "$PY" ] && "$PY" -c "import askiff, pytest, matplotlib" >/dev/null 2>&1;
     skip "already importable"
 else
     if [ "$DRY" != 1 ] && ! command -v git >/dev/null 2>&1; then
-        echo "git is needed to install askiff: sudo apt install git" >&2
+        echo "git is needed to install askiff: sudo apt install git (macOS: xcode-select --install)" >&2
         exit 1
     fi
     do_ "$PY" -m pip install -q 'git+https://github.com/antmicro/askiff.git' pytest matplotlib
@@ -89,11 +108,11 @@ do_ "$PY" -m pip install -q -e "$ROOT"
 
 step "kicad-cli (KiCad 10: reads schematics, final DRC)"
 if [ "$DRY" = 1 ]; then
-    echo "    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, the usual native dirs, or the Windows KiCad folder under WSL2) and warn if it is missing"
+    echo "    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, the usual native dirs, the KiCad.app bundle on macOS, or the Windows KiCad folder under WSL2) and warn if it is missing"
 elif "$PY" -c "import sys; from pcbroute.verify.drc_kicad import find_kicad_cli as f; sys.exit(0 if f() else 1)" 2>/dev/null; then
     echo "    found: $("$PY" -c "from pcbroute.verify.drc_kicad import find_kicad_cli as f; print(f())")"
 else
-    echo "    WARNING: kicad-cli not found. Install KiCad 10 (WSL2: the Windows installer, default folder; native Ubuntu:" >&2
+    echo "    WARNING: kicad-cli not found. Install KiCad 10 (macOS: brew install --cask kicad, or https://www.kicad.org/download/macos/; WSL2: the Windows installer, default folder; native Ubuntu:" >&2
     echo "    sudo add-apt-repository ppa:kicad/kicad-10.0-releases, other distros: https://www.kicad.org/download/linux/)," >&2
     echo "    or set PCBROUTE_KICAD_CLI to the kicad-cli path. pcbroute needs it to read schematics and for the final check." >&2
 fi

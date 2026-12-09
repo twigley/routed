@@ -8,7 +8,8 @@ import sys
 import warnings
 from pathlib import Path
 
-from ..platform_env import is_native_linux, is_wsl, kicad_install_hint
+from .. import platform_macos as mac
+from ..platform_env import is_macos, is_native_linux, is_wsl, kicad_install_hint
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 
@@ -21,6 +22,8 @@ def _python():
 
 
 def _wsl():
+    if is_macos():
+        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Untested on a real Mac so far: see docs/MACOS.md."
     if not is_wsl():
         if not is_native_linux():
             return FAIL, f"unsupported platform ({sys.platform})", "pcbroute runs on Linux (native or WSL2); Windows Python will not work."
@@ -41,6 +44,8 @@ def _torch():
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", "Run scripts/setup_env.sh again (it installs the right PyTorch for your GPU)."
+    if dev == "cpu" and is_macos():
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU", "Expected on a Mac for now; see docs/MACOS.md."
     if dev == "cpu":
         return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
             "Works, but 3-100x slower than a GPU. Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md."
