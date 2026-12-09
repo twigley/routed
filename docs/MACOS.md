@@ -89,6 +89,16 @@ All macOS logic is in `pcbroute/platform_macos.py`; `platform_env.py`, the launc
   page did not render usable text), `.command` opening in Terminal (long-standing macOS behaviour).
 - Simulated only: everything in `tests/test_macos.py`.
 
+## Troubleshooting
+
+- **`OMP: Error #15: Initializing libomp.dylib, but found libomp.dylib already initialized`** (aborts `import torch`,
+  so `pcbroute check-env` and the doctor die). Seen on an Apple-silicon Mac, 2026-12-09. Cause: conda's OpenBLAS is the
+  OpenMP build and loads conda's `libomp.dylib` (`llvm-openmp`), while the PyTorch wheel ships its own. Fix, verified on
+  that one Mac: `bash scripts/omp_fix.sh symlink` makes torch's `libomp.dylib` a symlink to conda's (undo with
+  `bash scripts/omp_fix.sh undo-symlink`). `scripts/setup_env.sh` applies it automatically on macOS; re-run it after
+  upgrading PyTorch, which restores the real file. `scripts/omp_diag.sh` shows which libraries collide. The
+  `KMP_DUPLICATE_LIB_OK=TRUE` variable only hides the error and can give wrong results: do not use it for measurements.
+
 ## Known gaps
 
 - Apple GPU: opt-in and untested (`--device mps`); CPU by default.

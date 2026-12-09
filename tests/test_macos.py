@@ -116,6 +116,9 @@ def test_setup_dry_run_platform(tmp_path, s, m, plat):
     assert f"https://micro.mamba.pm/api/micromamba/{plat}/latest" in r.stdout
     if s == "Darwin":
         assert "pip install -q torch" in r.stdout and "xpu" not in r.stdout and "cupy" not in r.stdout
+        assert "OpenMP runtimes (macOS)" in r.stdout and "omp_fix.sh symlink" in r.stdout
+    else:
+        assert "OpenMP runtimes" not in r.stdout
 
 
 def test_setup_refuses_engine_and_unknown_platform(tmp_path):

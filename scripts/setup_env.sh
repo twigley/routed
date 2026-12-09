@@ -81,6 +81,8 @@ NVSMI=""
 if [ "$OS" = Linux ]; then NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"; fi  # WSL: not on PATH
 if [ -x "$PY" ] && "$PY" -c "import torch" >/dev/null 2>&1; then
     skip "torch is already importable in the environment"
+elif [ "$OS" = Darwin ] && [ -x "$PY" ] && "$PY" -m pip show torch >/dev/null 2>&1; then
+    skip "torch is installed (on macOS its import is checked in the OpenMP step below)"
 elif [ "$OS" = Darwin ]; then
     # macOS: the PyPI wheel (arm64: CPU + Apple MPS; no CUDA). Recent PyTorch has no Intel-Mac wheels: this may fail there.
     if [ "$MM_PLAT" = osx-64 ]; then echo "    WARNING: Intel Mac: PyTorch may have no wheel for it; this step can fail" >&2; fi
@@ -90,6 +92,22 @@ elif [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then
     do_ "$PY" -m pip install -q torch cupy-cuda12x
 else
     do_ "$PY" -m pip install -q torch --index-url https://download.pytorch.org/whl/xpu   # Intel Arc / CPU fallback
+fi
+
+if [ "$OS" = Darwin ]; then
+    # conda's OpenBLAS (OpenMP build) loads conda's libomp, PyTorch ships its own: "OMP: Error #15" aborts `import torch`.
+    # Fix (verified on one Apple-silicon Mac, 2026-12-09): torch's libomp.dylib becomes a symlink to conda's.
+    step "OpenMP runtimes (macOS)"
+    if [ "$DRY" = 1 ]; then
+        echo "    would check that 'import torch' works and, on the duplicate-libomp error, run scripts/omp_fix.sh symlink"
+    elif out="$("$PY" -c "import torch" 2>&1)"; then
+        skip "import torch works"
+    elif echo "$out" | grep -q "OMP: Error #15"; then
+        echo "    duplicate libomp: linking torch's libomp.dylib to conda's (undo: bash scripts/omp_fix.sh undo-symlink)"
+        bash "$ROOT/scripts/omp_fix.sh" symlink
+    else
+        echo "    WARNING: import torch fails: $(echo "$out" | head -1)" >&2
+    fi
 fi
 
 step "askiff, pytest, matplotlib"
