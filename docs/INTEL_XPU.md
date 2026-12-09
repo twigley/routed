@@ -47,9 +47,9 @@ On this stack `nonzero`, boolean-mask indexing, `masked_select` and `torch.uniqu
 (e.g. `ones(100).nonzero()` gives 0 rows; large sizes trip a device assert and abort the process).
 `sort`, `cumsum`, `count_nonzero`, `gather`, `index_add_` are correct.
 `pcbroute/router/xpu_compat.py` replaces those ops (only for XPU tensors) with sort-based versions;
-`Router.__init__` installs it when the device is xpu. Self-check: `python -m pcbroute.router.xpu_compat`
-(compares against CPU, also prints whether the stock op is wrong on your stack). It adds a host sync per call.
-Delete the module once a newer torch/driver passes the self-check.
+`Router.__init__` installs it only when a 0.9 s probe finds a stock op wrong (`PCBROUTE_XPU_SHIM=1` / `0` forces it).
+Self-check: `python -m pcbroute.router.xpu_compat` (compares each stock op with the CPU, and says whether the shim is
+still needed on your stack). It adds a host sync per call. Compute runtime 26.40 fixes all four ops: see the last section.
 
 ## Known limits
 
@@ -87,10 +87,33 @@ outermost calls only. The instrumented run took 21.0 s of routing against 18.0-2
 | `nonzero` (direct) | 7 | 0.60 s |
 | total | | 8.64 s (about 40 % of routing) |
 
-the 3070 machine (RTX 3070 Laptop) routes the same board in 8.4 s, so the shim is most of the Intel gap: without it the Intel run
-would take roughly 12 s. The stock ops cannot be switched back on to confirm this (the board aborts with a gather
-assert without the shim). Each call costs 0.2-1.5 ms, mostly a host sync for the data-dependent result size: the
+the 3070 machine (RTX 3070 Laptop) routes the same board in 8.4 s. This attribution suggested the Intel run would take roughly
+12 s without the shim; it measured 15.6 s once the runtime was fixed (last section), so the drained timing overstated
+the shim's share (it was about 3-5 s, not 8.6 s). Each call costs 0.2-1.5 ms, mostly a host sync for the data-dependent result size: the
 sort-based `nonzero` was benchmarked against a CPU round trip and is as fast or faster from 1 k to 8 M elements
 (0.20 / 0.27 / 0.45 / 1.9 / 6.4 ms), so a different implementation will not help. The levers are fewer calls in
-`_foot_group` / `dil`, or a newer torch / compute runtime where `python -m pcbroute.router.xpu_compat` reports the stock
-ops correct (checked after the `libze` 1.34.0 upgrade: still wrong).
+`_foot_group` / `dil`, or a compute runtime where the stock ops are right (done: next section).
+
+## Compute runtime 26.40 fixes the stock ops (measured 2026-12-09)
+
+PyTorch was already at its newest Intel build (2.15.0+xpu), so the fix was the driver. Upgrading the Linux user-mode
+runtime in WSL (Windows driver unchanged at 32.0.101.9175, Arc 140V):
+
+```
+sudo apt install --only-upgrade libze-intel-gpu1 intel-opencl-icd    # 26.01.36711.4 -> 26.40.40196.15
+# back: sudo apt install libze-intel-gpu1=26.01.36711.4-1~24.04~ppa1 intel-opencl-icd=26.01.36711.4-1~24.04~ppa1
+```
+
+`python -m pcbroute.router.xpu_compat` then reports `nonzero`, `bool index`, `unique` and `repeat_interleave(tensor)`
+all `ok` ("shim NOT needed on this stack"), where before it reported all four WRONG. No upstream report of the bug
+was found, so a driver fix is an observation, not a documented one. esp32_canbus, same placed board, router only:
+
+| run | routing | search / costs / footprint |
+|---|---|---|
+| the 3070 machine, RTX 3070 Laptop (CUDA) | 8.4 s | 4.4 / 0.5 / 2.9 s |
+| Intel GPU, runtime 26.01 + shim | 18.0-20.7 s | 6.9-9.5 / 2.5-2.6 / 7.6 s |
+| Intel GPU, runtime 26.40, no shim | 15.6-15.8 s | 6.6-6.8 / 2.4 / 5.7 s |
+
+All three: 873 segments, 53 vias, 3,388 relax rounds, 0 unconnected, 0 KiCad errors. The Intel GPU is now about 1.9x
+slower than the RTX 3070 Laptop; the rest is the Rust core and CUDA graphs it cannot use, and per-call latency in the
+costs and footprint stages (not profiled again).

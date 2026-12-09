@@ -29,8 +29,7 @@ pcbroute report ~/out/board                      # result in words
 
 `pcbroute auto` takes a schematic (`.kicad_sch`, place then route) or an already placed board (`.kicad_pcb`, route
 only). `--router gpu` selects our GPU router; without it the older KiCad push-and-shove router is used (legacy, see
-[Other commands](#other-commands)). Do not give `pcbroute route` a schematic: it takes only a placed `.kicad_pcb`
-and crashes with `AttributeError: 'NoneType' object has no attribute 'children'`.
+[Other commands](#other-commands)). `pcbroute route` takes only a placed `.kicad_pcb`; given a schematic it stops and tells you to use `pcbroute auto`.
 
 ## Install
 
@@ -47,12 +46,16 @@ bash scripts/setup_env.sh          # no sudo: micromamba env, pinned engine buil
 `check-env` prints one line per check; `overall: OK` needs platform, askiff round-trip, kicad-cli DRC and engine
 route. The `torch` and `claude_cli` lines are information only.
 
+Prefer plain words? `python -m pcbroute.ui.doctor` checks Python, WSL2, the GPU, `kicad-cli`, the engine and the
+`claude` command and says how to fix each problem. `python -m pcbroute.ui` serves a local page (this machine only) where
+you pick a board, press Route, watch the log and download the result; see [`docs/USABILITY_PLAN.md`](docs/USABILITY_PLAN.md).
+
 Where the GPU router runs (`check-env`, `torch` line, shows which):
 
 | Hardware | Status |
 |---|---|
 | Nvidia (CUDA), WSL2 with the Windows Nvidia driver | fastest; setup installs CUDA torch and CuPy when `nvidia-smi` works |
-| Intel GPU (PyTorch XPU) | works, tested on one Lunar Lake iGPU; Triton scans need `sudo apt install libze-dev` (Ubuntu), see [`docs/INTEL_XPU.md`](docs/INTEL_XPU.md) |
+| Intel GPU (PyTorch XPU) | works, tested on one Lunar Lake iGPU (Arc 140V); Triton scans need `sudo apt install libze-dev` (Ubuntu) and the Intel compute runtime should be 26.40 or newer (older ones return wrong results for four basic operations; pcbroute detects that and works around it, about 20 % slower). See [`docs/INTEL_XPU.md`](docs/INTEL_XPU.md) |
 | CPU | works, slower |
 | AMD (ROCm) | a plan only, never run: [`docs/AMD_ROCM_PLAN.md`](docs/AMD_ROCM_PLAN.md) |
 
