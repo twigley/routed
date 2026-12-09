@@ -150,7 +150,7 @@ KiCad 9 for the engine and the routed copper is spliced back into your original 
 
 | What you see | Cause and fix |
 |---|---|
-| `AttributeError: 'NoneType' object has no attribute 'children'` from `pcbroute route` | you gave it a `.kicad_sch`. Use `pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu` |
+| `pcbroute route needs a board (.kicad_pcb), but ... is a schematic` (older versions: `AttributeError: 'NoneType' object has no attribute 'children'`) | you gave `route` a `.kicad_sch`. Use `pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu` |
 | `kicad-cli (KiCad 10) not found` | install KiCad 10 on Windows in the default folder, or set `PCBROUTE_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
 | `no Edge.Cuts outline` | the frame board has no closed outline on `Edge.Cuts`; draw one and save |
 | `NOT PLACED: [...]` or `unplaced` in the report, `nothing placed` | those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
