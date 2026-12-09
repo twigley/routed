@@ -2,7 +2,8 @@
 WSL2: nonzero / boolean indexing / masked_select / unique drop elements, repeat_interleave with a tensor of
 counts returns the wrong rows; sort, cumsum, gather, count_nonzero and repeat_interleave(int) are right).
 
-install() patches only tensors on an XPU device; everything else goes to the original op unchanged. Remove this
+install() patches only tensors on an XPU device, and only when needed() finds a stock op wrong (fixed by
+compute runtime 26.40 on Lunar Lake / WSL2); everything else goes to the original op unchanged. Remove this
 module when `python -m pcbroute.router.xpu_compat` reports the stock ops correct.
 """
 from __future__ import annotations
@@ -81,8 +82,22 @@ def _repeat_interleave(x, repeats=None, dim=None, *, output_size=None):
     return _ORIG["repeat_interleave"](x.cpu(), repeats.cpu(), dim=dim, output_size=output_size).to(x.device)
 
 
+_NEEDED: list[bool] = []
+
+
+def needed() -> bool:
+    """Whether this stack's stock XPU ops are wrong (a quick probe, once; PCBROUTE_XPU_SHIM=1 / 0 forces it)."""
+    import os
+    force = os.environ.get("PCBROUTE_XPU_SHIM")
+    if force in ("0", "1"):
+        return force == "1"
+    if not _NEEDED:
+        _NEEDED.append(not all(stock_report((100, 1000, 100_000)).values()))
+    return _NEEDED[0]
+
+
 def install() -> None:
-    if _ORIG:
+    if _ORIG or not needed():
         return
     _ORIG.update(nonzero=torch.Tensor.nonzero, getitem=torch.Tensor.__getitem__, setitem=torch.Tensor.__setitem__,
                  masked_select=torch.Tensor.masked_select, unique=torch.unique,
@@ -98,12 +113,12 @@ def install() -> None:
         self, repeats, dim=dim, output_size=output_size)
 
 
-def stock_report() -> dict:
+def stock_report(sizes=(4, 10, 100, 1000, 100_000, 1_000_000)) -> dict:
     """Each stock XPU op the shim replaces, against the CPU's answer, at several sizes: {op: ok}. All True = the
     shim is no longer needed (drop `xpu_compat.install()` in Router.__init__)."""
     g = torch.Generator().manual_seed(0)
     ok = dict.fromkeys(("nonzero", "bool index", "unique", "repeat_interleave(tensor)"), True)
-    for n in (4, 10, 100, 1000, 100_000, 1_000_000):
+    for n in sizes:
         m = torch.rand(n, generator=g) < 0.4
         v = torch.randint(0, 50, (n,), generator=g)
         cnt = torch.randint(0, 40, (n // 20 + 3,), generator=g)
