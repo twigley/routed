@@ -508,6 +508,20 @@ def _place_opts(p) -> None:
                    "fixed: passives and parts serving one pin are re-placed, the rest start where drawn and may move")
 
 
+def _cmd_ui(args) -> int:
+    if args.make_shortcut or args.remove_shortcut:
+        from . import launcher
+        if args.make_shortcut:
+            print(f"wrote {launcher.make_shortcut(args.dest)}; double-click 'pcbroute' on the Desktop to start")
+        else:
+            p = launcher.remove_shortcut(args.dest)
+            print(f"removed {p}" if p else "no shortcut found")
+        return 0
+    from .ui.__main__ import main as ui_main  # lazy: the CLI stays light
+    argv = ["--port", str(args.port)] if args.port is not None else []
+    return ui_main(argv + (["--no-browser"] if args.no_browser else [])) or 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pcbroute")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -515,6 +529,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.add_argument("--only", help="comma-separated subset of checks")
     p.set_defaults(fn=_cmd_check_env)
+    p = sub.add_parser("ui", help="start the local web page (browser); --make-shortcut adds a Windows Desktop icon")
+    p.add_argument("--port", type=int)
+    p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--make-shortcut", action="store_true", help="write a double-clickable launcher to the Desktop")
+    p.add_argument("--remove-shortcut", action="store_true")
+    p.add_argument("--dest", help="folder for the launcher (default: the Windows Desktop)")
+    p.set_defaults(fn=_cmd_ui)
     p = sub.add_parser("infer-constraints", help="write constraints.inferred.yaml from net names")
     p.add_argument("board")
     p.add_argument("-o", "--output")
