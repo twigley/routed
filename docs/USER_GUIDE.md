@@ -68,8 +68,8 @@ bash scripts/setup_env.sh                  # once: lite install, see the README,
 ```
 
 Then double-click **pcbroute** on the Desktop: a console window opens and your browser shows the page; close the
-console window to stop. Without the icon: `bash scripts/pcbroute-ui.sh` (or `pcbroute ui`; `--port N`, `--no-browser`).
-`pcbroute ui --remove-shortcut` deletes the icon; `--dest DIR` writes it somewhere else. If something is missing, run
+console window to stop. Without the icon: `bash scripts/pcbroute-ui.sh` (or `.work/mamba/envs/pcbroute/bin/pcbroute ui`, or plain `pcbroute ui` once that `bin` folder is on your `PATH`; `--port N`, `--no-browser`).
+`pcbroute ui --remove-shortcut` (same full path) deletes the icon; `--dest DIR` writes it somewhere else. If something is missing, run
 `python -m pcbroute.ui.doctor` (it names what to fix). The command-line flow below.
 
 ### From the command line
