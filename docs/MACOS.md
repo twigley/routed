@@ -6,8 +6,9 @@ Status: implemented 2026-12-09, **untested on a real Mac**. Developed on WSL2; m
 the torch step may fail there). pcbroute remains a single-user local tool.
 
 **GPU:** the router runs on the CPU by default on a Mac. The Apple GPU (`--device mps`, PyTorch's MPS backend) is
-experimental and has never been run: see [`APPLE_MPS.md`](APPLE_MPS.md) and run `python scripts/mps_smoke.py` to find out
-whether it is correct and faster than the CPU on your Mac. The doctor and `check-env` say so.
+opt-in. One real run (2026-12-09): every audited operation exact, no CPU fallbacks, and a small board routes in about the
+same time as on the CPU, not faster; bigger boards are unmeasured: see [`APPLE_MPS.md`](APPLE_MPS.md) section 0. Run
+`python scripts/mps_smoke.py` to measure your own Mac.
 
 All macOS logic is in `pcbroute/platform_macos.py`; `platform_env.py`, the launcher, doctor and check-env only dispatch to it.
 
