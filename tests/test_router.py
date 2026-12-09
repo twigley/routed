@@ -1,6 +1,7 @@
 import json
 import time
 
+import numpy as np
 import pytest
 import torch
 
@@ -1012,3 +1013,41 @@ def test_via_cleanup_moves_the_crossed_track_out_of_the_way(tmp_path, monkeypatc
     assert sum(len(r._vias(j)) for j in r.jobs) == 2  # the crossing
     assert unvia(r, time.monotonic(), 60) == 2
     assert sum(len(r._vias(j)) for j in r.jobs) == 0 and all(j["path"] is not None for j in r.jobs)
+
+
+def test_net_graph_counts_each_track_once(monkeypatch):
+    from types import SimpleNamespace as NS
+    from scipy.sparse.csgraph import dijkstra
+    from pcbroute.router import quality
+    monkeypatch.setattr(quality, "pad_dist", lambda p, x, y: np.hypot(p.x - x, p.y - y) - 0.2)
+    pad = lambda x: NS(x=x, y=0.0, drill=0, layers=["F.Cu"], net="n")  # noqa: E731
+    b = NS(copper=["F.Cu", "B.Cu"], pads=[pad(0.0), pad(10.0)])
+    for tracks in ([(0.0, 0.0, 10.0, 0.0, 0.25, 0, "n")],
+                   [(0.0, 0.0, 4.0, 0.0, 0.25, 0, "n"), (4.0, 0.0, 10.0, 0.0, 0.25, 0, "n")]):
+        g, ids = quality._net_graph(b, "n", tracks, [], {})
+        assert dijkstra(g, indices=ids[("pad", 0)])[ids[("pad", 1)]] == pytest.approx(10.0, abs=1e-6)
+
+
+def test_pair_names_with_a_hyphen():
+    from pcbroute.router.quality import _pairs
+    assert _pairs(["/USB-DP", "/USB-DN", "/X_DP", "/X_DN"]) == [("/USB-DP", "/USB-DN"), ("/X_DP", "/X_DN")]
+
+
+def test_widened_tracks_are_in_the_footprints(tmp_path, monkeypatch):
+    orig, checked = Router._widen, []
+
+    def widen(self):
+        n = orig(self)
+        for k in {j["net"] for j in self.jobs if self.extra[j["net"]]}:
+            for j in self.by_net.get(k, []):
+                if j.get("wide") is not None and j["wide"][1].any():
+                    cached = j["_foot"][1]
+                    j.pop("_foot")
+                    checked.append(len(self._job_foot(j)[0]) == len(cached[0]))
+        return n
+
+    monkeypatch.setattr(Router, "_widen", widen)
+    p = _board(tmp_path)
+    p.write_text(p.read_text().replace('"A"', '"VCC"'))  # a supply routes wide: twice the track, widened afterwards
+    Router(bmod.load(p), 0.1, "cpu").run(10, 60, log=lambda *_: None)
+    assert checked and all(checked)

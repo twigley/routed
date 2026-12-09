@@ -30,7 +30,7 @@ from . import board as bmod
 from .grid import pad_dist
 
 STEP = 0.25  # mm between samples along a track
-PAIRS = [("_P", "_N"), ("+", "-"), ("_DP", "_DN"), ("DP", "DM")]
+PAIRS = [("_P", "_N"), ("+", "-"), ("DP", "DN"), ("DP", "DM")]
 NOT_PAIR = re.compile(r"GND|BAT|VIN|VOUT|PWR|VBUS|VCC|VDD|MOT", re.I)
 GND = re.compile(r"GND|VSS", re.I)
 
@@ -145,6 +145,13 @@ def score(path: Path, designer_width: dict | None = None) -> dict:
     if designer_width:  # our width over the designer's for that net, capped at 1, length-weighted over power copper
         ratio = np.array([min(1.0, t[4] / designer_width[t[6]]) if designer_width.get(t[6]) else 1.0 for t in tracks])
         out["power_width_ratio"] = round(float((seglen * ratio)[pw].sum() / max(seglen[pw].sum(), 1e-9)), 3)
+    wmax = defaultdict(float)
+    for t in tracks:
+        wmax[t[6]] = max(wmax[t[6]], t[4])
+    if pw.any():  # share of power copper pinched to under 0.6 x the width the same net runs elsewhere
+        thin = np.array([t[4] < 0.6 * wmax[t[6]] for t in tracks])
+        out["power_narrow_share"] = round(float(seglen[pw & thin].sum() / max(seglen[pw].sum(), 1e-9)), 3)
+    out.update(_via_counts(b, T, nets, vias))
     dec = _decoupling(b, tracks, vias, fills)
     if dec:
         out["decoupling_mm"] = {"n": len(dec), "median": round(float(np.median(dec)), 2),
@@ -179,6 +186,22 @@ def score(path: Path, designer_width: dict | None = None) -> dict:
                     "short_share": round(float((seglen < 2 * T[:, 4]).mean()), 3),
                     "sharp_per_100mm": round(sharp / max(total / 100, 1e-9), 2)}
     return out
+
+
+def _via_counts(b, T, nets, vias) -> dict:
+    """vias_in_smd_pad: via centre inside an SMD pad of its net (solder wicks into it, unless it is a thermal pad);
+    vias_without_track: no track of the net ends on the via (stitching / thermal / plane vias)."""
+    smd = defaultdict(list)
+    for p in b.pads:
+        if not p.drill:
+            smd[p.net].append(p)
+    in_pad = sum(any(float(pad_dist(p, np.array(x), np.array(y))) <= 0 for p in smd.get(net, [])) for x, y, _, net in vias)
+    lone = 0
+    for x, y, size, net in vias:
+        m = nets == net
+        ends = T[m][:, :4].reshape(-1, 2) if m.any() else np.zeros((0, 2))
+        lone += not (np.hypot(ends[:, 0] - x, ends[:, 1] - y) <= size / 2).any()
+    return {"vias_in_smd_pad": int(in_pad), "vias_without_track": int(lone)}
 
 
 def _decoupling(b, tracks, vias, fills, reach=15.0) -> list[float]:
@@ -272,9 +295,14 @@ def _net_graph(b, net, tracks, vias, fills):
             for r, i in enumerate(inside):
                 for c in np.argsort(D[r])[1:9]:
                     E.append((i, inside[c], float(D[r, c])))
-    if not E:
+    best: dict = {}  # COO sums duplicate entries (a track's own ends lie "on" it): keep the shortest edge per pair
+    for a, e, d in E:
+        if a != e:
+            k = (min(a, e), max(a, e))
+            best[k] = min(d, best.get(k, d))
+    if not best:
         return coo_matrix((len(pos), len(pos))).tocsr(), ids
-    a, e, d = map(np.array, zip(*E))
+    a, e, d = map(np.array, zip(*[(*k, v) for k, v in best.items()]))
     d = np.maximum(d, 1e-9)  # (0 means no edge in a sparse graph)
     g = coo_matrix((np.concatenate([d, d]), (np.concatenate([a, e]), np.concatenate([e, a]))), shape=(len(pos), len(pos)))
     return g.tocsr(), ids

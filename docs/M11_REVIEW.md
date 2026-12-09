@@ -28,6 +28,23 @@ rules (bipolar rails, mains), locked / intentional copper being replaced, and ev
    vias, stop shrinking the user's width and via sizes, pair names, geometry cleanup, a real pair mode.
 
 
+## Progress (2026-12-09): steps 1 and 2 done
+Fixed: the decoupling graph (a track was counted up to three times), the stale footprints after widening, pair names
+`DP`/`DN` with any separator. Added to the scorer, for the designer's board and ours alike: `power_narrow_share` (share
+of power copper under 0.6 x the width the net runs elsewhere), `vias_in_smd_pad`, `vias_without_track`. The router report
+now counts DRC errors the input board did not have (`new_by_type`) in `routing_errors`, so the clean verdict sees them;
+`narrower_than_designer` compares median with median. Same five boards, after (all 0 unrouted, no new DRC errors):
+
+| board | narrow power, designer / ours | vias in SMD pads | vias without a track | decoupling median mm | pair coupled |
+|---|---|---|---|---|---|
+| aioc | 0.29 / 0.58 | 2 / 12 | 48 / 0 | 2.4 / 1.6 | 0.82 / 0.72 (now recognised) |
+| otter | 0.36 / 0.56 | 12 / 20 | 45 / 3 | 2.7 / 1.9 | 0.71 / 0.51 |
+| veml7700 | 0.15 / 0.28 | 0 / 6 | 21 / 0 | - | - |
+| adsbee | 0.00 / 0.14 | 0 / 1 | 0 / 0 | 18.9 / 13.2 | - |
+| pic | 0.00 / 0.14 | 0 / 0 | 0 / 0 | 8.3 / 6.3 | - |
+
+Next: step 3 (power wide from the start, no via-in-pad, keep stitching / thermal vias, keep the user's widths, geometry).
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts

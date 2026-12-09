@@ -18,6 +18,7 @@ import json
 import math
 import os
 import shutil
+from collections import Counter
 import time
 import uuid
 from pathlib import Path
@@ -292,6 +293,7 @@ class Router:
                 ok = self._wide_ok(((o == FREE) | (o == k)) & free, e)
                 mask = ok[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].cpu().numpy()
                 j["wide"] = (P, mask)
+                j.pop("_foot", None)  # same path object, wider footprint
                 n += int(mask.sum())
             self._refresh({k})
         return n
@@ -1512,14 +1514,12 @@ def main(argv=None) -> int:
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
                total_s=round(time.monotonic() - t0, 1), device=a.device, skipped_rules=b.rules.skipped)
     q, d0 = r.quality(segs, vias), design_stats(a.board)
-    routed, ours = {s[5] for s in segs}, {}
-    for s in segs:
-        ours[s[5]] = max(ours.get(s[5], 0.0), s[6])  # the widest we ran each net
+    ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
     q.update(designer={"length_mm": d0["length_mm"], "vias": d0["vias"]},
              length_ratio=round(q["length_mm"] / max(d0["length_mm"], 1e-9), 2) if d0["length_mm"] else None,
              via_ratio=round(q["vias"] / d0["vias"], 2) if d0["vias"] else None,
              # nets the designer ran wider than ours (power, motor phases ...): ours would be undersized
-             narrower_than_designer=sorted(n for n, w in d0["width"].items() if n in routed and w > ours.get(n, 0) + 1e-6))
+             narrower_than_designer=sorted(n for n, w in d0["width"].items() if n in ours and w > ours[n] + 1e-6))
     rep["quality"] = q
     if not a.no_drc:
         import os
@@ -1527,9 +1527,17 @@ def main(argv=None) -> int:
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         d = drc_kicad.run_drc(dst, save=True)
         ours = [v for v in d.errors if any(i.get("description", "").startswith(("Track", "Via")) for i in v.get("items", []))]
+        # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
+        try:
+            was = Counter(v.get("type") for v in drc_kicad.run_drc(a.board).errors)  # (never saves the input)
+            new = Counter(v.get("type") for v in d.errors) - was
+        except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
+            new = Counter()
+            print(f"warning: DRC of the input board failed, new errors not checked: {e}")
+        by_type = Counter(v.get("type") for v in ours) | new
         rep["kicad_drc"] = {"unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
-                            "routing_errors": len(ours),  # violations involving our tracks / vias (not the design's own)
-                            "routing_by_type": {t: sum(1 for v in ours if v.get("type") == t) for t in {v.get("type") for v in ours}}}
+                            "routing_errors": sum(by_type.values()),  # on our tracks / vias, or not in the input
+                            "new_by_type": dict(new), "routing_by_type": dict(by_type)}
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
