@@ -455,7 +455,7 @@ def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
         and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5; zynq-som-pinguz: SMD pads 0.127)
     (layer, poly, th, nets), = b.copper_shapes
     xs, ys = [q[0] for q in poly], [q[1] for q in poly]
-    assert (layer, th, nets) == ("F.Cu", 0.15, ()) and (min(xs), max(xs)) == (9.0, 11.0) and (round(min(ys), 6), round(max(ys), 6)) == (8.4, 11.6)
+    assert (layer, th, nets) == ("F.Cu", 0.15, ()) and (round(min(xs), 6), round(max(xs), 6)) == (8.85, 11.15) and (round(min(ys), 6), round(max(ys), 6)) == (8.4, 11.6)
 
 
 def test_via_keeps_the_minimum_annular_ring(tmp_path):
@@ -1078,3 +1078,13 @@ def test_stitching_vias_stay_and_are_obstacles(tmp_path):
     out = tmp_path / "out.kicad_pcb"
     write(p, out, [], [], b.rules, b.kept_vias)
     assert out.read_text().count("(via") == 1 and "(at 5 2)" in out.read_text() and "(segment" not in out.read_text()
+
+
+def test_default_track_width_is_used_where_it_fits(tmp_path):
+    p = _board(tmp_path)
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "track_width": 0.5}]}}))
+    b = bmod.load(p)
+    assert (b.rules.track, b.rules.track_wanted) == (0.25, 0.5)
+    r = Router(b, 0.1, "cpu")
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    assert max(s[6] for s in r.items()[0]) == 0.5

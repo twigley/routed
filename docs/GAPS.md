@@ -131,7 +131,7 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
     for `pcbroute auto` (2026-12-09; the older router only when `-c`, `--guides` or tracks to keep ask for it);
     a warning when the `--frame` board already has tracks (the GPU router removes them).
   - Open: one via size for the whole board (a Default via over 0.6 mm is shrunk, with a warning) and per-netclass via
-    sizes; the Default track width is capped at 0.25 mm (power nets and wider netclasses widen); power width comes from
+    sizes; a Default track width over 0.25 mm is applied only where it fits after routing; power width comes from
     the net name, not from current (IPC-2221 only in the legacy router path); blind / buried / micro vias (through
     only); `.kicad_dru` rules other than clearance, hole_clearance, hole_to_hole and edge_clearance are not used and
     conditions are scanned for names, not evaluated; spreading tracks into free space; return paths (not slicing

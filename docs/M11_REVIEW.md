@@ -58,6 +58,13 @@ free-standing ones are dropped only where our copper collides (`stitching_vias` 
 them stayed but aioc got 10 % longer and 8x slower, so not that. Surviving: aioc 22 of 48, otter 26 of 45, veml7700 19 of
 21; 0 unrouted, no new DRC errors, length and time as before. Open: re-stitch what was dropped.
 
+### Step 3.3: the user's track width (2026-12-09)
+Nets are routed at up to 0.25 mm and then widened to the Default class width wherever it fits (before: capped).
+pic_programmer (0.5 mm): 188 -> 911 mm at 0.5. All six boards: 0 unrouted, no new DRC errors. Also fixed: the box
+estimated for copper text was too small for '=' and '>' (a track 0.15 mm from it).
+**Via size not done:** keeping vias up to 0.8 mm cost eurorack-pmod 1 unrouted connection and 2.5x the time, so a
+Default via over 0.6 mm is still shrunk, with a warning.
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts

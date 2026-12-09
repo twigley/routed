@@ -63,6 +63,7 @@ class Rules:
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
     net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
+    track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
     skipped: list = field(default_factory=list, repr=False)  # design rules we do not (fully) honour, one sentence each
 
@@ -378,9 +379,9 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                                 r.pair_clr[key] = max(r.pair_clr.get(key, 0.0), v)
 
 
-def _text_box(g, var: dict | None = None) -> tuple[list, float] | None:
+def _text_box(g, var: dict | None = None, em: float = 1.0) -> tuple[list, float] | None:
     """Text drawn on a copper layer, as no-net copper: its rotated box. shortcut: the extent is estimated from the
-    font size (stroke font ~1 em a character, 1.6 em a line), generous on purpose. ${VARS} are expanded first
+    font size (stroke font ~1 em a character, 1.6 em a line; copper text 1.15 em: '=' and '>' are wider), generous on purpose. ${VARS} are expanded first
     (lpddr4's "Rev. ${REVISION}" is 6 characters shorter on the board); trailing empty lines draw nothing."""
     at, eff = g.child("at"), g.child("effects")
     font = eff.child("font") if eff is not None else None
@@ -391,7 +392,7 @@ def _text_box(g, var: dict | None = None) -> tuple[list, float] | None:
     lines = text.split("\\n")
     while len(lines) > 1 and not lines[-1].strip():
         lines.pop()
-    W, H = max(len(x) for x in lines) * w, len(lines) * h * 1.6
+    W, H = max(len(x) for x in lines) * w * em, len(lines) * h * 1.6
     just = {sexpr.unquote(x) for x in (eff.child("justify") or [])[1:]} if eff is not None else set()
     x0 = 0.0 if "left" in just else -W if "right" in just else -W / 2
     if "mirror" in just:
@@ -416,6 +417,7 @@ def _rules(pro: Path) -> Rules:
     # shortcut: netclass widths are KiCad's interactive defaults, DRC only enforces the board minimums; one width
     # for all nets, at most 0.25 mm so tracks leave fine-pitch pads. Power widths + neck-down: milestone 2
     r.track = max(min(default.get("track_width") or 0.25, 0.25), mins.get("min_track_width") or 0)
+    r.track_wanted = max(default.get("track_width") or 0, r.track)  # routed at `track`, widened to this where it fits
     # the board's minimum width, never below 0.127 mm (5 mil: every fab's standard process; a minimum of 0 is unset)
     r.neck = min(r.track, max(mins.get("min_track_width") or 0, 0.127))
     vd, vh = default.get("via_diameter") or 0.6, default.get("via_drill") or 0.3
@@ -425,7 +427,7 @@ def _rules(pro: Path) -> Rules:
         vd, vh = (0.5 if ring <= 0.1 and (mins.get("min_via_diameter") or 0) <= 0.5 else 0.6), 0.3  # smaller than a 1 mm
         # default via, still within every minimum (0.5 where the ring allows: eurorack-pmod's LED pads, a via between them)
     if (default.get("track_width") or 0) > r.track + 0.01:
-        r.skipped.append(f"Default track width {default['track_width']:g} mm; plain tracks are at most {r.track:g} mm (wider only for power nets and wider net classes)")
+        r.skipped.append(f"Default track width {default['track_width']:g} mm: used where it fits, {r.track:g} mm where it does not")
     r.via_d = max(vd, mins.get("min_via_diameter") or 0)
     r.via_drill = max(vh, mins.get("min_through_hole_diameter") or 0)
     r.via_d = max(r.via_d, r.via_drill + 2 * ring)  # the annular ring minimum
@@ -550,7 +552,7 @@ def load(path: Path) -> Board:
     for g in root.children("gr_text"):
         lay = g.child("layer")
         if lay is not None and sexpr.unquote(lay[1]) in copper:
-            poly, th = _text_box(g, var)
+            poly, th = _text_box(g, var, 1.15)
             cu.append((sexpr.unquote(lay[1]), poly, th, ()))
         elif lay is not None and sexpr.unquote(lay[1]) in MASK:  # text on a mask layer opens it (eurorack-pmod's URL)
             poly, th = _text_box(g, var)

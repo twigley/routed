@@ -158,7 +158,9 @@ class Router:
         self._e, self._wkern = e, {}
         # a wider netclass width where one is set; supply / ground nets with none: twice the track width, at least
         # 0.5 mm, at most 1 mm (no currents are known; the corpus designers run supplies 0.5-2 mm)
-        self.width = [r.net_width.get(n) or (min(max(POWER_WIDTH * r.track, 0.5), 1.0) if _power(n) else r.track) for n in b.nets]
+        plain = max(r.track_wanted, r.track)
+        self.width = [r.net_width.get(n) or (max(plain, min(max(POWER_WIDTH * r.track, 0.5), 1.0)) if _power(n) else plain)
+                      for n in b.nets]
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
         # how far the widening pass keeps a wide track from others' footprints: its footprint reaches w +
         # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
@@ -170,6 +172,8 @@ class Router:
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
         self.extra_cost = [math.ceil((w - r.track) / p - 1e-9) if w > r.track else 0 for w in self.width]
+        # only nets wider than plain ones shape the search; the user's plain width is applied afterwards, where it fits
+        self.seek = [e if r.net_width.get(n) or _power(n) else 0 for e, n in zip(self.extra, b.nets)]
         self.k_pad += 2 * max(self.extra_cost, default=0)
         hole = (r.via_drill + r.hole_to_hole + 0.01) / p  # same-net vias: closer than this breaks hole-to-hole
         n = int(math.ceil(hole))
@@ -268,7 +272,7 @@ class Router:
         (a footprint covers others at the normal width, so the grown one keeps the wide track clear of them and
         theirs). Net by net, footprints refreshed in between, so two wide nets see each other. Returns cells."""
         g, n, L = self.g, 0, self.g.L
-        for k in sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}):
+        for k in sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}, key=lambda k: (-self.width[k], k)):  # widest first
             e, d = self.extra[k], self.extra_cost[k]
             for j in self.by_net.get(k, []):
                 P = j["path"]
@@ -470,8 +474,8 @@ class Router:
                 ok_t &= others_t <= 0
                 ok_v &= others_v <= 0
             fac = torch.where(full, 1.0, 2.0)  # necked: x2
-            if self.extra[k]:  # a wider net: its own width x1, the normal width x1.5, the neck x2
-                fac = torch.where(self._wide_ok(full, self.extra[k]), 1.0, torch.where(full, 1.5, 2.0))
+            if self.seek[k]:  # a wider net: its own width x1, the normal width x1.5, the neck x2
+                fac = torch.where(self._wide_ok(full, self.seek[k]), 1.0, torch.where(full, 1.5, 2.0))
             ct = (1 + self.hist[:, i0:i1, j0:j1]) * (1 + pres * others_t.clamp(min=0)) * fac * g.layer_cost[:, None, None]
             pk = self._lead.get(k) if couple else None
             if pk is not None and pk in self.foot:  # a pair's second net: cheaper right beside its partner's tracks
@@ -502,7 +506,7 @@ class Router:
         g, B, L = self.g, len(jobs), self.g.L
         _, _, Hb, Wb = C.shape
         rows = np.array([(j["win"][0], j["win"][2], j["win"][1] - j["win"][0], j["win"][3] - j["win"][2], j["net"],
-                          g.net_cls[j["net"]], self.extra[j["net"]],
+                          g.net_cls[j["net"]], self.seek[j["net"]],
                           math.ceil((g.classes[g.net_cls[j["net"]]] - g.classes[0]) / g.pitch - 1e-9)) for j in jobs], np.int32)
         jt = torch.as_tensor(rows, device=self.dev)
         own = [(b, self.foot[j["net"]]) for b, j in enumerate(jobs) if j["net"] in self.foot]
