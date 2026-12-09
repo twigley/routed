@@ -98,9 +98,31 @@ def install() -> None:
         self, repeats, dim=dim, output_size=output_size)
 
 
+def stock_report() -> dict:
+    """Each stock XPU op the shim replaces, against the CPU's answer, at several sizes: {op: ok}. All True = the
+    shim is no longer needed (drop `xpu_compat.install()` in Router.__init__)."""
+    g = torch.Generator().manual_seed(0)
+    ok = dict.fromkeys(("nonzero", "bool index", "unique", "repeat_interleave(tensor)"), True)
+    for n in (4, 10, 100, 1000, 100_000, 1_000_000):
+        m = torch.rand(n, generator=g) < 0.4
+        v = torch.randint(0, 50, (n,), generator=g)
+        cnt = torch.randint(0, 40, (n // 20 + 3,), generator=g)
+        mx, vx = m.to("xpu"), v.to("xpu")
+        ok["nonzero"] &= torch.equal(torch.Tensor.nonzero(mx).cpu(), m.nonzero())
+        ok["bool index"] &= torch.equal(torch.Tensor.__getitem__(vx, mx).cpu(), v[m])
+        ok["unique"] &= torch.equal(torch.unique(vx).cpu(), torch.unique(v))
+        ok["repeat_interleave(tensor)"] &= torch.equal(
+            torch.repeat_interleave(torch.arange(len(cnt), device="xpu"), cnt.to("xpu")).cpu(),
+            torch.repeat_interleave(torch.arange(len(cnt)), cnt))
+    return ok
+
+
 if __name__ == "__main__":  # self-check: patched XPU ops against the CPU's
     import warnings
     warnings.simplefilter("ignore")
+    rep = stock_report()
+    print("stock XPU ops:", {k: "ok" if v else "WRONG" for k, v in rep.items()})
+    print("-> shim", "NOT needed on this stack" if all(rep.values()) else "still needed")
     stock = {n: getattr(torch.Tensor, n) for n in ("nonzero",)}
     g = torch.Generator().manual_seed(0)
     bad_stock = bad = 0
