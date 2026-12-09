@@ -117,7 +117,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "forbidden"}, 403)
         try:
             d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            err = start_job(str(d["board"]), "gpu" if d.get("router") == "gpu" else "portfolio",
+            err = start_job(str(d["board"]), "portfolio" if d.get("router") == "portfolio" else "gpu",
                             str(d.get("budget") or "10m"), bool(d.get("agent")))
         except (KeyError, ValueError) as e:
             err = f"bad request: {e}"

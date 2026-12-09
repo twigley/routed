@@ -9,7 +9,7 @@ input[type=text]{width:100%;padding:.4em}pre{background:#111;color:#ddd;padding:
 <p>Or browse: <input type=text id=dir style="width:60%" placeholder="folder (Windows or Linux path)"> <button onclick="ls($('dir').value)">Open</button></p>
 <div id=ls></div>
 <h3>3. Route</h3>
-<label>Router <select id=router><option value=portfolio>portfolio (default, needs KiCad 9 engine)</option><option value=gpu>gpu (no engine needed)</option></select></label>
+<label>Router <select id=router><option value=gpu>gpu (default, no engine needed)</option><option value=portfolio>portfolio (older, needs the KiCad 9 engine)</option></select></label>
 <label>Time limit <input id=budget value=10m size=5></label>
 <label><input type=checkbox id=agent> use Claude helper (costs a few cents)</label>
 <p><button id=go onclick=run()>Route</button> <span id=msg></span></p>
