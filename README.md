@@ -12,6 +12,20 @@ Status of this file: current, 2026-12-09.
 
 ## Quick start (WSL2, KiCad 10 on Windows)
 
+**Easiest path (web page, one icon).** Not tested on a clean Windows machine: the Desktop-icon steps were only run
+here with a stub in place of pcbroute (the generated `.cmd` started through `cmd.exe`, passed the right folder and
+kept the window open on a non-zero exit).
+
+```bash
+bash scripts/setup_env.sh                  # once: lite install, see Install below
+.work/mamba/envs/pcbroute/bin/pcbroute ui --make-shortcut   # once: puts "pcbroute" on your Windows Desktop
+```
+
+Then double-click **pcbroute** on the Desktop: a console window opens and your browser shows the page; close the
+console window to stop. Without the icon: `bash scripts/pcbroute-ui.sh` (or `pcbroute ui`; `--port N`, `--no-browser`).
+`pcbroute ui --remove-shortcut` deletes the icon; `--dest DIR` writes it somewhere else. If something is missing, run
+`python -m pcbroute.ui.doctor` (it names what to fix). The command-line flow follows.
+
 1. In KiCad: assign footprints, open the PCB editor, run *Tools > Update PCB from Schematic*, draw the board outline
    on `Edge.Cuts`, move your connectors and key ICs inside it, leave all other parts in KiCad's pile outside, save.
 2. In a WSL terminal (Windows `C:\Users\you\...` is `/mnt/c/Users/you/...`; quote paths with spaces):

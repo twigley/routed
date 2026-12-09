@@ -58,6 +58,22 @@ copy; your file is not touched.
 
 ## 2. Run
 
+**Easiest path (web page, one icon).** Not tested on a clean Windows machine: the Desktop-icon steps were only run
+here with a stub in place of pcbroute (the generated `.cmd` started through `cmd.exe`, passed the right folder and
+kept the window open on a non-zero exit).
+
+```bash
+bash scripts/setup_env.sh                  # once: lite install, see the README, Install
+.work/mamba/envs/pcbroute/bin/pcbroute ui --make-shortcut   # once: puts "pcbroute" on your Windows Desktop
+```
+
+Then double-click **pcbroute** on the Desktop: a console window opens and your browser shows the page; close the
+console window to stop. Without the icon: `bash scripts/pcbroute-ui.sh` (or `pcbroute ui`; `--port N`, `--no-browser`).
+`pcbroute ui --remove-shortcut` deletes the icon; `--dest DIR` writes it somewhere else. If something is missing, run
+`python -m pcbroute.ui.doctor` (it names what to fix). The command-line flow below.
+
+### From the command line
+
 In a WSL terminal. Windows `C:\Users\you\Documents\KiCad\board` is `/mnt/c/Users/you/Documents/KiCad/board`; put
 quotes around paths with spaces.
 

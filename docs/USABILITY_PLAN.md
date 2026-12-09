@@ -126,3 +126,16 @@ download, no micromamba create, no pip install), the lite environment's size and
 full install was measured), `--with-engine` on top of a real lite install, a `.kicad_sch` run without the engine (no
 schematic fixture; the placement code imports no engine module, checked by an import test), `shellcheck` (not installed).
 Still open: `-c`, `--guides` and existing copper in the GPU router (the plan's parity check), and a lock for torch.
+
+## 2026-12-09: easy to run (start-up part)
+
+Done: `pcbroute ui [--port N] [--no-browser]` (starts the local web page); `pcbroute ui --make-shortcut [--dest DIR]` writes
+`pcbroute.cmd` to the Windows Desktop (found through `cmd.exe` + `wslpath`, OneDrive Desktop checked) and
+`--remove-shortcut` deletes it (`pcbroute/launcher.py`); `scripts/pcbroute-ui.sh` for a fresh clone (stops with
+"run: bash scripts/setup_env.sh" when the env is missing, installs nothing); README and USER_GUIDE lead with it;
+`tests/test_ui_launcher.py` (pure .cmd generator, wiring, shortcut write/remove).
+Checked here: the generated `.cmd`, with a stub instead of pcbroute, run through `cmd.exe` from WSL: it printed the
+start line, ran in a repo folder with a space, and paused only on a non-zero exit. Found on the way: `wsl.exe -d` takes
+the distro name unquoted (quotes are taken literally), so names with spaces are refused.
+Not done / not verified: a clean Windows machine (no Desktop double-click, no real server started from the icon),
+a Desktop `.lnk` with an icon (only a `.cmd`), a one-click installer for WSL + setup_env, any install time or size.
