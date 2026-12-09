@@ -53,6 +53,11 @@ Needs WSL2 Ubuntu 24.04 (Linux only; no native Windows), `git`, `curl`, and KiCa
 default folder (pcbroute finds `/mnt/c/Program Files/KiCad/*/bin/kicad-cli.exe`). A native `kicad-cli` on `PATH` or
 the variable `PCBROUTE_KICAD_CLI` (full path to `kicad-cli`) also work.
 
+**Native Linux** (no WSL; Ubuntu/Debian/Fedora desktop with a native KiCad 10): supported in code, **untested on a real
+native machine**. Same `setup_env.sh`; `kicad-cli` is found on `PATH` or via `PCBROUTE_KICAD_CLI`; `pcbroute ui`
+opens your browser with `xdg-open` and `pcbroute ui --make-shortcut` adds an application-menu entry. Details, install
+steps and known gaps: [`docs/NATIVE_LINUX.md`](docs/NATIVE_LINUX.md).
+
 ```bash
 bash scripts/setup_env.sh          # lite, no sudo: micromamba env, torch, pcbroute, a kicad-cli check. Safe to re-run
 .work/mamba/envs/pcbroute/bin/pcbroute check-env

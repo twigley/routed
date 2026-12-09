@@ -15,6 +15,7 @@ Start here: [`../README.md`](../README.md) (install, quick start, report.json, t
 | [`../README.md`](../README.md) | what it is, install, quick start, outputs, troubleshooting, limitations | current |
 | [`USER_GUIDE.md`](USER_GUIDE.md) | step by step for a newcomer: prepare in KiCad, run, open, read warnings, finish by hand | current |
 | [`INTEL_XPU.md`](INTEL_XPU.md) | running the router on an Intel GPU (PyTorch XPU), the shim for wrong XPU ops, Triton scans with `libze-dev` | current (2026-12-09) |
+| [`NATIVE_LINUX.md`](NATIVE_LINUX.md) | running on native Linux (no WSL): audit of WSL/Windows assumptions, what changed, install, known gaps | current, untested on a real native machine (2026-12-09) |
 | [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md) | audit and plan for AMD ROCm; nothing run on AMD | plan, untested (2026-12-09) |
 | [`DRU_AUDIT.md`](DRU_AUDIT.md) | which `.kicad_pro` / `.kicad_dru` settings the router honours, reads, or skips | reference (2026-12-06; line numbers drift) |
 | [`POWER_WIDTHS.md`](POWER_WIDTHS.md) | measured power-net track widths, designer against pcbroute, on three boards | reference, measurement (2026-12-06) |

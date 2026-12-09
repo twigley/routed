@@ -89,12 +89,13 @@ do_ "$PY" -m pip install -q -e "$ROOT"
 
 step "kicad-cli (KiCad 10: reads schematics, final DRC)"
 if [ "$DRY" = 1 ]; then
-    echo "    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, the Windows KiCad folder) and warn if it is missing"
+    echo "    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, the usual native dirs, or the Windows KiCad folder under WSL2) and warn if it is missing"
 elif "$PY" -c "import sys; from pcbroute.verify.drc_kicad import find_kicad_cli as f; sys.exit(0 if f() else 1)" 2>/dev/null; then
     echo "    found: $("$PY" -c "from pcbroute.verify.drc_kicad import find_kicad_cli as f; print(f())")"
 else
-    echo "    WARNING: kicad-cli not found. Install KiCad 10 (on WSL2: the Windows installer, default folder), or set" >&2
-    echo "    PCBROUTE_KICAD_CLI to kicad-cli(.exe). pcbroute needs it to read schematics and for the final check." >&2
+    echo "    WARNING: kicad-cli not found. Install KiCad 10 (WSL2: the Windows installer, default folder; native Ubuntu:" >&2
+    echo "    sudo add-apt-repository ppa:kicad/kicad-10.0-releases, other distros: https://www.kicad.org/download/linux/)," >&2
+    echo "    or set PCBROUTE_KICAD_CLI to the kicad-cli path. pcbroute needs it to read schematics and for the final check." >&2
 fi
 
 if [ "$WITH_ENGINE" = 1 ]; then

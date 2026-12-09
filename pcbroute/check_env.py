@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .executor.engine_client import ENGINE_INSTALL, EngineClient, EngineError, engine_installed, engine_paths
 from .io import kicad_pcb
+from .platform_env import is_native_linux, is_wsl, kicad_install_hint
 from .verify import drc_kicad
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,9 +44,12 @@ def check_platform() -> dict:
     if Path("/etc/os-release").exists():
         kv = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)
         distro = kv.get("PRETTY_NAME", "").strip('"')
-    wsl2 = "microsoft" in rel.lower() and "WSL2" in rel.upper() or Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists()
-    return {"ok": sys.platform == "linux", "wsl2": wsl2, "kernel": rel, "distro": distro,
-            "python": sys.version.split()[0], "cpus": os.cpu_count()}
+    wsl2 = is_wsl()
+    out = {"ok": sys.platform == "linux", "wsl2": wsl2, "kernel": rel, "distro": distro,
+           "python": sys.version.split()[0], "cpus": os.cpu_count()}
+    if is_native_linux():
+        out["note"] = "native Linux (wsl2: false); untested on a real native machine, see docs/NATIVE_LINUX.md"
+    return out
 
 
 @_guard
@@ -90,7 +94,7 @@ def check_askiff() -> dict:
 def check_kicad_cli() -> dict:
     cli = drc_kicad.find_kicad_cli()
     if not cli:
-        return {"ok": False, "error": "kicad-cli not found"}
+        return {"ok": False, "error": "kicad-cli not found", "fix": kicad_install_hint()}
     ver = drc_kicad.kicad_cli_version(cli)
     r = drc_kicad.run_drc(K10_FIXTURES[0], cli)
     return {"ok": True, "path": cli, "version": ver, "drc_fixture": K10_FIXTURES[0].name,

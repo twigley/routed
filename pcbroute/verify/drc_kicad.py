@@ -3,28 +3,18 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-WIN_KICAD_GLOB = "/mnt/c/Program Files/KiCad/*/bin/kicad-cli.exe"
-
+from ..platform_env import is_wsl, kicad_cli_candidates
 
 def find_kicad_cli() -> str | None:
-    """$PCBROUTE_KICAD_CLI, then a native kicad-cli on PATH, then the newest Windows install."""
-    if p := os.environ.get("PCBROUTE_KICAD_CLI"):
-        return p
-    if p := shutil.which("kicad-cli"):
-        return p
-    wins = sorted(Path("/").glob(WIN_KICAD_GLOB.lstrip("/")), key=lambda p: _vkey(p.parts[-3]))
-    return str(wins[-1]) if wins else None
-
-
-def _vkey(s: str):
-    return [int(x) for x in re.findall(r"\d+", s)]
+    """First of platform_env.kicad_cli_candidates(): $PCBROUTE_KICAD_CLI, PATH, then the platform's usual installs.
+    shortcut: a Flatpak KiCad (a command prefix, not one executable) is not supported; see docs/NATIVE_LINUX.md."""
+    c = kicad_cli_candidates()
+    return c[0] if c else None
 
 
 def _is_windows_exe(cli: str) -> bool:
@@ -33,7 +23,7 @@ def _is_windows_exe(cli: str) -> bool:
 
 def _arg_path(cli: str, p: Path) -> str:
     """Windows kicad-cli.exe needs Windows paths (\\\\wsl.localhost\\... for WSL files)."""
-    if not _is_windows_exe(cli):
+    if not _is_windows_exe(cli) or not is_wsl():  # a native kicad-cli takes plain paths
         return str(p)
     return subprocess.run(["wslpath", "-w", str(p.resolve())], capture_output=True, text=True, check=True).stdout.strip()
 

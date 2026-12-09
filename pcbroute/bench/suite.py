@@ -15,7 +15,6 @@ suite.yaml:
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 import statistics
@@ -26,9 +25,11 @@ from pathlib import Path
 
 import yaml
 
+from ..platform_env import kicad_demo_dirs
+
 
 def _demos() -> str:
-    for d in ["/usr/share/kicad/demos", *sorted(glob.glob("/mnt/c/Program Files/KiCad/*/share/kicad/demos"))[::-1]]:
+    for d in kicad_demo_dirs():
         if Path(d).exists():
             return d
     return ""

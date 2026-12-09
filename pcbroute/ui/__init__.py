@@ -2,10 +2,14 @@
 import re
 from pathlib import Path
 
+from ..platform_env import is_wsl, to_native_path
+
 
 def to_wsl_path(p: str) -> str:
     """Accept what a Windows user pastes: quotes, C:\\Users\\..., \\\\wsl.localhost\\Distro\\home\\... -> a WSL path."""
     p = p.strip().strip('"').strip("'")
+    if not is_wsl():  # native Linux: C:\ and \\wsl.localhost paths mean nothing, pass through
+        return to_native_path(str(Path(p).expanduser()))
     if m := re.match(r"^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(.*)$", p, re.I):
         return m.group(1).replace("\\", "/") or "/"
     if m := re.match(r"^([A-Za-z]):[\\/](.*)$", p):

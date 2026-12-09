@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ..platform_env import open_path, open_url
 from . import to_wsl_path
 from .page import PAGE
 from .projects import has_tracks, listing, resolve, win_path, windows_users
@@ -219,18 +220,7 @@ def open_what(what: str) -> dict:
         target = JOB["out"] if what == "folder" else (JOB["result"] or {}).get("board") if what == "board" else None
     if not target or not Path(target).exists():
         return {"ok": False}
-    w = win_path(target)
-    exe = shutil.which("explorer.exe")
-    try:
-        if exe and w:
-            subprocess.Popen([exe, w])  # explorer.exe exits 1 even on success: only launching matters
-        elif shutil.which("xdg-open"):
-            subprocess.Popen(["xdg-open", target])
-        else:
-            return {"ok": False}
-    except OSError:
-        return {"ok": False}
-    return {"ok": True}
+    return {"ok": open_path(target, win_path(target))}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -315,15 +305,9 @@ def doctor() -> dict:
 
 
 def open_browser(url: str) -> None:
-    """The Windows default browser from WSL: wslview, explorer.exe, cmd.exe, then Python's webbrowser."""
-    for cmd in (["wslview", url], ["explorer.exe", url], ["cmd.exe", "/c", "start", "", url]):
-        if shutil.which(cmd[0]):
-            try:
-                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return
-            except OSError:
-                continue
-    webbrowser.open(url)
+    """WSL: the Windows browser (wslview, explorer.exe, cmd.exe); native: xdg-open, gio open, sensible-browser; then webbrowser."""
+    if not open_url(url):
+        webbrowser.open(url)
 
 
 def make_server(port: int) -> ThreadingHTTPServer:

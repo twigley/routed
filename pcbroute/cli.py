@@ -511,8 +511,10 @@ def _place_opts(p) -> None:
 def _cmd_ui(args) -> int:
     if args.make_shortcut or args.remove_shortcut:
         from . import launcher
+        from .platform_env import is_wsl
         if args.make_shortcut:
-            print(f"wrote {launcher.make_shortcut(args.dest)}; double-click 'pcbroute' on the Desktop to start")
+            where = "double-click 'pcbroute' on the Desktop" if is_wsl() else "find 'pcbroute' in your application menu"
+            print(f"wrote {launcher.make_shortcut(args.dest)}; {where} to start")
         else:
             p = launcher.remove_shortcut(args.dest)
             print(f"removed {p}" if p else "no shortcut found")
@@ -529,12 +531,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.add_argument("--only", help="comma-separated subset of checks")
     p.set_defaults(fn=_cmd_check_env)
-    p = sub.add_parser("ui", help="start the local web page (browser); --make-shortcut adds a Windows Desktop icon")
+    p = sub.add_parser("ui", help="start the local web page (browser); --make-shortcut adds a Windows Desktop icon (WSL2) or an application-menu entry (native Linux)")
     p.add_argument("--port", type=int)
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--make-shortcut", action="store_true", help="write a double-clickable launcher to the Desktop")
     p.add_argument("--remove-shortcut", action="store_true")
-    p.add_argument("--dest", help="folder for the launcher (default: the Windows Desktop)")
+    p.add_argument("--dest", help="folder for the launcher (default: the Windows Desktop; native Linux: ~/.local/share/applications)")
     p.set_defaults(fn=_cmd_ui)
     p = sub.add_parser("infer-constraints", help="write constraints.inferred.yaml from net names")
     p.add_argument("board")

@@ -1,4 +1,5 @@
-"""Windows desktop launcher for `pcbroute ui` (a double-clickable .cmd that starts it inside WSL)."""
+"""Desktop launcher for `pcbroute ui`: WSL2 -> a double-clickable .cmd on the Windows Desktop; native Linux -> a
+freedesktop .desktop file in ~/.local/share/applications."""
 from __future__ import annotations
 
 import os
@@ -7,6 +8,8 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+from .platform_env import is_wsl
 
 NAME = "pcbroute.cmd"
 
@@ -31,6 +34,32 @@ def cmd_text(distro: str, repo: str, python: str) -> str:
         "",
     ]
     return "\r\n".join(lines)
+
+
+DESKTOP_NAME = "pcbroute.desktop"
+_RESERVED = set(" \t\n\"'\\><~|&;$*?#()`")
+
+
+def desktop_exec_arg(s: str) -> str:
+    """One Exec argument per the Desktop Entry spec: a literal % is %%; with reserved chars it is double-quoted,
+    with " ` $ \\ backslash-escaped for the command parser, then every \\ doubled for the string parser."""
+    s = s.replace("%", "%%")
+    if not _RESERVED & set(s):
+        return s
+    s = "".join("\\" + c if c in '"`$\\' else c for c in s)
+    return '"' + s.replace("\\", "\\\\") + '"'
+
+
+def desktop_text(repo: str, python: str) -> str:
+    """The .desktop file text. Pure: no I/O."""
+    for v in (repo, python):
+        if not v or "\n" in v or "\r" in v:
+            raise ValueError(f"cannot put {v!r} in a launcher (empty, or has a newline)")
+    return "\n".join([
+        "[Desktop Entry]", "Type=Application", "Name=pcbroute",
+        "Comment=Place and route a KiCad board in your browser",
+        f"Exec={desktop_exec_arg(python)} -m pcbroute.cli ui",
+        "Path=" + repo.replace("\\", "\\\\"), "Terminal=true", "Categories=Development;Electronics;", ""])
 
 
 def _run(cmd: list[str]) -> str:
@@ -59,16 +88,25 @@ def _dest(dest: str | None) -> Path:
     return d
 
 
+def _desktop_file(dest: str | None) -> Path:
+    return (Path(dest) if dest else Path.home() / ".local/share/applications") / DESKTOP_NAME
+
+
 def make_shortcut(dest: str | None = None) -> Path:
-    d = _dest(dest)
     repo = Path(__file__).resolve().parent.parent
+    if not is_wsl():
+        p = _desktop_file(dest)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(desktop_text(str(repo), sys.executable), encoding="utf-8")
+        return p
+    d = _dest(dest)
     p = d / NAME
     p.write_bytes(cmd_text(os.environ.get("WSL_DISTRO_NAME", "Ubuntu"), str(repo), sys.executable).encode("utf-8"))
     return p
 
 
 def remove_shortcut(dest: str | None = None) -> Path | None:
-    p = _dest(dest) / NAME
+    p = _desktop_file(dest) if not is_wsl() else _dest(dest) / NAME
     if not p.exists():
         return None
     p.unlink()

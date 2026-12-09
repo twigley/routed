@@ -4,10 +4,11 @@ Cheap and read-only (no routing, no engine start). Each check returns (level, wh
 """
 from __future__ import annotations
 
-import platform
 import sys
 import warnings
 from pathlib import Path
+
+from ..platform_env import is_native_linux, is_wsl, kicad_install_hint
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 
@@ -20,9 +21,10 @@ def _python():
 
 
 def _wsl():
-    wsl = "microsoft" in platform.release().lower()
-    if not wsl:
-        return WARN, "not running inside WSL2", "Tested on WSL2 Ubuntu only; native Linux should work, Windows Python will not."
+    if not is_wsl():
+        if not is_native_linux():
+            return FAIL, f"unsupported platform ({sys.platform})", "pcbroute runs on Linux (native or WSL2); Windows Python will not work."
+        return OK, "native Linux (not WSL2)", "Untested on a real native Linux machine so far: see docs/NATIVE_LINUX.md."
     cwd = str(Path.cwd())
     if cwd.startswith("/mnt/"):
         return WARN, f"working folder is on a Windows drive ({cwd})", \
@@ -55,7 +57,7 @@ def _kicad_cli():
     except Exception as e:  # noqa: BLE001
         return FAIL, f"cannot look for kicad-cli ({type(e).__name__})", "Reinstall pcbroute."
     if not cli:
-        return FAIL, "kicad-cli not found", "Install KiCad 10 on Windows (default folder), or set PCBROUTE_KICAD_CLI to kicad-cli(.exe)."
+        return FAIL, "kicad-cli not found", kicad_install_hint()
     ver = kicad_cli_version(cli) or "version unknown"
     kind = "the Windows one (fine)" if cli.lower().endswith(".exe") else "native"
     if not ver.startswith("10"):
@@ -82,7 +84,7 @@ def _claude():
         (WARN, "claude CLI not found", "Optional. Without it use --no-agent / --rules-only; results are a little less smart, nothing breaks.")
 
 
-CHECKS = [("Python", _python), ("WSL2", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),
+CHECKS = [("Python", _python), ("Platform", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),
           ("Routing engine", _engine), ("claude CLI", _claude)]
 
 

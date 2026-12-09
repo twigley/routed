@@ -1,7 +1,6 @@
 """Footprint libraries (project + global fp-lib-table, KiCad 10 nested tables) -> footprint geometry for placement."""
 from __future__ import annotations
 
-import glob
 import math
 import os
 import re
@@ -9,23 +8,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..io import sexpr
+from ..platform_env import is_wsl, kicad_share_dirs, third_party_dirs, user_kicad_config_dirs
 
 COURTYARD_MARGIN = 0.25  # used when a footprint has no courtyard (pads + fab outline + this)
 SILK_REACH = 1.0  # mm: visible silk text may widen a footprint's keep-clear box by this much at most
 
 
 def _host_path(p: str) -> str:
-    """Windows paths in tables (C:/...) -> /mnt/c/... under WSL."""
+    """Windows paths in tables (C:/...) -> /mnt/c/... under WSL; untouched on native Linux."""
     m = re.match(r"^([A-Za-z]):[/\\](.*)$", p)
-    return f"/mnt/{m.group(1).lower()}/{m.group(2).replace(chr(92), '/')}" if m and Path("/mnt").exists() else p
+    return f"/mnt/{m.group(1).lower()}/{m.group(2).replace(chr(92), '/')}" if m and is_wsl() else p
 
 
 def _kicad_dirs() -> dict[str, str]:
     """Defaults for the KiCad path variables (native Linux, then a Windows install seen from WSL)."""
-    share = next((d for d in ["/usr/share/kicad", *sorted(glob.glob("/mnt/c/Program Files/KiCad/*/share/kicad"))[::-1]]
-                  if Path(d, "footprints").exists()), "/usr/share/kicad")
-    third = next((d for d in [str(Path.home() / ".local/share/kicad/10.0/3rdparty"),
-                              *glob.glob("/mnt/c/Users/*/Documents/KiCad/10.0/3rdparty")] if Path(d).exists()), "")
+    share = next((d for d in kicad_share_dirs() if Path(d, "footprints").exists()), "/usr/share/kicad")
+    third = next((d for d in third_party_dirs() if Path(d).exists()), "")
     out = {}
     for v in ("9", "10"):
         out[f"KICAD{v}_FOOTPRINT_DIR"] = f"{share}/footprints"
@@ -37,8 +35,7 @@ def _kicad_dirs() -> dict[str, str]:
 
 def global_tables() -> list[Path]:
     env = os.environ.get("PCBROUTE_FP_LIB_TABLE")
-    cands = [env] if env else [str(Path.home() / ".config/kicad/10.0/fp-lib-table"),
-                               *glob.glob("/mnt/c/Users/*/AppData/Roaming/kicad/10.0/fp-lib-table")]
+    cands = [env] if env else [f"{d}/fp-lib-table" for d in user_kicad_config_dirs()]
     return [Path(c) for c in cands if c and Path(c).exists()]
 
 

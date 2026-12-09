@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from ..platform_env import is_wsl
 from . import to_wsl_path
 
 KINDS = {".kicad_sch": "sch", ".kicad_pcb": "pcb", ".kicad_pro": "pro"}
@@ -13,6 +14,8 @@ MAX_ENTRIES = 500
 
 
 def windows_users() -> list[Path]:
+    if not is_wsl():
+        return []
     root = Path("/mnt/c/Users")
     skip = {"public", "default", "default user", "all users"}
     try:
@@ -25,12 +28,16 @@ def start_folder() -> Path:
     for u in windows_users():
         if (d := u / "Documents" / "KiCad").is_dir():
             return d
+    if (d := Path.home() / "Documents" / "KiCad").is_dir():  # native KiCad's default project folder
+        return d
     return Path.home()
 
 
 def win_path(p: str | Path) -> str | None:
     """The path as Windows Explorer would show it (wslpath -w, else \\\\wsl.localhost\\<distro>\\...); None off WSL."""
     p = str(p)
+    if not is_wsl():
+        return None
     if m := re.match(r"^/mnt/([a-z])(/.*)?$", p):
         return f"{m.group(1).upper()}:" + (m.group(2) or "\\").replace("/", "\\")
     try:
