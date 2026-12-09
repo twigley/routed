@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from pcbroute.router import board as bmod
-from pcbroute.router.route import Router, write
+from pcbroute.router.route import Router, stitching_that_fits, write
 
 
 DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))]
@@ -1058,3 +1058,23 @@ def test_no_via_in_an_smd_pad(tmp_path):
     i, j = g.cell(3, 5)  # pad A1 (1 x 1 mm SMD)
     assert int(g.owner_v[0, i, j]) != -1 and int(g.owner_v[0, i, j]) != g.net_id["A"]  # not FREE, not even for its own net
     assert int(g.owner_v[0, *g.cell(6, 5)]) in (-1, g.net_id["A"])
+
+
+def test_stitching_vias_stay_and_are_obstacles(tmp_path):
+    p = _board(tmp_path)
+    zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    via = lambda x, y: f'(via (at {x} {y}) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'  # noqa: E731
+    old = '(segment (start 15 8) (end 16 8) (width 0.25) (layer "F.Cu") (net 2))'
+    p.write_text(p.read_text().rstrip()[:-1] + zone + via(5, 2) + via(15, 8) + old + ")")
+    b = bmod.load(p)
+    assert [v[:2] for v in b.kept_vias] == [(5.0, 2.0)]  # the via with a track on it is routing: dropped
+    g = Router(b, 0.1, "cpu").g
+    i, j = g.cell(5, 2)
+    assert int(g.owner_t[0, 0, i, j]) == -1  # free-standing: routed over, dropped afterwards only where it collides
+    r = b.rules
+    assert stitching_that_fits(b.kept_vias, [(0, 8, 20, 8, "F.Cu", "A", 0.25)], [], r) == b.kept_vias
+    assert stitching_that_fits(b.kept_vias, [(0, 2.2, 20, 2.2, "F.Cu", "A", 0.25)], [], r) == []
+    assert stitching_that_fits(b.kept_vias, [(0, 2, 20, 2, "F.Cu", "B", 0.25)], [], r) == b.kept_vias  # its own net
+    out = tmp_path / "out.kicad_pcb"
+    write(p, out, [], [], b.rules, b.kept_vias)
+    assert out.read_text().count("(via") == 1 and "(at 5 2)" in out.read_text() and "(segment" not in out.read_text()

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import defaultdict
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -92,6 +93,9 @@ class Board:
     # copper drawn as graphics (net ties, logos, antennas): (layer, polygon, stroke width, nets that may touch it)
     copper_shapes: list[tuple[str, list, float, tuple[str, ...]]] = field(default_factory=list)
     no_pour: list[tuple[tuple[str, ...], list]] = field(default_factory=list)  # keep-outs without copper pour: (layers, outline)
+    # the input's stitching / thermal vias: (x, y, size, drill, net, in a pad of its net). Those in a pad are fixed
+    # obstacles; the free-standing ones stay where our routes leave room (route.stitching_that_fits)
+    kept_vias: list[tuple[float, float, float, float, str, bool]] = field(default_factory=list)
 
 
 def _f(n, i=1, default=0.0):
@@ -556,7 +560,30 @@ def load(path: Path) -> Board:
     rules.mask_web = _f(setup.child("solder_mask_min_width") if setup is not None else None)
     return Board(path, copper, pads, edges, keepouts, rules,
                  sorted(n for n, c in count.items() if c >= 2), zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
-                 no_pour=no_pour)
+                 no_pour=no_pour, kept_vias=_stitching_vias(root, codes, copper, pads, zones, rules))
+
+
+def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
+    """Through vias with no track or arc of their net ending on them, standing in a pour or pad of that net: stitching
+    and thermal vias, which are the design's, not routing. One that now overlaps another net's pad (a moved part) goes."""
+    ends = defaultdict(list)
+    for s in root.children("segment") + root.children("arc"):
+        for k in ("start", "end"):
+            ends[_net(s, codes)].append((float(s.child(k)[1]), float(s.child(k)[2])))
+    out = []
+    for v in root.children("via"):
+        x, y, net = float(v.child("at")[1]), float(v.child("at")[2]), _net(v, codes)
+        size, drill = _f(v.child("size")), _f(v.child("drill"))
+        lays = [sexpr.unquote(c) for c in (v.child("layers") or [])[1:]]
+        if not net or {copper[0], copper[-1]} - set(lays) or any(math.dist((x, y), e) <= size / 2 for e in ends[net]):
+            continue
+        def dist(p):  # to the pad's bounding circle / box side, enough to tell inside from clear
+            return math.dist((x, y), (p.x, p.y)) - min(p.w, p.h) / 2
+        in_pad = any(p.net == net and dist(p) <= 0 for p in pads)
+        in_copper = in_pad or any(n == net and MplPath(poly).contains_point((x, y)) for n, _, poly, _ in zones)
+        if in_copper and not any(p.net != net and dist(p) < size / 2 + rules.clearance for p in pads):
+            out.append((x, y, size, drill, net, in_pad))
+    return out
 
 
 def planes(b: Board, share: float = 0.4) -> dict[str, list[tuple[str, list, list]]]:

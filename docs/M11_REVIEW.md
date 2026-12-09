@@ -52,6 +52,12 @@ veml7700 6 -> 0, adsbee 1 -> 0; aioc 3 % longer. **Known regression:** otter's U
 nets are exempt from the rule; the other nets' tracks moved and the second leg of the post-hoc nudge (`_follow`) no
 longer finds a coupled path. The nudge is that fragile: the fix is a router that routes the pair as one (moved up).
 
+### Step 3.2: stitching and thermal vias are kept (2026-12-09)
+Through vias with no track on them, in a pour or pad of their net, stay. Those inside a pad (thermal) are fixed obstacles;
+free-standing ones are dropped only where our copper collides (`stitching_vias` in report.json). As fixed obstacles all of
+them stayed but aioc got 10 % longer and 8x slower, so not that. Surviving: aioc 22 of 48, otter 26 of 45, veml7700 19 of
+21; 0 unrouted, no new DRC errors, length and time as before. Open: re-stitch what was dropped.
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts

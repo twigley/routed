@@ -283,6 +283,19 @@ class Grid:
             sl, m = self._near(poly, r.via_d / 2 + gap)
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, m] = BLOCKED
+        for x, y, size, drill, net, in_pad in board.kept_vias:  # the design's thermal vias: copper and a hole
+            if not in_pad:
+                continue
+            k, c = self.net_id.get(net, BLOCKED), max(cl, r.pair("track", "via"))
+            for owner, R in ((ot, c + size / 2 + r.track / 2 + half), (on, c + size / 2 + r.neck / 2 + marg(c + r.neck / 2))):
+                sl, px, py = self._window(x - R, y - R, x + R, y + R)
+                if sl is not None:
+                    for l in range(L):
+                        _claim(owner[l], sl, np.hypot(px - x, py - y) < R, k)
+            R = max(size / 2 + max(cl, r.pair("via", "via")) + r.via_d / 2, drill / 2 + r.hole_to_hole + r.via_drill / 2) + half
+            sl, px, py = self._window(x - R, y - R, x + R, y + R)  # no via of ours beside it, whatever the net
+            if sl is not None:
+                ov[:, sl[0], sl[1]][:, np.hypot(px - x, py - y) < R] = BLOCKED
         # no via drilled into an SMD pad, its own net's included (solder wicks down it); exposed thermal pads may.
         # ov_pads keeps the raster without this rule, for connections that have no other way (and for pairs)
         ov_pads = ov.copy()

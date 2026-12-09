@@ -39,7 +39,7 @@ from . import board as bmod
 from . import core as _core
 from . import grid as gridmod
 from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
-from .quality import _pairs, _power
+from .quality import _pairs, _power, _pt_seg
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
@@ -1414,7 +1414,26 @@ def _drop_children(text: str, heads: tuple[str, ...]) -> str:
     return "".join(out)
 
 
-def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules) -> None:
+def stitching_that_fits(kept, segs, vias, rules: bmod.Rules) -> list:
+    """The design's free-standing stitching vias that clear our copper (those in pads were routed around)."""
+    S = np.array([s[:4] for s in segs], float).reshape(-1, 4)
+    half, net = np.array([s[6] / 2 for s in segs]), np.array([s[5] for s in segs], object)
+    V = np.array([v[:2] for v in vias], float).reshape(-1, 2)
+    vnet = np.array([v[2] for v in vias], object)
+    out = []
+    for v in kept:
+        x, y, size, drill, n, in_pad = v
+        cl = max(rules.clearance, rules.pair("track", "via"), rules.net_clr.get(n, 0.0))
+        d = _pt_seg(np.array([[x, y]]), S)[0] if len(S) else np.zeros(0)
+        dv = np.hypot(V[:, 0] - x, V[:, 1] - y)
+        if in_pad or (not (d[net != n] < size / 2 + half[net != n] + cl - 1e-4).any()
+                      and not (dv < drill / 2 + rules.via_drill / 2 + rules.hole_to_hole - 1e-4).any()
+                      and not (dv[vnet != n] < size / 2 + rules.via_d / 2 + cl - 1e-4).any()):
+            out.append(v)
+    return out
+
+
+def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> None:
     """The board with its tracks / vias / tuning patterns removed and ours added (net by code or by name)."""
     text = src.read_text(encoding="utf-8")
     root = sexpr.parse(text)
@@ -1422,12 +1441,17 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules) -> None:
     ref = (lambda n: f"(net {codes[n]})") if codes else (lambda n: f"(net {sexpr.quote(n)})")
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
     keep, last = [], 0
+    stay = {(round(v[0], 4), round(v[1], 4)) for v in kept_vias}
     for head, a, b in sexpr.top_level_spans(text):
         keep.append(text[last:a])
         if head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
             keep.append(_drop_children(text[a:b], ("filled_polygon", "fill_segments")))
         elif head not in ("segment", "arc", "via", "generated"):
             keep.append(text[a:b])
+        elif head == "via" and stay:
+            at = sexpr.parse(text[a:b]).child("at")
+            if (round(float(at[1]), 4), round(float(at[2]), 4)) in stay:
+                keep.append(text[a:b])
         last = b
     body = "".join(keep) + text[last:]
     end = body.rstrip().rfind(")")
@@ -1507,7 +1531,9 @@ def main(argv=None) -> int:
     segs, vias = r.items()
     a.out.mkdir(parents=True, exist_ok=True)
     dst = a.out / a.board.name
-    write(a.board, dst, segs, vias, b.rules)
+    kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules)
+    write(a.board, dst, segs, vias, b.rules, kept)
+    rep["stitching_vias"] = {"kept": len(kept), "dropped": len(b.kept_vias) - len(kept)}
     for ext in (".kicad_pro", ".kicad_dru"):
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
