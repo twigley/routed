@@ -40,16 +40,29 @@ default folder (pcbroute finds `/mnt/c/Program Files/KiCad/*/bin/kicad-cli.exe`)
 the variable `PCBROUTE_KICAD_CLI` (full path to `kicad-cli`) also work.
 
 ```bash
-bash scripts/setup_env.sh          # no sudo: micromamba env, pinned engine build (KiCad 9.0.8 + patches), torch, pcbroute;
-                                   # about 1 h on 8 cores, safe to re-run
+bash scripts/setup_env.sh          # lite, no sudo: micromamba env, torch, pcbroute, a kicad-cli check. Safe to re-run
 .work/mamba/envs/pcbroute/bin/pcbroute check-env
 ```
 
-`check-env` prints one line per check; `overall: OK` needs platform, askiff round-trip, kicad-cli DRC and engine
-route. The `torch` and `claude_cli` lines are information only.
+The default install is lite: it has everything `pcbroute auto` needs with the GPU router, and it skips the build of
+the KiCad 9 routing engine, which was the hour-long, 2.2 GB part of the old install (the time and size the plan
+measured; the lite steps themselves are not timed). The engine is needed only for `--router portfolio` (rules
+files `-c`, `--guides`, keeping existing tracks) and `plan`, `revise`, `bench`. Add it later, on top of a lite
+install, without redoing the rest:
+
+```bash
+bash scripts/setup_env.sh --with-engine   # the engine build: the hour-long step
+bash scripts/setup_env.sh --dry-run       # only print what each step would do (add --with-engine to see the engine steps)
+```
+
+`check-env` prints one line per check; `overall: OK` needs platform and kicad-cli DRC, plus the askiff round-trip and
+the engine route when the engine is installed. Without the engine those two show `SKIP` / `WARN` with the line
+`engine not installed (only needed for --router portfolio): bash scripts/setup_env.sh --with-engine`, and
+`overall` can still be OK. The `torch` and `claude_cli` lines are information only.
+A command that needs the engine when it is not installed stops at once with that command in its message.
 
 Prefer plain words? `python -m pcbroute.ui.doctor` checks Python, WSL2, the GPU, `kicad-cli`, the engine and the
-`claude` command and says how to fix each problem. `python -m pcbroute.ui` serves a local page (this machine only) where
+`claude` command and says how to fix each problem (the engine row is optional). `python -m pcbroute.ui` serves a local page (this machine only) where
 you pick a board, press Route, watch the log and download the result; see [`docs/USABILITY_PLAN.md`](docs/USABILITY_PLAN.md).
 
 Where the GPU router runs (`check-env`, `torch` line, shows which):
@@ -138,12 +151,14 @@ those. Always run KiCad's own DRC and look at the board before you order it.
 
 ### Other commands
 
+These need the engine (`bash scripts/setup_env.sh --with-engine`; not part of the lite install). `pcbroute infer-constraints`,
+`constraints` and `report` do not. `pcbroute verify` runs only the kicad-cli check and the practice checks without the engine.
 `pcbroute route board.kicad_pcb -c constraints.yaml -o out/` and `auto` with `--router portfolio` (or with `-c` / `--guides`) use the legacy
 portfolio router (KiCad's push-and-shove router driven through the PCBWorld engine). It keeps existing copper
 locked unless `--rip-existing`, accepts `-c` rules and `--guides`, and can call a Claude planner (`claude -p`,
 Haiku) when routing stalls; cap its cost with `--agent-budget` (USD, default 1.0). `pcbroute infer-constraints`,
 `constraints`, `plan` (chat with Claude to write `guides.yaml` / `constraints.yaml`), `revise` (re-route guided nets of
-a portfolio run) and `bench` (PCBWorld benchmark splits) belong to this path. KiCad 10 boards are down-converted to
+a portfolio run) and `bench` (PCBWorld benchmark splits) belong to this path (`infer-constraints` and `constraints` run without the engine). KiCad 10 boards are down-converted to
 KiCad 9 for the engine and the routed copper is spliced back into your original file
 ([`docs/M0_REPORT.md`](docs/M0_REPORT.md), R1). Fab profiles and IPC-2221B voltage clearance
 (`pcbroute/constraints/standards.py`) apply on this path through `constraints.yaml` (`fab: {profile: ...}`).
@@ -163,7 +178,8 @@ KiCad 9 for the engine and the routed copper is spliced back into your original 
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | harmless, ignore it (or run `python -W ignore`) |
 | `claude CLI not on PATH` in `placement.json` | harmless: the Claude pass is skipped and rule-based placement is used |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
-| `ok: False` for `engine_route` in `check-env` | the engine build failed or did not finish: re-run `bash scripts/setup_env.sh` |
+| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | you asked for `--router portfolio`, `-c`, `--guides`, or `plan` / `revise` / `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
+| `ok: False` for `engine_route` in `check-env` | the engine is installed but its build failed or did not finish: re-run `bash scripts/setup_env.sh --with-engine` |
 
 ## Known limitations
 

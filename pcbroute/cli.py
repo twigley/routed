@@ -14,8 +14,8 @@ def _cmd_check_env(args) -> int:
         print(json.dumps(res, indent=2, default=str))
     else:
         for name, r in res["checks"].items():
-            mark = "OK  " if r["ok"] else "FAIL"
-            detail = r.get("error") or ", ".join(f"{k}={v}" for k, v in r.items()
+            mark = "SKIP" if r.get("skipped") else "OK  " if r["ok"] else "WARN" if r.get("optional") else "FAIL"
+            detail = r.get("error") or r.get("note") or ", ".join(f"{k}={v}" for k, v in r.items()
                                                  if k not in ("ok", "files", "boards", "trace", "by_type"))
             print(f"[{mark}] {name}: {detail}")
             for row in r.get("boards", []) or r.get("files", []):
@@ -71,10 +71,12 @@ def _seconds(s: str) -> float:
 
 def _cmd_route(args) -> int:
     import shutil
+    from .executor.engine_client import require_engine
     if args.board.endswith(".kicad_sch"):  # was a traceback deep in the router
         print(f"pcbroute route needs a board (.kicad_pcb), but {args.board} is a schematic.\n"
               f"To place the parts and route them in one go, run:  pcbroute auto {args.board} -o out/", file=sys.stderr)
         return 1
+    require_engine("pcbroute route (the portfolio router)")
     from . import portfolio
     from .io.splice import splice_copper
     from .verify import drc_kicad
@@ -293,6 +295,9 @@ def _cmd_auto(args) -> int:
     import os
     from .auto import run_auto
     _pick_router(args)
+    if args.router == "portfolio":  # stop now, before placing or routing anything
+        from .executor.engine_client import require_engine
+        require_engine("pcbroute auto with the portfolio router")
     # real boards: KiCad refills pours, so stale fills are not obstacles (a placed dual_smd board: 106 unrouted
     # without, 60 with); off is PCBWorld's benchmark protocol, set PCBROUTE_REFILL_POURS=0 to keep it
     os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
@@ -329,30 +334,38 @@ def _cmd_auto(args) -> int:
 
 def _cmd_verify(args) -> int:
     import sys
-    from .executor.worker import evaluate_file
-    from .io.downconvert import downconvert_file
+    from .executor.engine_client import engine_installed
     from .verify import drc_kicad
     board = Path(args.board).resolve()
-    import tempfile
-    with tempfile.TemporaryDirectory() as td:  # engine reads KiCad 9: down-convert a copy if needed
-        k9 = Path(td) / board.name
-        downconvert_file(board, k9)
-        for ext in (".kicad_pro", ".kicad_dru"):
-            if board.with_suffix(ext).exists():
-                k9.with_suffix(ext).write_bytes(board.with_suffix(ext).read_bytes())
-        eng = evaluate_file(k9, python=sys.executable)
-    res = {"board": str(board), "engine": {k: eng[k] for k in ("clean_pass", "unrouted", "drv", "drv_by_type", "vias",
-                                                               "wirelength_mm")}}
+    res, eng = {"board": str(board)}, None
+    if engine_installed():  # lite install: skip the engine DRC, kicad-cli below is the check
+        import tempfile
+        from .executor.worker import evaluate_file
+        from .io.downconvert import downconvert_file
+        with tempfile.TemporaryDirectory() as td:  # engine reads KiCad 9: down-convert a copy if needed
+            k9 = Path(td) / board.name
+            downconvert_file(board, k9)
+            for ext in (".kicad_pro", ".kicad_dru"):
+                if board.with_suffix(ext).exists():
+                    k9.with_suffix(ext).write_bytes(board.with_suffix(ext).read_bytes())
+            eng = evaluate_file(k9, python=sys.executable)
+        res["engine"] = {k: eng[k] for k in ("clean_pass", "unrouted", "drv", "drv_by_type", "vias", "wirelength_mm")}
+    else:
+        res["engine"] = "not installed (only the kicad-cli check ran; add it with: bash scripts/setup_env.sh --with-engine)"
+        if not drc_kicad.find_kicad_cli():
+            print("pcbroute verify: no engine and no kicad-cli found, nothing to check with. Install KiCad 10 "
+                  "(or set PCBROUTE_KICAD_CLI), or add the engine: bash scripts/setup_env.sh --with-engine", file=sys.stderr)
+            return 1
     if drc_kicad.find_kicad_cli():
         d = drc_kicad.run_drc(board)
         res["kicad_cli"] = {"version": d.kicad_version, "clean": d.clean, "errors": len(d.errors),
                             "unconnected": len(d.unconnected), "by_type": d.by_type()}
-        if d.clean != eng["clean_pass"]:
+        if eng and d.clean != eng["clean_pass"]:
             res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
     from .verify import practice
     res["practice"] = practice.check(board, args.fab)
     print(json.dumps(res, indent=2))
-    return 0 if eng["clean_pass"] and res.get("kicad_cli", {}).get("clean", True) else 2
+    return 0 if (eng is None or eng["clean_pass"]) and res.get("kicad_cli", {}).get("clean", True) else 2
 
 
 def _cmd_report(args) -> int:
@@ -377,6 +390,8 @@ def _cmd_report(args) -> int:
 def _cmd_revise(args) -> int:
     """Apply a guides patch to a previous run's working copy and route again (out/revise-N/)."""
     import shutil
+    from .executor.engine_client import require_engine
+    require_engine("pcbroute revise")
     from . import portfolio
     from .agent import guides as gmod
     from .auto import board_json
@@ -420,6 +435,8 @@ def _cmd_revise(args) -> int:
 def _cmd_plan(args) -> int:
     """Interactive pre-run planning chat (§8): Claude turns plain-English intent into guides.yaml/constraints.yaml."""
     import subprocess
+    from .executor.engine_client import require_engine
+    require_engine("pcbroute plan (it reads the board through the engine)")
     from .agent.planner_agent import SKILL
     from .auto import board_json
     from .io.downconvert import downconvert_file
@@ -441,6 +458,8 @@ def _cmd_plan(args) -> int:
 
 def _cmd_bench(args) -> int:
     import os
+    from .executor.engine_client import require_engine
+    require_engine("pcbroute bench")
     from .bench import pcbworld_bench
     if args.board_list:
         os.environ["PCBROUTE_BOARD_LIST"] = str(Path(args.board_list).resolve())
@@ -598,7 +617,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_bench)
     args = ap.parse_args(argv)
-    return args.fn(args)
+    from .executor.engine_client import EngineMissing
+    try:
+        return args.fn(args)
+    except EngineMissing as e:  # safety net: any step that reaches for the engine says so in plain words
+        print(f"pcbroute: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

@@ -65,14 +65,14 @@ def _kicad_cli():
 
 def _engine():
     try:
-        from ..executor.engine_client import engine_paths
-        built = (engine_paths()["module_dir"] / "kicad_rl_router.so").exists()
+        from ..executor.engine_client import engine_installed
+        built = engine_installed()
     except Exception:  # noqa: BLE001
         built = False
     if built:
-        return OK, "KiCad 9 routing engine is built", ""
-    return WARN, "KiCad 9 routing engine is not built", \
-        "Needed only for the default 'portfolio' router. The GPU router (--router gpu) does not need it. Build: scripts/setup_env.sh (about 1 h)."
+        return OK, "KiCad 9 routing engine is installed (optional)", ""
+    return OK, "KiCad 9 routing engine: not installed (optional)", \
+        "Only needed for --router portfolio (rules files, guides, keeping existing tracks). The GPU router, the default, does not need it. Add it later: bash scripts/setup_env.sh --with-engine (the hour-long build)."
 
 
 def _claude():
