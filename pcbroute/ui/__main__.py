@@ -8,11 +8,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import secrets
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -24,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from ..platform_env import open_path, open_url
+from ..platform_env import is_wsl, job_popen_kwargs, open_path, open_url, terminate_job
 from . import to_wsl_path
 from .page import PAGE
 from .projects import has_tracks, listing, resolve, win_path, windows_users
@@ -88,8 +86,8 @@ def start_job(d: dict) -> dict:
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}
         gen = JOB["gen"] + 1
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
-                                    stdin=subprocess.DEVNULL)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
+                                    **job_popen_kwargs())
         except OSError as e:
             return {"ok": False, "error": f"Could not start pcbroute: {e}"}
         JOB.update(IDLE, state="running", proc=proc, log=[], warnings=warnings, project=proj, out=str(out), gen=gen,
@@ -170,7 +168,7 @@ def _render(gen: int, board: str, png: Path) -> None:
         cli = find_kicad_cli()
         if not cli:
             return
-        exe = cli.lower().endswith(".exe")
+        exe = cli.lower().endswith(".exe") and is_wsl()  # native Windows: plain paths, the normal temp dir
         tmp = next((u / "AppData/Local/Temp" for u in windows_users() if (u / "AppData/Local/Temp").is_dir()), None) if exe else None
         work = Path(tempfile.mkdtemp(prefix="pcbroute-", dir=tmp))
         try:
@@ -196,10 +194,7 @@ def stop_job() -> dict:
         if JOB["state"] != "running" or not p:
             return {"ok": True}
         JOB["stopped"] = True
-    try:
-        os.killpg(p.pid, signal.SIGTERM)
-    except OSError:
-        pass
+    terminate_job(p)
     return {"ok": True}
 
 

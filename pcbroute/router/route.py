@@ -1433,7 +1433,7 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules) -> None:
            f'(uuid "{uuid.uuid4()}"))' for x1, y1, x2, y2, l, n, w in segs]
     new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via_d}) (drill {rules.via_drill}) (layers "{copper[0]}" "{copper[-1]}") '
             f'{ref(n)} (uuid "{uuid.uuid4()}"))' for x, y, n in vias]
-    dst.write_text(body[:end] + "\n".join(new) + "\n" + body[end:], encoding="utf-8")
+    dst.write_text(body[:end] + "\n".join(new) + "\n" + body[end:], encoding="utf-8", newline="\n")
 
 
 def plane_fill(board: Path) -> dict:

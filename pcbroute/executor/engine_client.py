@@ -14,6 +14,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from collections import namedtuple
@@ -45,7 +46,8 @@ def engine_paths() -> dict:
     }
 
 
-ENGINE_INSTALL = "bash scripts/setup_env.sh --with-engine"
+ENGINE_INSTALL = ("bash scripts/setup_env.sh --with-engine" if sys.platform != "win32" else
+                  "not possible on native Windows (the engine build is Linux-only: use WSL2, see docs/NATIVE_WINDOWS.md)")
 
 
 class EngineMissing(RuntimeError):

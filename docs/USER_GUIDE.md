@@ -31,7 +31,7 @@ Words you will see:
 > **Not on Windows?** This guide is written for Windows with WSL2. On a native Linux desktop the steps are the same
 > once pcbroute is installed: follow the install steps in [`NATIVE_LINUX.md`](NATIVE_LINUX.md) (KiCad 10 from your
 > distribution's package, then `bash scripts/setup_env.sh`), start the page with `pcbroute ui`, and read "Windows"
-> paths below as your own folders. On macOS follow [`MACOS.md`](MACOS.md) (untested on a real Mac, CPU only for now). Native Windows is not supported yet (possible, not built yet).
+> paths below as your own folders. On macOS follow [`MACOS.md`](MACOS.md); native Windows (no WSL): [`NATIVE_WINDOWS.md`](NATIVE_WINDOWS.md). Both are implemented but untested on a real machine.
 
 ## 1. Prepare in KiCad (about 15 minutes)
 

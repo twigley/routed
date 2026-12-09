@@ -6,7 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from ..platform_env import is_wsl
+from .. import platform_windows
+from ..platform_env import is_windows, is_wsl
 from . import to_wsl_path
 
 KINDS = {".kicad_sch": "sch", ".kicad_pcb": "pcb", ".kicad_pro": "pro"}
@@ -25,6 +26,8 @@ def windows_users() -> list[Path]:
 
 
 def start_folder() -> Path:
+    if is_windows():
+        return platform_windows.start_folder()
     for u in windows_users():
         if (d := u / "Documents" / "KiCad").is_dir():
             return d
@@ -36,6 +39,8 @@ def start_folder() -> Path:
 def win_path(p: str | Path) -> str | None:
     """The path as Windows Explorer would show it (wslpath -w, else \\\\wsl.localhost\\<distro>\\...); None off WSL."""
     p = str(p)
+    if is_windows():
+        return p  # already a Windows path
     if not is_wsl():
         return None
     if m := re.match(r"^/mnt/([a-z])(/.*)?$", p):

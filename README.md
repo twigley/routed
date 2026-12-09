@@ -49,7 +49,7 @@ a schematic it stops and tells you to use `pcbroute auto`.
 
 ## Install
 
-Needs WSL2 Ubuntu 24.04 (Linux only; no native Windows), `git`, `curl`, and KiCad 10 installed on Windows in its
+Needs WSL2 Ubuntu 24.04 (or one of the native options below), `git`, `curl`, and KiCad 10 installed on Windows in its
 default folder (pcbroute finds `/mnt/c/Program Files/KiCad/*/bin/kicad-cli.exe`). A native `kicad-cli` on `PATH` or
 the variable `PCBROUTE_KICAD_CLI` (full path to `kicad-cli`) also work.
 
@@ -58,9 +58,16 @@ native machine**. Same `setup_env.sh`; `kicad-cli` is found on `PATH` or via `PC
 opens your browser with `xdg-open` and `pcbroute ui --make-shortcut` adds an application-menu entry. Details, install
 steps and known gaps: [`docs/NATIVE_LINUX.md`](docs/NATIVE_LINUX.md).
 
-**macOS** (Apple Silicon first): supported in code, **untested on a real Mac**, CPU only for now (no Apple GPU yet), lite
+**macOS** (Apple Silicon first): supported in code, **untested on a real Mac**, CPU by default (the Apple GPU, `--device mps`, is opt-in and untested), lite
 install only. KiCad 10 from the dmg or `brew install --cask kicad`, then the same `setup_env.sh`. Steps, audit and
 known gaps: [`docs/MACOS.md`](docs/MACOS.md).
+
+**Native Windows** (no WSL; Windows 10/11 with KiCad 10 installed natively): supported in code, **untested on a real
+native Windows machine**. In PowerShell: `.\scripts\setup_env.ps1 -DryRun` to see the steps, then
+`.\scripts\setup_env.ps1` (private Python environment under `.work\`, PyTorch CUDA or CPU build). The older KiCad 9
+engine (`--router portfolio`) is not available there; the GPU router (the default) is. Without Triton (not shipped for
+Windows) the GPU router uses a slower plain path. Details, audit and known gaps:
+[`docs/NATIVE_WINDOWS.md`](docs/NATIVE_WINDOWS.md). The WSL2 route above keeps working.
 
 ```bash
 bash scripts/setup_env.sh          # lite, no sudo: micromamba env, torch, pcbroute, a kicad-cli check. Safe to re-run
@@ -231,7 +238,7 @@ own routing of the same placement. Always run KiCad's DRC and look over the resu
   board's own `.kicad_pro` / `.kicad_dru`.
 - **Big boards.** Dense boards simply take longer (`--budget` is the ceiling). Large FPGA / SoC / BGA boards are not
   qualified.
-- **Platform.** Linux / WSL2 only. KiCad 10 for the schematic and frame; older frames are upgraded to KiCad 10 with
+- **Platform.** Linux / WSL2; native Linux and native Windows are untested on real machines. KiCad 10 for the schematic and frame; older frames are upgraded to KiCad 10 with
   `kicad-cli` on a copy.
 
 ## Licensing

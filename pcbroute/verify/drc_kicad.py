@@ -32,7 +32,7 @@ def kicad_cli_version(cli: str | None = None) -> str | None:
     cli = cli or find_kicad_cli()
     if not cli:
         return None
-    r = subprocess.run([cli, "--version"], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([cli, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     return r.stdout.strip() or None
 
 
@@ -75,13 +75,13 @@ def run_drc(board: Path, cli: str | None = None, timeout: float = 600, save: boo
     if not cli:
         raise FileNotFoundError("kicad-cli not found (set PCBROUTE_KICAD_CLI)")
     board = Path(board)
-    with tempfile.TemporaryDirectory(dir=board.parent, prefix=".drc-") as td:
+    with tempfile.TemporaryDirectory(dir=board.parent, prefix=".drc-", ignore_cleanup_errors=True) as td:  # Windows: AV may hold a file
         out = Path(td) / "drc.json"
         refill = (["--refill-zones"] + (["--save-board"] if save else [])
                   if os.environ.get("PCBROUTE_REFILL_POURS") == "1" else [])  # see worker.copper_zones
         cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", *refill,
                "-o", _arg_path(cli, out), _arg_path(cli, board)]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         if not out.exists():
             raise RuntimeError(f"kicad-cli drc failed ({r.returncode}): {r.stdout}{r.stderr}")
         return parse_drc_json(json.loads(out.read_text(encoding="utf-8")))

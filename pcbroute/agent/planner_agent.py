@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from . import guides
@@ -28,7 +29,7 @@ def _skill_text() -> str:
 def claude_exe() -> str | None:
     """The claude CLI: PATH first, then the native installer's ~/.local/bin (not on PATH in non-interactive
     SSH sessions, e.g. a remote benchmark machine)."""
-    local = Path.home() / ".local" / "bin" / "claude"
+    local = Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
     return shutil.which("claude") or (str(local) if local.exists() else None)
 
 

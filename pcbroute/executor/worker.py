@@ -39,7 +39,7 @@ def copper_zones(board: Path) -> tuple[frozenset, frozenset]:
     """(pour uuids, zone net codes) of a KiCad 9 board's copper zones (rule areas excluded).
     Pour uuids are returned only with PCBROUTE_REFILL_POURS=1: clashes of new copper with them are left to the
     refill (KiCad refills pours after routing; PNS ignores fills). Off by default: PCBWorld's protocol counts them."""
-    zones = [z for z in sexpr.parse(Path(board).read_text()).children("zone") if z.child("keepout") is None]
+    zones = [z for z in sexpr.parse(Path(board).read_text(encoding="utf-8")).children("zone") if z.child("keepout") is None]
     nets = frozenset(int(z.child("net")[1]) for z in zones if z.child("net") is not None and z.child("net")[1].isdigit())
     if os.environ.get("PCBROUTE_REFILL_POURS") != "1":
         return frozenset(), nets

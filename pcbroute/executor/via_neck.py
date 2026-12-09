@@ -28,7 +28,7 @@ REACH = 6.0  # mm searched each way for the bus band
 
 class ViaNecks:
     def __init__(self, board: Path, rules: list[dict]):
-        root = sexpr.parse(Path(board).read_text())
+        root = sexpr.parse(Path(board).read_text(encoding="utf-8"))
         self.rules = []
         for rule in rules:
             polys: dict[str, list[MPath]] = {}

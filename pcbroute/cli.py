@@ -452,7 +452,8 @@ def _cmd_plan(args) -> int:
               f"(priorities, layers, sensitive or high-current nets, keep-aways), then write {d / 'guides.yaml'} "
               f"(guides schema in the pcbroute-plan skill) and {d / 'constraints.yaml'} (pcbroute constraints format). "
               "Afterwards I will run `pcbroute auto` with them.")
-    return subprocess.call(["claude", "--append-system-prompt", SKILL.read_text(encoding="utf-8"),
+    from .agent.planner_agent import claude_exe
+    return subprocess.call([claude_exe() or "claude", "--append-system-prompt", SKILL.read_text(encoding="utf-8"),
                             "--add-dir", str(d), prompt], cwd=d)
 
 
@@ -511,9 +512,9 @@ def _place_opts(p) -> None:
 def _cmd_ui(args) -> int:
     if args.make_shortcut or args.remove_shortcut:
         from . import launcher
-        from .platform_env import is_macos, is_wsl
+        from .platform_env import is_macos, is_windows, is_wsl
         if args.make_shortcut:
-            where = "double-click 'pcbroute' on the Desktop" if is_wsl() or is_macos() else "find 'pcbroute' in your application menu"
+            where = "double-click 'pcbroute' on the Desktop" if is_wsl() or is_macos() or is_windows() else "find 'pcbroute' in your application menu"
             print(f"wrote {launcher.make_shortcut(args.dest)}; {where} to start")
         else:
             p = launcher.remove_shortcut(args.dest)
@@ -525,6 +526,10 @@ def _cmd_ui(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .platform_env import is_windows
+    if is_windows():
+        from .platform_windows import setup_console
+        setup_console()
     ap = argparse.ArgumentParser(prog="pcbroute")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("check-env", help="verify WSL2, engine, torch device, kicad-cli, askiff")
@@ -536,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--make-shortcut", action="store_true", help="write a double-clickable launcher to the Desktop")
     p.add_argument("--remove-shortcut", action="store_true")
-    p.add_argument("--dest", help="folder for the launcher (default: the Windows Desktop; native Linux: ~/.local/share/applications)")
+    p.add_argument("--dest", help="folder for the launcher (default: the Windows Desktop; native Windows: the Desktop; native Linux: ~/.local/share/applications)")
     p.set_defaults(fn=_cmd_ui)
     p = sub.add_parser("infer-constraints", help="write constraints.inferred.yaml from net names")
     p.add_argument("board")

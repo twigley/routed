@@ -121,7 +121,7 @@ def grow_frame(frame: Path, out: Path, frac: float) -> dict | None:
                     q[1], q[2] = (f"{v:g}" for v in move(float(q[1]), float(q[2])))
             for f in list(g.children("filled_polygon")):  # stale fill: KiCad refills
                 g.remove(f)
-    Path(out).write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
+    Path(out).write_text(sexpr.dumps(root) + "\n", encoding="utf-8", newline="\n")
     return grow
 
 
@@ -325,7 +325,7 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True) -> dict:
             if head == "via" and sexpr.unquote(sexpr.parse(text[a:b]).child("uuid")[1]) in dangling:
                 keep.append(text[last:a])
                 last = b
-        board_path.write_text("".join(keep) + text[last:], encoding="utf-8")
+        board_path.write_text("".join(keep) + text[last:], encoding="utf-8", newline="\n")
         out = _refill_and_check(board_path, drop_dangling=False)
         out["dangling_vias_removed"] = len(dangling)
         return out
@@ -394,7 +394,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                                   key=lambda s: -s[1]):
                 text = text[:a] + text[b:]
             frame = out_dir / ("frame_" + Path(frame).name.removeprefix("frame_"))
-            frame.write_text(text, encoding="utf-8")
+            frame.write_text(text, encoding="utf-8", newline="\n")
         froot = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
         # the frame's footprints as drawn: a part whose board footprint differs from the schematic's (esp32_canbus:
         # PCM_Espressif WROOM on the board, RF_Module in the schematic) was sized from the library and had C3 on its pins

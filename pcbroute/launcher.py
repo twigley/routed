@@ -1,5 +1,6 @@
-"""Desktop launcher for `pcbroute ui`: WSL2 -> a double-clickable .cmd on the Windows Desktop; native Linux -> a
-freedesktop .desktop file in ~/.local/share/applications; macOS -> pcbroute.command on the Desktop."""
+"""Desktop launcher for `pcbroute ui`: WSL2 -> a double-clickable .cmd on the Windows Desktop (native Windows: the same,
+calling the env python directly); native Linux -> a freedesktop .desktop file in ~/.local/share/applications;
+macOS -> pcbroute.command on the Desktop."""
 from __future__ import annotations
 
 import os
@@ -9,8 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import platform_macos
-from .platform_env import is_macos, is_wsl
+from . import platform_macos, platform_windows
+from .platform_env import is_macos, is_windows, is_wsl
 
 NAME = "pcbroute.cmd"
 
@@ -97,6 +98,8 @@ def make_shortcut(dest: str | None = None) -> Path:
     repo = Path(__file__).resolve().parent.parent
     if is_macos():
         return platform_macos.write_command(dest, str(repo), sys.executable)
+    if is_windows():
+        return platform_windows.make_shortcut(dest, str(repo), sys.executable)
     if not is_wsl():
         p = _desktop_file(dest)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -109,6 +112,8 @@ def make_shortcut(dest: str | None = None) -> Path:
 
 
 def remove_shortcut(dest: str | None = None) -> Path | None:
+    if is_windows():
+        return platform_windows.remove_shortcut(dest)
     p = platform_macos.command_file(dest) if is_macos() else _desktop_file(dest) if not is_wsl() else _dest(dest) / NAME
     if not p.exists():
         return None

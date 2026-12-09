@@ -265,5 +265,5 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
         if not (frame and it.fixed):
             root.append(footprint_node(it, parts[it.ref]))
     path = Path(path)
-    path.write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
+    path.write_text(sexpr.dumps(root) + "\n", encoding="utf-8", newline="\n")
     return path

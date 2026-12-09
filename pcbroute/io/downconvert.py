@@ -122,5 +122,5 @@ def downconvert_file(src: Path, dst: Path) -> dict:
     root = sexpr.parse(text)
     fixed = engine_compat(root)
     root, names = downconvert_tree(root)
-    Path(dst).write_text(sexpr.dumps(root) + "\n", encoding="utf-8")
+    Path(dst).write_text(sexpr.dumps(root) + "\n", encoding="utf-8", newline="\n")
     return {"converted": bool(names) or fixed > 0, "nets": max(len(names) - 1, 0), "engine_fixes": fixed}

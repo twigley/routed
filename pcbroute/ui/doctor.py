@@ -4,12 +4,14 @@ Cheap and read-only (no routing, no engine start). Each check returns (level, wh
 """
 from __future__ import annotations
 
+import importlib.util
 import sys
 import warnings
 from pathlib import Path
 
 from .. import platform_macos as mac
-from ..platform_env import is_macos, is_native_linux, is_wsl, kicad_install_hint
+from .. import platform_windows
+from ..platform_env import is_macos, is_native_linux, is_windows, is_wsl, kicad_install_hint, setup_hint
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 
@@ -24,6 +26,8 @@ def _python():
 def _wsl():
     if is_macos():
         return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Untested on a real Mac so far: see docs/MACOS.md."
+    if is_windows():
+        return platform_windows.platform_row()
     if not is_wsl():
         if not is_native_linux():
             return FAIL, f"unsupported platform ({sys.platform})", "pcbroute runs on Linux (native or WSL2); Windows Python will not work."
@@ -43,13 +47,16 @@ def _torch():
             dev = "cuda" if torch.cuda.is_available() else "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cpu"
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
-        return FAIL, f"PyTorch is not usable ({type(e).__name__})", "Run scripts/setup_env.sh again (it installs the right PyTorch for your GPU)."
+        return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
     if dev == "cpu" and is_macos():
-        return WARN, f"PyTorch {torch.__version__}, running on the CPU", "Expected on a Mac for now; see docs/MACOS.md."
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU", "Expected on a Mac: the Apple GPU (MPS) is opt-in and untested; see docs/MACOS.md."
     if dev == "cpu":
         return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
             "Works, but 3-100x slower than a GPU. Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md."
     msg = f"PyTorch {torch.__version__} on {dev}: {name}"
+    if dev == "cuda" and is_windows() and importlib.util.find_spec("triton") is None:
+        return WARN, msg + " (no Triton: plain path)", \
+            "Works. The fast Triton scans need `pip install triton-windows` (community build, optional, not tested here); see docs/NATIVE_WINDOWS.md."
     if dev == "xpu" and not Path("/usr/include/level_zero/ze_api.h").exists():
         return WARN, msg + " (slow path)", "Optional 20x speed-up on Intel: sudo apt install libze-dev. The 'Level Zero Sysman' warning is harmless."
     return OK, msg, ""
@@ -64,7 +71,7 @@ def _kicad_cli():
     if not cli:
         return FAIL, "kicad-cli not found", kicad_install_hint()
     ver = kicad_cli_version(cli) or "version unknown"
-    kind = "the Windows one (fine)" if cli.lower().endswith(".exe") else "native"
+    kind = "the Windows one (fine)" if cli.lower().endswith(".exe") and is_wsl() else "native"
     if not ver.startswith("10"):
         return WARN, f"kicad-cli {ver} ({kind})", "KiCad 10 is expected: reading schematics and the final check use it."
     return OK, f"kicad-cli {ver}, {kind}", ""
@@ -78,6 +85,9 @@ def _engine():
         built = False
     if built:
         return OK, "KiCad 9 routing engine is installed (optional)", ""
+    if is_windows():
+        return OK, "KiCad 9 routing engine: not available on Windows (optional)", \
+            "Only the older --router portfolio needs it, and its build is Linux-only. The GPU router, the default, does not need it."
     return OK, "KiCad 9 routing engine: not installed (optional)", \
         "Only needed for --router portfolio (rules files, guides, keeping existing tracks). The GPU router, the default, does not need it. Add it later: bash scripts/setup_env.sh --with-engine (the hour-long build)."
 
