@@ -5,8 +5,9 @@ Status: implemented 2026-12-09, **untested on a real Mac**. Developed on WSL2; m
 (`tests/test_macos.py`). Apple Silicon first; Intel Macs best effort (PyTorch publishes no recent Intel-Mac wheels, so
 the torch step may fail there). pcbroute remains a single-user local tool.
 
-**GPU: not covered here.** Use `--device cpu` (or `PCBROUTE_DEVICE=cpu`). `pcbroute/device.py` already lists `mps`
-after cuda; the Apple-GPU work is separate and plugs in there. The doctor and `check-env` say "Apple GPU: CPU only for now".
+**GPU:** the router runs on the CPU by default on a Mac. The Apple GPU (`--device mps`, PyTorch's MPS backend) is
+experimental and has never been run: see [`APPLE_MPS.md`](APPLE_MPS.md) and run `python scripts/mps_smoke.py` to find out
+whether it is correct and faster than the CPU on your Mac. The doctor and `check-env` say so.
 
 All macOS logic is in `pcbroute/platform_macos.py`; `platform_env.py`, the launcher, doctor and check-env only dispatch to it.
 
@@ -68,7 +69,7 @@ All macOS logic is in `pcbroute/platform_macos.py`; `platform_env.py`, the launc
 | `pcbroute/ui/__main__.py:91,200` | `start_new_session`, `os.killpg` | fine on macOS (POSIX) |
 | `pcbroute/ui/projects.py` | file kinds matched by exact lower-case suffix | APFS is case-insensitive but case-preserving; KiCad writes lower-case; `.KICAD_PCB` would be missed (unchanged, low risk) |
 | `pcbroute/executor/engine_client.py` | KiCad 9 engine | Linux-only; not installed on macOS, so `portfolio` router, `-c`, `--guides`, existing tracks are unavailable (the doctor already shows the engine as optional) |
-| `pcbroute/device.py` | xpu -> cuda -> mps -> cpu | not touched (GPU agent). Use `--device cpu` until MPS is verified |
+| `pcbroute/device.py` | xpu -> cuda -> mps -> cpu | mps removed from the default (2026-12-09): opt-in with `PCBROUTE_DEVICE=mps` |
 | temp files | `tempfile` only; no `/tmp` literals | fine (macOS `$TMPDIR` is a per-user folder) |
 
 ## Verified, simulated, unverified
@@ -90,7 +91,7 @@ All macOS logic is in `pcbroute/platform_macos.py`; `platform_env.py`, the launc
 
 ## Known gaps
 
-- No Apple GPU yet (CPU only; the separate MPS work).
+- Apple GPU: opt-in and untested (`--device mps`); CPU by default.
 - No KiCad 9 engine (`--with-engine` refused): the older `portfolio` router and its options do not exist on macOS.
 - Intel Macs: PyTorch may have no wheel; untested.
 - Not tested: a real Mac end to end, the `.command` launcher, Rosetta terminals, KiCad from the dmg versus the cask.

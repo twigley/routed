@@ -14,7 +14,7 @@ from pathlib import Path
 
 APP = "/Applications/KiCad/KiCad.app"          # the official dmg and the Homebrew cask both install here
 COMMAND_NAME = "pcbroute.command"
-GPU_NOTE = "Apple GPU: CPU only for now (use --device cpu); the MPS backend is not wired up yet"
+GPU_NOTE = "Apple GPU: runs on the CPU by default; --device mps is experimental and untested (docs/APPLE_MPS.md)"
 KICAD_HINT = ("Install KiCad 10: `brew install --cask kicad`, or the dmg from https://www.kicad.org/download/macos/ "
               f"(then kicad-cli is at {APP}/Contents/MacOS/kicad-cli), or set PCBROUTE_KICAD_CLI to its path.")
 

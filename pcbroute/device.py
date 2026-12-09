@@ -1,4 +1,4 @@
-"""Torch device selection: xpu -> cuda -> mps -> cpu (override with PCBROUTE_DEVICE)."""
+"""Torch device selection: xpu -> cuda -> cpu (override with PCBROUTE_DEVICE, e.g. mps: opt-in, untested)."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,4 @@ def pick_device(prefer: str | None = None) -> str:
             return "xpu"
     if torch.cuda.is_available():
         return "cuda"
-    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-        return "mps"
     return "cpu"

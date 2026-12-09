@@ -1486,7 +1486,7 @@ def main(argv=None) -> int:
     ap.add_argument("board", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--pitch", type=float)
-    ap.add_argument("--device", default=mps_env.default_device(), help="cuda > xpu > mps > cpu by default (mps: docs/APPLE_MPS.md)")
+    ap.add_argument("--device", default=mps_env.default_device(), help="cuda > xpu > cpu by default; mps is opt-in and untested (docs/APPLE_MPS.md)")
     ap.add_argument("--iters", type=int, default=2000, help="negotiation rounds at most (a safety cap: the router stops "
                     "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")

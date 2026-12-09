@@ -12,7 +12,7 @@ def _avail(monkeypatch, cuda=False, xpu=False, mps=False):
 
 
 @pytest.mark.parametrize("flags,want", [(dict(cuda=1, xpu=1, mps=1), "cuda"), (dict(xpu=1, mps=1), "xpu"),
-                                        (dict(mps=1), "mps"), (dict(), "cpu")])
+                                        (dict(mps=1), "cpu"), (dict(), "cpu")])
 def test_default_device_order(monkeypatch, flags, want):
     _avail(monkeypatch, **flags)
     assert mps_env.default_device() == want
@@ -23,7 +23,7 @@ def test_fallback_env_only_for_mps(monkeypatch):
     for argv, env, darwin, want in [(["--device", "mps"], None, False, True), (["--device=mps"], None, False, True),
                                     ([], "mps", False, True), (["--device", "cuda"], None, True, False),
                                     (["--device", "cpu"], None, True, False), (["--device", "xpu"], None, False, False),
-                                    ([], None, False, False), ([], None, True, True)]:
+                                    ([], None, False, False), ([], None, True, False)]:
         monkeypatch.delenv(mps_env.VAR, raising=False)
         monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
         if env:

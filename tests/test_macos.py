@@ -90,9 +90,9 @@ def test_command_text_and_shortcut(mac):
 
 def test_doctor_and_check_env_rows(mac):
     level, what, _ = doctor._wsl()
-    assert level == doctor.OK and "macOS" in what and "CPU only for now" in what
+    assert level == doctor.OK and "macOS" in what and "runs on the CPU by default" in what
     r = check_env.check_platform()
-    assert r["ok"] and "CPU only for now" in r["note"] and "arch" in r
+    assert r["ok"] and "runs on the CPU by default" in r["note"] and "arch" in r
 
 
 def _fake_uname(tmp_path, s, m):

@@ -13,8 +13,8 @@ VAR = "PYTORCH_ENABLE_MPS_FALLBACK"
 
 
 def prime(argv=None) -> bool:
-    """Set the fallback variable when this run may use MPS: `--device mps` / PCBROUTE_DEVICE=mps, or no device named on an
-    Apple-silicon Mac (the default may then be mps). Never on cuda / xpu / cpu runs. A value the user set wins."""
+    """Set the fallback variable when this run uses MPS: `--device mps` / PCBROUTE_DEVICE=mps (MPS is opt-in: unverified
+    on a real Mac). Never on cuda / xpu / cpu runs. A value the user set wins."""
     argv = sys.argv if argv is None else argv
     dev = os.environ.get("PCBROUTE_DEVICE")
     for i, a in enumerate(argv):
@@ -22,21 +22,18 @@ def prime(argv=None) -> bool:
             dev = argv[i + 1]
         elif a.startswith("--device="):
             dev = a.split("=", 1)[1]
-    if dev is None:
-        want = sys.platform == "darwin" and platform.machine() == "arm64"
-    else:
-        want = str(dev).startswith("mps")
+    want = str(dev).startswith("mps")
     if want:
         os.environ.setdefault(VAR, "1")
     return want
 
 
 def default_device() -> str:
-    """cuda > xpu > mps > cpu (the router's --device default)."""
+    """cuda > xpu > cpu (the router's --device default). mps is opt-in (--device mps) until a Mac run shows it is
+    correct and faster than the CPU (scripts/mps_smoke.py)."""
     import torch
     if torch.cuda.is_available():
         return "cuda"
     if hasattr(torch, "xpu") and torch.xpu.is_available():
         return "xpu"
-    mps = getattr(torch.backends, "mps", None)
-    return "mps" if mps is not None and mps.is_available() else "cpu"
+    return "cpu"

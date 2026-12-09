@@ -110,15 +110,15 @@ is clearly faster, the next step is (a), medium effort, and only then. Do not st
 
 ## 5. What was changed in the code (no behaviour change for cuda / xpu / cpu)
 
-- `pcbroute/router/mps_env.py` (new, torch-free): `default_device()` = cuda > xpu > mps > cpu; `prime()` sets
-  `PYTORCH_ENABLE_MPS_FALLBACK=1` (a user-set value wins) when `--device mps` / `PCBROUTE_DEVICE=mps` is given, or when no
-  device is named on an Apple-silicon Mac (the default may then be mps). Never for explicit cuda / xpu / cpu.
+- `pcbroute/router/mps_env.py` (new, torch-free): `default_device()` = cuda > xpu > cpu (**mps is opt-in**, decided 2026-12-09: nothing about
+  it is verified on a Mac); `prime()` sets `PYTORCH_ENABLE_MPS_FALLBACK=1` (a user-set value wins) only when
+  `--device mps` / `PCBROUTE_DEVICE=mps` is given. Never for cuda / xpu / cpu or when no device is named.
 - `pcbroute/router/route.py`: calls `mps_env.prime()` before `import torch` (so `python -m pcbroute.router.route ...` sets
   it in time), uses `default_device()` for `--device`, and `Router.__init__` warns when device is mps and the variable was not
   set before torch loaded (e.g. the router was imported from a process that had already imported torch: then set the variable
   in the shell yourself).
-- Not changed: `pcbroute/device.py` already tries mps (order xpu > cuda > mps > cpu, used by check-env and the planner);
-  I did not touch it, `platform_env.py` or the UI. `pcbroute.cli` imports torch before the router, so for `pcbroute route
+- `pcbroute/device.py` (used by check-env and the planner) no longer returns mps by default either (2026-12-09), only via `PCBROUTE_DEVICE=mps`;
+  the agent did not touch `platform_env.py` or the UI. `pcbroute.cli` imports torch before the router, so for `pcbroute route
   --device mps` export `PYTORCH_ENABLE_MPS_FALLBACK=1` in the shell (inferred need; the warning above says so).
 - No `mps_compat` shim: the audit found no op proven wrong or missing, so nothing to replace. If the smoke run shows
   a mismatch, follow `xpu_compat.py` (probe-based `needed()`, install only for `mps` tensors).
