@@ -13,7 +13,11 @@ printed summary back; that turns most "unknown" rows below into facts.
 - **Speed of single ops:** small sizes are dominated by launch latency (first calls 20-260 ms, then 0.2-1 ms); at 1e8 elements the GPU wins by 2-120x on most ops (max_pool2d 37 ms vs 4553 ms, index_put_ accumulate 181 ms vs 1576 ms, repeat_interleave 16 ms vs 143 ms, index_add_ 12 ms vs 107 ms), is slower on a few (bincount 269 vs 46 ms, nonzero(as_tuple) 92 vs 52 ms, bool-mask index 110 vs 65 ms).
 - **Whole route, `si` fixture (8 connections), plain path both ways:** identical result (49 segments, 0 vias, 0 unrouted, 11,537 rounds). Router time **MPS 23.5 s vs CPU 26.3 s**; wall time MPS 33.8 s vs CPU 27.5 s (shader start-up). So MPS is correct and about as fast as this Mac's CPU on a small board, not faster.
 - **What it means:** the plain path needs 11,537 relaxation rounds (CUDA/Triton scans: 70-232 on comparable boards), and each round is many small kernels, so a small board is launch-bound. The GPU should pull ahead only where tensors are large (bigger boards) or where the rounds are cut by a scan kernel. Not yet measured on a bigger board.
-- **Next:** (1) run a bigger board on `--device mps` vs `--device cpu` (the `ecc83` fixture, 20 connections, then a real project) to see the trend; (2) if the GPU wins there or the Mac CPU is too slow for the boards you use, port the 4 Triton scan kernels with `torch.mps.compile_shader` (medium effort, section 4).
+- **`ecc83` fixture (20 connections, 11,639 rounds), same Mac, same day:** router time **MPS 13.1 s vs CPU 13.4 s**
+  (search 12.2 s vs 12.9 s); identical routes (60 segments, 0 vias, 0 unrouted, 0 KiCad DRC errors). So MPS on the plain
+  path is no faster than the CPU on either board: the rounds, not the tensor size, are the limit. For comparison the
+  Intel GPU under WSL needed 43.8 s on this board with the plain path and 3.9 s with Triton scans (232 rounds).
+- **Next (superseded by the two lines above):** (1) run a bigger board on `--device mps` vs `--device cpu` (the `ecc83` fixture, 20 connections, then a real project) to see the trend; (2) if the GPU wins there or the Mac CPU is too slow for the boards you use, port the 4 Triton scan kernels with `torch.mps.compile_shader` (medium effort, section 4).
 
 ## 1. Short answer
 
