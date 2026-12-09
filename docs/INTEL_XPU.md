@@ -63,3 +63,24 @@ Same result each time (si: 8/8, 255.2 mm, 0 vias, 0 DRC errors; ecc83: 20/20, 0 
 A fourth stock-XPU bug turned up on ecc83: `torch.repeat_interleave(x, tensor_of_counts)` returns wrong rows
 (it aborted in `_foot_group` with a gather out-of-bounds assert). `xpu_compat` now does that op on the CPU. The integer
 form, `gather`, `sort` and `cumsum` are right. `tests/test_xpu_compat.py` checks the shim on an XPU machine.
+
+## What the shim costs (esp32_canbus placed board, Intel GPU, Triton on)
+
+Each patched op timed with the GPU drained before and after the call (so queued kernels are not charged to the shim),
+outermost calls only. The instrumented run took 21.0 s of routing against 18.0-20.7 s normally.
+
+| patched op | calls | own time |
+|---|---|---|
+| bool-mask index -> integer index | 9,273 | 3.76 s |
+| `torch.unique` | 2,232 | 3.25 s |
+| `repeat_interleave` (tensor counts, on the CPU) | 3,240 | 1.04 s |
+| `nonzero` (direct) | 7 | 0.60 s |
+| total | | 8.64 s (about 40 % of routing) |
+
+the 3070 machine (RTX 3070 Laptop) routes the same board in 8.4 s, so the shim is most of the Intel gap: without it the Intel run
+would take roughly 12 s. The stock ops cannot be switched back on to confirm this (the board aborts with a gather
+assert without the shim). Each call costs 0.2-1.5 ms, mostly a host sync for the data-dependent result size: the
+sort-based `nonzero` was benchmarked against a CPU round trip and is as fast or faster from 1 k to 8 M elements
+(0.20 / 0.27 / 0.45 / 1.9 / 6.4 ms), so a different implementation will not help. The levers are fewer calls in
+`_foot_group` / `dil`, or a newer torch / compute runtime where `python -m pcbroute.router.xpu_compat` reports the stock
+ops correct (checked after the `libze` 1.34.0 upgrade: still wrong).
