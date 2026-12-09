@@ -25,7 +25,7 @@ def _python():
 
 def _wsl():
     if is_macos():
-        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Untested on a real Mac so far: see docs/MACOS.md."
+        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Tried on one Mac so far (check-env, doctor, GPU smoke test): see docs/MACOS.md."
     if is_windows():
         return platform_windows.platform_row()
     if not is_wsl():
@@ -49,7 +49,7 @@ def _torch():
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
     if dev == "cpu" and is_macos():
-        return WARN, f"PyTorch {torch.__version__}, running on the CPU", "Expected on a Mac: the Apple GPU (MPS) is opt-in and untested; see docs/MACOS.md."
+        return OK, f"PyTorch {torch.__version__}, running on the CPU (the normal choice on a Mac)", "The Apple GPU (--device mps) works but was no faster than the CPU on a small board; see docs/APPLE_MPS.md."
     if dev == "cpu" and is_windows():
         return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
             ("Works, but 3-100x slower than a GPU. Nvidia: update the driver. Intel Arc / Core Ultra: update the Intel graphics "
