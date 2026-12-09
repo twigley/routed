@@ -26,7 +26,7 @@ from matplotlib.path import Path as MplPath
 from scipy import ndimage
 
 from . import core as _core
-from . import sweep
+from . import cpu_scan, sweep
 from .board import Board, Pad
 from .board import planes as bmod_planes
 
@@ -396,6 +396,7 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
         return pc.relax(D.data_ptr(), C.data_ptr(), Ct.data_ptr(), Dt.data_ptr(), cv.data_ptr(), t.data_ptr(), prev.data_ptr(),
                         state.data_ptr(), B, L, Hb, Wb, t.shape[1] if tgt is not None else 0, max_iter,
                         torch.cuda.current_stream().cuda_stream)
+    S = cpu_scan if D.device.type == "cpu" else sweep  # (scan is only set when S.available(D))
     if scan:  # one host read per round: did any scan lower a distance, and have the targets held
         flag, cache = torch.zeros(1, dtype=torch.int32, device=D.device), {}
         cv = CVb.reshape(B, Hb, Wb).contiguous()
@@ -404,9 +405,9 @@ def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:
 
         def one_round():
             if L > 1:  # vias first, so "the scans changed nothing" means a fixed point
-                sweep.via(D, cv)
+                S.via(D, cv)
             flag.zero_()
-            sweep.relax(D, step, flag, cache)  # (scans: `step` is the cost tensor C itself)
+            S.relax(D, step, flag, cache)  # (scans: `step` is the cost tensor C itself)
             res[0] = flag[0] > 0
             if tgt is not None:
                 now = D.view(B, -1).gather(1, tgt).amin(1)  # (a gather of the targets, not a full-size pass)
@@ -482,7 +483,8 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
     D.masked_fill_(~torch.isfinite(C), INF)  # a blocked source is no start (hard routing: a pad cell in another net's footprint)
     max_iter = max_iter or 4 * (Hb + Wb) * L
     CVb = CV[:, None]
-    scan = sweep.available(D)
+    S = cpu_scan if D.device.type == "cpu" else sweep
+    scan = S.available(D)
     diag_ok = {}
     if scan:  # the kernels derive each direction's step from C (no per-direction copies: memory)
         step = C
@@ -510,7 +512,7 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
     HW = Hb * Wb
     if scan:
         maxlen = 8 * (Hb + Wb) * L
-        cells, n = sweep.trace(D, C, CV, cur, maxlen)
+        cells, n = S.trace(D, C, CV, cur, maxlen)
         at_src = Df.gather(1, cells.gather(1, (n - 1)[:, None]))[:, 0] == 0
         n, okn = n.cpu().numpy(), (ok & at_src).cpu().numpy()
         cells = cells[:, :max(int(n.max()), 1)].cpu().numpy()  # (only the walked part of the buffer)

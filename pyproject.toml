@@ -13,6 +13,8 @@ dependencies = ["numpy", "scipy", "pyyaml", "jsonschema", "askiff"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# Fast CPU scans (docs/CPU_SCAN.md): optional, the router runs without it
+fast = ["numba"]
 
 [project.scripts]
 pcbroute = "pcbroute.cli:main"
