@@ -1,6 +1,6 @@
 """pcbroute's own router (prototype, milestone 1): negotiated-congestion routing on the GPU.
 
-    python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda|xpu|cpu] [--iters N] [--no-drc]
+    python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda|xpu|mps|cpu] [--iters N] [--no-drc]
 
 Every net becomes 2-pin connections (minimum spanning tree over its pads). Each iteration routes the
 connections in batched GPU searches (grid.search); a cell inside another net's footprint (its track centre
@@ -23,9 +23,13 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
-import torch
-import torch.nn.functional as F
+from . import mps_env
+
+mps_env.prime()  # before the first torch import: the MPS CPU-fallback switch is read when torch loads
+
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
 from scipy import ndimage
 
 from ..io import sexpr
@@ -106,6 +110,9 @@ class Router:
         if str(device).startswith("xpu"):
             from . import xpu_compat  # (stock XPU nonzero / boolean indexing / unique are wrong on some stacks)
             xpu_compat.install()
+        elif str(device).startswith("mps") and not os.environ.get(mps_env.VAR):
+            import warnings
+            warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/APPLE_MPS.md)")
         self.b, self.g = b, Grid(b, pitch, device)
         g, r, dev = self.g, b.rules, device
         self.dev = dev
@@ -1479,7 +1486,7 @@ def main(argv=None) -> int:
     ap.add_argument("board", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--pitch", type=float)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cpu")
+    ap.add_argument("--device", default=mps_env.default_device(), help="cuda > xpu > mps > cpu by default (mps: docs/APPLE_MPS.md)")
     ap.add_argument("--iters", type=int, default=2000, help="negotiation rounds at most (a safety cap: the router stops "
                     "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")
