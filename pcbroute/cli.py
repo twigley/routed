@@ -71,6 +71,10 @@ def _seconds(s: str) -> float:
 
 def _cmd_route(args) -> int:
     import shutil
+    if args.board.endswith(".kicad_sch"):  # was a traceback deep in the router
+        print(f"pcbroute route needs a board (.kicad_pcb), but {args.board} is a schematic.\n"
+              f"To place the parts and route them in one go, run:  pcbroute auto {args.board} -o out/", file=sys.stderr)
+        return 1
     from . import portfolio
     from .io.splice import splice_copper
     from .verify import drc_kicad

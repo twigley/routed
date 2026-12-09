@@ -1,0 +1,112 @@
+"""`python -m pcbroute.ui.doctor`: look at the machine, say in plain words what works and how to fix what does not.
+
+Cheap and read-only (no routing, no engine start). Each check returns (level, what, fix): level is ok / warn / fail.
+"""
+from __future__ import annotations
+
+import platform
+import sys
+import warnings
+from pathlib import Path
+
+OK, WARN, FAIL = "ok", "warn", "fail"
+
+
+def _python():
+    v = sys.version_info
+    if v >= (3, 12):
+        return OK, f"Python {v.major}.{v.minor}", ""
+    return FAIL, f"Python {v.major}.{v.minor}", "pcbroute needs Python 3.12 or newer: use the pcbroute environment's python."
+
+
+def _wsl():
+    wsl = "microsoft" in platform.release().lower()
+    if not wsl:
+        return WARN, "not running inside WSL2", "Tested on WSL2 Ubuntu only; native Linux should work, Windows Python will not."
+    cwd = str(Path.cwd())
+    if cwd.startswith("/mnt/"):
+        return WARN, f"working folder is on a Windows drive ({cwd})", \
+            "Files there are slow to read from WSL. Fine for your board; keep the pcbroute install itself under your Linux home (~)."
+    return OK, "WSL2 detected", ""
+
+
+def _torch():
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the Level Zero Sysman warning is harmless
+            import torch
+            dev = "cuda" if torch.cuda.is_available() else "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cpu"
+            name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
+    except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
+        return FAIL, f"PyTorch is not usable ({type(e).__name__})", "Run scripts/setup_env.sh again (it installs the right PyTorch for your GPU)."
+    if dev == "cpu":
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU", \
+            "Works, but 3-100x slower than a GPU. Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md."
+    msg = f"PyTorch {torch.__version__} on {dev}: {name}"
+    if dev == "xpu" and not Path("/usr/include/level_zero/ze_api.h").exists():
+        return WARN, msg + " (slow path)", "Optional 20x speed-up on Intel: sudo apt install libze-dev. The 'Level Zero Sysman' warning is harmless."
+    return OK, msg, ""
+
+
+def _kicad_cli():
+    try:
+        from ..verify.drc_kicad import find_kicad_cli, kicad_cli_version
+        cli = find_kicad_cli()
+    except Exception as e:  # noqa: BLE001
+        return FAIL, f"cannot look for kicad-cli ({type(e).__name__})", "Reinstall pcbroute."
+    if not cli:
+        return FAIL, "kicad-cli not found", "Install KiCad 10 on Windows (default folder), or set PCBROUTE_KICAD_CLI to kicad-cli(.exe)."
+    ver = kicad_cli_version(cli) or "version unknown"
+    kind = "the Windows one (fine)" if cli.lower().endswith(".exe") else "native"
+    if not ver.startswith("10"):
+        return WARN, f"kicad-cli {ver} ({kind})", "KiCad 10 is expected: reading schematics and the final check use it."
+    return OK, f"kicad-cli {ver}, {kind}", ""
+
+
+def _engine():
+    try:
+        from ..executor.engine_client import engine_paths
+        built = (engine_paths()["module_dir"] / "kicad_rl_router.so").exists()
+    except Exception:  # noqa: BLE001
+        built = False
+    if built:
+        return OK, "KiCad 9 routing engine is built", ""
+    return WARN, "KiCad 9 routing engine is not built", \
+        "Needed only for the default 'portfolio' router. The GPU router (--router gpu) does not need it. Build: scripts/setup_env.sh (about 1 h)."
+
+
+def _claude():
+    from ..agent.planner_agent import claude_exe
+    exe = claude_exe()
+    return (OK, "claude CLI found (optional AI help for placement and routing)", "") if exe else \
+        (WARN, "claude CLI not found", "Optional. Without it use --no-agent / --rules-only; results are a little less smart, nothing breaks.")
+
+
+CHECKS = [("Python", _python), ("WSL2", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),
+          ("Routing engine", _engine), ("claude CLI", _claude)]
+
+
+def run() -> list[dict]:
+    out = []
+    for name, fn in CHECKS:
+        try:
+            level, what, fix = fn()
+        except Exception as e:  # noqa: BLE001
+            level, what, fix = FAIL, f"check crashed: {type(e).__name__}: {e}", "Please report this."
+        out.append({"name": name, "level": level, "what": what, "fix": fix})
+    return out
+
+
+def main() -> int:
+    rows = run()
+    for r in rows:
+        print(f"[{r['level'].upper():4}] {r['name']}: {r['what']}")
+        if r["fix"]:
+            print(f"         -> {r['fix']}")
+    bad = [r for r in rows if r["level"] == FAIL]
+    print("\nReady to route." if not bad else f"\n{len(bad)} problem(s) must be fixed first (marked FAIL).")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
