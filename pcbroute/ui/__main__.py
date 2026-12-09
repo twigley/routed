@@ -312,7 +312,8 @@ class Handler(BaseHTTPRequestHandler):
 def doctor() -> dict:
     from .doctor import run
     rows = [{"name": r["name"], "status": r["level"], "detail": r["what"], "fix": r["fix"]} for r in run()]
-    return {"rows": rows, "ready": not any(r["status"] == "fail" for r in rows)}
+    from ..executor.engine_client import engine_installed
+    return {"rows": rows, "ready": not any(r["status"] == "fail" for r in rows), "engine": engine_installed()}
 
 
 def open_browser(url: str) -> None:

@@ -169,7 +169,7 @@ function h(tag,a,...kids){const e=document.createElement(tag);for(const k in a||
 function put(el,...kids){el.replaceChildren(...kids.flat().filter(k=>k!=null&&k!==false));return el}
 const arr=x=>Array.isArray(x)?x:[];
 const str=x=>x==null?"":String(x);
-async function api(p,body){const o=body===undefined?{}:{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)};
+async function api(p,body){const o=body===undefined?{headers:{"X-Token":T}}:{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)};
  const r=await fetch(p,o);return r.json()}
 function copy(text,btn){const done=()=>{const o=btn.lastChild.textContent;btn.lastChild.textContent="Copied";setTimeout(()=>btn.lastChild.textContent=o,1500)};
  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(text).then(done,()=>{});
@@ -182,7 +182,7 @@ const base=s=>str(s).split(/[\\\/]/).pop();
 let engine=false;
 async function doctor(){
  try{const d=await api("/api/doctor");const rows=arr(d.rows);const ready=d.ready!==undefined?!!d.ready:rows.every(r=>r.status!=="fail");
-  engine=rows.some(r=>/engine|kicad/i.test(str(r.name))&&r.status==="ok");
+  engine=d.engine!==undefined?!!d.engine:rows.some(r=>/engine/i.test(str(r.name))&&r.status==="ok");
   const chip=$("chip");chip.className="chip "+(ready?"ok":"warn");put(chip,ico(ready?"ok":"warn"),ready?"Ready":"Needs attention");
   put($("rows"),rows.map(r=>{const s=r.status==="ok"||r.status==="warn"?r.status:"fail";
    return h("tr",{},h("td",{class:"i "+s},ico(s)),
