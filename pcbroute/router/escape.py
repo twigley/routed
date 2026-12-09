@@ -177,14 +177,14 @@ def plan(g, built, forced: list[int]) -> dict:
                 E, EL, EN, EC = np.concatenate([E, [pts[-1]]]), np.append(EL, l), np.append(EN, np.array([net], object)), np.append(EC, c)
                 out[q] = (l, pts, w, (i, j))
     for ci, cl in enumerate(g.classes):  # claim each escape like pad copper, for every clearance class
-        ot, on, ov = built[ci]
+        ot, on, ov, ov_pads = built[ci]
         half = margin(g.pitch, cl + r.track / 2)
         for q, (l, pts, _, _) in out.items():
             net = b.pads[q].net
             c = max(cl, r.clr(net), r.pair("track", "track"))
             cv = max(cl, r.clr(net), r.pair("track", "via"))
             Rv = max(cv + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + w / 2 + half
-            for R, owner in ((c + w / 2 + r.track / 2 + half, ot), (c + w / 2 + r.neck / 2 + margin(g.pitch, c + r.neck / 2), on), (Rv, ov)):
+            for R, owner in ((c + w / 2 + r.track / 2 + half, ot), (c + w / 2 + r.neck / 2 + margin(g.pitch, c + r.neck / 2), on), (Rv, ov), (Rv, ov_pads)):
                 xs, ys = [x for x, _ in pts], [y for _, y in pts]
                 sl, px, py = g._window(min(xs) - R, min(ys) - R, max(xs) + R, max(ys) + R)
                 if sl is not None:

@@ -14,6 +14,7 @@ place); paths are traced back for the whole batch in lockstep.
 from __future__ import annotations
 
 import math
+from collections import Counter
 import os
 import re
 import time
@@ -210,6 +211,7 @@ class Grid:
         self.owner_t = torch.as_tensor(np.stack([b[0] for b in built]).astype(small), device=device)
         self.owner_n = torch.as_tensor(np.stack([b[1] for b in built]).astype(small), device=device)
         self.owner_v = torch.as_tensor(np.stack([_combine(b[2]) for b in built]).astype(small), device=device)
+        self.owner_v_pads = torch.as_tensor(np.stack([_combine(b[3]) for b in built]).astype(small), device=device)
 
     def _raster(self, cl: float, cp: float):
         """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads)."""
@@ -281,7 +283,17 @@ class Grid:
             sl, m = self._near(poly, r.via_d / 2 + gap)
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, m] = BLOCKED
-        return ot, on, ov
+        # no via drilled into an SMD pad, its own net's included (solder wicks down it); exposed thermal pads may.
+        # ov_pads keeps the raster without this rule, for connections that have no other way (and for pairs)
+        ov_pads = ov.copy()
+        n_pads = Counter(p.fp for p in board.pads)
+        for p in board.pads:
+            if p.drill or (min(p.w, p.h) >= 1.5 and n_pads[p.fp] >= 6):
+                continue
+            sl, d = self._sdf(p, r.via_drill)
+            for l in (board.copper.index(x) for x in p.layers) if sl is not None else ():
+                ov[l][sl][d <= r.via_drill / 2] = BLOCKED
+        return ot, on, ov, ov_pads
 
     # --- rasterising helpers (numpy, once per board)
     def cell(self, x: float, y: float) -> tuple[int, int]:

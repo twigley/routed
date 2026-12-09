@@ -163,6 +163,9 @@ class Router:
         # how far the widening pass keeps a wide track from others' footprints: its footprint reaches w +
         # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
+        for q in self.jobs:  # a pair often needs a via at its connector pads to keep both nets on one layer
+            if q["net"] in self.follow or q["net"] in self.follow.values():
+                q["pad_ok"] = True
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
@@ -212,23 +215,16 @@ class Router:
         l = int(src[0, 0])
         ci = g.net_cls[k]
         ov, ot = g.owner_v[ci, i0:i1, j0:j1], g.owner_t[ci, l, i0:i1, j0:j1]
-        cand = (g.plane_mask[k] if area is None else area)[i0:i1, j0:j1] & ((ov == FREE) | (ov == k)) & ((ot == FREE) | (ot == k))
-        sl, d, _, _ = g.inside_pad[q]
-        pd = self.b.pads[q]
-        thermal = min(pd.w, pd.h) >= 1.5 and sum(x.fp == pd.fp for x in self.b.pads) >= 6  # an IC's exposed pad
-        if sl is not None and not thermal:  # no via-in-pad (solder wicks into it), except in thermal pads
-            inpad = torch.zeros_like(cand)
-            a0, b0 = sl[0].start - i0, sl[1].start - j0
-            dd = torch.as_tensor(d <= 0, device=self.dev)
-            ys, xs = max(0, a0), max(0, b0)
-            ye, xe = min(i1 - i0, a0 + dd.shape[0]), min(j1 - j0, b0 + dd.shape[1])
-            if ye > ys and xe > xs:
-                inpad[ys:ye, xs:xe] = dd[ys - a0:ye - a0, xs - b0:xe - b0]
-            cand &= ~inpad
+        free = (g.plane_mask[k] if area is None else area)[i0:i1, j0:j1] & ((ot == FREE) | (ot == k))
+        cand = free & ((ov == FREE) | (ov == k))
+        pad_ok = not cand.any()
+        if pad_ok:  # nowhere beside the pad: a via in a pad rather than an unconnected one
+            ov = g.owner_v_pads[ci, i0:i1, j0:j1]
+            cand = free & ((ov == FREE) | (ov == k))
         ii, jj = torch.nonzero(cand, as_tuple=True)
         dst = np.stack([np.full(len(ii), l), (ii + i0).cpu().numpy(), (jj + j0).cpu().numpy()], 1)
         return {"net": k, "src": src, "dst": dst, "win": (int(i0), int(i1), int(j0), int(j1)), "pads": (q, q),
-                "path": None, "via_end": True}
+                "path": None, "via_end": True, "pad_ok": pad_ok}
 
     def _vias(self, j) -> np.ndarray:
         """Via cells of a connection: layer changes outside our own THT pads, plus a plane fan-out's last cell."""
@@ -440,14 +436,15 @@ class Router:
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
-        if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)):
+        if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
+                and not any(j.get("pad_ok") for j in jobs):  # (the core reads the strict via raster only)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
             i0, i1, j0, j1 = j["win"]
             h, w, k = i1 - i0, j1 - j0, j["net"]
             ci = g.net_cls[k]
             ot, on = g.owner_t[ci, :, i0:i1, j0:j1], g.owner_n[ci, :, i0:i1, j0:j1]
-            ov = g.owner_v[ci, i0:i1, j0:j1]
+            ov = (g.owner_v_pads if j.get("pad_ok") else g.owner_v)[ci, i0:i1, j0:j1]
             others_t, others_v = occ_t[:, i0:i1, j0:j1].clone(), occ_v[i0:i1, j0:j1].clone()
             f = self.foot.get(k)
             if f is not None:  # our own net's footprint is no conflict
@@ -794,6 +791,9 @@ class Router:
                 j = queue.pop(0)
                 self.route_batch([j], pres, hard=True)
                 while j["path"] is None and roomy and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
+                    self.route_batch([j], pres, hard=True)
+                if j["path"] is None and not j.get("pad_ok"):  # no legal way without a via in an SMD pad: allow one
+                    j["pad_ok"] = True
                     self.route_batch([j], pres, hard=True)
                 if j["path"] is None:
                     self.route_batch([j], pres)

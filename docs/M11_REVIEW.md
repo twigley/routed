@@ -45,6 +45,13 @@ now counts DRC errors the input board did not have (`new_by_type`) in `routing_e
 
 Next: step 3 (power wide from the start, no via-in-pad, keep stitching / thermal vias, keep the user's widths, geometry).
 
+### Step 3.1: no vias in SMD pads (2026-12-09, measured on the 3070 machine, CUDA; laptop XPU gave the same numbers)
+Vias are kept out of SMD pads (exposed thermal pads excepted). A connection with no other legal way, and differential
+pairs, may still use one. All five boards: 0 unrouted, no new DRC errors; vias in pads aioc 12 -> 1, otter 20 -> 6,
+veml7700 6 -> 0, adsbee 1 -> 0; aioc 3 % longer. **Known regression:** otter's USB pair coupling 0.51 -> 0.01. The pair
+nets are exempt from the rule; the other nets' tracks moved and the second leg of the post-hoc nudge (`_follow`) no
+longer finds a coupled path. The nudge is that fragile: the fix is a router that routes the pair as one (moved up).
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts

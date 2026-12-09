@@ -1051,3 +1051,10 @@ def test_widened_tracks_are_in_the_footprints(tmp_path, monkeypatch):
     p.write_text(p.read_text().replace('"A"', '"VCC"'))  # a supply routes wide: twice the track, widened afterwards
     Router(bmod.load(p), 0.1, "cpu").run(10, 60, log=lambda *_: None)
     assert checked and all(checked)
+
+
+def test_no_via_in_an_smd_pad(tmp_path):
+    g = Router(bmod.load(_board(tmp_path)), 0.1, "cpu").g
+    i, j = g.cell(3, 5)  # pad A1 (1 x 1 mm SMD)
+    assert int(g.owner_v[0, i, j]) != -1 and int(g.owner_v[0, i, j]) != g.net_id["A"]  # not FREE, not even for its own net
+    assert int(g.owner_v[0, *g.cell(6, 5)]) in (-1, g.net_id["A"])
