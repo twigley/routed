@@ -567,9 +567,11 @@ def load(path: Path) -> Board:
 
 
 def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
-    """Through vias with no track or arc of their net ending on them, standing in a pour or pad of that net: stitching
-    and thermal vias, which are the design's, not routing. One that now overlaps another net's pad (a moved part) goes."""
-    from .grid import pad_dist  # (it imports this module)
+    """Through vias with no track or arc of their net ending on them, standing in a pour or pad of that net, and all
+    vias in an exposed thermal pad of their net (tracks or not): stitching and thermal vias, which are the design's, not
+    routing. One that now overlaps another net's pad (a moved part) goes."""
+    from .grid import exposed_pads, pad_dist  # (it imports this module)
+    thermal = exposed_pads(pads)
     ends = defaultdict(list)
     for s in root.children("segment") + root.children("arc"):
         for k in ("start", "end"):
@@ -579,19 +581,24 @@ def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
         x, y, net = float(v.child("at")[1]), float(v.child("at")[2]), _net(v, codes)
         size, drill = _f(v.child("size")), _f(v.child("drill"))
         lays = [sexpr.unquote(c) for c in (v.child("layers") or [])[1:]]
-        if not net or {copper[0], copper[-1]} - set(lays) or any(math.dist((x, y), e) <= size / 2 for e in ends[net]):
+        # a thermal pad is measured by its shape (its vias sit far from the centre of a long one)
+        in_thermal = any(p.net == net and id(p) in thermal and pad_dist(p, np.array([x]), np.array([y]))[0] <= 0 for p in pads)
+        if not net or {copper[0], copper[-1]} - set(lays) \
+                or not in_thermal and any(math.dist((x, y), e) <= size / 2 for e in ends[net]):
             continue
         def dist(p):  # to the pad's bounding circle / box side, enough to tell inside from clear
             return math.dist((x, y), (p.x, p.y)) - min(p.w, p.h) / 2
         def overlaps(p):  # another net's pad, its real shape: the circle misses the ends of a long one
             return (math.dist((x, y), (p.x, p.y)) <= math.hypot(p.w, p.h) / 2 + size / 2 + rules.clearance
                     and pad_dist(p, np.array([x]), np.array([y]))[0] < size / 2 + rules.clearance)
-        # shortcut: in_pad still uses the circle (misses vias near the ends of long thermal pads); pad_dist there cost
-        # otter pair coupling 0.70 -> 0.63 (docs/M11_REVIEW2.md), use it once the pair router copes. Such a via counts
-        # as free-standing, but is never moved off its pad (route._stitch_spot)
-        in_pad = any(p.net == net and dist(p) <= 0 for p in pads)
+        # other pads: the circle, so a via near the end of a long one counts as free-standing (but is never moved off
+        # it, _stitch_spot)
+        in_pad = in_thermal or any(p.net == net and dist(p) <= 0 for p in pads)
         in_copper = in_pad or any(n == net and MplPath(poly).contains_point((x, y)) for n, _, poly, _ in zones)
-        if in_copper and not any(p.net != net and overlaps(p) for p in pads):
+        # (a pad with no copper layer is a paste aperture over the thermal pad: nothing to short)
+        # shortcut: only under exposed pads; a smaller thermal pad with paste apertures (aioc U1.9) still loses its via,
+        # keeping it cost aioc supply width and pour coverage (docs/M11_REVIEW2.md row 18)
+        if in_copper and not any(p.net != net and (p.layers or not in_thermal) and overlaps(p) for p in pads):
             out.append((x, y, size, drill, net, in_pad))
     return out
 

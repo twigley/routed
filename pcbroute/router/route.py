@@ -133,6 +133,9 @@ class Router:
                 for q in pads:
                     if b.pads[q].drill and len(b.pads[q].layers) == g.L:
                         continue  # a through-hole pad reaches the plane itself
+                    if any(v[5] and v[4] == b.nets[k] and bool(g.plane_mask[k][g.cell(*v[:2])])
+                           and pad_dist(b.pads[q], np.float64(v[0]), np.float64(v[1])) <= 0 for v in b.kept_vias):
+                        continue  # the design's own via in the pad already reaches it
                     j = self._fanout(k, q)
                     j = j if len(j["dst"]) else self._fanout(k, q, 6.0)
                     if len(j["dst"]):

@@ -1229,6 +1229,27 @@ def test_a_collided_via_near_the_end_of_its_own_long_pad_is_not_moved_off_it(tmp
     assert stitching_that_fits(b.kept_vias, [(0, 7.5, 20, 7.5, "B.Cu", "A", 0.25)], [], b.rules, g) == []
 
 
+def test_a_via_near_the_end_of_a_thermal_pad_is_in_the_pad(tmp_path):
+    small = lambda n, x, y: f'(pad "{n}" smd rect (at {x} {y}) (size 0.3 0.3) (layers "F.Cu"))'  # noqa: E731
+    pad = ('(footprint "U" (layer "F.Cu") (at 10 5) (property "Reference" "U1") '
+           '(pad "7" smd rect (at 0 0) (size 4 2) (layers "F.Cu") (net 2 "B")) '
+           + " ".join(small(i, x, y) for i, (x, y) in enumerate([(-3, -2), (0, -2), (3, -2), (-3, 2), (0, 2), (3, 2)]))
+           # a paste aperture over it (no copper, no net), and the designer's track ends on the via
+           + ' (pad "" smd rect (at 1.5 0) (size 1 1) (layers "F.Paste")))')
+    p = _board(tmp_path)
+    p.write_text(p.read_text().rstrip()[:-1] + pad
+                 + '(via (at 11.7 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2)) '
+                 + '(segment (start 11.7 5) (end 11 5) (width 0.2) (layer "F.Cu") (net 2)))')
+    b = bmod.load(p)
+    assert [v[5] for v in b.kept_vias] == [True]  # 1.7 mm from the centre, the circle of the 2 mm side says outside
+    g = Router(b, 0.1, "cpu").g
+    assert int(g.owner_t[0, 0, *g.cell(11.7, 5)]) == g.net_id["B"]  # an obstacle on every layer before routing
+    p.write_text(p.read_text().replace('(layers "F.Cu" signal)', '(layers "F.Cu" signal) (1 "In1.Cu" signal)').rstrip()[:-1]
+                 + '(zone (net 2) (net_name "B") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10)))))')
+    r = Router(bmod.load(p), 0.1, "cpu")  # B has a plane: the pad's own via reaches it, no fan-out of ours
+    assert not any(j["net"] == r.g.net_id["B"] and j.get("via_end") and r.b.pads[j["pads"][0]].num == "7" for j in r.jobs)
+
+
 def test_a_stitching_via_on_the_end_of_another_nets_long_pad_is_dropped(tmp_path):
     pad = lambda ref, x, net, code: (f'(footprint "U" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
                                      f'(pad "1" smd rect (at 0 0) (size 2 6) (layers "F.Cu") (net {code} "{net}")))')
