@@ -21,9 +21,9 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 2 | `_pull` / `_room` ignore a larger netclass clearance | done: shared `_others` (same run as 1; the clearance case itself is checked by the test only) |
 | 3 | Output directory = input directory overwrites the board | done (refused) |
 | 4 | Locked tracks and vias are deleted | done (refused before routing; keeping locked copper not built) |
-| 5 | Length-tuning bumps overlap their own legs | open |
+| 5 | Length-tuning bumps overlap their own legs | done: legs at least width + clearance apart, a bump keeps that from its net's other copper; overlapping pair segments aioc 2 -> 0, otter USB_N 2 -> 0 (three 0.1 mm stubs left on otter USB_P where two connections join: not bumps, also in the base) |
 | 6 | `+/-` names (speaker, LED, heater) treated as signal pairs | done |
-| 7 | Pair jobs may use vias in SMD pads from the start | open |
+| 7 | Pair jobs may use vias in SMD pads from the start | done: last resort, in legalisation only; otter pair vias in SMD pads 1 -> 0 (board 9 -> 8), coupled 0.721 -> 0.703, aioc 0.72 unchanged; five boards 0 unrouted, no new DRC errors |
 | 8 | `via_ratio` compares routed vias with all of the designer's | done |
 | 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | open, design first |
 

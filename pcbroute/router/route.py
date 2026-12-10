@@ -166,9 +166,6 @@ class Router:
                       for n in b.nets]
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
-        for q in self.jobs:  # a pair often needs a via at its connector pads to keep both nets on one layer
-            if q["net"] in self.follow or q["net"] in self.follow.values():
-                q["pad_ok"] = True
         self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
@@ -1122,18 +1119,20 @@ class Router:
     def _bump(self, j, missing: float) -> bool:
         """One bump adding about `missing` cells of length (at most 1 mm out) on one of j's longest straight runs,
         at its middle or a quarter in, either side: the first spot where it fits (a coupled pair's partner
-        blocks one side of every run, so the middle of the longest alone often fails: otter-iron, gmsl)."""
-        g, P = self.g, j["path"]
+        blocks one side of every run, so the middle of the longest alone often fails: otter-iron, gmsl). The two
+        legs are track width + clearance apart, centre to centre, or more: closer, they short the bump out."""
+        g, P, k_net = self.g, j["path"], j["net"]
+        apart = self.width[k_net] + max(g.classes[g.net_cls[k_net]], self.b.rules.pair("track", "track"))  # mm
         step = np.diff(P, axis=0)
         same = step[:, 0] == 0
-        along = 4  # cells between the bump's legs
         runs, run = [], (0, 0)  # straight runs on one layer: (length, start) in path indices
         for t in range(1, len(step) + 1):
             if t < len(step) and same[t] and same[t - 1] and (step[t] == step[t - 1]).all():
                 continue
             a = run[0]
+            along = math.ceil(apart / (g.pitch * (SQ2 if abs(step[a, 1:]).sum() == 2 else 1.0)) - 1e-9)  # steps
             if same[a] and t - a >= along + 4:
-                runs.append((t - a, a))
+                runs.append((t - a, a, along))
             run = (t, t)
         if not runs:
             return False
@@ -1141,19 +1140,28 @@ class Router:
         i0, _, j0, _ = j["win"]
         before = sum(len(c) for c in self.all_conflicts())
         Cn = C[0].cpu().numpy()
-        spots = [(a + (length - along) * f // 4, a) for length, a in sorted(runs, reverse=True)[:6] for f in (2, 1, 3)]
-        for mid, a in spots:
+        spots = [(a + (length - along) * f // 4, a, length, along)
+                 for length, a, along in sorted(runs, reverse=True)[:6] for f in (2, 1, 3)]
+        for mid, a, length, along in spots:
             d = step[a, 1:]
             unit = SQ2 if abs(d).sum() == 2 else 1.0
             k = int(min(round(missing / (2 * unit)), round(1.0 / (g.pitch * unit))))
             if k < 1:
                 return False
-            if self._bump_at(j, P, mid, d, k, along, Cn, i0, j0, before):
+            rest = np.concatenate([P[:a], P[a + length + 1:]])  # j's own path off this run
+            if self._bump_at(j, P, mid, d, k, along, Cn, i0, j0, before, rest, apart):
                 return True
         return False
 
-    def _bump_at(self, j, P, mid, d, k, along, Cn, i0, j0, before) -> bool:
-        """The bump out of P[mid] k cells, `along` cells on, back: on either side, kept where it fits."""
+    def _bump_at(self, j, P, mid, d, k, along, Cn, i0, j0, before, rest, apart) -> bool:
+        """The bump out of P[mid] k cells, `along` cells on, back: on either side, kept where it fits and stays
+        `apart` mm (centre to centre) from the net's other copper: `rest`, its other connections, vias and pads."""
+        g, r, net = self.g, self.b.rules, j["net"]
+        others = [o for o in self.by_net[net] if o is not j and o["path"] is not None]
+        copper = np.concatenate([rest, *(o["path"] for o in others),
+                                 *(g.pad_cells[q] for q, p in enumerate(self.b.pads) if g.net_id.get(p.net) == net)])
+        vias = np.concatenate([self._vias(o) for o in (j, *others)])[:, 1:]
+        via_apart = apart + (r.via_d - self.width[net]) / 2
         for perp in (np.array([d[1], -d[0]]), np.array([-d[1], d[0]])):
             start = P[mid]
             new = [start[1:] + perp * s for s in range(1, k + 1)]
@@ -1164,6 +1172,9 @@ class Router:
             if (ii < 0).any() or (jj < 0).any() or (ii >= Cn.shape[1]).any() or (jj >= Cn.shape[2]).any():
                 continue
             if not np.isfinite(Cn[start[0], ii, jj]).all():
+                continue
+            if any(len(c) and (((cells[:, None, 1:] - c[None]) ** 2).sum(-1) < (d_mm / g.pitch) ** 2 - 1e-6).any()
+                   for c, d_mm in ((copper[copper[:, 0] == start[0], 1:], apart), (vias, via_apart))):
                 continue
             if abs(perp).sum() == 2:  # diagonal steps: no corner cutting (both orthogonal cells free)
                 seq = np.concatenate([[start[1:]], new, [P[mid + along][1:]]])

@@ -777,6 +777,45 @@ def test_pair_tuning_bumps_beside_a_blocked_middle(tmp_path, dev):
     assert rep["unrouted"] == 0 and rep["tuned"] == 1
     assert not any(len(c) for c in r.all_conflicts())
 
+def test_pair_connections_start_without_vias_in_pads(tmp_path):
+    p = tmp_path / "d.kicad_pcb"
+    pads = " ".join(f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "U{x}{y}") (pad "1" smd rect (at 0 0) '
+                    f'(size 1 1) (layers "F.Cu") (net {c} "{n}")))' for x, y, n, c in
+                    [(2, 3, "USB_P", 1), (8, 3, "USB_P", 1), (2, 7, "USB_N", 2), (8, 7, "USB_N", 2)])
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "10 0"), ("10 0", "10 10"), ("10 10", "0 10"), ("0 10", "0 0")])
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "USB_P") '
+                 f'(net 2 "USB_N") {pads} {edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    assert r.follow and not any(j.get("pad_ok") for j in r.jobs)  # only legalisation allows it, when nothing else routes
+
+
+def test_pair_tuning_bump_legs_do_not_overlap(tmp_path):
+    # aioc / otter: legs 4 cells apart (0.2 mm here) overlapped into one blob of copper that added no length
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 12"), ("20 12", "0 12"), ("0 12", "0 0")])
+    p = tmp_path / "d.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "USB_P") (net 2 "USB_N") '
+                 f'{pad("P1", 2, 5, "USB_P", 1)} {pad("P2", 18, 5, "USB_P", 1)} {pad("N1", 2, 8, "USB_N", 2)} '
+                 f'{pad("N2", 18, 7, "USB_N", 2)} {edge})')
+    b = bmod.load(p)
+    r = Router(b, 0.05, "cpu")
+    assert r.run(iters=10, budget_s=120, log=lambda *_: None)["tuned"] == 1
+    segs = r.items()[0]
+    for n, s in enumerate(segs):
+        for o in segs[:n]:
+            if s[4:6] != o[4:6]:
+                continue
+            u, v, w = ((q[0] - s[0], q[1] - s[1]) for q in ((s[2], s[3]), (o[0], o[1]), (o[2], o[3])))
+            L = math.hypot(*u)
+            side = [(u[0] * q[1] - u[1] * q[0]) / L for q in (v, w)]  # distance of o's ends from s's line
+            at = sorted((u[0] * q[0] + u[1] * q[1]) / L for q in (v, w))
+            if abs(side[0] - side[1]) < 1e-6 and abs(side[0]) > 1e-6 and min(L, at[1]) - max(0, at[0]) > 1e-6:
+                assert abs(side[0]) - (s[6] + o[6]) / 2 >= b.rules.clearance - 1e-6, (s, o)
+
+
 def test_mask_opening_drawn_as_a_line_blocks_other_nets(tmp_path):
     # sf-motion draws solder-mask openings as lines: a track under one is exposed and bridges other nets' copper
     p = tmp_path / "m.kicad_pcb"
