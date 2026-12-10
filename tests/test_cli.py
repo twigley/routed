@@ -28,7 +28,7 @@ def board(tmp_path):
 def stubs(monkeypatch):
     calls = {"gpu": [], "portfolio": []}
 
-    def gpu(b, out, budget):
+    def gpu(b, out, budget, fab="jlcpcb"):
         calls["gpu"].append(b)
         return _gpu_rep(errors=3)
 
@@ -75,10 +75,10 @@ def test_gpu_refuses_what_it_cannot_honour(board, stubs, tmp_path, capsys, extra
 
 
 def test_result_words():
-    assert cli.labels(_gpu_rep()) == {"connected": True, "router_clean": True, "board_clean": True}
-    assert cli.labels(_gpu_rep(errors=2)) == {"connected": True, "router_clean": True, "board_clean": False}
+    assert cli.labels(_gpu_rep()) == {"connected": True, "router_clean": True, "board_clean": True, "fab_ok": True}
+    assert cli.labels(_gpu_rep(errors=2)) == {"connected": True, "router_clean": True, "board_clean": False, "fab_ok": True}
     assert cli.labels(_gpu_rep(routing_errors=1, errors=1))["router_clean"] is False
-    assert cli.labels(_gpu_rep(unrouted=3)) == {"connected": False, "router_clean": False, "board_clean": False}
+    assert cli.labels(_gpu_rep(unrouted=3)) == {"connected": False, "router_clean": False, "board_clean": False, "fab_ok": True}
     assert cli.labels({"unrouted": 0, "drv": 0})["board_clean"] is None  # kicad-cli did not run
 
 

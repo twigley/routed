@@ -166,7 +166,10 @@ two big parts, and run again into a new folder. A second run with `--hint` lets 
 ## 6. Before you order
 
 1. KiCad's DRC: no errors, nothing unconnected.
-2. `pcbroute verify` with your board house (`--fab`): no `must` entries.
+2. The result does not say `NOT READY TO ORDER`, and `pcbroute verify --fab` with your board house shows no `must`
+   entries. The router keeps its own tracks and vias within the fab's minimums (`--fab jlcpcb` is the default;
+   `pcbway`, `none`) and measures the written board. Violations marked `input` come from your footprints, pours or
+   board rules: pcbroute never edits those, so change them in KiCad.
 3. Look at the 3D view and the layers one at a time; check connector positions and orientation against your
    enclosure.
 4. Check power tracks and anything carrying current by eye. The router does not know currents.

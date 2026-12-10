@@ -101,7 +101,7 @@ def plan(g, built, forced: list[int]) -> dict:
                 continue
             req = max(r.clr_pad(net), r.clr_pad(p.net), p.clearance, r.pair("pad", "track"))
             if p.npth:
-                req = max(r.hole_clearance, p.clearance)
+                req = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)
             if float(pad_dist(p, X, Y).min()) < req + w / 2 - EPS:
                 return False
         m = (SL == l) & (SN != net)

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-def prepare(board: Path, constraints: str | None, out: Path) -> tuple[dict, dict]:
+def prepare(board: Path, constraints: str | None, out: Path, fab: str | None = None) -> tuple[dict, dict]:
     """constraints (given or inferred) -> working copy + constraints_report.json"""
     from . import engine, infer, standards, writeback
     facts = engine.board_facts(board)
@@ -16,7 +16,7 @@ def prepare(board: Path, constraints: str | None, out: Path) -> tuple[dict, dict
     else:
         intent, origin = infer.infer(facts), "inferred (no -c given)"
     specs, rules, report = engine.derive(intent, facts)
-    profile = str((intent.get("fab") or {}).get("profile", "none" if constraints == "none" else "jlcpcb")).lower()
+    profile = str(fab or (intent.get("fab") or {}).get("profile", "none" if constraints == "none" else "jlcpcb")).lower()
     floors = {} if profile == "none" else \
         standards.fab_floors(profile, facts["copper_layers"], facts["stackup"].get("outer_copper_mm"))
     for c in facts["pro"].get("net_settings", {}).get("classes", []):  # the router uses these sizes as given

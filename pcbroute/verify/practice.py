@@ -1,6 +1,6 @@
 """Good-practice checks on a placed or routed board, from the board file alone (parts, pad nets and positions).
 
-must:   the chosen fab cannot build it (tracks / vias below its minimums; constraints/standards.py)
+must:   the chosen fab cannot build it (verify/fab.py, constraints/standards.py)
 cost:   buildable, but the fab charges extra (small vias)
 should: layout guidance from regulator / MCU / current-sense app notes. The parts' roles come from the same
         rules the placer uses (place/function.py); app notes only say "as close as possible", so the distance
@@ -125,20 +125,9 @@ def check(board: Path, fab: str | None = "jlcpcb") -> dict:
                     near("buck_feedback", x, xp, [(ic, k)])
 
     if fab and fab != "none":
-        fl = standards.fab_floors(fab, sum(1 for c in root.child("layers").children()
-                                           if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")))
-        widths = [float(s.child("width")[1]) for h in ("segment", "arc") for s in root.children(h)]
-        thin = [w for w in widths if w < fl["min_track_width"] - 1e-6]
-        if thin:
-            must.append({"rule": f"{fab} track width", "count": len(thin), "mm": min(thin), "limit": fl["min_track_width"]})
+        from . import fab as fabmod  # (torch, through the router's pad geometry)
+        must = [{**v, "rule": f"{fab} {v['rule']}"} for v in fabmod.check(board, fab)]
         vias = [(float(v.child("drill")[1]), float(v.child("size")[1])) for v in root.children("via")]
-        for rule, bad, lim in (("via drill", [d for d, _ in vias if d < fl["min_through_hole_diameter"] - 1e-6],
-                                fl["min_through_hole_diameter"]),
-                               ("via pad", [s for _, s in vias if s < fl["min_via_diameter"] - 1e-6], fl["min_via_diameter"]),
-                               ("via ring", [(s - d) / 2 for d, s in vias if (s - d) / 2 < fl["min_via_annular_width"] - 1e-6],
-                                fl["min_via_annular_width"])):
-            if bad:
-                must.append({"rule": f"{fab} {rule}", "count": len(bad), "mm": round(min(bad), 3), "limit": lim})
         extra = [v for v in vias if standards.via_costs_extra(fab, *v)]
         if extra:
             cost.append({"rule": f"{fab} small vias cost extra", "count": len(extra), "drill_pad": sorted(set(extra))})

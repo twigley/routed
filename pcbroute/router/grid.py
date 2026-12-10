@@ -258,7 +258,7 @@ class Grid:
                 for l in li:
                     _claim(owner[l], sl, d < R, k)
             if p.drill:  # holes: hole-to-hole for vias (any net), and hole clearance for tracks if no copper (NPTH)
-                hc = max(r.hole_clearance, p.clearance)
+                hc = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)
                 hv = p.drill / 2 + max(r.hole_to_hole + r.via_drill / 2, hc + r.via_d / 2 if p.npth else 0) + half
                 self._hole_all(ov, p, hv - p.drill / 2)
                 # every layer, for other nets (a plated pad barely wider than its drill: copper clearance alone lets

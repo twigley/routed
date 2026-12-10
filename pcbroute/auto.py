@@ -55,12 +55,12 @@ def agent_failures(packets: list[dict]) -> str:
 def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path: str | None = None,
              budget_s: float = 1800, workers: int = 6, k: int | None = None, seed: int = 0, agent: bool = True,
              agent_rounds: int = 5, agent_budget_usd: float = 1.0, model: str = planner_agent.DEFAULT_MODEL,
-             rip_existing: bool = False, verify: bool = True, planner: bool = True) -> dict:
+             rip_existing: bool = False, verify: bool = True, planner: bool = True, fab: str | None = None) -> dict:
     t0 = time.monotonic()
     board, out = Path(board).resolve(), Path(out)
     from .verify import si_rules
     refuse_overwrite(board, out / "best" / board.name, out / "work" / board.name)  # before hours of routing
-    w, crep = prepare(board, constraints, out)
+    w, crep = prepare(board, constraints, out, fab)
     siplan = si_rules.si_plan(crep)
     work = w["board"]
     k = k or workers
@@ -141,6 +141,8 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
                             "clean": d.clean, "agrees_with_engine": d.clean == best["clean_pass"]}
     if final.exists():
         log["practice"] = practice.check(final, crep["fab"]["profile"])
+        if must := log["practice"]["must"]:
+            log["fab"] = {"profile": crep["fab"]["profile"], "violations": must}
     log.update(output=str(final), best_engine_board=best.get("saved"), work_board=str(work), clean_pass=best["clean_pass"], unrouted=best.get("unrouted"), drv=best.get("drv"),
                vias=best.get("vias"), wirelength_mm=best.get("wirelength_mm"), agent_cost_usd=round(cost, 5),
                seconds=round(time.monotonic() - t0, 1), failures=best.get("failures", []),

@@ -1914,6 +1914,13 @@ def outcome(rep: dict) -> dict:
         msg = "All connections routed, no design-rule errors from the routing."
         if k["errors"]:
             msg += f" KiCad still reports {k['errors']} error(s) the input board already had: check them before ordering."
+    fab = rep.get("fab") or {}
+    if v := fab.get("violations"):
+        what = "; ".join(f"{'our routing' if x['source'] == 'routing' else 'the input design'}: {x['rule']} "
+                         f"{x['mm']:g} mm, minimum {x['limit']:g} ({x['count']}x)" for x in v)
+        msg = (f"NOT READY TO ORDER: below what {fab['profile']} can make: {what}." +
+               ("" if not bad else " Also " + " and ".join(bad) + "."))
+        return {"ok": False, "message": msg}
     return {"ok": not bad, "message": msg}
 
 
@@ -1927,6 +1934,8 @@ def main(argv=None) -> int:
                     "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")
     ap.add_argument("--no-drc", action="store_true")
+    ap.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"],
+                    help="the fab whose minimums our tracks / vias keep and the written board is checked against")
     a = ap.parse_args(argv)
     dst = a.out / a.board.name
     refuse_overwrite(a.board, dst)
@@ -1934,7 +1943,7 @@ def main(argv=None) -> int:
         sys.exit(f"pcbroute: {a.board.name} has {n} locked track(s) / via(s). The router replaces all tracks and vias "
                  "and cannot keep locked ones yet, so nothing was routed. Unlock them in KiCad to let it replace them.")
     t0 = time.monotonic()
-    b = bmod.load(a.board)
+    b = bmod.load(a.board, a.fab)
     pitch = a.pitch or min(0.1, max(0.025, round((b.rules.track + b.rules.clearance) / 8, 3)))
     r = Router(b, pitch, a.device)
     t_grid = time.monotonic() - t0
@@ -2008,6 +2017,9 @@ def main(argv=None) -> int:
                 rep[name] = geometry(src)
             except Exception as e:  # noqa: BLE001
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
+    if a.fab != "none":
+        from ..verify import fab as fabmod  # measured on the written board: DRC passes what the board's rules allow
+        rep["fab"] = {"profile": a.fab, "violations": fabmod.check(dst, a.fab, a.board)}
     rep["result"] = outcome(rep)
     (a.out / "report.json").write_text(json.dumps(rep, indent=1))
     print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))

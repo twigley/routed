@@ -16,6 +16,8 @@ import numpy as np
 from matplotlib.path import Path as MplPath
 
 from ..constraints.engine import matches, wildcard
+from ..constraints import standards
+from ..constraints.engine import _stackup
 from ..io import sexpr
 from ..place.footprints import _arc
 from ..place.placer import local_to_board
@@ -57,6 +59,7 @@ class Rules:
     edge: float = 0.5       # copper to board edge; KiCad's default when the project sets none
     hole_clearance: float = 0.25
     hole_to_hole: float = 0.25
+    pth_clearance: float = 0.0  # fab: plated pad hole to our copper, where above hole_clearance
     mask_web: float = 0.0   # board setup solder_mask_min_width: copper this close to a mask opening bridges it
     mask_exp: float = 0.0   # board setup pad_to_mask_clearance: openings grow by this (KiCad does it for drawn ones too)
     zone_min: float = 0.0   # the pours' largest min_thickness: necks thinner than this do not fill
@@ -404,13 +407,20 @@ def _text_box(g, var: dict | None = None, em: float = 1.0) -> tuple[list, float]
     return [(ax + dx, ay + dy) for dx, dy in box], th
 
 
-def _rules(pro: Path) -> Rules:
-    """One track width / via for every net; clearance per netclass (Default, raised by the board minimum)."""
+def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> Rules:
+    """One track width / via for every net; clearance per netclass (Default, raised by the board minimum).
+    floors / holes: the fab's minimums (constraints/standards.py); they only ever raise what we make."""
     r = Rules()
-    if not pro.exists():
+    floors, holes = floors or {}, holes or {}
+    if not pro.exists():  # the defaults are above every fab minimum but this one
+        r.pth_clearance = holes.get("pth_to_track", 0.0)
         return r
     d = json.loads(pro.read_text(encoding="utf-8"))
-    mins = d.get("board", {}).get("design_settings", {}).get("rules", {})
+    mins = dict(d.get("board", {}).get("design_settings", {}).get("rules", {}))
+    for k in ("min_track_width", "min_clearance", "min_via_diameter", "min_via_annular_width",
+              "min_through_hole_diameter"):
+        if k in floors:
+            mins[k] = max(mins.get(k) or 0, floors[k])
     classes = d.get("net_settings", {}).get("classes", [])
     default = next((c for c in classes if c.get("name") == "Default"), classes[0] if classes else {})
     # shortcut: Default widths for all nets (power widths: milestone 2)
@@ -441,10 +451,15 @@ def _rules(pro: Path) -> Rules:
     r.edge = r.edge if e is None else e or EDGE_FLOOR
     r.hole_clearance = mins.get("min_hole_clearance") or r.hole_clearance
     r.hole_to_hole = mins.get("min_hole_to_hole") or r.hole_to_hole
+    r.edge = max(r.edge, floors.get("min_copper_edge_clearance", 0))
+    r.hole_to_hole = max(r.hole_to_hole, floors.get("min_hole_to_hole", 0))
+    r.hole_clearance = max(r.hole_clearance, holes.get("via_hole_to_track", 0))
+    r.pth_clearance = holes.get("pth_to_track", 0.0)
     return r
 
 
-def load(path: Path) -> Board:
+def load(path: Path, fab: str | None = None) -> Board:
+    """fab: raise the rules for the copper we make to that fab's minimums (None / "none": the board's own only)."""
     path = Path(path)
     root = sexpr.parse(path.read_text(encoding="utf-8"))
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
@@ -517,7 +532,11 @@ def load(path: Path) -> Board:
     for p in pads:
         if p.net and p.layers:
             count[p.net] = count.get(p.net, 0) + 1
-    rules = _rules(path.with_suffix(".kicad_pro"))
+    floors = holes = None
+    if fab and fab != "none":
+        floors = standards.fab_floors(fab, len(copper), _stackup(root).get("outer_copper_mm"))
+        holes = standards.fab_holes(fab, len(copper))
+    rules = _rules(path.with_suffix(".kicad_pro"), floors, holes)
     ns = json.loads(path.with_suffix(".kicad_pro").read_text(encoding="utf-8")).get("net_settings", {}) \
         if path.with_suffix(".kicad_pro").exists() else {}
     member = _net_classes(ns, {p.net for p in pads if p.net})

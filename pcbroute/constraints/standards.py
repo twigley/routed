@@ -1,6 +1,6 @@
 """Published numbers: IPC-2221B conductor spacing by voltage and the fabs' standard (no extra cost) minimums.
 
-Sources (read 2026-11-29): IPC-2221B Table 6-1 as reproduced by protoexpress.com (single source); the fabs'
+Sources (read 2026-11-29, re-checked 2026-12-10): IPC-2221B Table 6-1 as reproduced by protoexpress.com (single source); the fabs'
 capability pages jlcpcb.com/capabilities/pcb-capabilities and pcbway.com/capabilities.html.
 """
 from __future__ import annotations
@@ -31,6 +31,9 @@ FABS = {
                 "min_hole_to_hole": 0.2, "min_copper_edge_clearance": 0.2, "min_text_height": 1.0,
                 "min_text_thickness": 0.15, "min_silk_clearance": 0.15},
         "cheap_vias": [(0.3, 0.0), (0.2, 0.45)],  # 0.2-0.25 mm holes are cheap only with a >= 0.45 mm pad
+        # "Via hole to Track", "PTH to Track", "NPTH to Track", "Pad Hole-to-Hole Spacing", "PTH annular ring" (1 oz abs. min)
+        "holes": {"via_hole_to_track": 0.2, "pth_to_track": 0.28, "npth_to_track": 0.2, "pad_hole_to_hole": 0.45},
+        "pth_ring": {"2": 0.18, "multi": 0.15},
     },
     "pcbway": {  # standard table, 1-14 layers
         "2": {"min_track_width": 0.10, "min_clearance": 0.10},
@@ -41,6 +44,8 @@ FABS = {
                 "min_hole_to_hole": 0.28, "min_copper_edge_clearance": 0.25, "min_text_height": 0.8,
                 "min_text_thickness": 0.15},
         "cheap_vias": [(0.2, 0.0)],  # holes under 0.2 mm: extra charge
+        "holes": {"pad_hole_to_hole": 0.41},  # component holes 16 mil; no hole-to-track figure published
+        "pth_ring": {"2": 0.15, "multi": 0.15},
     },
 }
 
@@ -53,6 +58,12 @@ def fab_floors(name: str, copper_layers: int, outer_copper_mm: float | None = No
     if outer_copper_mm and outer_copper_mm >= 0.06 and kind in f["2oz"]:  # 2 oz = 0.07 mm
         out["min_track_width"] = out["min_clearance"] = f["2oz"][kind]
     return out
+
+
+def fab_holes(name: str, copper_layers: int) -> dict:
+    """Minimums with no KiCad board-setup key: hole to track, pad hole to hole, plated pad ring (pth_ring)."""
+    f = FABS[name.lower()]
+    return {**f["holes"], "pth_ring": f["pth_ring"]["2" if copper_layers <= 2 else "multi"]}
 
 
 def via_costs_extra(name: str, drill: float, diameter: float) -> bool:

@@ -177,8 +177,10 @@ run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`. `pcbroute auto` exits 0 whe
 - `geometry`: acute corners, Y joins, slack (routed length against the shortest possible) per net.
 - `device` and `total_s`: where it ran and how long.
 
-The GPU path does not fill `practice` (placement-distance and fab checks); run `pcbroute verify` on the result for
-those. Always run KiCad's own DRC and look at the board before you order it.
+Fab minimums: `auto --fab jlcpcb|pcbway|none` (default `jlcpcb`). Our tracks and vias are routed within them, the
+written board is measured against them (`fab` and `result` in `report.json`), and a violation, including one from the
+input design, means NOT READY TO ORDER. The GPU path does not fill `practice` (placement-distance checks); run
+`pcbroute verify` on the result for those. Always run KiCad's own DRC and look at the board before you order it.
 
 ### Other commands
 
