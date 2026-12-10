@@ -1107,6 +1107,24 @@ def test_no_via_in_an_smd_pad(tmp_path):
     assert int(g.owner_v[0, *g.cell(6, 5)]) in (-1, g.net_id["A"])
 
 
+def test_via_ring_keeps_clear_of_smd_pads_unless_there_is_no_other_way(tmp_path):
+    r = Router(bmod.load(_board(tmp_path)), 0.1, "cpu")
+    g, rules = r.g, r.b.rules
+    k, edge = g.net_id["A"], 3.5  # pad A1: 1 x 1 mm SMD at (3, 5)
+    ok = lambda level, d: int(g.owner_vs[level][0, *g.cell(edge + d, 5)]) in (-1, k)  # noqa: E731
+    near = round(rules.via_d / 2, 1)  # the ring touches the pad, the hole is clear of it
+    assert not ok(0, near) and ok(1, near) and ok(0, near + 0.2) and not ok(1, 0) and ok(2, 0)
+    g.owner_vs[0][:] = -2  # no spot clear of pads anywhere: a fan-out takes a nearer one rather than none
+    j = r._fanout(k, 0, area=torch.ones((g.H, g.W), dtype=torch.bool))
+    assert j["via_level"] == 1 and len(j["dst"])
+    r = Router(bmod.load(_board(tmp_path)), 0.1, "cpu")  # a loosened connection with a strict way after all: moved back
+    j = r._fanout(k, 0, area=torch.ones((g.H, g.W), dtype=torch.bool), level=2)
+    r.jobs, r.by_net = [j], {k: [j]}
+    r.route_batch([j], 0.0, hard=True)
+    r._tighten(time.monotonic(), 60)
+    assert j["via_level"] == 0 and j["path"] is not None
+
+
 def test_stitching_vias_stay_and_are_obstacles(tmp_path):
     p = _board(tmp_path)
     zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'

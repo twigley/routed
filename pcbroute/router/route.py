@@ -217,7 +217,7 @@ class Router:
         j["win"], j["grown"] = (max(0, i0 - m), min(g.H, i1 + m), max(0, j0 - m), min(g.W, j1 + m)), j.get("grown", 0) + 1
         return True
 
-    def _fanout(self, k: int, q: int, reach_mm: float = 2.5, area=None) -> dict:
+    def _fanout(self, k: int, q: int, reach_mm: float = 2.5, area=None, level: int = 0) -> dict:
         """Pad q of plane net k -> a via inside the plane (or inside `area`, (H, W) bool) within reach_mm."""
         g = self.g
         src = g.pad_cells[q]
@@ -226,17 +226,58 @@ class Router:
         j0, j1 = max(0, src[:, 2].min() - m), min(g.W, src[:, 2].max() + m + 1)
         l = int(src[0, 0])
         ci = g.net_cls[k]
-        ov, ot = g.owner_v[ci, i0:i1, j0:j1], g.owner_t[ci, l, i0:i1, j0:j1]
+        ot = g.owner_t[ci, l, i0:i1, j0:j1]
         free = (g.plane_mask[k] if area is None else area)[i0:i1, j0:j1] & ((ot == FREE) | (ot == k))
-        cand = free & ((ov == FREE) | (ov == k))
-        pad_ok = not cand.any()
-        if pad_ok:  # nowhere beside the pad: a via in a pad rather than an unconnected one
-            ov = g.owner_v_pads[ci, i0:i1, j0:j1]
+        while True:  # nowhere clear of the pads: a via near or in a pad rather than an unconnected one
+            ov = g.owner_vs[level][ci, i0:i1, j0:j1]
             cand = free & ((ov == FREE) | (ov == k))
+            if level == 2 or cand.any():
+                break
+            level += 1
         ii, jj = torch.nonzero(cand, as_tuple=True)
         dst = np.stack([np.full(len(ii), l), (ii + i0).cpu().numpy(), (jj + j0).cpu().numpy()], 1)
         return {"net": k, "src": src, "dst": dst, "win": (int(i0), int(i1), int(j0), int(j1)), "pads": (q, q),
-                "path": None, "via_end": True, "pad_ok": pad_ok}
+                "path": None, "via_end": True, "via_level": level, "fan": (reach_mm, area)}
+
+    def _loosen(self, j, top: int) -> bool:
+        """The connection's next looser via raster (Grid.owner_vs), up to `top`. False: it has that already."""
+        level = j.get("via_level", 0)
+        if level >= top:
+            return False
+        j["via_level"] = level + 1
+        if j.get("via_end"):  # a fan-out's candidate spots come from that raster too
+            new = self._fanout(j["net"], j["pads"][0], *j["fan"], level=level + 1)
+            j.update({x: new[x] for x in ("dst", "win", "via_level")})
+        return True
+
+    def _tighten(self, t0: float, budget_s: float) -> None:
+        """A connection that had to loosen its via raster often has a way on a stricter one once all is routed:
+        re-routed there, the old path kept if not. Pairs and connections something else ends on stay."""
+        for j in self.jobs:
+            k, P, level = j["net"], j["path"], j.get("via_level", 0)
+            if time.monotonic() - t0 > budget_s:
+                return
+            if not level or P is None or not len(self._vias(j)) or k in self.follow or k in self.follow.values():
+                continue
+            mine = set(map(tuple, P[:, 1:].tolist()))
+            if any(c in mine for o in self.by_net[k] if o is not j and o["path"] is not None
+                   for c in map(tuple, o["path"][[0, -1], 1:].tolist())):
+                continue
+            old = {x: j[x] for x in ("dst", "win", "path", "via_level")}
+            for new in range(level):
+                if j.get("via_end"):
+                    f = self._fanout(k, j["pads"][0], *j["fan"], level=new)
+                    if f["via_level"] != new:
+                        continue
+                    j.update(dst=f["dst"], win=f["win"])
+                j.update(path=None, via_level=new)
+                self._refresh({k})
+                self.route_batch([j], 0.0, hard=True)
+                if j["path"] is not None:
+                    break
+            if j["path"] is None:
+                j.update(old)
+            self._refresh({k})
 
     def _vias(self, j) -> np.ndarray:
         """Via cells of a connection: layer changes outside our own THT pads, plus a plane fan-out's last cell."""
@@ -548,14 +589,14 @@ class Router:
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
         if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
-                and not any(j.get("pad_ok") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
+                and not any(j.get("via_level") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
             i0, i1, j0, j1 = j["win"]
             h, w, k = i1 - i0, j1 - j0, j["net"]
             ci = g.net_cls[k]
             ot, on = g.owner_t[ci, :, i0:i1, j0:j1], g.owner_n[ci, :, i0:i1, j0:j1]
-            ov = (g.owner_v_pads if j.get("pad_ok") else g.owner_v)[ci, i0:i1, j0:j1]
+            ov = g.owner_vs[j.get("via_level", 0)][ci, i0:i1, j0:j1]
             others_t, others_v = self._others(k, j["win"])
             full = (ot == FREE) | (ot == k)
             ok_t = (on == FREE) | (on == k)  # a superset of full: the narrow track fits wherever the full one does
@@ -863,7 +904,8 @@ class Router:
                     TRACE("round", self)
                 ids = {id(j) for j in bad}
                 todo = bad + [j for j in failed if id(j) not in ids]
-                grown = [j for j in failed if self._grow(j)]  # no way at all inside its window: look further
+                # no way at all inside its window: look further, then allow vias with the ring over a pad's edge
+                grown = [j for j in failed if self._grow(j) or self._loosen(j, 1)]
                 if best is None or len(bad) + len(failed) < best:
                     best, best_at = len(bad) + len(failed), it
                     snap = {id(j): j["path"] for j in self.jobs}
@@ -900,8 +942,7 @@ class Router:
                 self.route_batch([j], pres, hard=True)
                 while j["path"] is None and roomy and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
                     self.route_batch([j], pres, hard=True)
-                if j["path"] is None and not j.get("pad_ok"):  # no legal way without a via in an SMD pad: allow one
-                    j["pad_ok"] = True
+                while j["path"] is None and self._loosen(j, 2):  # no legal way with vias clear of pads: near, then in one
                     self.route_batch([j], pres, hard=True)
                 if j["path"] is None:
                     self.locked = set()  # a connection is worth more than a held pair: it may be ripped now
@@ -944,6 +985,7 @@ class Router:
             unvia = self._unvia(t0, budget_s)
             fattened = self._fatten(t0, budget_s)
             pulled = self._pull(t0, budget_s)
+            self._tighten(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
             widened = self._widen()
@@ -1466,6 +1508,8 @@ class Router:
                 j.update(new)  # (path None: its old route leaves the occupancy)
                 self._refresh({j["net"]})
             self.route_batch([j], 1000.0, hard=True)
+            if j["path"] is None and self._loosen(j, 1):
+                self.route_batch([j], 1000.0, hard=True)
             if j["path"] is None and new is not None:
                 j.update(old)  # no way into the main island: keep the old fan-out
             self._refresh({j["net"]})
@@ -1704,24 +1748,25 @@ def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
     e = math.ceil(max(0.0, size - b.rules.via_d, drill - b.rules.via_drill) / 2 / g.pitch - 1e-9)
     (i, j), m = g.cell(x, y), int(reach / g.pitch) + e
     i0, j0 = max(0, i - m), max(0, j - m)
-    o = g.owner_v[g.net_cls[k], i0:i + m + 1, j0:j + m + 1].cpu().numpy()
-    ok = (o == FREE) | (o == k)
-    if e:
-        ok = ndimage.binary_erosion(ok, gridmod._disk_np(e))
-    ii, jj = np.nonzero(ok)
-    P = np.round(np.stack([g.x0 + (jj + j0) * g.pitch, g.y0 + (ii + i0) * g.pitch], 1), 4)
-    d = np.hypot(P[:, 0] - x, P[:, 1] - y)
-    P = P[np.argsort(d, kind="stable")][:int((d <= reach).sum())]
-    for layer in layers:
-        P = P[poured(layer, P)]
-    for p in b.pads:  # not into an SMD pad it was not in already (solder wicks down it), exposed pads included
-        if len(P) and not p.drill and math.dist((x, y), (p.x, p.y)) <= reach + drill + math.hypot(p.w, p.h) / 2 \
-                and pad_dist(p, np.array([x]), np.array([y]))[0] > 0:
-            P = P[pad_dist(p, P[:, 0], P[:, 1]) > drill / 2]
-    for a in range(0, len(P), 256):  # in chunks, nearest first: most are found in the first
-        good = np.nonzero(clear(P[a:a + 256]))[0]
-        if len(good):
-            return float(P[a + good[0], 0]), float(P[a + good[0], 1])
+    for raster in g.owner_vs[:2]:  # clear of SMD pads first, else with the ring over a pad's edge
+        o = raster[g.net_cls[k], i0:i + m + 1, j0:j + m + 1].cpu().numpy()
+        ok = (o == FREE) | (o == k)
+        if e:
+            ok = ndimage.binary_erosion(ok, gridmod._disk_np(e))
+        ii, jj = np.nonzero(ok)
+        P = np.round(np.stack([g.x0 + (jj + j0) * g.pitch, g.y0 + (ii + i0) * g.pitch], 1), 4)
+        d = np.hypot(P[:, 0] - x, P[:, 1] - y)
+        P = P[np.argsort(d, kind="stable")][:int((d <= reach).sum())]
+        for layer in layers:
+            P = P[poured(layer, P)]
+        for p in b.pads:  # not into an SMD pad it was not in already (solder wicks down it), exposed pads included
+            if len(P) and not p.drill and math.dist((x, y), (p.x, p.y)) <= reach + drill + math.hypot(p.w, p.h) / 2 \
+                    and pad_dist(p, np.array([x]), np.array([y]))[0] > 0:
+                P = P[pad_dist(p, P[:, 0], P[:, 1]) > drill / 2]
+        for a in range(0, len(P), 256):  # in chunks, nearest first: most are found in the first
+            good = np.nonzero(clear(P[a:a + 256]))[0]
+            if len(good):
+                return float(P[a + good[0], 0]), float(P[a + good[0], 1])
     return None
 
 

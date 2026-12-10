@@ -33,6 +33,7 @@ from .board import planes as bmod_planes
 FREE, BLOCKED = -1, -2
 STATS = {"relax_iters": 0, "batches": 0, "cells": 0}  # search() totals, for profiling
 INF = float("inf")
+VIA_PAD_GAP = 0.1  # mm of ring-to-SMD-pad-edge our vias keep: with no mask dam, solder runs down the hole
 OUTER_POUR_COST = 1.5  # a track cell on the one outer layer with a large ground pour
 GROUND = re.compile(r"GND|VSS", re.I)
 PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus: pico-ice runs 1/3 of its tracks on one)
@@ -232,8 +233,10 @@ class Grid:
         small = np.int16 if len(board.nets) < 32000 else np.int32  # (net ids, FREE, BLOCKED: half the memory)
         self.owner_t = torch.as_tensor(np.stack([b[0] for b in built]).astype(small), device=device)
         self.owner_n = torch.as_tensor(np.stack([b[1] for b in built]).astype(small), device=device)
-        self.owner_v = torch.as_tensor(np.stack([_combine(b[2]) for b in built]).astype(small), device=device)
-        self.owner_v_pads = torch.as_tensor(np.stack([_combine(b[3]) for b in built]).astype(small), device=device)
+        # where a via may go, strictest first: VIA_PAD_GAP clear of SMD pads; hole beside the pad (the ring may overlap);
+        # anywhere, in a pad too. A connection moves down only when it has no other way (route.py "via_level")
+        self.owner_vs = [torch.as_tensor(np.stack([_combine(b[i]) for b in built]).astype(small), device=device) for i in (2, 3, 4)]
+        self.owner_v = self.owner_vs[0]
 
     def _raster(self, cl: float, cp: float):
         """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads)."""
@@ -318,17 +321,25 @@ class Grid:
             sl, px, py = self._window(x - R, y - R, x + R, y + R)  # no via of ours beside it, whatever the net
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, np.hypot(px - x, py - y) < R] = BLOCKED
-        # no via drilled into an SMD pad, its own net's included (solder wicks down it); exposed thermal pads may.
-        # ov_pads keeps the raster without this rule, for connections that have no other way (and for pairs)
-        ov_pads = ov.copy()
+        # no via drilled into an SMD pad, its own net's included (solder wicks down it): ov_near keeps just the hole out
+        # of the pad, ov the whole ring VIA_PAD_GAP from it. Under exposed thermal pads vias may go (not straddling one)
+        ov_any, ov_near = ov.copy(), ov.copy()
         thermal = exposed_pads(board.pads)
+        near, under = np.zeros((L, H, W), bool), np.zeros((L, H, W), bool)
+        gap = r.via_d / 2 + VIA_PAD_GAP + 0.001  # (+ rounding of the written coordinates)
         for p in board.pads:
-            if p.drill or id(p) in thermal:
+            if p.drill:
                 continue
-            sl, d = self._sdf(p, r.via_drill)
+            sl, d = self._sdf(p, gap)
             for l in (board.copper.index(x) for x in p.layers) if sl is not None else ():
-                ov[l][sl][d <= r.via_drill / 2] = BLOCKED
-        return ot, on, ov, ov_pads
+                if id(p) in thermal:
+                    near[l][sl] |= (d > 0) & (d < gap)
+                    under[l][sl] |= d <= 0
+                else:
+                    near[l][sl] |= d < gap
+                    ov_near[l][sl][d <= r.via_drill / 2] = BLOCKED
+        ov[near & ~under] = BLOCKED
+        return ot, on, ov, ov_near, ov_any
 
     # --- rasterising helpers (numpy, once per board)
     def cell(self, x: float, y: float) -> tuple[int, int]:
