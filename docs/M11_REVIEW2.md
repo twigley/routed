@@ -17,8 +17,8 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 ## Work list (agreed 2026-12-10)
 | # | Finding | Status |
 |---|---|---|
-| 1 | Widening demands about 3x the needed room (`_room`) | open |
-| 2 | `_pull` / `_room` ignore a larger netclass clearance | open |
+| 1 | Widening demands about 3x the needed room (`_room`) | done: narrow supply share aioc 0.47 -> 0.27, otter 0.58 -> 0.26, veml7700 0.14 -> 0.09, adsbee 0.08 -> 0.06, pic 0.08 -> 0.03; 0 unrouted, no new DRC errors |
+| 2 | `_pull` / `_room` ignore a larger netclass clearance | done: shared `_others` (same run as 1; the clearance case itself is checked by the test only) |
 | 3 | Output directory = input directory overwrites the board | done (refused) |
 | 4 | Locked tracks and vias are deleted | done (refused before routing; keeping locked copper not built) |
 | 5 | Length-tuning bumps overlap their own legs | open |

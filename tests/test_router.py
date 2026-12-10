@@ -1170,3 +1170,52 @@ def test_via_ratio_compares_the_written_boards_vias(tmp_path):
     rep = json.loads((tmp_path / "out" / "report.json").read_text())
     n = (tmp_path / "out" / p.name).read_text().count("(via ")
     assert n > 1 and rep["quality"]["via_ratio"] == n  # the designer has 1
+
+
+def _two_nets(tmp_path, other, classes, patterns):
+    """Nets A and `other`, pads at the top and bottom of an empty 20 x 10 board; routed paths are set by hand."""
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "n.kicad_pcb"
+    p.write_text(f'(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 f'(net 2 "{other}") {pad("A1", 3, 1, "A", 1)} {pad("A2", 17, 1, "A", 1)} {pad("O1", 3, 9, other, 2)} '
+                 f'{pad("O2", 17, 9, other, 2)} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": classes, "netclass_patterns": patterns}}))
+    r = Router(bmod.load(p), 0.05, "cpu")
+    a, o = r.g.net_id["A"], r.g.net_id[other]
+    ja, jo = r.by_net[a][0], r.by_net[o][0]
+    ja["path"] = _line(r, 8, 4, 12, 4)
+    r._refresh({a})
+    return r, o, jo
+
+
+def _line(r, x0, y0, x1, y1):
+    (i0, j0), (i1, j1) = r.g.cell(x0, y0), r.g.cell(x1, y1)
+    n = max(abs(i1 - i0), abs(j1 - j0))
+    return np.array([[0, i0 + (i1 - i0) * t // n, j0 + (j1 - j0) * t // n] for t in range(n + 1)])
+
+
+def test_wide_track_asks_only_the_room_it_needs(tmp_path):
+    r, k, _ = _two_nets(tmp_path, "VCC", [{"name": "Default", "clearance": 0.2, "track_width": 0.25}], [])
+    assert r.width[k] == 0.5
+    i, j = r.g.cell(10, 4)
+    below = r._room(k, (0, r.g.H, 0, r.g.W))[0, i:, j]
+    gap = int(torch.nonzero(below)[0]) * r.g.pitch  # centre to centre, to A's track
+    need = 0.5 / 2 + 0.25 / 2 + 0.2
+    assert need <= gap <= need + 3 * r.g.pitch
+
+
+def test_pull_keeps_a_larger_netclass_clearance(tmp_path):
+    r, k, job = _two_nets(tmp_path, "H", [{"name": "Default", "clearance": 0.2, "track_width": 0.25},
+                          {"name": "HV", "clearance": 0.5, "track_width": 0.25}], [{"netclass": "HV", "pattern": "H"}])
+    # H detours below A's track; straight at y = 4.6 would clear A by 0.35 mm, not H's 0.5
+    job["path"] = np.concatenate([_line(r, 6, 4.6, 7, 4.6), _line(r, 7, 4.6, 7, 6)[1:], _line(r, 7, 6, 13, 6)[1:],
+                                  _line(r, 13, 6, 13, 4.6)[1:], _line(r, 13, 4.6, 14, 4.6)[1:]])
+    job["win"] = (0, r.g.H, 0, r.g.W)
+    r._refresh({k})
+    r._pull(time.monotonic(), 60)
+    other = r.by_net[r.g.net_id["A"]][0]["path"][:, 1:]
+    gap = np.linalg.norm(job["path"][:, None, 1:] - other[None], axis=2).min() * r.g.pitch
+    assert gap >= 0.25 + 0.5

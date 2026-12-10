@@ -165,8 +165,6 @@ class Router:
         self.width = [r.net_width.get(n) or (max(plain, min(max(POWER_WIDTH * r.track, 0.5), 1.0)) if _power(n) else plain)
                       for n in b.nets]
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
-        # how far the widening pass keeps a wide track from others' footprints: its footprint reaches w +
-        # clearance (enough for two wide tracks side by side), a normal one track + clearance, so (w - track)
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
         for q in self.jobs:  # a pair often needs a via at its connector pads to keep both nets on one layer
             if q["net"] in self.follow or q["net"] in self.follow.values():
@@ -175,10 +173,12 @@ class Router:
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
-        self.extra_cost = [math.ceil((w - r.track) / p - 1e-9) if w > r.track else 0 for w in self.width]
         # only nets wider than plain ones shape the search; the user's plain width is applied afterwards, where it fits
         self.seek = [e if r.net_width.get(n) or _power(n) else 0 for e, n in zip(self.extra, b.nets)]
-        self.k_pad += 2 * max(self.extra_cost, default=0)
+        # a wide track's footprint reaches (w - track) farther than a normal one's
+        self.k_pad += 2 * max(0, math.ceil((max(self.width, default=0) - r.track) / p - 1e-9))
+        # cells to grow others' footprints by, per class: they assume the smallest clearance (classes[0])
+        self.grow = [math.ceil((c - g.classes[0]) / p - 1e-9) for c in g.classes]
         hole = (r.via_drill + r.hole_to_hole + 0.01) / p  # same-net vias: closer than this breaks hole-to-hole
         n = int(math.ceil(hole))
         yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
@@ -270,19 +270,32 @@ class Router:
             lev = torch.where((lev == 1) & torch.as_tensor(wide[1], device=self.dev), 2, lev).to(torch.int8)
         return lev
 
-    def _room(self, k: int, win) -> torch.Tensor:
-        """Cells (L, h, w) of the window where net k's wide track fits among the tracks as routed."""
-        g, e, d, (i0, i1, j0, j1) = self.g, self.extra[k], self.extra_cost[k], win
-        others = self.occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
+    def _others(self, k: int, win) -> tuple[torch.Tensor, torch.Tensor]:
+        """How many other nets' footprints cover each window cell, for net k: (tracks (L, h, w), vias (h, w)). Its own
+        footprint is taken out; theirs are grown where k's netclass clearance is larger than they assume."""
+        g, (i0, i1, j0, j1) = self.g, win
+        t = self.occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
+        v = self.occ_v.view(g.H, g.W)[i0:i1, j0:j1].clone()
         f = self.foot.get(k)
-        if f is not None:  # our own net's footprint is no obstacle
-            l_, rem = f[0] // (g.H * g.W), f[0] % (g.H * g.W)
-            ii, jj = rem // g.W - i0, rem % g.W - j0
-            q = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
-            others[l_[q], ii[q], jj[q]] -= 1
-        free = F.max_pool2d(others.clamp(min=0)[None], 2 * d + 1, 1, d)[0] <= 0
+        if f is not None:
+            for idx, tgt in ((f[0], t), (f[1], v)):
+                ii, jj = idx % (g.H * g.W) // g.W - i0, idx % g.W - j0
+                m = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
+                at = (idx[m] // (g.H * g.W),) if tgt is t else ()
+                tgt[(*at, ii[m], jj[m])] -= 1
+        d = self.grow[g.net_cls[k]]
+        if d > 0:
+            t = F.max_pool2d(t, 2 * d + 1, 1, d)
+            v = F.max_pool2d(v[None], 2 * d + 1, 1, d)[0]
+        return t, v
+
+    def _room(self, k: int, win) -> torch.Tensor:
+        """Cells (L, h, w) of the window where net k's wide track fits among the tracks as routed: the normal track
+        fits (pads: owner_t, others: their footprints) on every cell within extra[k], half the width it adds. A wide
+        neighbour's footprint already counts its own width, so that is legal too."""
+        g, (i0, i1, j0, j1) = self.g, win
         o = g.owner_t[g.net_cls[k], :, i0:i1, j0:j1]
-        return self._wide_ok(((o == FREE) | (o == k)) & free, e)
+        return self._wide_ok(((o == FREE) | (o == k)) & (self._others(k, win)[0] <= 0), self.extra[k])
 
     def _fatten(self, t0: float, budget_s: float) -> int:
         """Supply / wide-class connections with narrow stretches re-route between the same ends around the finished
@@ -337,13 +350,7 @@ class Router:
                 if P is None or len(P) < 4:
                     continue
                 i0, i1, j0, j1 = j["win"]
-                others = self.occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
-                f = self.foot.get(k)
-                if f is not None:  # our own net's footprint is no obstacle
-                    l_, rem = f[0] // (g.H * g.W), f[0] % (g.H * g.W)
-                    ii, jj = rem // g.W - i0, rem % g.W - j0
-                    q = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
-                    others[l_[q], ii[q], jj[q]] -= 1
+                others = self._others(k, j["win"])[0]
                 mine = lambda o: (o[ci, :, i0:i1, j0:j1] == FREE) | (o[ci, :, i0:i1, j0:j1] == k)  # noqa: E731
                 lv = torch.where(mine(g.owner_n), 0, -1)  # per cell: -1 blocked, 0 neck, 1 normal, 2 the wide width
                 lv = torch.where(mine(g.owner_t), 1, lv)
@@ -376,17 +383,15 @@ class Router:
 
     def _widen(self) -> int:
         """Nets with a wider width (a netclass, or supplies) route at the normal width; here they widen wherever
-        the wide track fits: room in the raster, and outside every other net's footprint grown by the extra width
-        (a footprint covers others at the normal width, so the grown one keeps the wide track clear of them and
-        theirs). Net by net, footprints refreshed in between, so two wide nets see each other. Returns cells."""
+        the wide track fits (_room). Net by net, footprints refreshed in between, so two wide nets see each other.
+        Returns cells."""
         g, n, L = self.g, 0, self.g.L
         for k in sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}, key=lambda k: (-self.width[k], k)):  # widest first
-            e, d = self.extra[k], self.extra_cost[k]
+            m = self.extra[k] + self.grow[g.net_cls[k]] + 1
             for j in self.by_net.get(k, []):
                 P = j["path"]
                 if P is None or not len(P):
                     continue
-                m = d + e + 1
                 i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
                 j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
                 ok = self._room(k, (i0, i1, j0, j1))
@@ -535,7 +540,6 @@ class Router:
         g, B, L = self.g, len(jobs), self.g.L
         Hb = max(j["win"][1] - j["win"][0] for j in jobs)
         Wb = max(j["win"][3] - j["win"][2] for j in jobs)
-        occ_t, occ_v = self.occ_t.view(L, g.H, g.W), self.occ_v.view(g.H, g.W)
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
@@ -548,24 +552,7 @@ class Router:
             ci = g.net_cls[k]
             ot, on = g.owner_t[ci, :, i0:i1, j0:j1], g.owner_n[ci, :, i0:i1, j0:j1]
             ov = (g.owner_v_pads if j.get("pad_ok") else g.owner_v)[ci, i0:i1, j0:j1]
-            others_t, others_v = occ_t[:, i0:i1, j0:j1].clone(), occ_v[i0:i1, j0:j1].clone()
-            f = self.foot.get(k)
-            if f is not None:  # our own net's footprint is no conflict
-                for idx, tgt, dims in ((f[0], others_t, 3), (f[1], others_v, 2)):
-                    if dims == 3:
-                        l_, rem = idx // (g.H * g.W), idx % (g.H * g.W)
-                    else:
-                        l_, rem = None, idx
-                    ii, jj = rem // g.W - i0, rem % g.W - j0
-                    m = (ii >= 0) & (ii < h) & (jj >= 0) & (jj < w)
-                    if dims == 3:
-                        tgt[l_[m], ii[m], jj[m]] -= 1
-                    else:
-                        tgt[ii[m], jj[m]] -= 1
-            d = math.ceil((g.classes[ci] - g.classes[0]) / g.pitch - 1e-9)  # (wide nets route at the normal width: _widen)
-            if d > 0:  # a larger clearance (or a wider track) than the others' footprints assume: widen them
-                others_t = F.max_pool2d(others_t, 2 * d + 1, 1, d)
-                others_v = F.max_pool2d(others_v[None], 2 * d + 1, 1, d)[0]
+            others_t, others_v = self._others(k, j["win"])
             full = (ot == FREE) | (ot == k)
             ok_t = (on == FREE) | (on == k)  # a superset of full: the narrow track fits wherever the full one does
             ok_v = (ov == FREE) | (ov == k)
@@ -607,8 +594,7 @@ class Router:
         g, B, L = self.g, len(jobs), self.g.L
         _, _, Hb, Wb = C.shape
         rows = np.array([(j["win"][0], j["win"][2], j["win"][1] - j["win"][0], j["win"][3] - j["win"][2], j["net"],
-                          g.net_cls[j["net"]], self.seek[j["net"]],
-                          math.ceil((g.classes[g.net_cls[j["net"]]] - g.classes[0]) / g.pitch - 1e-9)) for j in jobs], np.int32)
+                          g.net_cls[j["net"]], self.seek[j["net"]], self.grow[g.net_cls[j["net"]]]) for j in jobs], np.int32)
         jt = torch.as_tensor(rows, device=self.dev)
         own = [(b, self.foot[j["net"]]) for b, j in enumerate(jobs) if j["net"] in self.foot]
 
