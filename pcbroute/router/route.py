@@ -18,6 +18,7 @@ import json
 import math
 import os
 import shutil
+import sys
 from collections import Counter
 import time
 import uuid
@@ -34,6 +35,7 @@ import torch.nn.functional as F  # noqa: E402
 from scipy import ndimage
 
 from ..io import sexpr
+from ..io.splice import refuse_overwrite
 from ..place.footprints import _arc
 from . import board as bmod
 from . import core as _core
@@ -1656,6 +1658,20 @@ def design_stats(board: Path) -> dict:
     return {"length_mm": round(length, 1), "vias": len(root.children("via")), "width": width}
 
 
+def locked_copper(path: Path) -> int:
+    """How many tracks, vias and tuning patterns the user locked in KiCad (directly or through a locked group)."""
+    root = sexpr.parse(Path(path).read_text(encoding="utf-8"))
+
+    def locked(n):  # KiCad 6/7: a bare `locked` atom; 8+: (locked yes)
+        c = n.child("locked")
+        return "locked" in n[1:] or (c is not None and c[1:] != ["no"])
+
+    ids = {sexpr.unquote(m) for g in root.children("group") if locked(g) and g.child("members") is not None
+           for m in g.child("members")[1:]}
+    return sum(locked(n) or any(sexpr.unquote(u[1]) in ids for u in (n.child("uuid"), n.child("tstamp")) if u is not None)
+               for h in ("segment", "arc", "via", "generated") for n in root.children(h))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("board", type=Path)
@@ -1667,6 +1683,11 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")
     ap.add_argument("--no-drc", action="store_true")
     a = ap.parse_args(argv)
+    dst = a.out / a.board.name
+    refuse_overwrite(a.board, dst)
+    if n := locked_copper(a.board):  # write() replaces all copper, and nothing here treats locked copper as fixed
+        sys.exit(f"pcbroute: {a.board.name} has {n} locked track(s) / via(s). The router replaces all tracks and vias "
+                 "and cannot keep locked ones yet, so nothing was routed. Unlock them in KiCad to let it replace them.")
     t0 = time.monotonic()
     b = bmod.load(a.board)
     pitch = a.pitch or min(0.1, max(0.025, round((b.rules.track + b.rules.clearance) / 8, 3)))
@@ -1679,7 +1700,6 @@ def main(argv=None) -> int:
     rep = r.run(a.iters, a.budget)
     segs, vias = r.items()
     a.out.mkdir(parents=True, exist_ok=True)
-    dst = a.out / a.board.name
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules)
     write(a.board, dst, segs, vias, b.rules, kept)
     rep["stitching_vias"] = {"kept": len(kept), "dropped": len(b.kept_vias) - len(kept)}
@@ -1692,7 +1712,6 @@ def main(argv=None) -> int:
     ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
     q.update(designer={"length_mm": d0["length_mm"], "vias": d0["vias"]},
              length_ratio=round(q["length_mm"] / max(d0["length_mm"], 1e-9), 2) if d0["length_mm"] else None,
-             via_ratio=round(q["vias"] / d0["vias"], 2) if d0["vias"] else None,
              # nets the designer ran wider than ours (power, motor phases ...): ours would be undersized
              narrower_than_designer=sorted(n for n, w in d0["width"].items() if n in ours and w > ours[n] + 1e-6))
     rep["quality"] = q
@@ -1726,6 +1745,8 @@ def main(argv=None) -> int:
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
         rep["quality"]["score"] = {"designer": score(a.board, d0["width"]), "ours": score(dst, d0["width"])}
+    # all vias of the written board (routed + kept stitching) against all of the designer's, after the DRC's drops
+    q["via_ratio"] = round(design_stats(dst)["vias"] / d0["vias"], 2) if d0["vias"] else None
     from ..verify.geometry import geometry  # acute corners, Y joins, slack; never fails the route
     for name, src in (("geometry", dst), ("geometry_designer", a.board if d0["length_mm"] else None)):
         if src is not None:

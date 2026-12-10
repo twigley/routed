@@ -82,6 +82,8 @@ def _cmd_route(args) -> int:
     from .verify import drc_kicad
     board, out = Path(args.board).resolve(), Path(args.output)
     from .verify import si_rules
+    from .io.splice import refuse_overwrite
+    refuse_overwrite(board, out / "best" / board.name, out / "work" / board.name)
     w, crep = _prepare(board, args.constraints, out)
     workers = args.workers or _default_workers()
     k = args.k or workers

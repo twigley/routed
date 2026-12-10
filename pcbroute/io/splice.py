@@ -6,6 +6,7 @@ are preserved, so KiCad-10-only content survives routing. Original file is read,
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from . import sexpr
@@ -19,7 +20,15 @@ def _net_table(root: Node) -> dict[str, str]:
     return {n[1]: n[2] for n in root.children("net") if len(n) == 3}
 
 
+def refuse_overwrite(board: Path, *dsts: Path) -> None:
+    """Exit if an output path is the input board itself: the original file is never written."""
+    for d in dsts:
+        if Path(d).exists() and Path(d).samefile(board):
+            sys.exit(f"pcbroute: the output would overwrite the input board {board}. Choose another output folder.")
+
+
 def splice_copper(original: Path, routed: Path, out: Path) -> dict:
+    refuse_overwrite(original, out)
     orig_text = Path(original).read_text(encoding="utf-8")
     routed_root = sexpr.parse(Path(routed).read_text(encoding="utf-8"))
     orig_root = sexpr.parse(orig_text)

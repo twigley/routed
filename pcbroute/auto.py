@@ -15,7 +15,7 @@ from .agent import planner_agent, render
 from .constraints.prepare import prepare
 from .executor.engine_client import EngineClient
 from .executor.worker import copper_layers
-from .io.splice import splice_copper
+from .io.splice import refuse_overwrite, splice_copper
 from .revise import rules
 from .revise.loop import revise_board
 from .select.potential import rank_key
@@ -59,6 +59,7 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
     t0 = time.monotonic()
     board, out = Path(board).resolve(), Path(out)
     from .verify import si_rules
+    refuse_overwrite(board, out / "best" / board.name, out / "work" / board.name)  # before hours of routing
     w, crep = prepare(board, constraints, out)
     siplan = si_rules.si_plan(crep)
     work = w["board"]

@@ -1128,3 +1128,45 @@ def test_jogs_are_pulled_straight(tmp_path):
     ends = q["path"][[0, -1]].tolist()
     assert r._pull(time.monotonic(), 60) > 0
     assert q["path"][[0, -1]].tolist() == ends and len({tuple(s) for s in np.diff(q["path"], axis=0).tolist()}) <= 2
+
+
+def test_output_over_the_input_is_refused(tmp_path):
+    from pcbroute.router import route
+    p = _board(tmp_path)
+    before = p.read_text()
+    with pytest.raises(SystemExit, match="overwrite the input"):
+        route.main([str(p), str(tmp_path), "--device", "cpu", "--no-drc", "--budget", "60"])
+    assert p.read_text() == before
+
+
+@pytest.mark.parametrize("extra", [
+    '(segment (locked yes) (start 3 5) (end 4 5) (width 0.25) (layer "F.Cu") (net 1))',
+    '(via locked (at 4 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))',
+    '(segment (start 3 5) (end 4 5) (width 0.25) (layer "F.Cu") (net 1) (uuid "s1")) (group "" (locked yes) (members "s1"))'])
+def test_locked_copper_stops_before_routing(tmp_path, extra):
+    from pcbroute.router import route
+    p = _board(tmp_path)
+    p.write_text(p.read_text().rstrip()[:-1] + extra + ")")
+    with pytest.raises(SystemExit, match="1 locked"):
+        route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--no-drc", "--budget", "60"])
+    assert not (tmp_path / "out").exists()
+
+
+def test_speakers_and_leds_are_not_signal_pairs():
+    from pcbroute.router.quality import _pairs
+    no = ["/AUDIO/SPK", "LED", "HEATER", "/C1", "OUTA", "VLED", "IN", "A_SHA_V"]
+    yes = ["/USB/D", "d", "USB_MCU", "ETH0_A", "Ethernet_P0.D1", "CSI2_CLK", "PCIe.TX0", "PHY_D", "TD", "HDMI_D0"]
+    got = _pairs([n + s for n in no + yes for s in "+-"])
+    assert sorted(p[:-1] for p, _ in got) == sorted(yes)
+
+
+def test_via_ratio_compares_the_written_boards_vias(tmp_path):
+    from pcbroute.router import route
+    p = _board(tmp_path)
+    zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    stitch = '(via (at 5 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'  # kept, so on both boards
+    p.write_text(p.read_text().rstrip()[:-1] + zone + stitch + ")")
+    route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--no-drc", "--budget", "60"])
+    rep = json.loads((tmp_path / "out" / "report.json").read_text())
+    n = (tmp_path / "out" / p.name).read_text().count("(via ")
+    assert n > 1 and rep["quality"]["via_ratio"] == n  # the designer has 1

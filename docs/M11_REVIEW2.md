@@ -19,12 +19,12 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 |---|---|---|
 | 1 | Widening demands about 3x the needed room (`_room`) | open |
 | 2 | `_pull` / `_room` ignore a larger netclass clearance | open |
-| 3 | Output directory = input directory overwrites the board | open |
-| 4 | Locked tracks and vias are deleted | open |
+| 3 | Output directory = input directory overwrites the board | done (refused) |
+| 4 | Locked tracks and vias are deleted | done (refused before routing; keeping locked copper not built) |
 | 5 | Length-tuning bumps overlap their own legs | open |
-| 6 | `+/-` names (speaker, LED, heater) treated as signal pairs | open |
+| 6 | `+/-` names (speaker, LED, heater) treated as signal pairs | done |
 | 7 | Pair jobs may use vias in SMD pads from the start | open |
-| 8 | `via_ratio` compares routed vias with all of the designer's | open |
+| 8 | `via_ratio` compares routed vias with all of the designer's | done |
 | 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | open, design first |
 
 Unchecked claims in the answers below (DRC error counting by type, thermal-pad exemption size rule, stitching-via

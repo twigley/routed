@@ -32,6 +32,9 @@ from .grid import pad_dist
 STEP = 0.25  # mm between samples along a track
 PAIRS = [("_P", "_N"), ("+", "-"), ("DP", "DN"), ("DP", "DM")]
 NOT_PAIR = re.compile(r"GND|BAT|VIN|VOUT|PWR|VBUS|VCC|VDD|MOT", re.I)
+# `X+` / `X-` also names speakers, LEDs, heaters and charge-pump caps: a signal pair only by these names
+SIGNAL_PM = re.compile(r"USB|ETH|LVDS|MIPI|CSI|DSI|HDMI|TMDS|PCIE|SATA|SFI|SGMII|MDI|CLK|DQS|AUX|PHY|OSC|XTAL|[TR]X|"
+                       r"(?<![A-Z])(CK|CAN|DP|XU|PE[RT]|[TR]D)(?![A-Z])|TP(IN|OUT)|(?<![A-Z])[UH]?D\d*[_.]?[+-]$", re.I)
 GND = re.compile(r"GND|VSS", re.I)
 
 
@@ -90,7 +93,8 @@ def _pairs(nets):
     s, out = set(nets), []
     for n in sorted(s):
         for p, q in PAIRS:
-            if n.endswith(p) and (m := n[: -len(p)] + q) in s and not NOT_PAIR.search(_leaf(n)):
+            if n.endswith(p) and (m := n[: -len(p)] + q) in s and not NOT_PAIR.search(_leaf(n)) \
+                    and (p != "+" or SIGNAL_PM.search(_leaf(n))):
                 out.append((n, m))
     return out
 
