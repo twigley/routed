@@ -44,7 +44,8 @@ FABS = {
                 "min_hole_to_hole": 0.28, "min_copper_edge_clearance": 0.25, "min_text_height": 0.8,
                 "min_text_thickness": 0.15},
         "cheap_vias": [(0.2, 0.0)],  # holes under 0.2 mm: extra charge
-        "holes": {"pad_hole_to_hole": 0.41},  # component holes 16 mil; no hole-to-track figure published
+        # pad holes 16 mil (capability page); hole to track from their KiCad rules download (PCB_Design_Rule_Check.html)
+        "holes": {"via_hole_to_track": 0.254, "pth_to_track": 0.33, "npth_to_track": 0.254, "pad_hole_to_hole": 0.41},
         "pth_ring": {"2": 0.15, "multi": 0.15},
     },
 }
