@@ -34,6 +34,9 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 15 | Any large pad on a 6+ pad footprint took vias (connector shields, module castellations) | true, fixed (`exposed_pads`): central pad or a tab larger than all other pads together. Left: a few card-socket / USB pads that sit centrally stay exempt. Of the five boards only adsbee's exemptions change (43 Pico module pads); its routing is identical |
 | 16 | A collided design via on its own pad (near the end of a long one, free-standing to the circle test) could be moved off it | done: kept or dropped where it is; five boards 0 unrouted, no new DRC errors, routing unchanged; otter stitching 24 kept / 18 moved / 0 dropped -> 24 / 16 / 2 (vias in SMD pads 9 -> 8), other boards the same |
 | 17 | aioc: our routing adds a starved thermal (U1 pad 2, so not ready to order) | done: only a one-spoke pocket of pour can reach that pad (the designer's board too); KiCad counts a track from the pad into the pour as a spoke, and ours stopped at a tee. `thermal_spokes` adds such a track for a newly starved pad, into pour that reaches another pad / via of the net, kept only if the DRC has fewer new errors: aioc new errors 1 -> 0 (16 -> 15), other four boards unchanged |
+| 18 | Picture review: otter loses 2 of the designer's 6 vias inside the two large thermal pads (U3 1 of 2, U4 3 of 4) | open, measured on the board files |
+| 19 | Picture review: more vias in total than the designer (otter 137 vs 108, aioc 95 vs 88), some same-net rings overlapping (centres 0.55 mm apart, 0.6 mm vias) | open, measured |
+| 20 | Picture review: square-cornered tuning bumps stand out (otter F.Cu lower left); long B.Cu diagonals cut the aioc pour (see 9) | open, by eye |
 
 ### Item 9, step 1: return-side cost (tried 2026-12-10, code not committed)
 Rule tried: 2-layer board with a large ground pour on both outer layers: the outer side with fewer SMD pads (tie: F.Cu,
