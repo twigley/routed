@@ -38,6 +38,18 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 19 | Picture review: more vias in total than the designer (otter 137 vs 108, aioc 95 vs 88), some same-net rings overlapping (centres 0.55 mm apart, 0.6 mm vias) | done: mostly moved stitching vias packed 0.55 mm apart. A collided one with a via of its net within 1 mm is not moved, and a moved one keeps 1 mm; a ground (or non-supply) plane pad whose own via is within 1.2 mm of another goes to that one. otter 140 -> 124 (137 before row 18), aioc 95 -> 88; pairs of vias under 0.7 mm: otter 12 -> 1, aioc 6 -> 1 (otter counted on the old board). 0 unrouted, no new DRC errors, plane main islands slightly larger, other three boards unchanged. otter stays 16 above the designer |
 | 20 | Picture review: square-cornered tuning bumps stand out (otter F.Cu lower left); long B.Cu diagonals cut the aioc pour (see 9) | bumps done (they were tuning bumps: two on otter USB_N, one on aioc USB-DN): corners cut at 45 degrees, leg spacing unchanged; square corners on pair nets otter 8 -> 0, aioc 4 -> 0, mismatch otter 0.03 -> 0.02 mm, aioc 0.04 -> 0.01 mm, other figures unchanged. The aioc diagonals: see 9 |
 
+### Two claims from the picture review (checked 2026-12-10, otter)
+- "A wide supply track ends in a single via, or turns thin for a long run": not a defect, nothing changed. The wide
+  tracks into single vias are plane fan-outs (one via per pad) and +3V3 layer changes; +3V3 is 0.5 mm for 84 mm and
+  0.15 mm for 32 mm, the designer's is 0.11-0.2 mm throughout (his VBUS stubs 0.11 mm). Per-branch current not computed.
+- "Our tracks are closer to the board edge": true against the designer (nearest track 0.12 mm, his 0.23; aioc is fine,
+  0.39 vs 0.23), not against the board's rule (0.075 mm). Tried a 0.2 mm floor on set edge rules (the jlcpcb figure in
+  `constraints/standards.py`): otter pair coupling 0.70 -> 0.52, narrow supply 0.19 -> 0.23, other boards unchanged;
+  not committed. Check the fab's routed-edge minimum before ordering otter.
+
+Otter's pair coupling swings between about 0.5 and 0.8 with small changes elsewhere on the board (seen while doing rows
+18 and the edge floor): one run per change says little about that figure.
+
 ### Item 9, step 1: return-side cost (tried 2026-12-10, code not committed)
 Rule tried: 2-layer board with a large ground pour on both outer layers: the outer side with fewer SMD pads (tie: F.Cu,
 so all through-hole boards route on the solder side) costs more per track cell. Five boards on the 3070 machine, base = 959e6b5.
