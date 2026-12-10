@@ -1669,6 +1669,44 @@ def locked_copper(path: Path) -> int:
                for h in ("segment", "arc", "via", "generated") for n in root.children(h))
 
 
+def drc_new_and_routing(errors: list[dict], was: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(errors the input did not have, errors to blame on the routing: those and any on a track / via). An error is the
+    same one only if its type and its items (what and where) match: a count by type hid one fixed and one introduced."""
+    def key(v):
+        return v.get("type"), tuple(sorted((i.get("description", ""), round(i["pos"]["x"], 3), round(i["pos"]["y"], 3))
+                                           for i in v.get("items", [])))
+    left = Counter(map(key, was))
+    new, routing = [], []
+    for v in errors:
+        k = key(v)
+        fresh = not left[k]
+        left[k] -= not fresh
+        if fresh:
+            new.append(v)
+        if fresh or any(i.get("description", "").startswith(("Track", "Via")) for i in v.get("items", [])):
+            routing.append(v)
+    return new, routing
+
+
+def outcome(rep: dict) -> dict:
+    """The run's result in plain words; ok = every connection routed and no routing error found."""
+    k = rep.get("kicad_drc")
+    unrouted = k["unconnected"] if k else rep["unrouted"]
+    bad = [f"{unrouted} connection(s) are missing"] if unrouted else []
+    if k and k["routing_errors"]:
+        bad.append(f"KiCad found {k['routing_errors']} design-rule error(s) from the routing")
+    if bad:
+        msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". Open the board in KiCad and run Inspect > Design Rules "
+               "Checker to see where.")
+    elif not k:
+        msg = "All connections routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
+    else:
+        msg = "All connections routed, no design-rule errors from the routing."
+        if k["errors"]:
+            msg += f" KiCad still reports {k['errors']} error(s) the input board already had: check them before ordering."
+    return {"ok": not bad, "message": msg}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("board", type=Path)
@@ -1726,18 +1764,16 @@ def main(argv=None) -> int:
             write(a.board, dst, segs, vias, b.rules, kept)
             rep["stitching_vias"] = {"kept": len(kept), "dropped": len(b.kept_vias) - len(kept)}
             d = drc_kicad.run_drc(dst, save=True)
-        ours = [v for v in d.errors if any(i.get("description", "").startswith(("Track", "Via")) for i in v.get("items", []))]
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         try:
-            was = Counter(v.get("type") for v in drc_kicad.run_drc(a.board).errors)  # (never saves the input)
-            new = Counter(v.get("type") for v in d.errors) - was
+            was, checked = drc_kicad.run_drc(a.board).errors, True  # (never saves the input)
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
-            new = Counter()
-            print(f"warning: DRC of the input board failed, new errors not checked: {e}")
-        by_type = Counter(v.get("type") for v in ours) | new
+            was, checked = [], False  # nothing to compare with: every error counts
+            print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
+        new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was))
         rep["kicad_drc"] = {"unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
-                            "routing_errors": sum(by_type.values()),  # on our tracks / vias, or not in the input
-                            "new_by_type": dict(new), "routing_by_type": dict(by_type)}
+                            "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
+                            "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
@@ -1751,9 +1787,11 @@ def main(argv=None) -> int:
                 rep[name] = geometry(src)
             except Exception as e:  # noqa: BLE001
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
+    rep["result"] = outcome(rep)
     (a.out / "report.json").write_text(json.dumps(rep, indent=1))
     print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
-    return 0
+    print(rep["result"]["message"])
+    return 0 if rep["result"]["ok"] else 2  # 2 as `pcbroute auto`; the board and report are written either way
 
 
 if __name__ == "__main__":

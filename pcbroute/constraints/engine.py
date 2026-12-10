@@ -129,6 +129,10 @@ def derive(intent: dict, facts: dict) -> tuple[dict[str, RouteSpec], list[dict],
         report.append({"rule": rule, "target": target, "value": value, "source": source,
                        "confidence": confidence, "flags": list(flags)})
 
+    # every stated voltage, signed: opposite rails differ by the sum (+24 / -24 V are 48 V apart)
+    volts = [w["voltage_v"] for pat, w in (intent.get("nets") or {}).items()
+             if "voltage_v" in w and any(matches(pat, n) for n in nets)]
+
     for pat, want in (intent.get("nets") or {}).items():
         hit = [n for n in nets if matches(pat, n)]
         if not hit:
@@ -174,18 +178,22 @@ def derive(intent: dict, facts: dict) -> tuple[dict[str, RouteSpec], list[dict],
             elif "current_a" not in want and "power" in s.roles and conf < 1.0:
                 row("width", n, None, f"no current given: netclass width kept ({src})", conf, ["set current_a"])
             if "voltage_v" in want:
+                # against ground, or an opposite rail no larger than this one: a pair's spacing is the larger net's, so
+                # the smaller rail need not carry it. shortcut: one clearance per net, so it applies to every neighbour
+                v = want["voltage_v"]
+                dv = abs(v) + max((abs(o) for o in volts if o * v < 0 and abs(o) <= abs(v)), default=0)
                 table = fab.get("voltage_clearance_table")
                 if table:
-                    c, how = next((mm for v, mm in sorted(table) if abs(want["voltage_v"]) <= v), None), "voltage table"
-                else:  # against any other net taken as 0 V (conservative for two nets near the same voltage)
-                    c, how = standards.ipc2221b_b2(want["voltage_v"]), "IPC-2221B B2 (external, uncoated)"
+                    c, how = next((mm for v, mm in sorted(table) if dv <= v), None), "voltage table"
+                else:
+                    c, how = standards.ipc2221b_b2(dv), "IPC-2221B B2 (external, uncoated)"
                 base_c = base_netclass_value(facts["pro"], n, "clearance")
                 if c is None:
-                    s.flags.append(f"voltage {want['voltage_v']} V above table")
+                    s.flags.append(f"voltage difference {dv:g} V above table")
                 elif base_c and base_c >= c:  # the netclass already gives at least this
                     row("clearance", n, base_c, f"netclass (>= {how} {c} mm) ({src})", conf)
                 else:
-                    s.clearance_mm, s.sources["clearance"] = c, f"{how} {want['voltage_v']} V ({src})"
+                    s.clearance_mm, s.sources["clearance"] = c, f"{how} {dv:g} V ({src})"
                     row("clearance", n, c, s.sources["clearance"], conf)
 
     for dp in intent.get("diff_pairs") or []:

@@ -14,7 +14,6 @@ place); paths are traced back for the whole batch in lockstep.
 from __future__ import annotations
 
 import math
-from collections import Counter
 import os
 import re
 import time
@@ -100,6 +99,29 @@ def pad_dist(p: Pad, px, py):
     rr = min(p.rr, p.w / 2, p.h / 2)
     qx, qy = np.abs(lx) - (p.w / 2 - rr), np.abs(ly) - (p.h / 2 - rr)
     return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rr
+
+
+def exposed_pads(pads: list[Pad]) -> set[int]:
+    """id() of the SMD pads taken as exposed thermal pads: large (short side >= 1.5 mm, 6+ pads) and either central
+    (inside the box of the footprint's other pads: connector shield / mount pads and module castellations are not) or
+    larger than all other pads together (a power package's tab, which sits off to one side)."""
+    fps: dict[int, list[Pad]] = {}
+    for p in pads:
+        fps.setdefault(p.fp, []).append(p)
+    out = set()
+    on = lambda p, q: pad_dist(p, np.float64(q.x), np.float64(q.y)) <= 0  # noqa: E731  (q's centre lies on p)
+    for ps in fps.values():
+        big = []
+        for p in ps:
+            if p.drill or min(p.w, p.h) < 1.5 or len(ps) < 6:
+                continue
+            o = [q for q in ps if q.layers and not on(p, q)]
+            central = bool(o) and (min(q.x for q in o) < p.x - 0.05 and p.x + 0.05 < max(q.x for q in o)
+                                   and min(q.y for q in o) < p.y - 0.05 and p.y + 0.05 < max(q.y for q in o))
+            if central or p.w * p.h > sum(q.w * q.h for q in o):
+                big.append(p)
+        out.update(id(p) for p in ps if any(on(e, p) for e in big))  # a tab drawn in parts: the parts too
+    return out
 
 
 def _poly_area(q) -> float:
@@ -299,9 +321,9 @@ class Grid:
         # no via drilled into an SMD pad, its own net's included (solder wicks down it); exposed thermal pads may.
         # ov_pads keeps the raster without this rule, for connections that have no other way (and for pairs)
         ov_pads = ov.copy()
-        n_pads = Counter(p.fp for p in board.pads)
+        thermal = exposed_pads(board.pads)
         for p in board.pads:
-            if p.drill or (min(p.w, p.h) >= 1.5 and n_pads[p.fp] >= 6):
+            if p.drill or id(p) in thermal:
                 continue
             sl, d = self._sdf(p, r.via_drill)
             for l in (board.copper.index(x) for x in p.layers) if sl is not None else ():
@@ -585,7 +607,7 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         now = Df.gather(1, cur[:, None])[:, 0]
         active &= (now > 0) & (now < here)  # reached a source, or no strictly closer predecessor (guard)
     st = torch.stack(steps, 1).cpu().numpy()
-    okn = ok.cpu().numpy()
+    okn = (ok & (Df.gather(1, cur[:, None])[:, 0] == 0)).cpu().numpy()  # a walk stopped short is not a path
     out = []
     for b, j in enumerate(jobs):
         if not okn[b]:

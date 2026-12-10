@@ -29,6 +29,11 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 10 | aioc pair length mismatch stays 1.54 mm although the router counts the pair as tuned (router and scorer measure differently) | open, not investigated |
 | 11 | Short overlapping stubs on otter USB_P near the connector (0.05-0.11 mm, not tuning bumps) | open, not investigated |
 
+| 12 | "New" DRC errors were counts by type subtracted; a failed input DRC counted nothing; the CLI reported success with open connections or new errors | true, fixed: compared by type + items + position; failed input DRC counts every error (`input_checked`); `result` in report.json, a plain message, exit 2. On aioc this shows 1 introduced starved thermal the count hid (the 3070 machine) |
+| 13 | Voltage spacing: +24 V against -24 V got the 24 V spacing | true, fixed: the larger of two opposite rails carries the sum (one clearance per net, so against every neighbour) |
+| 14 | Non-scan `search` could return a path not starting in `src` | true (by reading; test forces it), fixed. The end in `dst` was already right |
+| 15 | Any large pad on a 6+ pad footprint took vias (connector shields, module castellations) | true, fixed (`exposed_pads`): central pad or a tab larger than all other pads together. Left: a few card-socket / USB pads that sit centrally stay exempt. Of the five boards only adsbee's exemptions change (43 Pico module pads); its routing is identical |
+
 ### Item 9, step 1: return-side cost (tried 2026-12-10, code not committed)
 Rule tried: 2-layer board with a large ground pour on both outer layers: the outer side with fewer SMD pads (tie: F.Cu,
 so all through-hole boards route on the solder side) costs more per track cell. Five boards on the 3070 machine, base = 959e6b5.
@@ -52,8 +57,7 @@ both but pinches more supply copper on both; 1.5 leaves an aioc connection unrou
 more pieces at every value. Coverage counts any other net's fill, not only ground. Designer figures are from a refilled
 copy. Not looked at: why aioc narrows more, one run per value.
 
-Unchecked claims in the answers below (DRC error counting by type, thermal-pad exemption size rule, stitching-via
-membership test, voltage spacing between opposite rails, search completion check): check before acting.
+Unchecked claims in the answers below (stitching-via membership test): check before acting.
 
 ---
 

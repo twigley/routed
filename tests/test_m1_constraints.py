@@ -83,6 +83,13 @@ def test_voltage_without_table_uses_ipc2221b():
     assert specs["LV"].clearance_mm is None  # the netclass's 0.2 mm already covers 24 V: never lowered
 
 
+def test_opposite_rails_are_spaced_for_their_difference():
+    pro = {"net_settings": {"classes": [{"name": "Default", "clearance": 0.05}]}}
+    specs, _, _ = engine.derive({"nets": {"P": {"voltage_v": 24}, "N": {"voltage_v": -24}, "L": {"voltage_v": 5}}},
+                                {"nets": ["P", "N", "L"], "pro": pro, "stackup": {}})
+    assert [specs[n].clearance_mm for n in "PNL"] == [0.6, 0.6, 0.1]  # 48 V, 48 V; L's 5 V pairs carry the larger net
+
+
 def test_fab_floors_only_raise(tmp_path):
     from pcbroute.constraints import prepare, standards
     assert standards.fab_floors("jlcpcb", 6)["min_track_width"] == 0.09

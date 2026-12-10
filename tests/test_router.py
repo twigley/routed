@@ -1258,3 +1258,34 @@ def test_pull_keeps_a_larger_netclass_clearance(tmp_path):
     other = r.by_net[r.g.net_id["A"]][0]["path"][:, 1:]
     gap = np.linalg.norm(job["path"][:, None, 1:] - other[None], axis=2).min() * r.g.pitch
     assert gap >= 0.25 + 0.5
+
+
+def test_drc_errors_compare_by_item_not_by_count():
+    from pcbroute.router.route import drc_new_and_routing, outcome
+    err = lambda x, what="Pad 1 of U1": {"type": "starved_thermal", "items": [{"description": what, "pos": {"x": x, "y": 0}}]}  # noqa: E731
+    new, routing = drc_new_and_routing([err(1), err(3), err(4, "Track [A] on F.Cu")], [err(1), err(2), err(4, "Track [A] on F.Cu")])
+    assert new == [err(3)] and routing == [err(3), err(4, "Track [A] on F.Cu")]  # one fixed, one introduced: seen
+    bad = outcome({"kicad_drc": {"unconnected": 0, "errors": 2, "routing_errors": 2}})
+    assert not bad["ok"] and "NOT READY" in bad["message"]
+    assert outcome({"unrouted": 0})["ok"] and not outcome({"unrouted": 1})["ok"]
+
+
+def test_search_drops_a_walk_that_does_not_reach_its_source(monkeypatch):
+    from pcbroute.router import cpu_scan, grid
+    monkeypatch.setattr(cpu_scan, "available", lambda D: False)  # the plain trace-back
+    tgt_only = lambda D, *a, **k: D[0, 0, 0].__setitem__(3, 1.0) or 1  # noqa: E731  (stopped early: no chain back)
+    monkeypatch.setattr(grid, "relax", tgt_only)
+    job = {"win": (0, 1, 0, 4), "src": np.array([[0, 0, 0]]), "dst": np.array([[0, 0, 3]])}
+    g = type("G", (), {"device": "cpu", "L": 1})()
+    assert grid.search(g, [job], torch.ones(1, 1, 1, 4), torch.ones(1, 1, 4)) == [None]
+
+
+def test_only_exposed_pads_take_vias():
+    from pcbroute.router.board import Pad
+    from pcbroute.router.grid import exposed_pads
+    pad = lambda x, y, w, h, fp: Pad("U", "1", "A", x, y, w, h, 0.0, 0.0, ("F.Cu",), fp=fp)  # noqa: E731
+    pins = lambda fp: [pad(x, y, 0.3, 0.8, fp) for x in (-1, 0, 1) for y in (-3, 3)]  # noqa: E731
+    ep, shield = pad(0, 0, 3, 3, 0), [pad(x, 0, 1.6, 2, 1) for x in (-3, 3)]
+    tab, part = pad(0, 6, 6, 5, 2), pad(2, 7, 1.6, 2, 2)  # a power tab off to one side, drawn with a part on it
+    got = exposed_pads([ep, *pins(0), *shield, *pins(1), tab, part, *pins(2)])
+    assert got == {id(ep), id(tab), id(part)}
