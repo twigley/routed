@@ -42,13 +42,15 @@ from ..place.footprints import _arc
 from . import board as bmod
 from . import core as _core
 from . import grid as gridmod
-from .grid import BLOCKED, FREE, INF, SQ2, Grid, pad_dist, search
+from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search
 from .quality import _pairs, _power, _pt_seg, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
+SHARE = 1.2  # mm: two vias of one net this close do one job (_share_vias)
+STITCH_GAP = 1.0  # mm: a collided stitching via with a via of its net this close is not needed (stitching_that_fits)
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
 RETRY_MISSES = 3  # failed retries in a row before giving up: 766 bench logs had gains after 1 miss (4x); without a
 # cap a connection with no way at all spun 2 h of a 4 h budget (esp32_canbus, 0 of 13 on every retry)
@@ -943,13 +945,14 @@ class Router:
             fattened = self._fatten(t0, budget_s)
             pulled = self._pull(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
+            shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
             widened = self._widen()
         finally:
             gridmod.TIE = 0.0
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                "improved": improved, "vias_removed": unvia, "straightened": straightened, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
+                "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
 
     # --- after routing: straight runs
     def _straighten(self, t0: float, budget_s: float) -> int:
@@ -1353,6 +1356,44 @@ class Router:
                 self._refresh({k})
         return better
 
+    def _share_vias(self, t0: float, budget_s: float) -> int:
+        """A plane pad's own via beside another via of its net (within SHARE mm): the pad's track goes to that one
+        instead, where that is clear and at most SHARE longer. Supplies other than ground keep theirs (current).
+        Returns vias gone."""
+        gone, hosts, near = 0, set(), SHARE / self.g.pitch
+        for k in self.g.plane_mask:
+            if _power(self.b.nets[k]) and not GROUND.search(self.b.nets[k]):
+                continue
+            jobs = self.by_net.get(k, [])
+            for j in jobs:
+                P = j["path"]
+                if time.monotonic() - t0 > budget_s:
+                    return gone
+                if P is None or not j.get("via_end") or id(j) in hosts or len(self._vias(j)) != 1:
+                    continue
+                at = P[-1, 1:]
+                if any(o is not j and o["path"] is not None and (o["path"][:, 1:] == at).all(1).any() for o in jobs):
+                    continue  # something else runs through this via
+                V, own = self._net_vias(k)
+                d = np.hypot(*(V[:, 1:] - at).T) if len(V) else np.zeros(0)
+                ok = (own != next(n for n, o in enumerate(jobs) if o is j)) & (d <= near)
+                if not ok.any():
+                    continue
+                old = {x: j[x] for x in ("dst", "path", "via_end")}
+                length = self._cost(P, j) - self.via_cost
+                dst = np.unique(np.concatenate([np.full((int(ok.sum()), 1), P[0, 0]), V[ok, 1:]], 1), axis=0)
+                j.update(dst=dst, path=None, via_end=False)
+                self._refresh({k})
+                self.route_batch([j], 0.0, hard=True)
+                p = j["path"]
+                if p is not None and not len(self._vias(j)) and self._cost(p, j) <= length + near:
+                    gone += 1
+                    hosts |= {id(jobs[n]) for n, v in zip(own[ok], V[ok]) if (v[1:] == p[-1, 1:]).all()}
+                else:
+                    j.update(old)
+                self._refresh({k})
+        return gone
+
     # --- planes cut by signal tracks
     def _islands(self, k: int) -> dict:
         """Per plane layer of net k: (labels of its pour as routed, the largest island's label). The pour is the
@@ -1588,7 +1629,8 @@ def _drop_children(text: str, heads: tuple[str, ...]) -> str:
 def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = None) -> list:
     """The design's stitching vias for the written board: those in pads (routed around) and the free-standing ones
     that clear our copper. With the router's grid, a colliding one moves to the nearest legal spot (its entry then
-    ends with the old (x, y)), unless it stands on a pad of its net; the others are dropped."""
+    ends with the old (x, y)), unless it stands on a pad of its net or another via of its net is within STITCH_GAP (it
+    is not needed then); the others are dropped."""
     S = np.array([s[:4] for s in segs], float).reshape(-1, 4)
 
     def clear(P, v, others):  # which of the points P (n, 2) via v may stand on, beside our tracks and `others` vias
@@ -1611,7 +1653,14 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
         (out if v[5] or clear(np.array([v[:2]]), v, ours)[0] else hit).append(v)
     for v in hit if g is not None else ():
         others = ours + [w[:5] for w in out]
-        spot = _stitch_spot(g, v, lambda P: clear(P, v, others))
+        same = np.array([o[:2] for o in others if o[4] == v[4]], float).reshape(-1, 2)
+
+        def apart(P):  # no via of its net within STITCH_GAP
+            return ~(np.hypot(*np.moveaxis(P[:, None] - same[None], -1, 0)) < STITCH_GAP).any(1)
+
+        if not apart(np.array([v[:2]]))[0]:
+            continue  # redundant: a via of its net already joins the layers here
+        spot = _stitch_spot(g, v, lambda P: clear(P, v, others) & apart(P))
         if spot is not None:
             out.append((*spot, *v[2:6], v[:2]))
     return out

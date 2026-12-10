@@ -1408,3 +1408,33 @@ def test_only_exposed_pads_take_vias():
     tab, part = pad(0, 6, 6, 5, 2), pad(2, 7, 1.6, 2, 2)  # a power tab off to one side, drawn with a part on it
     got = exposed_pads([ep, *pins(0), *shield, *pins(1), tab, part, *pins(2)])
     assert got == {id(ep), id(tab), id(part)}
+
+
+def test_a_pad_shares_the_neighbouring_via_of_its_net(tmp_path):
+    pad = lambda ref, x, y: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                             f'(pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net 1 "GND")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    plane = '(zone (net 1) (net_name "GND") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    p = tmp_path / "p.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) '
+                 f'(31 "B.Cu" signal)) (net 0 "") (net 1 "GND") {pad("G1", 3, 5)} {pad("G2", 4, 5)} {plane} {edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    for j, x in zip(r.jobs, (3, 4)):  # each pad straight up to its own via, 1 mm apart
+        (a, c), (b, _) = r.g.cell(x, 5), r.g.cell(x, 6)
+        j["path"] = np.array([[0, i, c] for i in range(a, b + 1)])
+    r._refresh({0})
+    assert len(r.items()[1]) == 2
+    assert r._share_vias(time.monotonic(), 60) == 1
+    assert len(r.items()[1]) == 1 and not any(len(c) for c in r.all_conflicts())
+
+
+def test_a_collided_stitching_via_beside_another_of_its_net_is_not_moved(tmp_path):
+    p = _board(tmp_path)
+    zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    via = lambda x: f'(via (at {x} 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'  # noqa: E731
+    p.write_text(p.read_text().rstrip()[:-1] + zone + via(5) + via(5.8) + ")")
+    b = bmod.load(p)
+    segs = [(4.6, 1, 4.6, 3, "F.Cu", "A", 0.25)]  # collides with the via at 5 only
+    out = stitching_that_fits(b.kept_vias, segs, [], b.rules, Router(b, 0.1, "cpu").g)
+    assert [v[:2] for v in out] == [(5.8, 2.0)]
