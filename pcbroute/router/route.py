@@ -1465,7 +1465,7 @@ class Router:
                 w = min(w, r.net_layer_max.get(self.b.nets[k], {}).get(self.b.copper[l], math.inf))
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
-        return split_at_tees(segs), vias
+        return drop_doubles(split_at_tees(segs)), vias
 
 
 def _octile_clear(old: np.ndarray, lv: np.ndarray, i0: int, j0: int, keep=(False, False)):
@@ -1521,6 +1521,17 @@ def split_at_tees(segs):
             pts = [(x1, y1)] + [(x1 + c * (x2 - x1), y1 + c * (y2 - y1)) for c in cut] + [(x2, y2)]
             out += [(*p, *q, *rest) for p, q in zip(pts, pts[1:])]
     return sorted(out)
+
+
+def drop_doubles(segs):
+    """One segment per pair of ends, layer and net, the widest: where two connections of a net run along each other
+    (they join near a pad), split_at_tees cuts both at the same points and the shared pieces would be written twice."""
+    out: dict = {}
+    for s in segs:
+        a, c = sorted([(round(s[0], 4), round(s[1], 4)), (round(s[2], 4), round(s[3], 4))])
+        if (k := (a, c, s[4], s[5])) not in out or s[6] > out[k][6]:
+            out[k] = s
+    return sorted(out.values())
 
 
 def merge_vias(segs, vias, lim: float, via_d: float):

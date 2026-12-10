@@ -1281,6 +1281,14 @@ def test_pair_length_is_between_the_shared_parts_not_the_whole_copper(tmp_path):
     assert lp == pytest.approx(10) and ln == pytest.approx(10)
 
 
+def test_two_connections_running_along_each_other_are_written_once():
+    from pcbroute.router.route import drop_doubles, split_at_tees
+    t = lambda x1, x2, w=0.2, n="A": (x1, 0.0, x2, 0.0, "F.Cu", n, w)
+    got = drop_doubles(split_at_tees([t(0, 10), t(15, 5, 0.3), t(0, 10, n="B")]))
+    assert sorted((min(s[0], s[2]), max(s[0], s[2]), s[5], s[6]) for s in got) == \
+        [(0, 5, "A", 0.2), (0, 10, "B", 0.2), (5, 10, "A", 0.3), (10, 15, "A", 0.3)]
+
+
 def test_speakers_and_leds_are_not_signal_pairs():
     from pcbroute.router.quality import _pairs
     no = ["/AUDIO/SPK", "LED", "HEATER", "/C1", "OUTA", "VLED", "IN", "A_SHA_V"]
