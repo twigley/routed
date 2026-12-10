@@ -749,7 +749,7 @@ def test_pair_runs_side_by_side_and_lengths_match(tmp_path, dev):
     r = Router(b, 0.1, dev)
     assert r.follow == {r.g.net_id["USB_N"]: r.g.net_id["USB_P"]}
     rep = r.run(iters=10, budget_s=120, log=lambda *_: None)
-    assert rep["unrouted"] == 0 and rep["coupled"] == 1 and rep["tuned"] == 1
+    assert rep["unrouted"] == 0 and rep["coupled"] == 1 and rep["tuned"] == 1 and len(r.locked) == 2  # routed first, held
     assert not any(len(c) for c in r.all_conflicts())
     segs, vias = r.items()
     out = tmp_path / "out.kicad_pcb"

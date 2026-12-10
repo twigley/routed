@@ -78,6 +78,24 @@ the same branch points and vias. Segments per 10 mm down about 28 % on the five 
 Y joins (a branch under 90 degrees) rose with step 3.4 (aioc 4 -> 9, no acute corners added); keeping branch angles
 there cost most of 3.4's gain, so they stay.
 
+### Step 3.5b: pairs routed first (2026-12-10)
+Differential pairs are routed side by side on the empty board and held while everything else routes around them
+(released when a connection finds no legal way). otter's USB pair: 0.01 -> 0.72 coupled (designer 0.71), at the price of
+4 more vias, 1.5 % more length and more necked supply copper there (0.53 -> 0.58); aioc 0.72, as before (designer 0.82).
+A kept stitching via that the new routing cuts off from its pour is now removed after the DRC (one on aioc).
+Still not a true coupled-pair search: the second net follows the first.
+
+### Step 3 as a whole, five boards (the 3070 machine; start = after steps 1 and 2)
+| board | narrow supply | vias in SMD pads | pair coupled | stitching / thermal vias |
+|---|---|---|---|---|
+| aioc | 0.58 -> 0.47 | 12 -> 0 | 0.72 -> 0.72 | deleted -> kept where they fit |
+| otter | 0.56 -> 0.58 | 20 -> 9 | 0.51 -> 0.72 | same |
+| veml7700 | 0.28 -> 0.14 | 6 -> 0 | - | same |
+| adsbee | 0.14 -> 0.08 | 1 -> 0 | - | - |
+| pic | 0.14 -> 0.08 | 0 -> 0 | - | - |
+
+All 0 unrouted, no new DRC errors; eurorack-pmod too. Not done: keeping Default vias over 0.6 mm (3.3).
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts

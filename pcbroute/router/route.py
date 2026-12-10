@@ -169,6 +169,7 @@ class Router:
         for q in self.jobs:  # a pair often needs a via at its connector pads to keep both nets on one layer
             if q["net"] in self.follow or q["net"] in self.follow.values():
                 q["pad_ok"] = True
+        self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
@@ -830,9 +831,22 @@ class Router:
         finally:
             gridmod.DEADLINE = None
 
+    def _pairs_first(self, t0: float, budget_s: float) -> None:
+        """Differential pairs on the empty board, side by side (_couple), then held while everything else routes
+        around them; released when a connection finds no legal way."""
+        nets = set(self.follow) | set(self.follow.values())
+        jobs = [j for j in self.jobs if j["net"] in nets]
+        for j in jobs:
+            self.route_batch([j], 0.0, hard=True)
+            self._refresh({j["net"]})
+        self._first_coupled = self._couple(t0, budget_s)
+        self.locked = {id(j) for j in jobs if j["path"] is not None}
+
     def _run(self, iters: int, budget_s: float, log) -> dict:
         t0 = time.monotonic()
-        rounds, todo, kept, misses = [], list(self.jobs), None, 0
+        self.locked = set()
+        self._pairs_first(t0, budget_s)
+        rounds, todo, kept, misses = [], [j for j in self.jobs if id(j) not in self.locked], None, 0
         # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
         # negotiate again from that legal state (unrouted first, the history costs kept) and keep the better
         # (pico-ice: 4 conflicts stuck from round 120, 9 unrouted at 120 s of a 3600 s budget)
@@ -845,7 +859,7 @@ class Router:
                 if it == 0:  # (later rounds: route_batch refreshed after each batch)
                     self._refresh({j["net"] for j in todo})
                 cs = self.all_conflicts()
-                bad = [j for j, c in zip(self.jobs, cs) if len(c)]
+                bad = [j for j, c in zip(self.jobs, cs) if len(c) and id(j) not in self.locked]
                 if bad:
                     ct = torch.as_tensor(np.concatenate([c for c in cs if len(c)]), device=self.dev)
                     self.hist.index_put_((ct[:, 0], ct[:, 1], ct[:, 2]), torch.full((len(ct),), hist_inc, device=self.dev), accumulate=True)
@@ -883,7 +897,7 @@ class Router:
                 log({"restored": best_at})
             # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
             # that finds no way takes its least-conflicting path and rips what it runs into (each at most 3 times)
-            bad = [j for j, c in zip(self.jobs, self.all_conflicts()) if len(c) or j["path"] is None]
+            bad = [j for j, c in zip(self.jobs, self.all_conflicts()) if (len(c) and id(j) not in self.locked) or j["path"] is None]
             for j in bad:
                 j["path"] = None
             self._refresh({j["net"] for j in bad})
@@ -898,6 +912,7 @@ class Router:
                     j["pad_ok"] = True
                     self.route_batch([j], pres, hard=True)
                 if j["path"] is None:
+                    self.locked = set()  # a connection is worth more than a held pair: it may be ripped now
                     self.route_batch([j], pres)
                     victims = self._blockers(j) if j["path"] is not None else []
                     if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
@@ -931,7 +946,7 @@ class Router:
         gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
         try:
             straightened = self._straighten(t0, budget_s)
-            coupled = self._couple(t0, budget_s)
+            coupled = self._first_coupled + self._couple(t0, budget_s)
             tuned = self._tune_pairs(t0, budget_s)
             improved = self._improve(t0, budget_s)
             unvia = self._unvia(t0, budget_s)
@@ -996,6 +1011,8 @@ class Router:
         for n, p in self.follow.items():
             if time.monotonic() - t0 > budget_s:
                 break
+            if any(id(j) in self.locked for j in self.by_net.get(n, [])):  # coupled on the empty board and held
+                continue
             # a pair split across layers gets a layer preference and a looser cost cap (_follow); kept only if it ends
             # clearly more coupled and still matchable in length, else the pair is coupled as before (hdmi: joined a
             # layer, then 0.91 mm apart and tuning failed)
@@ -1684,6 +1701,15 @@ def main(argv=None) -> int:
         from ..verify import drc_kicad
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         d = drc_kicad.run_drc(dst, save=True)
+        # a kept stitching via our tracks cut off from its pour connects nothing: take it out and check again
+        loose = {(round(i["pos"]["x"], 3), round(i["pos"]["y"], 3)) for u in d.unconnected for i in u.get("items", [])
+                 if i.get("description", "").startswith("Via")}
+        drop = [v for v in kept if not v[5] and (round(v[0], 3), round(v[1], 3)) in loose]
+        if drop:
+            kept = [v for v in kept if v not in drop]
+            write(a.board, dst, segs, vias, b.rules, kept)
+            rep["stitching_vias"] = {"kept": len(kept), "dropped": len(b.kept_vias) - len(kept)}
+            d = drc_kicad.run_drc(dst, save=True)
         ours = [v for v in d.errors if any(i.get("description", "").startswith(("Track", "Via")) for i in v.get("items", []))]
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         try:
