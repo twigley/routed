@@ -805,6 +805,12 @@ def test_pair_tuning_bump_legs_do_not_overlap(tmp_path):
     r = Router(b, 0.05, "cpu")
     assert r.run(iters=10, budget_s=120, log=lambda *_: None)["tuned"] == 1
     segs = r.items()[0]
+    for n, s_ in enumerate(segs):  # the bumps' corners are cut: tracks of a net never meet at a right angle
+        for o in segs[:n]:
+            ends = {s_[:2], s_[2:4]} & {o[:2], o[2:4]}
+            if s_[5] == o[5] and ends:
+                u, v = ((q[2] - q[0], q[3] - q[1]) for q in (s_, o))
+                assert abs(u[0] * v[0] + u[1] * v[1]) > 1e-6, (s_, o)
     for n, s in enumerate(segs):
         for o in segs[:n]:
             if s[4:6] != o[4:6]:

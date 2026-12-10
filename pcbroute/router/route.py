@@ -1098,8 +1098,8 @@ class Router:
 
     def _tune_pairs(self, t0: float, budget_s: float, tol_mm: float = 0.1) -> int:
         """Equal lengths inside each pair (designers tune P / N to within 0.1 mm): the shorter net gets
-        rectangular bumps (out k cells, along a few, back k) on its longest straight run, either side, where every
-        new cell is free for it (hard) and no conflict results; each bump adds 2k steps. Returns pairs tuned."""
+        bumps (out k cells, along a few, back k, corners cut at 45 degrees) on its longest straight run, either side,
+        where every new cell is free for it (hard) and no conflict results. Returns pairs tuned."""
         tuned = 0
         for n, p in self.follow.items():
             if time.monotonic() - t0 > budget_s:
@@ -1145,7 +1145,7 @@ class Router:
                 continue
             a = run[0]
             along = math.ceil(apart / (g.pitch * (SQ2 if abs(step[a, 1:]).sum() == 2 else 1.0)) - 1e-9)  # steps
-            if same[a] and t - a >= along + 4:
+            if same[a] and t - a >= along + 2 * (along // 3) + 2:
                 runs.append((t - a, a, along))
             run = (t, t)
         if not runs:
@@ -1154,21 +1154,23 @@ class Router:
         i0, _, j0, _ = j["win"]
         before = sum(len(c) for c in self.all_conflicts())
         Cn = C[0].cpu().numpy()
-        spots = [(a + (length - along) * f // 4, a, length, along)
-                 for length, a, along in sorted(runs, reverse=True)[:6] for f in (2, 1, 3)]
-        for mid, a, length, along in spots:
+        for length, a, along, f in [(*run, f) for run in sorted(runs, reverse=True)[:6] for f in (2, 1, 3)]:
             d = step[a, 1:]
             unit = SQ2 if abs(d).sum() == 2 else 1.0
-            k = int(min(round(missing / (2 * unit)), round(1.0 / (g.pitch * unit))))
+            for c in range(along // 3, -1, -1):  # the cut: smaller for a bump too low to hold it (each loses length)
+                k = int(min(round((missing + 4 * c * unit * (2 - SQ2)) / (2 * unit)), round(1.0 / (g.pitch * unit))))
+                if k >= 2 * c:
+                    break
             if k < 1:
                 return False
+            mid = a + c + (length - along - 2 * c) * f // 4
             rest = np.concatenate([P[:a], P[a + length + 1:]])  # j's own path off this run
-            if self._bump_at(j, P, mid, d, k, along, Cn, i0, j0, before, rest, apart):
+            if self._bump_at(j, P, mid, d, k, along, c, Cn, i0, j0, before, rest, apart):
                 return True
         return False
 
-    def _bump_at(self, j, P, mid, d, k, along, Cn, i0, j0, before, rest, apart) -> bool:
-        """The bump out of P[mid] k cells, `along` cells on, back: on either side, kept where it fits and stays
+    def _bump_at(self, j, P, mid, d, k, along, c, Cn, i0, j0, before, rest, apart) -> bool:
+        """The bump out of P[mid] k cells, `along` cells on, back, corners cut c cells: on either side, kept where it fits and stays
         `apart` mm (centre to centre) from the net's other copper: `rest`, its other connections, vias and pads."""
         g, r, net = self.g, self.b.rules, j["net"]
         others = [o for o in self.by_net[net] if o is not j and o["path"] is not None]
@@ -1177,28 +1179,31 @@ class Router:
         vias = np.concatenate([self._vias(o) for o in (j, *others)])[:, 1:]
         via_apart = apart + (r.via_d - self.width[net]) / 2
         for perp in (np.array([d[1], -d[0]]), np.array([-d[1], d[0]])):
-            start = P[mid]
-            new = [start[1:] + perp * s for s in range(1, k + 1)]
-            new += [new[-1] + d * s for s in range(1, along + 1)]
-            new += [new[-1] - perp * s for s in range(1, k)]
-            cells = np.array([[start[0], *c] for c in new])
+            def cut(u, v):  # the 45-degree cut of a corner from direction u to v
+                n = abs(u + v).max()
+                return [(u + v) // n] * (c * n)
+            steps = (cut(d, perp) + [perp] * (k - 2 * c) + cut(perp, d) + [d] * (along - 2 * c)
+                     + cut(d, -perp) + [-perp] * (k - 2 * c) + cut(-perp, d))
+            start = P[mid - c]
+            seq = start[1:] + np.cumsum([[0, 0], *steps], axis=0)  # from P[mid - c] to P[mid + along + c]
+            cells = np.insert(seq[1:-1], 0, start[0], axis=1)
             ii, jj = cells[:, 1] - i0, cells[:, 2] - j0
             if (ii < 0).any() or (jj < 0).any() or (ii >= Cn.shape[1]).any() or (jj >= Cn.shape[2]).any():
                 continue
             if not np.isfinite(Cn[start[0], ii, jj]).all():
                 continue
-            if any(len(c) and (((cells[:, None, 1:] - c[None]) ** 2).sum(-1) < (d_mm / g.pitch) ** 2 - 1e-6).any()
-                   for c, d_mm in ((copper[copper[:, 0] == start[0], 1:], apart), (vias, via_apart))):
+            if any(len(o) and (((cells[:, None, 1:] - o[None]) ** 2).sum(-1) < (d_mm / g.pitch) ** 2 - 1e-6).any()
+                   for o, d_mm in ((copper[copper[:, 0] == start[0], 1:], apart), (vias, via_apart))):
                 continue
-            if abs(perp).sum() == 2:  # diagonal steps: no corner cutting (both orthogonal cells free)
-                seq = np.concatenate([[start[1:]], new, [P[mid + along][1:]]])
-                corners = [(q[0], r[1]) for q, r in zip(seq, seq[1:])] + [(r[0], q[1]) for q, r in zip(seq, seq[1:])]
-                ci = np.array(corners) - [i0, j0]
-                if (ci < 0).any() or (ci[:, 0] >= Cn.shape[1]).any() or (ci[:, 1] >= Cn.shape[2]).any() or \
-                        not np.isfinite(Cn[start[0], ci[:, 0], ci[:, 1]]).all():
-                    continue
+            # diagonal steps: no corner cutting (both orthogonal cells free)
+            q, r_ = seq[:-1], seq[1:]
+            diag = (q != r_).all(1)
+            ci = np.concatenate([np.stack([q[diag, 0], r_[diag, 1]], 1), np.stack([r_[diag, 0], q[diag, 1]], 1)]) - [i0, j0]
+            if (ci < 0).any() or (ci[:, 0] >= Cn.shape[1]).any() or (ci[:, 1] >= Cn.shape[2]).any() or \
+                    not np.isfinite(Cn[start[0], ci[:, 0], ci[:, 1]]).all():
+                continue
             old = P
-            j["path"] = np.concatenate([P[:mid + 1], cells, P[mid + along:]])
+            j["path"] = np.concatenate([P[:mid - c + 1], cells, P[mid + along + c:]])
             self._refresh({j["net"]})
             if sum(len(c) for c in self.all_conflicts()) > before:
                 j["path"] = old
