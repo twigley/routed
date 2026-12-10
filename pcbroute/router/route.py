@@ -1650,6 +1650,61 @@ def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
     return None
 
 
+def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0) -> list:
+    """For each starved thermal in `errors`: a straight track from the pad's centre into its net's pour, which KiCad
+    counts as one more spoke (our own track often stops short of the fill, or is cut at a tee). Only into a filled piece
+    that reaches another pad or via of the net: a pocket ending at this pad carries nothing. `board` is the written
+    board with its pours filled."""
+    from .quality import _copper
+    b, r = g.board, g.board.rules
+    todo = [(m[1], i["pos"]) for v in errors if v.get("type") == "starved_thermal"
+            and (m := re.search(r"layer ([^;)]+)", v.get("description", "")))
+            for i in v.get("items", []) if not i.get("description", "").startswith("Zone")]
+    if not todo:
+        return []
+    tracks, vias, fills = _copper(board, b)
+    out = []
+    for layer, pos in todo:
+        li, at = b.copper.index(layer), (pos["x"], pos["y"])
+        p = next((q for q in b.pads if layer in q.layers and math.dist((q.x + q.hole_off[0], q.y + q.hole_off[1]), at) < 0.01), None)
+        k = g.net_id.get(p.net) if p is not None else None
+        if k is None:
+            continue
+        pours = [path for net, path in fills.get(li, []) if net == p.net and (
+            any(n == p.net and path.contains_point((x, y)) for x, y, _, n in vias)
+            or any(q is not p and q.net == p.net and layer in q.layers  # (a solid pad lies in it, a spoke ends on it)
+                   and (path.contains_point((q.x, q.y)) or pad_dist(q, *path.vertices.T).min() <= 0) for q in b.pads))]
+        w, step = r.neck, g.pitch / 2
+        S = [t for t in tracks if t[5] == li and t[6] != p.net]
+        V = [v for v in vias if v[3] != p.net]
+        S_xy = np.array([t[:4] for t in S], float).reshape(-1, 4)
+        S_need = np.array([max(r.clr(p.net), r.clr(t[6])) + (w + t[4]) / 2 for t in S])
+        V_xy = np.array([v[:2] for v in V], float).reshape(-1, 2)
+        V_need = np.array([max(r.clr(p.net), r.clr(v[3])) + (w + v[2]) / 2 for v in V])
+        owner = g.owner_n[g.net_cls[k], li].cpu().numpy()
+        t, best = np.arange(0.0, reach, step), None
+        for d in range(8):
+            P = np.array([p.x, p.y]) + t[:, None] * [math.cos(d * math.pi / 4), math.sin(d * math.pi / 4)]
+            i = np.clip(np.round((P[:, 1] - g.y0) / g.pitch).astype(int), 0, g.H - 1)
+            j = np.clip(np.round((P[:, 0] - g.x0) / g.pitch).astype(int), 0, g.W - 1)
+            ok = (owner[i, j] == FREE) | (owner[i, j] == k)
+            ok &= ~(_pt_seg(P, S_xy) < S_need - 1e-4).any(1)
+            ok &= ~(np.hypot(*np.moveaxis(P[:, None] - V_xy[None], -1, 0)) < V_need - 1e-4).any(1)
+            inside = np.zeros(len(P), bool)
+            for path in pours:
+                inside |= path.contains_points(P)
+            inside &= pad_dist(p, P[:, 0], P[:, 1]) > 0
+            deep = int(math.ceil(0.1 / step))  # 0.1 mm into the fill, not just touching it
+            for e in range(deep, len(P) if ok.all() else int(np.argmin(ok))):
+                if inside[e - deep:e + 1].all():
+                    if best is None or t[e] < best[0]:
+                        best = t[e], P[e]
+                    break
+        if best is not None:
+            out.append((p.x, p.y, round(float(best[1][0]), 4), round(float(best[1][1]), 4), layer, p.net, w))
+    return out
+
+
 def _stitch_counts(before: list, kept: list) -> dict:
     moved = sum(len(v) > 6 for v in kept)
     return {"kept": len(kept) - moved, "moved": moved, "dropped": len(before) - len(kept)}
@@ -1850,6 +1905,17 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
+        # a pad our tracks left with one pour spoke: add a track from it into the pour, kept only if the DRC agrees
+        fresh = lambda x: len(drc_new_and_routing(x.errors, was)[0])  # noqa: E731
+        if checked and (spokes := thermal_spokes(dst, drc_new_and_routing(d.errors, was)[0], r.g)):
+            write(a.board, dst, segs + spokes, vias, b.rules, kept)
+            d2 = drc_kicad.run_drc(dst, save=True)
+            if fresh(d2) < fresh(d) and len(d2.unconnected) <= len(d.unconnected):
+                d, segs = d2, segs + spokes
+                rep.update(segments=len(segs), thermal_spokes=len(spokes))
+            else:
+                write(a.board, dst, segs, vias, b.rules, kept)
+                d = drc_kicad.run_drc(dst, save=True)
         new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was))
         rep["kicad_drc"] = {"unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input

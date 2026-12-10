@@ -1240,6 +1240,29 @@ def test_a_stitching_via_on_the_end_of_another_nets_long_pad_is_dropped(tmp_path
     assert [v[:2] for v in bmod.load(p).kept_vias] == [(5.0, 7.5)]  # the one in A's pad shorts: gone
 
 
+def test_a_starved_pad_gets_a_track_into_the_pour_that_reaches_the_net(tmp_path):
+    from pcbroute.router.route import thermal_spokes
+    pad = lambda ref, y: (f'(footprint "R" (layer "F.Cu") (at 5 {y}) (property "Reference" "{ref}") '  # noqa: E731
+                          '(pad "1" smd rect (at 0 0) (size 0.4 0.8) (layers "F.Cu") (net 2 "B")))')
+    fill = lambda y0, y1: f'(filled_polygon (layer "F.Cu") (pts (xy 4 {y0}) (xy 6 {y0}) (xy 6 {y1}) (xy 4 {y1})))'  # noqa: E731
+    # a pocket above the pad that ends there, and the pour below it that reaches U2
+    zone = (f'(zone (net 2) (net_name "B") (layer "F.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))) '
+            f'{fill(3.9, 4.5)} {fill(5.9, 8)})')
+    p = tmp_path / "t.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 f'(net 2 "B") {pad("U1", 5)} {pad("U2", 7)} {zone})')
+    g = Router(bmod.load(p), 0.1, "cpu").g
+    err = [{"type": "starved_thermal", "description": "Thermal relief connection to zone incomplete (layer F.Cu; x)",
+            "items": [{"description": "Zone [B] on F.Cu", "pos": {"x": 0, "y": 0}},
+                      {"description": "Pad 1 [B] of U1 on F.Cu", "pos": {"x": 5, "y": 5}}]}]
+    ((x1, y1, x2, y2, layer, net, _),) = thermal_spokes(p, err, g)
+    assert (x1, y1, layer, net) == (5, 5, "F.Cu", "B") and x2 == pytest.approx(5) and 5.9 < y2 < 6.2
+    cross = '(segment (start 2 5.6) (end 8 5.6) (width 0.25) (layer "F.Cu") (net 1))'
+    p.write_text(p.read_text()[:-1] + cross + ")")
+    assert thermal_spokes(p, err, g) == []  # another net's track in the way
+    assert thermal_spokes(p, [], g) == []
+
+
 def test_speakers_and_leds_are_not_signal_pairs():
     from pcbroute.router.quality import _pairs
     no = ["/AUDIO/SPK", "LED", "HEATER", "/C1", "OUTA", "VLED", "IN", "A_SHA_V"]
