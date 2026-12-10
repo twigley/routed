@@ -1,4 +1,5 @@
 import json
+import math
 import time
 
 import numpy as np
@@ -1088,3 +1089,29 @@ def test_default_track_width_is_used_where_it_fits(tmp_path):
     r = Router(b, 0.1, "cpu")
     assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
     assert max(s[6] for s in r.items()[0]) == 0.5
+
+
+def test_narrow_supply_connection_reroutes_to_where_its_width_fits(tmp_path):
+    p = tmp_path / "f.kicad_pcb"
+    pad = lambda ref, x, y, code, net: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 0.3 0.3) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "+5V") (net 2 "S") '
+                 f'{pad("P1", 3, 5, 1, "+5V")} {pad("P2", 17, 5, 1, "+5V")} {pad("S1", 3, 5.6, 2, "S")} '
+                 f'{pad("S2", 17, 5.6, 2, "S")} {edge})')
+    r = Router(bmod.load(p), 0.1, "cpu")
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    k, s = r.g.net_id["+5V"], r.g.net_id["S"]
+
+    def straight(net, y):  # a path on F.Cu along y, pad to pad
+        (i, j0), (_, j1) = r.g.cell(3, y), r.g.cell(17, y)
+        return np.array([[0, i, j] for j in range(j0, j1 + 1)])
+    for q in r.jobs:  # the signal runs 0.5 mm beside the supply: no room for its 0.5 mm
+        q["path"] = straight(q["net"], 5.0 if q["net"] == k else 5.5)
+    r._refresh({k, s})
+    assert r._fatten(time.monotonic(), 60) == 1
+    r._widen()
+    S = r.items()[0]
+    wide = sum(math.dist(a[:2], a[2:4]) for a in S if a[5] == "+5V" and a[6] == 0.5)
+    assert wide > 0.8 * sum(math.dist(a[:2], a[2:4]) for a in S if a[5] == "+5V")

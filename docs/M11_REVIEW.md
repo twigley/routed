@@ -65,6 +65,13 @@ estimated for copper text was too small for '=' and '>' (a track 0.15 mm from it
 **Via size not done:** keeping vias up to 0.8 mm cost eurorack-pmod 1 unrouted connection and 2.5x the time, so a
 Default via over 0.6 mm is still shrunk, with a warning.
 
+### Step 3.4: supply nets get their width more often (2026-12-10)
+After routing, a supply / wide-class connection with narrow stretches is re-routed between the same ends around the
+finished tracks, kept when wider, at most 1.3x longer and with no more vias. Share of supply copper necked: aioc
+0.58 -> 0.45, otter 0.60 -> 0.54, veml7700 0.35 -> 0.15, adsbee 0.14 -> 0.08, pic_programmer 0.15 -> 0.07; same
+vias and time, 0 unrouted, no new DRC errors.
+**Tried and dropped:** reserving the wide footprint during negotiation: mixed (aioc 0.69 necked, 17 more vias).
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts

@@ -42,6 +42,7 @@ from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
 from .quality import _pairs, _power, _pt_seg
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
+FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
@@ -266,6 +267,57 @@ class Router:
             lev = torch.where((lev == 1) & torch.as_tensor(wide[1], device=self.dev), 2, lev).to(torch.int8)
         return lev
 
+    def _room(self, k: int, win) -> torch.Tensor:
+        """Cells (L, h, w) of the window where net k's wide track fits among the tracks as routed."""
+        g, e, d, (i0, i1, j0, j1) = self.g, self.extra[k], self.extra_cost[k], win
+        others = self.occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
+        f = self.foot.get(k)
+        if f is not None:  # our own net's footprint is no obstacle
+            l_, rem = f[0] // (g.H * g.W), f[0] % (g.H * g.W)
+            ii, jj = rem // g.W - i0, rem % g.W - j0
+            q = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
+            others[l_[q], ii[q], jj[q]] -= 1
+        free = F.max_pool2d(others.clamp(min=0)[None], 2 * d + 1, 1, d)[0] <= 0
+        o = g.owner_t[g.net_cls[k], :, i0:i1, j0:j1]
+        return self._wide_ok(((o == FREE) | (o == k)) & free, e)
+
+    def _fatten(self, t0: float, budget_s: float) -> int:
+        """Supply / wide-class connections with narrow stretches re-route between the same ends around the finished
+        tracks, preferring room for their width; kept when wider, at most FAT_COST longer and with no more vias.
+        Connections something else ends on stay. Returns how many changed."""
+        n = 0
+        for k in sorted((k for k, e in enumerate(self.seek) if e), key=lambda k: (-self.width[k], k)):
+            if k in self.follow or k in self.follow.values():
+                continue
+            for j in self.by_net.get(k, []):
+                P = j["path"]
+                if time.monotonic() - t0 > budget_s:
+                    return n
+                if P is None or len(P) < 3:
+                    continue
+                ends = {tuple(o["path"][i].tolist()) for o in self.by_net[k] if o is not j and o["path"] is not None for i in (0, -1)}
+                if ends & set(map(tuple, P[1:-1].tolist())):
+                    continue
+                room = self._room(k, j["win"])
+                i0, j0 = j["win"][0], j["win"][2]
+                narrow = lambda p: int((~room[p[:, 0], p[:, 1] - i0, p[:, 2] - j0]).sum())  # noqa: E731
+                was, cost, vias = narrow(P), self._cost(P, j), len(self._vias(j))
+                if not was:
+                    continue
+                old = {x: j[x] for x in ("src", "dst", "path")}
+                j.update(src=P[:1], dst=P[-1:], path=None, fat=room)
+                self._refresh({k})
+                self.route_batch([j], 0.0, hard=True)
+                del j["fat"]
+                p = j["path"]
+                if p is not None and narrow(p) < was and self._cost(p, j) <= FAT_COST * cost and len(self._vias(j)) <= vias:
+                    j.update(src=old["src"], dst=old["dst"])
+                    n += 1
+                else:
+                    j.update(old)
+                self._refresh({k})
+        return n
+
     def _widen(self) -> int:
         """Nets with a wider width (a netclass, or supplies) route at the normal width; here they widen wherever
         the wide track fits: room in the raster, and outside every other net's footprint grown by the extra width
@@ -281,16 +333,7 @@ class Router:
                 m = d + e + 1
                 i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
                 j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
-                others = self.occ_t.view(L, g.H, g.W)[:, i0:i1, j0:j1].clone()
-                f = self.foot.get(k)
-                if f is not None:  # our own net's footprint is no obstacle
-                    l_, rem = f[0] // (g.H * g.W), f[0] % (g.H * g.W)
-                    ii, jj = rem // g.W - i0, rem % g.W - j0
-                    q = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
-                    others[l_[q], ii[q], jj[q]] -= 1
-                free = F.max_pool2d(others.clamp(min=0)[None], 2 * d + 1, 1, d)[0] <= 0
-                o = g.owner_t[g.net_cls[k], :, i0:i1, j0:j1]
-                ok = self._wide_ok(((o == FREE) | (o == k)) & free, e)
+                ok = self._room(k, (i0, i1, j0, j1))
                 mask = ok[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].cpu().numpy()
                 j["wide"] = (P, mask)
                 j.pop("_foot", None)  # same path object, wider footprint
@@ -441,7 +484,7 @@ class Router:
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
         if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
-                and not any(j.get("pad_ok") for j in jobs):  # (the core reads the strict via raster only)
+                and not any(j.get("pad_ok") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
             i0, i1, j0, j1 = j["win"]
@@ -474,7 +517,9 @@ class Router:
                 ok_t &= others_t <= 0
                 ok_v &= others_v <= 0
             fac = torch.where(full, 1.0, 2.0)  # necked: x2
-            if self.seek[k]:  # a wider net: its own width x1, the normal width x1.5, the neck x2
+            if j.get("fat") is not None:  # (_fatten: room among the tracks as routed, worth a longer way)
+                fac = torch.where(j["fat"], 1.0, torch.where(full, 3.0, 4.0))
+            elif self.seek[k]:  # a wider net: its own width x1, the normal width x1.5, the neck x2
                 fac = torch.where(self._wide_ok(full, self.seek[k]), 1.0, torch.where(full, 1.5, 2.0))
             ct = (1 + self.hist[:, i0:i1, j0:j1]) * (1 + pres * others_t.clamp(min=0)) * fac * g.layer_cost[:, None, None]
             pk = self._lead.get(k) if couple else None
@@ -837,6 +882,7 @@ class Router:
             tuned = self._tune_pairs(t0, budget_s)
             improved = self._improve(t0, budget_s)
             unvia = self._unvia(t0, budget_s)
+            fattened = self._fatten(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             widened = self._widen()
         finally:
