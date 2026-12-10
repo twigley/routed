@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 import math
 import time
 
@@ -1189,6 +1190,41 @@ def test_locked_copper_stops_before_routing(tmp_path, extra):
     with pytest.raises(SystemExit, match="1 locked"):
         route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--no-drc", "--budget", "60"])
     assert not (tmp_path / "out").exists()
+
+
+def test_a_collided_stitching_via_moves_and_stays_in_its_pour(tmp_path):
+    p = _board(tmp_path)
+    zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 3) (xy 0 3))))'
+    via = '(via (at 5 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'
+    p.write_text(p.read_text().rstrip()[:-1] + zone + via + ")")
+    b = bmod.load(p)
+    segs = [(0, 2.2, 20, 2.2, "F.Cu", "A", 0.25)]
+    g = Router(b, 0.1, "cpu").g
+    (v,) = stitching_that_fits(b.kept_vias, segs, [], b.rules, g)
+    assert v[6] == (5.0, 2.0) and v[1] < 3 and abs(v[1] - 2.2) >= 0.3 + 0.125 + b.rules.clearance - 1e-4
+    assert math.dist(v[:2], (5, 2)) < 1  # the nearest spot
+    out = tmp_path / "out.kicad_pcb"
+    write(p, out, [], [], b.rules, [v])
+    assert [w[:2] for w in bmod.load(out).kept_vias] == [v[:2]]
+    # the other net's class clearance counts, and so does the hole clearance
+    far = [(0, 3.2, 20, 3.2, "F.Cu", "A", 0.25)]
+    assert stitching_that_fits(b.kept_vias, far, [], b.rules) == b.kept_vias
+    assert stitching_that_fits(b.kept_vias, far, [], replace(b.rules, net_clr={"A": 1.0})) == []
+    assert stitching_that_fits(b.kept_vias, far, [], replace(b.rules, hole_clearance=1.0)) == []
+    near = [(5, 2.85, "A")]  # a routed via of another net, clear but for a via-to-via rule
+    assert stitching_that_fits(b.kept_vias, [], near, b.rules) == b.kept_vias
+    assert stitching_that_fits(b.kept_vias, [], near, replace(b.rules, pair_clr={"via/via": 0.5})) == []
+
+
+def test_a_stitching_via_on_the_end_of_another_nets_long_pad_is_dropped(tmp_path):
+    pad = lambda ref, x, net, code: (f'(footprint "U" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
+                                     f'(pad "1" smd rect (at 0 0) (size 2 6) (layers "F.Cu") (net {code} "{net}")))')
+    via = lambda x: f'(via (at {x} 7.5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'  # noqa: E731
+    zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    p = tmp_path / "t.kicad_pcb"
+    p.write_text(f'(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") '
+                 f'(net 2 "B") {pad("U1", 5, "B", 2)} {pad("U2", 15, "A", 1)} {zone} {via(5)} {via(15)})')
+    assert [v[:2] for v in bmod.load(p).kept_vias] == [(5.0, 7.5)]  # the one in A's pad shorts: gone
 
 
 def test_speakers_and_leds_are_not_signal_pairs():

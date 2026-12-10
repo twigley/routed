@@ -25,10 +25,9 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 6 | `+/-` names (speaker, LED, heater) treated as signal pairs | done |
 | 7 | Pair jobs may use vias in SMD pads from the start | done: last resort, in legalisation only; otter pair vias in SMD pads 1 -> 0 (board 9 -> 8), coupled 0.721 -> 0.703, aioc 0.72 unchanged; five boards 0 unrouted, no new DRC errors |
 | 8 | `via_ratio` compares routed vias with all of the designer's | done |
-| 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | step 1 (cost on one side) tried, not kept: mixed, numbers below; step 2 (re-place dropped stitching vias) open |
+| 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | step 1 (cost on one side) tried, not kept: mixed, numbers below; step 2 done: a collided stitching via moves instead of being dropped, numbers below |
 | 10 | aioc pair length mismatch stays 1.54 mm although the router counts the pair as tuned (router and scorer measure differently) | open, not investigated |
 | 11 | Short overlapping stubs on otter USB_P near the connector (0.05-0.11 mm, not tuning bumps) | open, not investigated |
-
 | 12 | "New" DRC errors were counts by type subtracted; a failed input DRC counted nothing; the CLI reported success with open connections or new errors | true, fixed: compared by type + items + position; failed input DRC counts every error (`input_checked`); `result` in report.json, a plain message, exit 2. On aioc this shows 1 introduced starved thermal the count hid (the 3070 machine) |
 | 13 | Voltage spacing: +24 V against -24 V got the 24 V spacing | true, fixed: the larger of two opposite rails carries the sum (one clearance per net, so against every neighbour) |
 | 14 | Non-scan `search` could return a path not starting in `src` | true (by reading; test forces it), fixed. The end in `dst` was already right |
@@ -57,7 +56,30 @@ both but pinches more supply copper on both; 1.5 leaves an aioc connection unrou
 more pieces at every value. Coverage counts any other net's fill, not only ground. Designer figures are from a refilled
 copy. Not looked at: why aioc narrows more, one run per value.
 
-Unchecked claims in the answers below (stitching-via membership test): check before acting.
+### Item 9, step 2: re-placing collided stitching vias (2026-12-10, done)
+A free-standing stitching via that collides with the new routing moves to the nearest spot within 2.5 mm where the
+router's via raster allows it, inside its net's pour on the layers it was in, clear of the new copper by both nets'
+clearances, hole clearance, hole-to-hole and the via pair rules, and not into an SMD pad it was not in already.
+`report.json` `stitching_vias` has kept / moved / dropped. The clearance check now counts the other net's class
+clearance, hole clearance and the via/via rule (claim was true).
+
+Five boards on the 3070 machine, base = 50321a6. 0 unrouted, no new DRC errors or warnings; routed tracks and vias unchanged.
+
+| board | base kept / dropped | now kept / moved / dropped |
+|---|---|---|
+| aioc | 24 / 23 | 24 / 20 / 3 |
+| otter | 24 / 18 | 24 / 18 / 0 |
+| veml7700 | 19 / 2 | 19 / 2 / 0 |
+
+Otter's inner-plane main islands are slightly smaller (GND 0.837 -> 0.831, VBUS 0.831 -> 0.827: the restored vias'
+holes) and one more via is in an SMD pad (a design via of an exposed thermal pad, restored inside it). Moved GND vias
+reach the refilled pour on the layers whose outline they are in (checked on aioc, otter, veml7700). Run again after rebasing onto abcd2df: same stitching figures, 0 unrouted; the one new
+starved thermal on aioc is the one row 12 reports (error count unchanged from the base).
+
+`board.py:_stitching_vias` pad test (claim true, half fixed): another net's pad is now measured by its shape, so a via
+shorting the end of a long pad goes. The same fix for the own-net `in_pad` flag is **not committed**: the vias it
+reclassifies become obstacles, and on otter pair coupling fell 0.703 -> 0.626, reference covered 0.889 -> 0.868,
+length 660 -> 686 mm, vias in SMD pads 8 -> 10 (narrow supply share improved 0.256 -> 0.215; other boards unchanged).
 
 ---
 

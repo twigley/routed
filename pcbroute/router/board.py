@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 from matplotlib.path import Path as MplPath
 
 from ..constraints.engine import matches, wildcard
@@ -95,7 +96,7 @@ class Board:
     copper_shapes: list[tuple[str, list, float, tuple[str, ...]]] = field(default_factory=list)
     no_pour: list[tuple[tuple[str, ...], list]] = field(default_factory=list)  # keep-outs without copper pour: (layers, outline)
     # the input's stitching / thermal vias: (x, y, size, drill, net, in a pad of its net). Those in a pad are fixed
-    # obstacles; the free-standing ones stay where our routes leave room (route.stitching_that_fits)
+    # obstacles; the free-standing ones stay where our routes leave room, else move (route.stitching_that_fits)
     kept_vias: list[tuple[float, float, float, float, str, bool]] = field(default_factory=list)
 
 
@@ -568,6 +569,7 @@ def load(path: Path) -> Board:
 def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
     """Through vias with no track or arc of their net ending on them, standing in a pour or pad of that net: stitching
     and thermal vias, which are the design's, not routing. One that now overlaps another net's pad (a moved part) goes."""
+    from .grid import pad_dist  # (it imports this module)
     ends = defaultdict(list)
     for s in root.children("segment") + root.children("arc"):
         for k in ("start", "end"):
@@ -581,9 +583,14 @@ def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
             continue
         def dist(p):  # to the pad's bounding circle / box side, enough to tell inside from clear
             return math.dist((x, y), (p.x, p.y)) - min(p.w, p.h) / 2
+        def overlaps(p):  # another net's pad, its real shape: the circle misses the ends of a long one
+            return (math.dist((x, y), (p.x, p.y)) <= math.hypot(p.w, p.h) / 2 + size / 2 + rules.clearance
+                    and pad_dist(p, np.array([x]), np.array([y]))[0] < size / 2 + rules.clearance)
+        # shortcut: in_pad still uses the circle (misses vias near the ends of long thermal pads); pad_dist there cost
+        # otter pair coupling 0.70 -> 0.63 (docs/M11_REVIEW2.md), use it once the pair router copes
         in_pad = any(p.net == net and dist(p) <= 0 for p in pads)
         in_copper = in_pad or any(n == net and MplPath(poly).contains_point((x, y)) for n, _, poly, _ in zones)
-        if in_copper and not any(p.net != net and dist(p) < size / 2 + rules.clearance for p in pads):
+        if in_copper and not any(p.net != net and overlaps(p) for p in pads):
             out.append((x, y, size, drill, net, in_pad))
     return out
 

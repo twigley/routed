@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from collections import Counter
@@ -32,6 +33,7 @@ mps_env.prime()  # before the first torch import: the MPS CPU-fallback switch is
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
+from matplotlib.path import Path as MplPath
 from scipy import ndimage
 
 from ..io import sexpr
@@ -40,7 +42,7 @@ from ..place.footprints import _arc
 from . import board as bmod
 from . import core as _core
 from . import grid as gridmod
-from .grid import BLOCKED, FREE, INF, SQ2, Grid, search
+from .grid import BLOCKED, FREE, INF, SQ2, Grid, pad_dist, search
 from .quality import _pairs, _power, _pt_seg
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
@@ -1562,23 +1564,92 @@ def _drop_children(text: str, heads: tuple[str, ...]) -> str:
     return "".join(out)
 
 
-def stitching_that_fits(kept, segs, vias, rules: bmod.Rules) -> list:
-    """The design's free-standing stitching vias that clear our copper (those in pads were routed around)."""
+def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = None) -> list:
+    """The design's stitching vias for the written board: those in pads (routed around) and the free-standing ones
+    that clear our copper. With the router's grid, a colliding one moves to the nearest legal spot (its entry then
+    ends with the old (x, y)); the others are dropped."""
     S = np.array([s[:4] for s in segs], float).reshape(-1, 4)
-    half, net = np.array([s[6] / 2 for s in segs]), np.array([s[5] for s in segs], object)
-    V = np.array([v[:2] for v in vias], float).reshape(-1, 2)
-    vnet = np.array([v[2] for v in vias], object)
-    out = []
+
+    def clear(P, v, others):  # which of the points P (n, 2) via v may stand on, beside our tracks and `others` vias
+        size, drill, n = v[2:5]
+        gap = lambda o, kind: max(rules.clr(n), rules.clr(o), rules.pair(kind, "via"))  # noqa: E731
+        need_s = np.array([-np.inf if s[5] == n else max(size / 2 + gap(s[5], "track"), drill / 2 + rules.hole_clearance)
+                           + s[6] / 2 for s in segs])
+        V = np.array([o[:2] for o in others], float).reshape(-1, 2)
+        need_v = np.array([max(drill / 2 + dr / 2 + rules.hole_to_hole,
+                               -np.inf if o == n else max(size / 2 + d / 2 + gap(o, "via"),
+                                                          drill / 2 + rules.hole_clearance + d / 2,
+                                                          dr / 2 + rules.hole_clearance + size / 2))
+                           for _, _, d, dr, o in others])
+        dv = np.hypot(*np.moveaxis(P[:, None] - V[None], -1, 0))
+        return ~(_pt_seg(P, S) < need_s - 1e-4).any(1) & ~(dv < need_v - 1e-4).any(1)
+
+    ours = [(x, y, rules.via_d, rules.via_drill, n) for x, y, n in vias]
+    out, hit = [], []
     for v in kept:
-        x, y, size, drill, n, in_pad = v
-        cl = max(rules.clearance, rules.pair("track", "via"), rules.net_clr.get(n, 0.0))
-        d = _pt_seg(np.array([[x, y]]), S)[0] if len(S) else np.zeros(0)
-        dv = np.hypot(V[:, 0] - x, V[:, 1] - y)
-        if in_pad or (not (d[net != n] < size / 2 + half[net != n] + cl - 1e-4).any()
-                      and not (dv < drill / 2 + rules.via_drill / 2 + rules.hole_to_hole - 1e-4).any()
-                      and not (dv[vnet != n] < size / 2 + rules.via_d / 2 + cl - 1e-4).any()):
-            out.append(v)
+        (out if v[5] or clear(np.array([v[:2]]), v, ours)[0] else hit).append(v)
+    for v in hit if g is not None else ():
+        others = ours + [w[:5] for w in out]
+        spot = _stitch_spot(g, v, lambda P: clear(P, v, others))
+        if spot is not None:
+            out.append((*spot, *v[2:6], v[:2]))
     return out
+
+
+def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
+    """The nearest point to via v, within `reach` mm, where the router's via raster allows its net a via (pads, edge,
+    keep-outs, holes), inside the net's pour on every layer v was in it, and `clear` of our copper. None: nowhere."""
+    x, y, size, drill, net, _ = v
+    b, k = g.board, g.net_id.get(net)
+    if k is None:
+        return None
+
+    def poured(layer, P):  # inside an outline of the net's pour, not cut out by a higher pour or a no-pour area
+        inside = lambda q: MplPath(q).contains_points(P)  # noqa: E731
+        out = np.zeros(len(P), bool)
+        for n, ls, poly, prio in b.zones:
+            if n == net and layer in ls:
+                m = inside(poly)
+                for n2, ls2, q, pr in b.zones:
+                    if n2 != net and layer in ls2 and pr > prio:
+                        m &= ~inside(q)
+                out |= m
+        for lays, q in b.no_pour:
+            if layer in lays:
+                out &= ~inside(q)
+        return out
+
+    layers = [l for l in b.copper if poured(l, np.array([[x, y]]))[0]]
+    if not layers:
+        return None
+    # the raster is for our via size: a larger one needs that much more room all round
+    e = math.ceil(max(0.0, size - b.rules.via_d, drill - b.rules.via_drill) / 2 / g.pitch - 1e-9)
+    (i, j), m = g.cell(x, y), int(reach / g.pitch) + e
+    i0, j0 = max(0, i - m), max(0, j - m)
+    o = g.owner_v[g.net_cls[k], i0:i + m + 1, j0:j + m + 1].cpu().numpy()
+    ok = (o == FREE) | (o == k)
+    if e:
+        ok = ndimage.binary_erosion(ok, gridmod._disk_np(e))
+    ii, jj = np.nonzero(ok)
+    P = np.round(np.stack([g.x0 + (jj + j0) * g.pitch, g.y0 + (ii + i0) * g.pitch], 1), 4)
+    d = np.hypot(P[:, 0] - x, P[:, 1] - y)
+    P = P[np.argsort(d, kind="stable")][:int((d <= reach).sum())]
+    for layer in layers:
+        P = P[poured(layer, P)]
+    for p in b.pads:  # not into an SMD pad it was not in already (solder wicks down it), exposed pads included
+        if len(P) and not p.drill and math.dist((x, y), (p.x, p.y)) <= reach + drill + math.hypot(p.w, p.h) / 2 \
+                and pad_dist(p, np.array([x]), np.array([y]))[0] > 0:
+            P = P[pad_dist(p, P[:, 0], P[:, 1]) > drill / 2]
+    for a in range(0, len(P), 256):  # in chunks, nearest first: most are found in the first
+        good = np.nonzero(clear(P[a:a + 256]))[0]
+        if len(good):
+            return float(P[a + good[0], 0]), float(P[a + good[0], 1])
+    return None
+
+
+def _stitch_counts(before: list, kept: list) -> dict:
+    moved = sum(len(v) > 6 for v in kept)
+    return {"kept": len(kept) - moved, "moved": moved, "dropped": len(before) - len(kept)}
 
 
 def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> None:
@@ -1589,7 +1660,10 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> 
     ref = (lambda n: f"(net {codes[n]})") if codes else (lambda n: f"(net {sexpr.quote(n)})")
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
     keep, last = [], 0
-    stay = {(round(v[0], 4), round(v[1], 4)) for v in kept_vias}
+    stay = {}  # the input position of a kept stitching via -> where it goes
+    for v in kept_vias:
+        old = v[6] if len(v) > 6 else v[:2]
+        stay[round(old[0], 4), round(old[1], 4)] = v[:2], len(v) > 6
     for head, a, b in sexpr.top_level_spans(text):
         keep.append(text[last:a])
         if head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
@@ -1598,7 +1672,10 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> 
             keep.append(text[a:b])
         elif head == "via" and stay:
             at = sexpr.parse(text[a:b]).child("at")
-            if (round(float(at[1]), 4), round(float(at[2]), 4)) in stay:
+            to, moved = stay.get((round(float(at[1]), 4), round(float(at[2]), 4)), (None, False))
+            if moved:
+                keep.append(re.sub(r"\(at\s[^)]*\)", f"(at {to[0]:.4f} {to[1]:.4f})", text[a:b], count=1))
+            elif to is not None:
                 keep.append(text[a:b])
         last = b
     body = "".join(keep) + text[last:]
@@ -1735,9 +1812,9 @@ def main(argv=None) -> int:
     rep = r.run(a.iters, a.budget)
     segs, vias = r.items()
     a.out.mkdir(parents=True, exist_ok=True)
-    kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules)
+    kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
     write(a.board, dst, segs, vias, b.rules, kept)
-    rep["stitching_vias"] = {"kept": len(kept), "dropped": len(b.kept_vias) - len(kept)}
+    rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
     for ext in (".kicad_pro", ".kicad_dru"):
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
@@ -1762,7 +1839,7 @@ def main(argv=None) -> int:
         if drop:
             kept = [v for v in kept if v not in drop]
             write(a.board, dst, segs, vias, b.rules, kept)
-            rep["stitching_vias"] = {"kept": len(kept), "dropped": len(b.kept_vias) - len(kept)}
+            rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
             d = drc_kicad.run_drc(dst, save=True)
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         try:
