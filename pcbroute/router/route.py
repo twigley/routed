@@ -43,7 +43,7 @@ from . import board as bmod
 from . import core as _core
 from . import grid as gridmod
 from .grid import BLOCKED, FREE, INF, SQ2, Grid, pad_dist, search
-from .quality import _pairs, _power, _pt_seg
+from .quality import _pairs, _power, _pt_seg, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
@@ -1083,16 +1083,12 @@ class Router:
         band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
         return float(band[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].float().mean())
 
-    def _net_cells(self, k: int) -> float:
-        """A net's track length in cells (diagonal steps sqrt 2), over all its connections."""
-        out = 0.0
-        for j in self.by_net.get(k, []):
-            p = j["path"]
-            if p is not None and len(p) > 1:
-                d = np.abs(np.diff(p, axis=0))
-                same = d[:, 0] == 0
-                out += float(np.where(d[same, 1:].sum(1) == 2, SQ2, d[same, 1:].sum(1)).sum())
-        return out
+    def _pair_lengths(self, n: int, p: int) -> tuple[float, float]:
+        """quality.pair_lengths (mm) of nets n and p as they would be written now."""
+        segs, vias = self.items({n, p})
+        li = {c: k for k, c in enumerate(self.b.copper)}
+        return pair_lengths(self.b, self.b.nets[n], self.b.nets[p], [(*s[:4], s[6], li[s[4]], s[5]) for s in segs],
+                            [(x, y, self.b.rules.via_d, net) for x, y, net in vias])
 
     def _tune_pairs(self, t0: float, budget_s: float, tol_mm: float = 0.1) -> int:
         """Equal lengths inside each pair (designers tune P / N to within 0.1 mm): the shorter net gets
@@ -1107,16 +1103,26 @@ class Router:
 
     def _tune_pair(self, n: int, p: int, tol_mm: float = 0.1) -> bool:
         """One pair's length tuning (see _tune_pairs): True if its nets end within tol_mm of each other."""
-        g = self.g
         for _ in range(8):  # a few bumps at most per pair
-            ln, lp = self._net_cells(n), self._net_cells(p)
-            if abs(ln - lp) * g.pitch <= tol_mm or not ln or not lp:
+            ln, lp = self._pair_lengths(n, p)
+            off = abs(ln - lp)
+            if off <= tol_mm or not ln or not lp:
                 break
             k_net = n if ln < lp else p
             jobs = [j for j in self.by_net.get(k_net, []) if j["path"] is not None and not j.get("via_end")]
-            if not jobs or not self._bump(max(jobs, key=lambda j: len(j["path"])), abs(ln - lp)):
+            for j in sorted(jobs, key=lambda j: len(j["path"]), reverse=True):
+                old = j["path"]
+                if not self._bump(j, off / self.g.pitch):
+                    continue
+                a, b = self._pair_lengths(n, p)
+                if abs(a - b) < off - 1e-6:
+                    break
+                j["path"] = old  # on a side branch: it adds nothing between the parts
+                self._refresh({k_net})
+            else:
                 break
-        return abs(self._net_cells(n) - self._net_cells(p)) * g.pitch <= tol_mm
+        ln, lp = self._pair_lengths(n, p)
+        return abs(ln - lp) <= tol_mm
 
     def _bump(self, j, missing: float) -> bool:
         """One bump adding about `missing` cells of length (at most 1 mm out) on one of j's longest straight runs,
@@ -1426,13 +1432,13 @@ class Router:
 }
 
     # --- geometry
-    def items(self) -> tuple[list, list]:
+    def items(self, nets=None) -> tuple[list, list]:
         """(segments [(x1, y1, x2, y2, layer, net, width)], vias [(x, y, net)]) from the paths: cell steps, merged
-        while direction and width stay the same; a step touching a neck cell is narrow."""
+        while direction and width stay the same; a step touching a neck cell is narrow. nets: only these net ids."""
         g, r, segs, vias = self.g, self.b.rules, set(), set()
         for j in self.jobs:
             p = j["path"]
-            if p is None:
+            if p is None or (nets is not None and j["net"] not in nets):
                 continue
             net = self.b.nets[j["net"]]
             vias |= {(*g.xy(c[1], c[2]), net) for c in self._vias(j)}
@@ -1454,7 +1460,8 @@ class Router:
                 run = [t - 1, t, step, w] if step else None
         for q, (l, pts, w) in g.escapes.items():  # a fine-pitch pin's exact escape, where a route starts at its end
             k, end = g.net_id[self.b.pads[q].net], g.pad_cells[q][0]
-            if any(j["path"] is not None and (j["path"] == end).all(1).any() for j in self.by_net.get(k, [])):
+            if (nets is None or k in nets) and \
+                    any(j["path"] is not None and (j["path"] == end).all(1).any() for j in self.by_net.get(k, [])):
                 w = min(w, r.net_layer_max.get(self.b.nets[k], {}).get(self.b.copper[l], math.inf))
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)

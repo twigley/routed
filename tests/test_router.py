@@ -1263,6 +1263,24 @@ def test_a_starved_pad_gets_a_track_into_the_pour_that_reaches_the_net(tmp_path)
     assert thermal_spokes(p, [], g) == []
 
 
+def test_pair_length_is_between_the_shared_parts_not_the_whole_copper(tmp_path):
+    from pcbroute.router.quality import pair_lengths
+    def fp(ref, pads):  # (number, x, y, net)
+        return (f'(footprint "U" (layer "F.Cu") (at 0 0) (property "Reference" "{ref}") ' + " ".join(
+            f'(pad "{k}" smd rect (at {x} {y}) (size 0.3 1) (layers "F.Cu") (net {c} "{n}")))'[:-1]
+            for k, x, y, c, n in pads) + ")")
+    p = tmp_path / "t.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "D_P") '
+                 f'(net 2 "D_N") {fp("J1", [(1, 0, 0, 1, "D_P"), (2, 2, 0, 2, "D_N")])} '
+                 f'{fp("U1", [(1, 0, 10, 1, "D_P"), (2, 2, 10, 2, "D_N")])} {fp("R1", [(1, 6, 5, 1, "D_P")])})')
+    b = bmod.load(p)
+    t = lambda x1, y1, x2, y2, n: (x1, y1, x2, y2, 0.2, 0, n)
+    tracks = [t(0, 0, 0, 10, "D_P"), t(0, 5, 6, 5, "D_P"),  # the branch to R1 does not count
+              t(2, 0.2, 2, 3, "D_N"), t(2, 3, 2, 10, "D_N")]
+    lp, ln = pair_lengths(b, "D_P", "D_N", tracks, [])
+    assert lp == pytest.approx(10) and ln == pytest.approx(10)
+
+
 def test_speakers_and_leds_are_not_signal_pairs():
     from pcbroute.router.quality import _pairs
     no = ["/AUDIO/SPK", "LED", "HEATER", "/C1", "OUTA", "VLED", "IN", "A_SHA_V"]

@@ -99,6 +99,25 @@ def _pairs(nets):
     return out
 
 
+def pair_lengths(b, p: str, n: str, tracks, vias) -> tuple[float, float]:
+    """Each pair net's copper length between the two parts both connect (pad centre to pad centre, a part's pads on
+    the net averaged; the longest such span where they share more parts): the length a signal travels, without the
+    side branches (a second connector pin, a pull-up). Sharing fewer than two parts: each net's whole copper."""
+    pads = lambda net, f: [q for q, x in enumerate(b.pads) if x.net == net and x.fp == f]
+    both = sorted({x.fp for x in b.pads if x.net == p} & {x.fp for x in b.pads if x.net == n})
+    spans = []
+    if len(both) >= 2:
+        D = []
+        for net in (p, n):
+            g, ids = _net_graph(b, net, tracks, vias, {}, centre=True)
+            d = {f: dijkstra(g, indices=[ids[("pad", q)] for q in pads(net, f)]) for f in both}
+            D.append({(f, h): float(np.mean(d[f][:, [ids[("pad", q)] for q in pads(net, h)]]))
+                      for f in both for h in both if f < h})
+        spans = [(D[0][k], D[1][k]) for k in D[0] if np.isfinite(D[0][k] + D[1][k])]
+    whole = lambda net: sum(math.dist(t[:2], t[2:4]) for t in tracks if t[6] == net)
+    return max(spans, key=sum) if spans else (whole(p), whole(n))
+
+
 def score(path: Path, designer_width: dict | None = None) -> dict:
     b = bmod.load(Path(path))
     tracks, vias, fills = _copper(path, b)
@@ -122,7 +141,8 @@ def score(path: Path, designer_width: dict | None = None) -> dict:
         Pp, k = S[m], sk[m]
         d = _pt_seg(Pp[:, :2], T[iN, :4]) - (T[k, 4][:, None] + T[iN, 4][None]) / 2
         d[T[k, 5][:, None] != T[iN, 5][None]] = np.inf
-        rows.append((float((Pp[:, 2] * (d.min(1) <= cut)).sum() / Pp[:, 2].sum()), abs(seglen[ip].sum() - seglen[iN].sum())))
+        lp, ln = pair_lengths(b, p, n, tracks, vias)
+        rows.append((float((Pp[:, 2] * (d.min(1) <= cut)).sum() / Pp[:, 2].sum()), abs(lp - ln)))
     if rows:
         out["pairs"] = {"n": len(rows), "coupled": round(float(np.mean([r[0] for r in rows])), 3),
                         "mismatch_mm": round(float(np.mean([r[1] for r in rows])), 2),
@@ -244,9 +264,10 @@ def decoupling_pairs(b, reach=15.0) -> list[tuple[int, int]]:
     return want
 
 
-def _net_graph(b, net, tracks, vias, fills):
+def _net_graph(b, net, tracks, vias, fills, centre: bool = False):
     """One net's copper as a graph: track ends, vias and pads; tracks by length, anything touching a pad or a
-    via joins it at 0, a track end on another track splits it, items in one of the net's pours join by distance."""
+    via joins it at 0, a track end on another track splits it, items in one of the net's pours join by distance.
+    centre: a pad instead joins every track over it by the way along the track to its centre (lengths, not reach)."""
     li = {n: k for k, n in enumerate(b.copper)}
     T = [t for t in tracks if t[6] == net]
     V = [v for v in vias if v[3] == net]
@@ -276,7 +297,7 @@ def _net_graph(b, net, tracks, vias, fills):
     TA, TL = np.array([t[:4] for t in T], float).reshape(-1, 4), np.array([t[5] for t in T], int)
     for i, key in ends:  # a track end in a pad / via, or on another track
         x, y, l = pos[i][0], pos[i][1], key[3]
-        for q in P:
+        for q in () if centre else P:
             p = b.pads[q]
             if (p.drill or b.copper[l] in p.layers) and float(pad_dist(p, np.array(x), np.array(y))) <= 0.05:
                 E.append((i, ids[("pad", q)], 0.0))
@@ -287,6 +308,17 @@ def _net_graph(b, net, tracks, vias, fills):
             x1, y1, x2, y2 = TA[k]
             E.append((i, tn[k][0], math.hypot(x - x1, y - y1)))
             E.append((i, tn[k][1], math.hypot(x - x2, y - y2)))
+    for q in P if centre else ():
+        p = b.pads[q]
+        for (x1, y1, x2, y2), l, (a, e) in zip(TA, TL, tn):
+            if not (p.drill or b.copper[l] in p.layers):
+                continue
+            dx, dy = x2 - x1, y2 - y1
+            t = min(1.0, max(0.0, ((p.x - x1) * dx + (p.y - y1) * dy) / max(dx * dx + dy * dy, 1e-18)))
+            x, y = x1 + t * dx, y1 + t * dy
+            if float(pad_dist(p, np.array(x), np.array(y))) <= 0.05:
+                for i, end in ((a, (x1, y1)), (e, (x2, y2))):
+                    E.append((i, ids[("pad", q)], math.dist(end, (x, y)) + math.dist((x, y), (p.x, p.y))))
     for l, polys in fills.items():  # the net's pours: nodes inside one join by straight distance (nearest few)
         on = np.nonzero((L == l) | (L == -1))[0]
         for n, poly in polys:
