@@ -26,6 +26,8 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 7 | Pair jobs may use vias in SMD pads from the start | done: last resort, in legalisation only; otter pair vias in SMD pads 1 -> 0 (board 9 -> 8), coupled 0.721 -> 0.703, aioc 0.72 unchanged; five boards 0 unrouted, no new DRC errors |
 | 8 | `via_ratio` compares routed vias with all of the designer's | done |
 | 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | open, design first |
+| 10 | aioc pair length mismatch stays 1.54 mm although the router counts the pair as tuned (router and scorer measure differently) | open, not investigated |
+| 11 | Short overlapping stubs on otter USB_P near the connector (0.05-0.11 mm, not tuning bumps) | open, not investigated |
 
 Unchecked claims in the answers below (DRC error counting by type, thermal-pad exemption size rule, stitching-via
 membership test, voltage spacing between opposite rails, search completion check): check before acting.
