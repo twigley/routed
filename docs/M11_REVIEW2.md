@@ -32,6 +32,7 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 13 | Voltage spacing: +24 V against -24 V got the 24 V spacing | true, fixed: the larger of two opposite rails carries the sum (one clearance per net, so against every neighbour) |
 | 14 | Non-scan `search` could return a path not starting in `src` | true (by reading; test forces it), fixed. The end in `dst` was already right |
 | 15 | Any large pad on a 6+ pad footprint took vias (connector shields, module castellations) | true, fixed (`exposed_pads`): central pad or a tab larger than all other pads together. Left: a few card-socket / USB pads that sit centrally stay exempt. Of the five boards only adsbee's exemptions change (43 Pico module pads); its routing is identical |
+| 16 | A collided design via on its own pad (near the end of a long one, free-standing to the circle test) could be moved off it | done: kept or dropped where it is; five boards 0 unrouted, no new DRC errors, routing unchanged; otter stitching 24 kept / 18 moved / 0 dropped -> 24 / 16 / 2 (vias in SMD pads 9 -> 8), other boards the same |
 
 ### Item 9, step 1: return-side cost (tried 2026-12-10, code not committed)
 Rule tried: 2-layer board with a large ground pour on both outer layers: the outer side with fewer SMD pads (tie: F.Cu,

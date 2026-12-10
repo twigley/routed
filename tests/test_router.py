@@ -1216,6 +1216,19 @@ def test_a_collided_stitching_via_moves_and_stays_in_its_pour(tmp_path):
     assert stitching_that_fits(b.kept_vias, [], near, replace(b.rules, pair_clr={"via/via": 0.5})) == []
 
 
+def test_a_collided_via_near_the_end_of_its_own_long_pad_is_not_moved_off_it(tmp_path):
+    zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
+    pad = ('(footprint "U" (layer "F.Cu") (at 15 5) (property "Reference" "U1") '
+           '(pad "1" smd rect (at 0 0) (size 2 6) (layers "F.Cu") (net 2 "B")))')
+    via = '(via (at 15 7.5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'
+    p = _board(tmp_path)
+    p.write_text(p.read_text().rstrip()[:-1] + pad + zone + via + ")")
+    b = bmod.load(p)
+    assert [v[5] for v in b.kept_vias] == [False]  # the circle test calls it free-standing
+    g = Router(b, 0.1, "cpu").g
+    assert stitching_that_fits(b.kept_vias, [(0, 7.5, 20, 7.5, "B.Cu", "A", 0.25)], [], b.rules, g) == []
+
+
 def test_a_stitching_via_on_the_end_of_another_nets_long_pad_is_dropped(tmp_path):
     pad = lambda ref, x, net, code: (f'(footprint "U" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
                                      f'(pad "1" smd rect (at 0 0) (size 2 6) (layers "F.Cu") (net {code} "{net}")))')

@@ -1567,7 +1567,7 @@ def _drop_children(text: str, heads: tuple[str, ...]) -> str:
 def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = None) -> list:
     """The design's stitching vias for the written board: those in pads (routed around) and the free-standing ones
     that clear our copper. With the router's grid, a colliding one moves to the nearest legal spot (its entry then
-    ends with the old (x, y)); the others are dropped."""
+    ends with the old (x, y)), unless it stands on a pad of its net; the others are dropped."""
     S = np.array([s[:4] for s in segs], float).reshape(-1, 4)
 
     def clear(P, v, others):  # which of the points P (n, 2) via v may stand on, beside our tracks and `others` vias
@@ -1602,6 +1602,9 @@ def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
     x, y, size, drill, net, _ = v
     b, k = g.board, g.net_id.get(net)
     if k is None:
+        return None
+    # on its own net's pad (a thermal via near the end of a long one, which board.in_pad's circle misses): never moved
+    if any(p.net == net and pad_dist(p, np.array([x]), np.array([y]))[0] <= 0 for p in b.pads):
         return None
 
     def poured(layer, P):  # inside an outline of the net's pour, not cut out by a higher pour or a no-pour area

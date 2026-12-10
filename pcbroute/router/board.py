@@ -587,7 +587,8 @@ def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
             return (math.dist((x, y), (p.x, p.y)) <= math.hypot(p.w, p.h) / 2 + size / 2 + rules.clearance
                     and pad_dist(p, np.array([x]), np.array([y]))[0] < size / 2 + rules.clearance)
         # shortcut: in_pad still uses the circle (misses vias near the ends of long thermal pads); pad_dist there cost
-        # otter pair coupling 0.70 -> 0.63 (docs/M11_REVIEW2.md), use it once the pair router copes
+        # otter pair coupling 0.70 -> 0.63 (docs/M11_REVIEW2.md), use it once the pair router copes. Such a via counts
+        # as free-standing, but is never moved off its pad (route._stitch_spot)
         in_pad = any(p.net == net and dist(p) <= 0 for p in pads)
         in_copper = in_pad or any(n == net and MplPath(poly).contains_point((x, y)) for n, _, poly, _ in zones)
         if in_copper and not any(p.net != net and overlaps(p) for p in pads):
