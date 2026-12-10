@@ -1115,3 +1115,16 @@ def test_narrow_supply_connection_reroutes_to_where_its_width_fits(tmp_path):
     S = r.items()[0]
     wide = sum(math.dist(a[:2], a[2:4]) for a in S if a[5] == "+5V" and a[6] == 0.5)
     assert wide > 0.8 * sum(math.dist(a[:2], a[2:4]) for a in S if a[5] == "+5V")
+
+
+def test_jogs_are_pulled_straight(tmp_path):
+    r = Router(bmod.load(_board(tmp_path)), 0.1, "cpu")
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    q = next(q for q in r.jobs if q["net"] == r.g.net_id["A"])
+    i, j = r.g.cell(5, 2)
+    q["path"] = np.array([[0, i + (t // 5) % 2, j + t] for t in range(40)])  # a staircase in open copper
+    q["win"] = (0, r.g.H, 0, r.g.W)
+    r._refresh({q["net"]})
+    ends = q["path"][[0, -1]].tolist()
+    assert r._pull(time.monotonic(), 60) > 0
+    assert q["path"][[0, -1]].tolist() == ends and len({tuple(s) for s in np.diff(q["path"], axis=0).tolist()}) <= 2

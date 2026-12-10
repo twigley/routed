@@ -318,6 +318,59 @@ class Router:
                 self._refresh({k})
         return n
 
+    def _pull(self, t0: float, budget_s: float) -> int:
+        """Jogs pulled straight: a stretch of one layer with two or more bends becomes one 45-degree bend where that
+        is clear of everything, no narrower anywhere, between the same points. Branch points and vias stay. A cell
+        path is never longer for it (octilinear is the shortest). Returns the bends removed."""
+        g, gone = self.g, 0
+        for k, jobs in self.by_net.items():
+            if k in self.follow or k in self.follow.values():
+                continue
+            ci = g.net_cls[k]
+            for j in jobs:
+                P = j["path"]
+                if time.monotonic() - t0 > budget_s:
+                    return gone
+                if P is None or len(P) < 4:
+                    continue
+                i0, i1, j0, j1 = j["win"]
+                others = self.occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
+                f = self.foot.get(k)
+                if f is not None:  # our own net's footprint is no obstacle
+                    l_, rem = f[0] // (g.H * g.W), f[0] % (g.H * g.W)
+                    ii, jj = rem // g.W - i0, rem % g.W - j0
+                    q = (ii >= 0) & (ii < i1 - i0) & (jj >= 0) & (jj < j1 - j0)
+                    others[l_[q], ii[q], jj[q]] -= 1
+                mine = lambda o: (o[ci, :, i0:i1, j0:j1] == FREE) | (o[ci, :, i0:i1, j0:j1] == k)  # noqa: E731
+                lv = torch.where(mine(g.owner_n), 0, -1)  # per cell: -1 blocked, 0 neck, 1 normal, 2 the wide width
+                lv = torch.where(mine(g.owner_t), 1, lv)
+                if self.extra[k]:
+                    lv = torch.where(self._room(k, j["win"]), 2, lv)
+                lv = torch.where(others > 0, -1, lv).cpu().numpy()
+                hold = {tuple(o["path"][i].tolist()) for o in jobs if o is not j and o["path"] is not None for i in (0, -1)}
+                met = hold | {c for o in jobs if o is not j and o["path"] is not None for c in map(tuple, o["path"].tolist())}
+                step = np.diff(P, axis=0)
+                turn = [0] + [t for t in range(1, len(P) - 1) if (step[t] != step[t - 1]).any() or tuple(P[t].tolist()) in hold]
+                turn.append(len(P) - 1)
+                fixed = {t for t in turn if t in (0, len(P) - 1) or tuple(P[t].tolist()) in hold or step[t - 1][0] or step[t][0]}
+                out, a = [P[:1]], 0
+                while a < len(turn) - 1:
+                    b, new = a + 1, None
+                    stop = next(n for n in range(a + 1, len(turn)) if turn[n] in fixed)
+                    for n in range(stop, a + 2, -1):  # (the farthest first; at least two bends between)
+                        keep = tuple(tuple(P[t].tolist()) in met for t in (turn[a], turn[n]))
+                        new = _octile_clear(P[turn[a]:turn[n] + 1], lv, i0, j0, keep)
+                        if new is not None:
+                            b, gone = n, gone + (n - a - 2)
+                            break
+                    out.append(new[1:] if new is not None else P[turn[a] + 1:turn[b] + 1])
+                    a = b
+                path = np.concatenate(out)
+                if len(path) != len(P) or (path != P).any():
+                    j["path"] = path
+                    self._refresh({k})
+        return gone
+
     def _widen(self) -> int:
         """Nets with a wider width (a netclass, or supplies) route at the normal width; here they widen wherever
         the wide track fits: room in the raster, and outside every other net's footprint grown by the extra width
@@ -883,6 +936,7 @@ class Router:
             improved = self._improve(t0, budget_s)
             unvia = self._unvia(t0, budget_s)
             fattened = self._fatten(t0, budget_s)
+            pulled = self._pull(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             widened = self._widen()
         finally:
@@ -1387,6 +1441,34 @@ class Router:
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
         return split_at_tees(segs), vias
+
+
+def _octile_clear(old: np.ndarray, lv: np.ndarray, i0: int, j0: int, keep=(False, False)):
+    """A path (n, 3) from old[0] to old[-1] on their layer with one 45-degree bend that is clear in `lv` (level grid
+    of the window at i0, j0) and has no more cells under any width level than `old`; None if neither bend does.
+    keep: (first, last) steps stay as they were: a branch meets there, at the angle it has."""
+    l, a, b = int(old[0, 0]), old[0, 1:], old[-1, 1:]
+    d = b - a
+    n, m = int(np.abs(d).min()), int(np.abs(d).max())
+    diag = np.sign(d)
+    straight = np.where(np.abs(d) == m, diag, 0)
+    was = lv[old[:, 0], old[:, 1] - i0, old[:, 2] - j0]
+    for steps in ([diag] * n + [straight] * (m - n), [straight] * (m - n) + [diag] * n):
+        if not steps:
+            return None
+        if (keep[0] and (steps[0] != old[1, 1:] - a).any()) or (keep[1] and (steps[-1] != b - old[-2, 1:]).any()):
+            continue
+        q = a + np.concatenate([[[0, 0]], np.cumsum(steps, axis=0)])
+        qi, qj = q[:, 0] - i0, q[:, 1] - j0
+        if qi.min() < 0 or qj.min() < 0 or qi.max() >= lv.shape[1] or qj.max() >= lv.shape[2]:
+            continue
+        got = lv[l, qi, qj]
+        s = np.diff(q, axis=0)
+        c = np.nonzero((s != 0).all(1))[0]  # a diagonal step: both cells it cuts past must be passable too
+        cut = np.concatenate([lv[l, qi[c], qj[c + 1]], lv[l, qi[c + 1], qj[c]]])
+        if got.min() >= 0 and (not len(cut) or cut.min() >= 0) and all((got < w).sum() <= (was < w).sum() for w in (1, 2)):
+            return np.concatenate([np.full((len(q), 1), l, old.dtype), q.astype(old.dtype)], 1)
+    return None
 
 
 def split_at_tees(segs):

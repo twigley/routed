@@ -72,6 +72,12 @@ finished tracks, kept when wider, at most 1.3x longer and with no more vias. Sha
 vias and time, 0 unrouted, no new DRC errors.
 **Tried and dropped:** reserving the wide footprint during negotiation: mixed (aioc 0.69 necked, 17 more vias).
 
+### Step 3.5a: jogs pulled straight (2026-12-10)
+A last pass turns a stretch of two or more bends into one 45-degree bend where that is clear, no narrower and between
+the same branch points and vias. Segments per 10 mm down about 28 % on the five boards, 0 unrouted, no new DRC errors.
+Y joins (a branch under 90 degrees) rose with step 3.4 (aioc 4 -> 9, no acute corners added); keeping branch angles
+there cost most of 3.4's gain, so they stay.
+
 ## Review (verbatim): gpt-6.2-astra
 
 ### M11 review — make “routed” and “ready to build” different verdicts
