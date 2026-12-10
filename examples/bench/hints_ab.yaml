@@ -1,0 +1,15 @@
+# Do the Claude placement hints change a routed board? (docs/MODEL_REVIEW.md, section 5.) Schematic boards of
+# m9_suite, both arms on the GPU router (-c none). Needs KICAD_DEMOS (found automatically) and DUAL_DIR (see m9_suite).
+# Run:  python -m pcbroute.bench.suite examples/bench/hints_ab.yaml .work/bench/hints_ab
+seeds: [0, 1, 2]
+cases:
+  - {name: ecc83, input: "${KICAD_DEMOS}/ecc83/ecc83-pp.kicad_sch", args: [-c, none], budget: 10m}
+  - {name: pic_programmer, input: "${KICAD_DEMOS}/pic_programmer/pic_programmer.kicad_sch", args: [-c, none], budget: 15m}
+  - {name: stickhub_2s, input: "${KICAD_DEMOS}/stickhub/StickHub.kicad_sch", args: [-c, none, --both-sides], budget: 9m}
+  - name: dual_sch
+    input: "${DUAL_DIR}/dual_esc.kicad_sch"
+    args: [--frame, "${DUAL_DIR}/frame.kicad_pcb", --both-sides, -c, none]
+    budget: 10m  # shorter than m9 for the two hard boards: 12 runs fit in about two hours
+variants:
+  - {name: base}
+  - {name: rules_only, args: [--no-agent]}

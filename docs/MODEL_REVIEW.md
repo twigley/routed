@@ -77,3 +77,29 @@ Hardware is not the obstacle: a LoRA fine-tune of a 3-4B model should fit the 8 
 5. **Later, only if multi-seed runs show HPWL and congestion pick seeds badly:** try the small seed ranker. First check on existing results whether any feature predicts unrouted count at all.
 
 Not checked: no routing was run, no local model was tried, and the replay skipped KiCad's refill check.
+
+## 5. Routed A/B of the placement hints (2026-12-10, run after the review) **[M]**
+
+`examples/bench/hints_ab.yaml` (a file of its own, not a variant in `m9_suite.yaml`): the four schematic boards, hints (Claude Haiku, as shipped) against `--no-agent`, GPU router (`-c none`) in both arms, seeds 0-2, code at `0d138e3`, one RTX 3070 with nothing else running. Budgets for the two hard boards are shorter than in M9 (stickhub_2s 9 min, dual_sch 10 min). All hint calls succeeded ($0.09 in total).
+
+Each cell: mean (min-max) of 3 runs, hints / rules only. A run is the product's `auto`: up to 3 placements, best one kept.
+
+| | ecc83 | pic_programmer | stickhub_2s | dual_sch |
+|---|---|---|---|---|
+| Fully routed runs | 3/3 / 3/3 | 3/3 / 3/3 | 0/3 / 0/3 | 0/3 / 0/3 |
+| Unrouted | 0 / 0 | 0 / 0 | 7.3 (3-13) / 12.3 (11-15) | 10.3 (9-13) / 9.7 (4-14) |
+| New DRC errors | 0 / 0 | 0 / 0 | 0 / 0 | 2.3 (2-3) / 3.3 (3-4) |
+| Vias | 0.7 (0-1) / 0 | 10.3 (8-12) / 2.7 (1-4) | 160 (159-161) / 139 (138-142) | 222 (213-233) / 256 (224-279) |
+| Routed length, mm | 304 (281-344) / 309 (301-313) | 2214 (2164-2304) / 2267 (2247-2285) | 926 (893-991) / 830 (790-885) | 1079 (1055-1107) / 1178 (1015-1291) |
+| Narrow supply share | 0.001 / 0 | 0.066 (0.060-0.072) / 0.045 (0.037-0.053) | 0.30 (0.27-0.32) / 0.24 (0.20-0.27) | 0.17 (0.17-0.18) / 0.16 (0.12-0.21) |
+| Wirelength estimate, mm | 315 (283-360) / 306 (305-309) | 1816 (1708-1922) / 1885 | 679 (631-748) / 623 | 1017 (986-1042) / 1100 (988-1226) |
+| Congestion peak | 0.78 / 0.61 | 0.55 / 0.49 | 1.19 / 0.99 | 0.64 / 0.57 |
+| Seconds | 53 / 35 | 94 / 71 | 576 / 546 | 595 / 590 |
+
+**Verdict: no gain in routing completion that can be told from noise. The data cannot rule out a small one.**
+
+- The only apparent gain, stickhub_2s unrouted (7.3 vs 12.3), has overlapping ranges, and it mostly disappears per placement: over all 9 attempts the mean is 13.6 with hints and 15.2 without (dual_sch: 11.5 and 11.5). The hint arm's placements vary more, so keeping the best of 3 favours it. Two of its three best boards were also the roomiest size (1008 mm^2 against 825).
+- Where the arms do separate, hints are mostly worse: 4x the vias on pic_programmer and more narrow supply copper there; more vias on stickhub_2s (with more connections routed on a larger board, so not like for like). Hints may give one new DRC error less on dual_sch (the ranges touch at 3).
+- The rules arm barely changes with the seed (pic_programmer: identical positions in all 3; stickhub_2s: same wirelength estimate), so its spread there is mostly router noise.
+
+By the plan in section 4 this is "no clear gain". No default was changed. Not measured: what keep-apart is for (noise, heat), edge parts a user must reach, more than 3 seeds, other models.
