@@ -25,9 +25,32 @@ Cost $0.88 + $1.28. The answers below are unedited; treat their claims as unveri
 | 6 | `+/-` names (speaker, LED, heater) treated as signal pairs | done |
 | 7 | Pair jobs may use vias in SMD pads from the start | done: last resort, in legalisation only; otter pair vias in SMD pads 1 -> 0 (board 9 -> 8), coupled 0.721 -> 0.703, aioc 0.72 unchanged; five boards 0 unrouted, no new DRC errors |
 | 8 | `via_ratio` compares routed vias with all of the designer's | done |
-| 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | open, design first |
+| 9 | Ground return: no layer preference with pours on both sides; dropped stitching vias not replaced | step 1 (cost on one side) tried, not kept: mixed, numbers below; step 2 (re-place dropped stitching vias) open |
 | 10 | aioc pair length mismatch stays 1.54 mm although the router counts the pair as tuned (router and scorer measure differently) | open, not investigated |
 | 11 | Short overlapping stubs on otter USB_P near the connector (0.05-0.11 mm, not tuning bumps) | open, not investigated |
+
+### Item 9, step 1: return-side cost (tried 2026-12-10, code not committed)
+Rule tried: 2-layer board with a large ground pour on both outer layers: the outer side with fewer SMD pads (tie: F.Cu,
+so all through-hole boards route on the solder side) costs more per track cell. Five boards on the 3070 machine, base = 959e6b5.
+Only aioc and veml7700 have both pours; adsbee and pic pour B.Cu only (the review is wrong about adsbee), otter has 4
+layers: their figures did not change. All runs: no new DRC errors; 0 unrouted except aioc at 1.5.
+
+| | designer | base | 1.5 | 2.0 | 2.5 |
+|---|---|---|---|---|---|
+| veml7700 reference covered | 0.789 | 0.448 | 0.592 | 0.737 | 0.674 |
+| veml7700 vias / length mm | 32 / 144 | 31 / 140 | 29 / 140 | 29 / 143 | 27 / 134 |
+| veml7700 narrow supply share | 0.149 | 0.086 | 0.084 | 0.076 | 0.228 |
+| veml7700 filled pieces B.Cu, F.Cu | 1, 5 | 1, 3 | 1, 4 | 1, 6 | 1, 6 |
+| aioc unrouted | 0 | 0 | 1 | 0 | 0 |
+| aioc reference covered | 0.655 | 0.562 | 0.578 | 0.549 | 0.595 |
+| aioc vias / length mm | 88 / 503 | 75 / 456 | 72 / 430 | 77 / 455 | 74 / 447 |
+| aioc narrow supply share | 0.286 | 0.265 | 0.341 | 0.298 | 0.305 |
+| aioc filled pieces B.Cu, F.Cu | 5, 19 | 5, 11 | 5, 14 | 4, 15 | 6, 14 |
+
+Pair coupling unchanged. Why not kept: 2.0 is clearly good on veml7700 but aioc loses coverage; 2.5 gains coverage on
+both but pinches more supply copper on both; 1.5 leaves an aioc connection unrouted. The routed side's pour is cut into
+more pieces at every value. Coverage counts any other net's fill, not only ground. Designer figures are from a refilled
+copy. Not looked at: why aioc narrows more, one run per value.
 
 Unchecked claims in the answers below (DRC error counting by type, thermal-pad exemption size rule, stitching-via
 membership test, voltage spacing between opposite rails, search completion check): check before acting.
