@@ -11,5 +11,5 @@ cases:
     args: [--frame, "${DUAL_DIR}/frame.kicad_pcb", --both-sides, -c, none]
     budget: 10m  # shorter than m9 for the two hard boards: 12 runs fit in about two hours
 variants:
-  - {name: base}
+  - {name: base, args: [--agent]}
   - {name: rules_only, args: [--no-agent]}

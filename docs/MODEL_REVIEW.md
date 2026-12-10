@@ -10,7 +10,7 @@ Marks: **[M]** measured (here, or in the doc cited), **[C]** read from code, **[
 
 | Step | When it runs | In / out | Validation and fallback |
 |---|---|---|---|
-| Placement hints: `place/agent.py:refine`, skill `pcbroute-place` | `place` and `auto` on a schematic. CLI: **on** by default (`--no-agent` / `--rules-only`). UI: checkbox, off **[C]** | `netlist.json` (parts, nets, board size) -> blocks, edge, not_edge, escape_room, apart, notes **[C]** | CLI `--json-schema`; `merge()` drops unknown refs and distances outside 0.5-100 mm. Without it: `function.derive` + `sheet_blocks`, escape room on every fine-pitch IC **[C]** |
+| Placement hints: `place/agent.py:refine`, skill `pcbroute-place` | `place` and `auto` on a schematic. CLI: off by default (`--agent`). UI: checkbox, off **[C]** | `netlist.json` (parts, nets, board size) -> blocks, edge, not_edge, escape_room, apart, notes **[C]** | CLI `--json-schema`; `merge()` drops unknown refs and distances outside 0.5-100 mm. Without it: `function.derive` + `sheet_blocks`, escape room on every fine-pitch IC **[C]** |
 | Routing planner: `agent/planner_agent.py:ask`, skill `pcbroute-plan` | Only `auto` on the **old portfolio router** (`-c`, `--guides`, kept tracks, or `--router portfolio`). The default GPU router calls no model **[C]** | failures, board JSON, PNG renders -> guides patch **[C]** | `agent/guides.py:validate`, one retry, `--agent-budget`. Without it: scripted rules (`revise/rules.py`) **[C]** |
 | `pcbroute plan` (`cli.py:_cmd_plan`) | Interactive Claude session writing `guides.yaml` / `constraints.yaml`; old router only **[C]** | chat | none; hand-write the YAML **[C]** |
 | `check_env.check_claude`, `ui/doctor._claude` | status line only **[C]** | | |

@@ -92,3 +92,12 @@ def test_report_reads_every_backend_the_same_way(tmp_path, capsys):
     (tmp_path / "report.json").write_text(json.dumps({"router": "gpu", "output": "x", **_gpu_rep(errors=0)}))
     assert cli.main(["report", str(tmp_path)]) == 0
     assert "BOARD CLEAN" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flags,agent", [([], False), (["--agent"], True), (["--no-agent"], False)])
+@pytest.mark.parametrize("cmd", ["auto", "place"])
+def test_claude_is_opt_in(monkeypatch, cmd, flags, agent):
+    seen = []
+    monkeypatch.setattr(cli, f"_cmd_{cmd}", lambda args: seen.append(args.agent) or 0)
+    assert cli.main([cmd, "x.kicad_sch", *flags]) == 0
+    assert seen == [agent]

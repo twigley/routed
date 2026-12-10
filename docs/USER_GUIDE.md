@@ -104,7 +104,7 @@ What happens, and what you see:
 Add `--layers 4` only when you run on a schematic without `--frame` (the frame's own layer count is used
 otherwise). `--both-sides` lets parts go on the bottom of an auto-sized board. `--hint` treats your frame as a
 starting point: your passives and single-pin helpers are re-placed, your big parts start where you put them but may
-move. Without a Claude CLI the placement runs on rules; `--rules-only` forces that.
+move. Placement runs on rules; `--agent` adds Claude's placement hints (needs a Claude CLI).
 
 Use a new `-o` folder for each run so earlier results stay.
 

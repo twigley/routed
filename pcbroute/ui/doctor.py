@@ -113,7 +113,7 @@ def _claude():
     from ..agent.planner_agent import claude_exe
     exe = claude_exe()
     return (OK, "claude CLI found (optional AI help for placement and routing)", "") if exe else \
-        (WARN, "claude CLI not found", "Optional. Without it use --no-agent / --rules-only; results are a little less smart, nothing breaks.")
+        (WARN, "claude CLI not found", "Optional. Only used with --agent (AI placement hints); the default is rules only.")
 
 
 CHECKS = [("Python", _python), ("Platform", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),

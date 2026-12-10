@@ -589,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--router", choices=["portfolio", "gpu"], default=None,
                    help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine router. "
                         "Without this option, a rules file (-c), --guides or a board with tracks (no --rip-existing) "
+    p.add_argument("--agent", action="store_true", help="use Claude (placement hints, routing revision); default: rules only")
                         "switch to portfolio, with a note; with --router gpu they are refused")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_auto)
@@ -605,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"], help="fab whose minimums to check")
     p.set_defaults(fn=_cmd_verify)
     p = sub.add_parser("report", help="summarise an output folder")
+    p.add_argument("--agent", action="store_true", help="use Claude (placement hints, routing revision); default: rules only")
     p.add_argument("out")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_report)

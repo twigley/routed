@@ -38,7 +38,7 @@ def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget:
               rip_existing: bool = False) -> list[str]:
     cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
            "--budget", budget, "--router", router]
-    return cmd + (["--frame", frame] if frame else []) + ([] if agent else ["--no-agent"]) + (["--rip-existing"] if rip_existing else [])
+    return cmd + (["--frame", frame] if frame else []) + (["--agent"] if agent else []) + (["--rip-existing"] if rip_existing else [])
 
 
 def _phase(line: str, cur: str) -> str:

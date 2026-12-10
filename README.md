@@ -108,9 +108,9 @@ Where the GPU router runs (`check-env`, `torch` line, shows which):
 Setup picks the Intel XPU torch build when no Nvidia GPU is visible; the router then uses `xpu` if the Intel device
 is visible and otherwise the CPU. The router's default device is cuda, else xpu, else cpu.
 
-Optional: the `claude` command (Claude Code) on `PATH` or in `~/.local/bin`. The placement step uses it to read the
-netlist for functional blocks (about $0.002 in the one run checked); without it, or with `--rules-only` / `--no-agent`,
-rule-based placement is used and nothing else changes.
+Placement is rule-based by default. Optional: with `--agent` and the `claude` command (Claude Code) on `PATH` or in
+`~/.local/bin`, the placement step reads the netlist for functional blocks (about $0.002 in the one run checked). A
+benchmark showed no clear gain from it (`docs/MODEL_REVIEW.md`, section 5).
 
 ## Use
 
@@ -131,7 +131,7 @@ Options that matter:
 | `--hint` | with `--frame`: your layout is a starting point; passives and parts that serve one pin are re-placed, the rest start where drawn and may move |
 | `--budget 30m` | a ceiling, not a duration: the router stops when everything is routed or it stops improving. Default 30m for `auto` |
 | `--layers N`, `--both-sides` | schematic without a frame: copper layers (default 2), parts allowed on the bottom |
-| `--rules-only`, `--no-agent` | no Claude pass in placement |
+| `--agent` | add the Claude pass (off by default) |
 | `--rip-existing` | board input: remove existing tracks first. The GPU router refuses a board with tracks or vias unless you give this, and it refuses `-c` and `--guides` |
 
 ### What you get
