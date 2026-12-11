@@ -6,106 +6,131 @@ PAGE = r"""<!doctype html>
 <meta name="color-scheme" content="light dark">
 <title>pcbroute</title>
 <style>
-:root{--bg:#f4f5f2;--card:#fff;--ink:#1c2420;--mute:#5d6b63;--line:#dde2dc;--acc:#0f7a55;--acc-ink:#fff;--acc-soft:#e1f2ea;
---good:#0b6b4a;--good-bg:#e3f3ec;--warn:#855600;--warn-bg:#fbf0d9;--bad:#b3261e;--bad-bg:#fbe5e3;--code:#14201a;--code-ink:#d7e6dd;
---r:12px;--mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace}
-@media(prefers-color-scheme:dark){:root{--bg:#101512;--card:#18201b;--ink:#e6ede8;--mute:#9aaba0;--line:#2b372f;--acc:#3fc790;--acc-ink:#07261a;--acc-soft:#173326;
---good:#4fd39a;--good-bg:#12301f;--warn:#e8b64a;--warn-bg:#2f2610;--bad:#ff8a80;--bad-bg:#3a1a18;--code:#0a0f0c;--code-ink:#c9dacf}}
+:root{--bg:#f2f1ec;--panel:#fcfcfa;--sunk:#eceae3;--ink:#1d2320;--mute:#59635d;--line:#d9d7cd;--line2:#c4c1b4;
+--acc:#a24b17;--acc-h:#8a3f12;--acc-ink:#fff;--acc-soft:#f6e6d9;--mask:#123a2b;--mask-ink:#e9f1ec;
+--good:#0b6444;--good-bg:#e1f1e8;--warn:#7a4f00;--warn-bg:#faedcf;--bad:#ac2119;--bad-bg:#fae3e0;--code:#101613;--code-ink:#cfe0d5;
+--r:10px;--mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,Menlo,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1311;--panel:#171d1a;--sunk:#0c100e;--ink:#e7ede9;--mute:#9aa8a0;--line:#29322d;--line2:#3a4640;
+--acc:#e8904f;--acc-h:#f2a368;--acc-ink:#1e0f04;--acc-soft:#2b1c11;--mask:#0b1f17;--mask-ink:#e7ede9;
+--good:#58d6a0;--good-bg:#112a1e;--warn:#efbd57;--warn-bg:#2b2310;--bad:#ff8f86;--bad-bg:#341816;--code:#080b09;--code-ink:#c5d8cb}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
-main{max-width:860px;margin:0 auto;padding:0 20px 60px}
-header{display:flex;align-items:center;gap:12px;padding:22px 0 14px;flex-wrap:wrap}
-h1{font-size:22px;margin:0;letter-spacing:-.01em}
-.tag{color:var(--mute);flex:1;min-width:160px}
-h2{font-size:17px;margin:0 0 4px}
-.sub{color:var(--mute);margin:0 0 14px}.sub:empty{display:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+header{background:var(--mask);color:var(--mask-ink);border-bottom:3px solid var(--acc)}
+.hd{max-width:1060px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{width:28px;height:28px;color:var(--acc);flex:none}
+h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.01em}
+.tag{flex:1;min-width:160px;opacity:.78;font-size:14px}
+main{max-width:1060px;margin:0 auto;padding:24px 24px 64px}
+h2{font-size:16px;margin:0 0 4px;font-weight:700;display:flex;align-items:center;gap:10px}
+.sub{color:var(--mute);margin:0 0 16px;max-width:62ch}.sub:empty{display:none}
 svg{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em}
-.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 12px;background:var(--card);font-weight:600;font-size:13px;cursor:pointer;color:var(--ink)}
-.chip.ok{color:var(--good)}.chip.warn{color:var(--warn)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;margin:0 0 16px}
-.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font-size:13px;font-weight:700;margin-right:8px}
+.chip{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:5px 13px;background:rgba(255,255,255,.07);font-weight:600;font-size:13px;cursor:pointer;color:var(--mask-ink)}
+.chip:hover{background:rgba(255,255,255,.16)}
+.chip.ok,.chip.warn{color:var(--mask-ink)}.chip.ok svg{color:#58d6a0}.chip.warn svg{color:#efbd57}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px;margin:0 0 20px}
+.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--mask);color:var(--mask-ink);font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+@media(prefers-color-scheme:dark){.num{background:var(--line2)}}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 14px;display:inline-flex;gap:8px;align-items:center}
-.btn:hover{border-color:var(--acc)}
-.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:700}
-.btn.big{font-size:18px;padding:14px 28px;border-radius:10px;width:100%;justify-content:center}
-.btn:disabled{opacity:.5;cursor:not-allowed}
-.btn.sm{padding:3px 9px;font-size:13px}
-input[type=text]{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 12px;font-family:var(--mono);font-size:14px}
+header :focus-visible{outline-color:#fff}
+.btn{border:1px solid var(--line2);background:var(--panel);border-radius:8px;padding:8px 15px;display:inline-flex;gap:8px;align-items:center;min-height:38px;font-weight:600;transition:background .12s,border-color .12s}
+.btn:hover{border-color:var(--acc);background:var(--acc-soft)}
+.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.btn.pri:hover{background:var(--acc-h);border-color:var(--acc-h)}
+.btn.big{font-size:17px;padding:13px 24px;border-radius:9px;width:100%;justify-content:center;min-height:50px}
+.btn:disabled{background:var(--sunk);color:var(--mute);border-color:var(--line);cursor:not-allowed}
+.btn.sm{padding:3px 10px;font-size:13px;min-height:28px}
+input[type=text]{width:100%;border:1px solid var(--line2);background:var(--panel);border-radius:8px;padding:9px 12px;font-family:var(--mono);font-size:14px;min-height:40px}
+input[type=text]:hover{border-color:var(--mute)}
 .row{display:flex;gap:8px;align-items:stretch}.row>input{flex:1}
-.crumbs{display:flex;flex-wrap:wrap;gap:2px;margin:12px 0 6px;font-size:13px;color:var(--mute);align-items:center}
-.crumbs button{background:none;border:0;padding:2px 6px;border-radius:5px;color:var(--acc)}
+.pick{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+.pick .panel{margin:0}.side{position:sticky;top:16px}
+.crumbs{display:flex;flex-wrap:wrap;gap:2px;margin:14px 0 8px;font-size:13px;color:var(--mute);align-items:center;font-family:var(--mono)}
+.crumbs:empty{display:none}
+.crumbs button{background:none;border:0;padding:2px 8px;border-radius:5px;color:var(--acc);font:inherit;font-weight:600}
 .crumbs button:hover{background:var(--acc-soft)}
-.list{border:1px solid var(--line);border-radius:8px;max-height:240px;overflow:auto}
-.list button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 12px}
+.list{border:1px solid var(--line);border-radius:8px;max-height:260px;overflow:auto;background:var(--panel)}
+.list:empty{display:none}
+.list button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px;min-height:40px}
 .list button:last-child{border:0}
 .list button:hover{background:var(--acc-soft)}
 .list .pro,.list .sch,.list .pcb{font-weight:600}
 .list svg{color:var(--mute)}.list .pro svg,.list .sch svg,.list .pcb svg{color:var(--acc)}
 .empty{padding:14px;color:var(--mute)}
-.proj{margin-top:14px;border:1px solid var(--acc);background:var(--acc-soft);border-radius:10px;padding:14px}
+.proj{margin-top:16px;border:1px solid var(--good);background:var(--sunk);border-radius:8px;padding:14px 16px}
 .proj b{font-size:16px}
-.proj ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px}
+.proj ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
 .proj li{display:flex;gap:8px;align-items:center}
 .ok{color:var(--good)}.warn{color:var(--warn)}.fail{color:var(--bad)}
-.notice{margin:12px 0 16px;padding:10px 14px;border-radius:8px;background:var(--warn-bg);color:var(--ink);border-left:4px solid var(--warn);display:flex;gap:10px}
+.notice{margin:0 0 14px;padding:10px 14px;border-radius:8px;background:var(--warn-bg);color:var(--ink);border:1px solid var(--warn);display:flex;gap:10px}
 .notice svg{color:var(--warn);margin-top:3px}
-details.adv{margin:16px 0}
-summary{cursor:pointer;font-weight:600;padding:4px 0}
-.opts{display:grid;gap:14px;padding:12px 0 0}
-.opts label{display:block;font-weight:600}
-.opts small{display:block;font-weight:400;color:var(--mute)}
-.seg{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
-.seg button{border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:3px 12px}
-.seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
-.seg input{width:90px}
-.chk{display:flex;gap:10px;align-items:flex-start;font-weight:600}
-.chk input{margin-top:5px;width:16px;height:16px;accent-color:var(--acc)}
-.err{color:var(--bad);margin:10px 0 0;font-weight:600}
+#proj .notice{margin-top:14px}
+.opts{display:grid;gap:18px;padding:4px 0 18px}
+.opts .lab{display:block;font-weight:600;font-size:14px}
+.opts small{display:block;font-weight:400;color:var(--mute);font-size:13px;line-height:1.4}
+.seg{display:flex;gap:0;margin-top:8px;align-items:center;flex-wrap:wrap}
+.seg button{border:1px solid var(--line2);background:var(--panel);padding:5px 13px;min-height:34px;margin-right:-1px;font-weight:600;font-size:14px}
+.seg button:first-child{border-radius:7px 0 0 7px}.seg button:last-of-type{border-radius:0 7px 7px 0}.seg button:only-of-type{border-radius:7px}
+.seg button:hover{background:var(--acc-soft)}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);position:relative}
+.seg input{width:78px;min-height:34px;padding:4px 8px;margin-left:8px;border-radius:7px}
+.seg .det{margin-left:10px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:600;font-size:14px;cursor:pointer}
+.chk input{margin-top:3px;width:18px;height:18px;accent-color:var(--acc);flex:none}
+.err{color:var(--bad);margin:12px 0 0;font-weight:600}.err:empty{display:none}
 table{width:100%;border-collapse:collapse}
 td{padding:9px 6px;border-top:1px solid var(--line);vertical-align:top}
 td.i{width:28px}
-code{font-family:var(--mono);font-size:13px;background:var(--bg);padding:2px 6px;border-radius:5px;word-break:break-all}
+code{font-family:var(--mono);font-size:13px;background:var(--sunk);padding:2px 6px;border-radius:5px;word-break:break-all}
 .det{color:var(--mute);font-size:14px}
-.steps{display:flex;gap:0;margin:8px 0 18px;padding:0;list-style:none}
+details.panel>summary{cursor:pointer;font-weight:700;list-style-position:inside}
+details.panel[open]>summary{margin-bottom:10px}
+.steps{display:flex;gap:0;margin:20px 0;padding:0;list-style:none}
 .steps li{flex:1;text-align:center;position:relative;color:var(--mute);font-weight:600;font-size:14px}
-.steps li::before{content:"";display:block;width:14px;height:14px;border-radius:50%;margin:0 auto 6px;background:var(--line);position:relative;z-index:1}
-.steps li::after{content:"";position:absolute;top:6px;left:calc(50% + 10px);right:calc(-50% + 10px);height:2px;background:var(--line)}
+.steps li::before{content:"";display:block;width:14px;height:14px;border-radius:50%;margin:0 auto 7px;background:var(--panel);border:2px solid var(--line2);position:relative;z-index:1}
+.steps li::after{content:"";position:absolute;top:6px;left:calc(50% + 12px);right:calc(-50% + 12px);height:2px;background:var(--line2)}
 .steps li:last-child::after{display:none}
-.steps li.done{color:var(--ink)}.steps li.done::before,.steps li.done::after{background:var(--acc)}
-.steps li.now{color:var(--acc)}.steps li.now::before{background:var(--acc);animation:pulse 1.6s ease-in-out infinite}
+.steps li.done{color:var(--ink)}.steps li.done::before{background:var(--acc);border-color:var(--acc)}.steps li.done::after{background:var(--acc)}
+.steps li.now{color:var(--acc)}.steps li.now::before{border-color:var(--acc);background:var(--acc-soft);animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 7px var(--acc-soft)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.timer{font-size:34px;font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-.02em}
+.timer{font-size:40px;line-height:1.1;font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-.02em}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.5 var(--mono);padding:12px;border-radius:8px;max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:8px 0 0}
-.banner{border-radius:var(--r);padding:18px 20px;margin:0 0 16px;display:flex;gap:14px;align-items:flex-start;border:1px solid transparent}
-.banner svg{width:28px;height:28px;margin-top:2px;flex:none}
-.banner h2{font-size:20px;margin:0}.banner p{margin:2px 0 0;color:var(--ink)}
+.runproj{color:var(--mute);font-size:14px;font-family:var(--mono)}
+details.log>summary{cursor:pointer;font-weight:600;font-size:14px}
+pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono);padding:14px;border-radius:8px;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:10px 0 0;border:1px solid var(--line)}
+.banner{border-radius:var(--r);padding:20px 22px;margin:0 0 16px;display:flex;gap:16px;align-items:flex-start;border:1px solid}
+.banner svg{width:30px;height:30px;margin-top:1px}
+.banner .k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.banner h2{font-size:22px;margin:2px 0 4px;display:block;line-height:1.25}
+.banner p{margin:0;color:var(--ink);max-width:70ch}
 .banner.good{background:var(--good-bg);color:var(--good);border-color:var(--good)}
 .banner.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
 .banner.bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-.tile b{display:block;font-size:22px;white-space:nowrap;font-variant-numeric:tabular-nums}.tile span{color:var(--mute);font-size:13px}
-.pic{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin:0 0 16px;min-height:80px;text-align:center;color:var(--mute)}
-.pic img{max-width:100%;height:auto;border-radius:6px;background:#fff}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin:0 0 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.tile{padding:14px 16px;border-right:1px solid var(--line)}.tile:last-child{border-right:0}
+.tile b{display:block;font-size:24px;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}.tile span{color:var(--mute);font-size:13px}
+.tile.flag b{color:var(--bad)}
+.pic{background:var(--sunk);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin:0 0 16px;min-height:80px;text-align:center;color:var(--mute)}
+.pic img{max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
-.hint{color:var(--mute)}.hint ol{margin:6px 0 0;padding-left:20px}
-.lost{background:var(--bad-bg);color:var(--bad);padding:8px 14px;border-radius:8px;margin:0 0 12px;font-weight:600}
+.hint{color:var(--mute)}.hint ol{margin:6px 0 0;padding-left:20px;color:var(--ink)}.hint b{color:var(--ink)}
+.lost{background:var(--bad-bg);color:var(--bad);padding:10px 24px;font-weight:600;text-align:center;border-bottom:1px solid var(--bad)}
+.foot{display:flex;gap:10px;flex-wrap:wrap}
 [hidden]{display:none!important}
-@media(max-width:700px){main{padding:0 12px 40px}.card{padding:14px}.row{flex-wrap:wrap}.timer{font-size:28px}}
+@media(max-width:820px){.pick{grid-template-columns:1fr}.side{position:static}}
+@media(max-width:600px){.hd,main{padding-left:14px;padding-right:14px}.panel{padding:16px}.timer{font-size:32px}.row{flex-wrap:wrap}.tile{border-right:0;border-bottom:1px solid var(--line)}}
 </style></head>
-<body><main>
-<header><h1>pcbroute</h1><span class="tag">Schematic in, routed board out.</span><button class="chip" id="chip" aria-controls="setup" aria-expanded="false">Checking&hellip;</button></header>
+<body>
+<header><div class="hd"><svg class="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="2.6"/><circle cx="25" cy="24" r="2.6"/><path d="M9.6 8H18l4 5v8.4"/><path d="M7 10.6V19l4 4h11.4"/></svg>
+<h1>pcbroute</h1><span class="tag">Schematic in, routed board out.</span><button class="chip" id="chip" aria-controls="setup" aria-expanded="false">Checking&hellip;</button></div></header>
 <div class="lost" id="lost" role="alert" hidden>Connection lost. Is pcbroute still running in its window? Retrying&hellip;</div>
+<main>
+<details class="panel" id="setup"><summary>Setup check</summary><p class="sub" id="setupsub"></p><table id="rows"></table></details>
 
-<details class="card" id="setup"><summary>Setup check</summary><p class="sub" id="setupsub"></p><table id="rows"></table></details>
-
-<div id="v-pick">
- <section class="card">
+<div id="v-pick" class="pick">
+ <section class="panel">
   <h2><span class="num">1</span>Pick your KiCad project</h2>
   <p class="sub">Paste a path (Windows, \\wsl.localhost\&hellip; or Linux) or browse. A project folder, .kicad_pro, .kicad_sch or .kicad_pcb all work.</p>
   <form class="row" id="pathform"><input type="text" id="path" aria-label="Project path" placeholder="C:\Users\you\Documents\my-board" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Look</button></form>
@@ -113,40 +138,42 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.5 var(--mono)
   <div class="list" id="list"></div>
   <div id="proj"></div>
  </section>
- <section class="card">
+ <section class="panel side">
   <h2><span class="num">2</span>Route</h2>
-  <p class="sub">pcbroute places the parts, routes the copper and checks the result. Your project files are not overwritten; the output goes to a new folder.</p>
+  <p class="sub">pcbroute places the parts, routes the copper and checks the result. It never overwrites your files. The output goes to a new folder.</p>
   <div id="prewarn"></div>
-  <details class="adv"><summary>Advanced</summary><div class="opts">
-   <div><label>Time limit<small>How long the router may work. Longer can route harder boards.</small></label>
+  <div class="opts">
+   <div role="group" aria-labelledby="l-budget"><span class="lab" id="l-budget">Time limit</span><small>How long the router may work. More time can route harder boards.</small>
     <div class="seg" id="presets"></div></div>
-   <div id="routerbox"><label>Router<small>The GPU router is the default and the one to use.</small></label>
+   <div role="group" aria-labelledby="l-fab"><span class="lab" id="l-fab">Fab minimums</span><small>The board is checked against this maker's limits.</small>
+    <div class="seg" id="fabs"></div></div>
+   <div id="routerbox" role="group" aria-labelledby="l-router"><span class="lab" id="l-router">Router</span><small>The GPU router is the default. Use it.</small>
     <div class="seg" id="routers"></div></div>
-   <label class="chk"><input type="checkbox" id="agent"><span>Use Claude for placement hints (costs a few cents)<small>Claude reads the schematic and suggests which parts belong together. Needs the claude command installed and signed in.</small></span></label>
-  </div></details>
+   <label class="chk"><input type="checkbox" id="agent"><span>Use Claude for placement hints (costs a few cents)<small>Claude reads the schematic and suggests which parts belong together. It needs the claude command, signed in.</small></span></label>
+  </div>
   <button class="btn pri big" id="go" disabled>Route my board</button>
   <p class="err" id="runerr" role="alert"></p>
  </section>
 </div>
 
 <div id="v-run" hidden>
- <section class="card">
-  <div class="bar"><div><div class="hint" id="runproj"></div><div class="timer" id="timer">0:00</div></div><button class="btn" id="stop">Stop</button></div>
+ <section class="panel">
+  <div class="bar"><div><div class="runproj" id="runproj"></div><div class="timer" id="timer" role="timer">0:00</div></div><button class="btn" id="stop">Stop</button></div>
   <ol class="steps" id="steps" aria-label="Progress"></ol>
   <div id="runwarn"></div>
-  <details id="logbox" open><summary>Live log</summary><pre class="log" id="log" tabindex="0"></pre></details>
+  <details class="log" id="logbox" open><summary>Live log</summary><pre class="log" id="log" tabindex="0" aria-live="off"></pre></details>
  </section>
 </div>
 
 <div id="v-res" hidden>
- <div class="banner" id="banner"></div>
+ <div class="banner" id="banner" role="status"></div>
  <div id="reswarn"></div>
  <div class="tiles" id="tiles"></div>
  <div class="pic" id="pic" hidden></div>
  <div class="btns" id="btns"></div>
- <section class="card hint" id="next"></section>
- <details class="card" id="reslogbox"><summary>Log</summary><pre class="log" id="reslog" tabindex="0"></pre></details>
- <button class="btn pri" id="again">Route another</button>
+ <section class="panel hint" id="next"></section>
+ <details class="panel" id="reslogbox"><summary>Log</summary><pre class="log" id="reslog" tabindex="0"></pre></details>
+ <div class="foot"><button class="btn pri" id="again">Route another</button></div>
 </div>
 </main>
 <script>
@@ -218,9 +245,10 @@ function renderProj(p){
 $("pathform").onsubmit=e=>{e.preventDefault();ls($("path").value.trim())};
 
 /* ---- options ---- */
-let budget="10m",router="gpu";
+let budget="10m",router="gpu",fab="jlcpcb";
 function renderPresets(){put($("presets"),["5m","10m","30m","1h"].map(b=>h("button",{type:"button","aria-pressed":String(budget===b),onclick:()=>{budget=b;renderPresets()}},b)),
  h("input",{type:"text",value:budget,"aria-label":"Time limit",size:"5",onchange:e=>{budget=e.target.value.trim()||"10m";renderPresets()}}))}
+function renderFabs(){put($("fabs"),[["jlcpcb","JLCPCB"],["pcbway","PCBWay"],["none","None"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(fab===v),onclick:()=>{fab=v;renderFabs()}},t)))}
 function renderRouters(){const o=[["gpu","GPU router"]];if(engine)o.push(["portfolio","Older router"]);else router="gpu";
  put($("routers"),o.map(([v,t])=>h("button",{type:"button","aria-pressed":String(router===v),onclick:()=>{router=v;renderRouters()}},t)),
   engine?null:h("span",{class:"det"},"The older router needs the KiCad engine (see the setup check)."))}
@@ -228,7 +256,7 @@ function warnBox(el,ws){put(el,arr(ws).length?h("div",{class:"notice",role:"stat
 
 /* ---- run ---- */
 $("go").onclick=async()=>{$("runerr").textContent="";$("go").disabled=true;
- try{const r=await api("/api/run",{path:sel,router,budget,agent:$("agent").checked});
+ try{const r=await api("/api/run",{path:sel,router,budget,fab,agent:$("agent").checked});
   if(!r.ok){$("runerr").textContent=str(r.error)||"Could not start.";$("go").disabled=false;return}
   pendingWarn=arr(r.warnings);poll()}
  catch(e){$("runerr").textContent="Could not reach pcbroute.";$("go").disabled=false}};
@@ -248,14 +276,18 @@ function render(s){
  if(tick){clearInterval(tick);tick=null}
  if(st==="idle"||ignoreDone){if(st==="idle")ignoreDone=false;show("pick");$("go").disabled=!(cur&&cur.project);return}
  show("res");renderResult(s,st)}
-function renderResult(s,st){const r=s.result||null;const tone=st==="done"&&r?(["good","warn","bad"].includes(r.tone)?r.tone:"warn"):st==="stopped"?"warn":"bad";
- const verdict=st==="done"&&r?str(r.verdict):st==="stopped"?"Stopped":"Something went wrong";
- const head=st==="done"&&r?str(r.headline):st==="stopped"?"You stopped the run. Nothing is finished; you can route again any time.":"The run ended before a board came out. The last log lines below usually say why.";
- const b=$("banner");b.className="banner "+tone;put(b,ico(tone==="good"?"ok":tone==="warn"?"warn":"fail"),h("div",{},h("h2",{},verdict),h("p",{},head)));
+function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
+ if(st==="stopped"){tone="warn";kind="Stopped";verdict="You stopped the run";head="Nothing is finished. You can route again at any time."}
+ else if(st!=="done"||!r){tone="bad";kind="Error";verdict="The run failed";head=r&&r.headline?str(r.headline):"The run ended before a board came out. The last log lines usually say why."}
+ else if(r.routed===false||r.verdict==="INCOMPLETE"){tone="bad";kind="Incomplete";verdict="Not fully routed";head=str(r.headline)}
+ else if(r.fab_ok===false){tone="bad";kind="Routed";verdict="Not ready to order";head=str(r.headline).replace(/^NOT READY TO ORDER:\s*/i,"")}
+ else if(r.tone==="good"){tone="good";kind="Routed";verdict="Ready to order";head=str(r.headline)}
+ else{tone="warn";kind="Routed";verdict="Check the board in KiCad";head=str(r.headline)}
+ const b=$("banner");b.className="banner "+tone;put(b,ico(tone==="good"?"ok":tone==="warn"?"warn":"fail"),h("div",{},h("div",{class:"k"},kind),h("h2",{},verdict),h("p",{},head)));
  warnBox($("reswarn"),s.warnings);
  const tiles=[];
- if(r){const n=(v,l)=>{if(v!=null)tiles.push(h("div",{class:"tile"},h("b",{},String(v)),h("span",{},l)))};
-  n(r.unrouted,"unrouted connections");n(r.drv,"design-rule problems");n(r.vias,"vias");
+ if(r){const n=(v,l,bad)=>{if(v!=null)tiles.push(h("div",{class:"tile"+(bad&&v>0?" flag":"")},h("b",{},String(v)),h("span",{},l)))};
+  n(r.unrouted,"unrouted connections",1);n(r.drv,"design-rule problems",1);n(r.vias,"vias");
   if(Array.isArray(r.size_mm)&&r.size_mm.length===2)n(r.size_mm.map(x=>Math.round(+x*10)/10).join(" \u00d7 ")+" mm","board size");
   if(r.seconds!=null)n(fmt(r.seconds),"time taken")}
  put($("tiles"),tiles);$("tiles").hidden=!tiles.length;
@@ -269,9 +301,12 @@ function renderResult(s,st){const r=s.result||null;const tone=st==="done"&&r?(["
   bt.push(h("button",{class:"btn",type:"button",onclick:open("board")},ico("open"),"Open board in KiCad"));
   if(r&&r.board_win)bt.push(h("button",{class:"btn",type:"button",onclick:e=>copy(str(r.board_win),e.currentTarget)},ico("copy"),"Copy board path"))}
  put($("btns"),bt);$("btns").hidden=!bt.length;
- if(st==="done")put($("next"),h("b",{},"What next"),h("ol",{},h("li",{},"Open the board in KiCad."),h("li",{},"Run Inspect > Design Rules Checker (DRC) and read anything it flags."),h("li",{},"Look over the silkscreen text and part labels, then order or export.")),
+ const fix=st==="done"&&r&&(r.routed===false||r.fab_ok===false);
+ if(st==="done"&&!fix)put($("next"),h("b",{},"What next"),h("ol",{},h("li",{},"Open the board in KiCad."),h("li",{},"Run Inspect > Design Rules Checker (DRC) and read anything it flags."),h("li",{},"Check the silkscreen text and part labels. Then order or export.")),
   r&&r.board_win?h("p",{class:"det"},"Board file: ",h("code",{},str(r.board_win))):null);
- else put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"Check the log, make sure the setup check is green, then try again. Longer time limits help on hard boards."));
+ else if(fix)put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"Do not order this board yet. Open it in KiCad and read the check results. Give the router more time, enlarge the outline or move parts apart. Then route again."),
+  r&&r.board_win?h("p",{class:"det"},"Board file: ",h("code",{},str(r.board_win))):null);
+ else put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"Read the log. Check that the setup check is green. Then try again. A longer time limit helps on hard boards."));
  const lg=arr(s.log).map(str);const box=$("reslogbox");if(st!=="done")box.open=true;setLog($("reslog"),st==="done"?lg:lg.slice(-25));box.hidden=!lg.length}
 
 /* ---- polling ---- */
@@ -279,7 +314,7 @@ let timer=null,failures=0;
 async function poll(){clearTimeout(timer);
  try{const s=await api("/api/status");failures=0;$("lost").hidden=true;render(s||{});timer=setTimeout(poll,s&&s.state==="running"?1000:5000)}
  catch(e){if(++failures>=2)$("lost").hidden=false;timer=setTimeout(poll,3000)}}
-renderPresets();renderRouters();doctor();
+renderPresets();renderRouters();renderFabs();doctor();
 let saved="";try{saved=localStorage.getItem("pcbroute.path")||""}catch(e){}
 ls(saved);poll();
 </script></body></html>

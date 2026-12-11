@@ -32,7 +32,7 @@ def server(tmp_path, monkeypatch):
     fake = tmp_path / "fake.py"
     fake.write_text(FAKE)
     mode = {"m": "fast"}
-    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, agent, rip=False:
+    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, agent, rip=False, fab="jlcpcb":
                         [sys.executable, str(fake), out, mode["m"]])
     monkeypatch.setattr(ui, "_render", lambda *a: None)
     ui.JOB.clear()

@@ -35,9 +35,9 @@ JOB: dict = dict(IDLE)
 
 
 def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget: str, agent: bool,
-              rip_existing: bool = False) -> list[str]:
+              rip_existing: bool = False, fab: str = "jlcpcb") -> list[str]:
     cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
-           "--budget", budget, "--router", router]
+           "--budget", budget, "--router", router, "--fab", fab]
     return cmd + (["--frame", frame] if frame else []) + (["--agent"] if agent else []) + (["--rip-existing"] if rip_existing else [])
 
 
@@ -65,6 +65,9 @@ def start_job(d: dict) -> dict:
             return {"ok": False, "warnings": ["The portfolio router needs the KiCad 9 routing engine, which is not installed."],
                     "error": f"The portfolio router needs the KiCad 9 routing engine, which is not installed. "
                              f"Add it once with: {ENGINE_INSTALL} (or choose the GPU router, the default)."}
+    fab = str(d.get("fab") or "jlcpcb")
+    if fab not in ("jlcpcb", "pcbway", "none"):
+        return {"ok": False, "error": "The fab should be jlcpcb, pcbway or none."}
     sch, pcb = proj["sch"], proj["pcb"]
     warnings = []
     if sch and pcb and router == "gpu" and (w := _copper_warning(pcb)):
@@ -80,7 +83,7 @@ def start_job(d: dict) -> dict:
         out = Path(proj["dir"]) / "pcbroute-out" / f"{proj['name']}-{datetime.now():%Y%m%d-%H%M%S}"
     if ".git" in out.parts:
         return {"ok": False, "error": "I will not write results inside a .git folder. Choose another output folder."}
-    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, bool(d.get("agent")), rip)
+    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, bool(d.get("agent")), rip, fab)
     with LOCK:
         if JOB["state"] == "running":
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}
@@ -150,7 +153,7 @@ def compute_result(out: Path, seconds: float) -> dict:
                                  "Try a bigger outline, more time, or move parts apart in KiCad.")}[verdict]
     if not lab["fab_ok"]:
         say = ("bad", (rep.get("result") or {}).get("message") or "NOT READY TO ORDER: below the fab's minimums (see the report).")
-    return {"verdict": verdict, "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
+    return {"verdict": verdict, "routed": verdict != "INCOMPLETE", "fab_ok": bool(lab["fab_ok"]), "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
             "vias": rep.get("vias") if rep.get("vias") is not None else _count_vias(board),
             "size_mm": best.get("outline_mm"), "seconds": round(seconds, 1), "board": str(board) if board else None,
             "board_win": win_path(board) if board else None, "report": str(rp)}
