@@ -65,9 +65,8 @@ and a troubleshooting table.
 - [Limitations](docs/LIMITATIONS.md): what the tool does not do well
 - [Writing style](docs/WRITING_STYLE.md): the rule for all text in this repository
 
-## Licensing
+## Licence
 
-pcbroute is GPLv3 if you distribute it. The optional engine drives PCBWorld (GPLv3, links KiCad). Our patches for it are
-in `third_party/patches/`. PCBWorld's environment code (benchmark splits, SES converter) is BSD-3-Clause and is
-included with attribution. The benchmark boards come from PCBench through PCBWorld's scripts. Check their licences
-before you redistribute results that include these boards.
+pcbroute is free software under the GNU General Public License, version 3 or later. The full text is in
+[LICENSE](LICENSE). Code, test boards and data from other projects, with their licences, are in
+[THIRD_PARTY.md](THIRD_PARTY.md). Read it before you redistribute the test boards or the benchmark results.
