@@ -1,5 +1,5 @@
 """Torch device selection: cuda -> xpu -> cpu (override with PCBROUTE_DEVICE, e.g. mps: opt-in). An Intel GPU without
-working Triton scans loses to the CPU with numba scans (docs/CPU_SCAN.md), so then the CPU is chosen."""
+working Triton scans loses to the CPU with numba scans (docs/platforms/CPU_SCAN.md), so then the CPU is chosen."""
 from __future__ import annotations
 
 import os

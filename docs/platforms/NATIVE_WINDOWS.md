@@ -112,7 +112,7 @@ the choice of `cu128` as default is from the index and the selector's published 
 ## Intel GPU (XPU) on native Windows
 
 Researched 2026-12-09. Target machine of the author: Intel Arc 140V iGPU (Lunar Lake), Windows graphics driver
-32.0.101.9175, which already runs the XPU path under WSL2 (`docs/INTEL_XPU.md`). Labels: **verified** (source, date),
+32.0.101.9175, which already runs the XPU path under WSL2 (`INTEL_XPU.md`). Labels: **verified** (source, date),
 **inferred**, **unknown**.
 
 | Question | Answer | Label |
@@ -132,7 +132,7 @@ Researched 2026-12-09. Target machine of the author: Intel Arc 140V iGPU (Lunar 
 
 What this means for pcbroute: nothing breaks if Triton cannot compile. `sweep.available()` does one trial launch; any
 exception (no compiler, no headers) prints one warning "Triton scans unavailable, using the plain relaxation" and the router
-runs the plain path (same answer, about 20-60x more rounds on Linux: si 75.6 s plain vs 3.9 s Triton, `docs/INTEL_XPU.md`).
+runs the plain path (same answer, about 20-60x more rounds on Linux: si 75.6 s plain vs 3.9 s Triton, `INTEL_XPU.md`).
 The `xpu_compat` shim is probe-based (`PCBROUTE_XPU_SHIM=0|1` forces it) and has no OS-specific code; `tests/test_windows_xpu.py`
 runs it under `PCBROUTE_FAKE_WINDOWS=1`. Only an XPU run on a real Windows machine shows whether it is needed there.
 
@@ -211,4 +211,4 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 On Windows the Intel GPU has no Triton scans unless you set up MSVC Build Tools + the Level Zero SDK by hand, so it runs the
 slow plain path. pcbroute therefore routes on the CPU with numba scans (installed by `setup_env.ps1`) and only takes the GPU
 if its Triton scans work. Measured on an Arc 140V laptop: `si` 99 s on the GPU plain path, 3.1 s on the CPU with numba
-(docs/CPU_SCAN.md section 4c). Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.
+(CPU_SCAN.md section 4c). Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.

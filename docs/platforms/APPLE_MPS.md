@@ -2,7 +2,7 @@
 
 Status: research, 2026-12-09, plus one real smoke run on a Mac (section 0). **Sections 1-6 below were written before that run and are unmeasured unless section 0 says otherwise.** Every claim is
 labelled `verified (source, date read)`, `inferred` (reasoned from code or general knowledge) or `unknown`. Same pattern as
-`docs/AMD_ROCM_PLAN.md` and `docs/INTEL_XPU.md`. The Mac user runs `python scripts/mps_smoke.py` and sends the
+`AMD_ROCM_PLAN.md` and `INTEL_XPU.md`. The Mac user runs `python scripts/mps_smoke.py` and sends the
 printed summary back; that turns most "unknown" rows below into facts.
 
 ## 0. Measured on a real Mac (2026-12-09, the owner's MacBook Pro, macOS 26.6.2 arm64, torch 2.15.0, MPS available)
@@ -59,7 +59,7 @@ risk exists the row says so.
 | `torch.nonzero` (also `as_tuple`) | route.py 5 sites (`_offsets`, cand cells), grid.py 1 | unknown. Tracker: a May 2022 comment saw it fall back to CPU with a warning (verified, issue #77764, old). Current status unknown. If it falls back it runs per batch, not per round: cheap |
 | bool-mask indexing / `__setitem__` with masks (the `ok` filters in `_foot*`, `D[...] = 0`) | route.py, grid.py many | unknown (usually lowered through nonzero/index; XPU had wrong results here, see xpu_compat) |
 | `torch.unique` (no dim) | route.py 7 sites (`_foot`, `_foot_group`) | unknown. Tracker: `_unique2` missing in May 2022; a July 2026 commit "Fast atomic-free path for flat torch.unique" is referenced (verified: tracker text). So probably native now (inferred) |
-| `repeat_interleave` with a tensor of counts | route.py 7 sites (`_foot_group`, `_costs_core`, `_bad`) | unknown. Wrong rows on stock XPU (docs/INTEL_XPU.md); a correctness check is in the smoke script |
+| `repeat_interleave` with a tensor of counts | route.py 7 sites (`_foot_group`, `_costs_core`, `_bad`) | unknown. Wrong rows on stock XPU (INTEL_XPU.md); a correctness check is in the smoke script |
 | `sort` / `argsort` | `.sort(` is Python list sort in all but one place; `quality.py` argsort 1 | unknown, low relevance (small, per batch) |
 | `cumsum`, `cummax`, `cummin`, `scatter*`, `searchsorted`, `bucketize`, `topk`, `masked_select`, `torch.compile`, CUDA streams/graphs on device, pinned memory, `non_blocking`, `.item()` | **not used** in `pcbroute/router/` (grep: 0 hits) | not needed. (Relevant only for option 4d.) Tracker: `cummax` was requested Aug 2026, no implementation mentioned (verified: tracker text) |
 | `index_add_` (float, duplicate indices) | route.py 6 sites (occupancy +/-1) | unknown; smoke checks exactness vs CPU with duplicates |
@@ -75,7 +75,7 @@ risk exists the row says so.
 
 ## 3. What the plain path implies for speed
 
-Measured on Intel XPU (docs/INTEL_XPU.md, verified there): `si` 75.6 s / 11,537 rounds on the plain path versus 3.9 s / 70
+Measured on Intel XPU (INTEL_XPU.md, verified there): `si` 75.6 s / 11,537 rounds on the plain path versus 3.9 s / 70
 rounds with Triton scans, versus 325 s for the CPU; `ecc83` 43.8 s / 11,639 rounds plain, CPU not converged at 600 s. So
 the plain path costs ~160x more rounds than scans (one cell per round instead of whole straight runs), but each round is
 a handful of full-grid elementwise ops, and that iGPU still beat its CPU by ~4x on `si`.

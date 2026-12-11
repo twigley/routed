@@ -62,9 +62,9 @@ Without the engine, `check-env` shows `SKIP` or `WARN` for the askiff and engine
 | Hardware | Status |
 |---|---|
 | Nvidia (CUDA), WSL2 with the Windows Nvidia driver | Fastest. Setup installs CUDA torch and CuPy when `nvidia-smi` works |
-| Intel GPU (PyTorch XPU) | Works. Tested on one Lunar Lake iGPU (Arc 140V). Triton scans need `sudo apt install libze-dev` (Ubuntu). The Intel compute runtime should be 26.40 or newer: older versions return wrong results for four basic operations. pcbroute detects this and works around it, about 20 % slower. See [Intel XPU](INTEL_XPU.md) |
+| Intel GPU (PyTorch XPU) | Works. Tested on one Lunar Lake iGPU (Arc 140V). Triton scans need `sudo apt install libze-dev` (Ubuntu). The Intel compute runtime should be 26.40 or newer: older versions return wrong results for four basic operations. pcbroute detects this and works around it, about 20 % slower. See [Intel XPU](platforms/INTEL_XPU.md) |
 | CPU | Works, slower |
-| AMD (ROCm) | A plan only, never run: [AMD ROCm plan](AMD_ROCM_PLAN.md) |
+| AMD (ROCm) | A plan only, never run: [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) |
 
 Setup installs the Intel XPU torch build when no Nvidia GPU is visible. The router then uses `xpu` if the Intel
 device is visible, and the CPU if it is not.
@@ -75,17 +75,17 @@ All three are implemented in code and are not tested on a real machine.
 
 - **Native Linux** (no WSL; Ubuntu, Debian or Fedora with a native KiCad 10). Use the same `setup_env.sh`.
   `pcbroute ui` opens your browser with `xdg-open`. `pcbroute ui --make-shortcut` adds an application-menu entry.
-  See [Native Linux](NATIVE_LINUX.md).
+  See [Native Linux](platforms/NATIVE_LINUX.md).
 - **macOS** (Apple Silicon first). The router runs on the CPU. The Apple GPU (`--device mps`) is opt-in and untested.
   Lite install only. Install KiCad 10 from the dmg or with `brew install --cask kicad`, then run `setup_env.sh`.
-  See [macOS](MACOS.md).
+  See [macOS](platforms/MACOS.md).
 - **Native Windows** (no WSL; Windows 10 or 11 with KiCad 10). In PowerShell, run `.\scripts\setup_env.ps1 -DryRun`
   to see the steps, then `.\scripts\setup_env.ps1`. The script makes a private Python environment under `.work\`
   and installs PyTorch for CUDA, Intel GPU (XPU) or CPU, as Windows reports. `scripts\xpu_smoke.py` checks an Intel GPU.
   The KiCad 9 engine (`--router portfolio`) is not available there. The GPU router is. Triton scans on Windows need
-  a manual compiler setup. Without it, the GPU router uses a slower plain path. See [Native Windows](NATIVE_WINDOWS.md).
+  a manual compiler setup. Without it, the GPU router uses a slower plain path. See [Native Windows](platforms/NATIVE_WINDOWS.md).
 
-Related notes: [CPU scans with numba](CPU_SCAN.md), [Apple GPU (MPS)](APPLE_MPS.md).
+Related notes: [CPU scans with numba](platforms/CPU_SCAN.md), [Apple GPU (MPS)](platforms/APPLE_MPS.md).
 
 ## Optional: Claude placement hints
 

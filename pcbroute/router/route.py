@@ -120,7 +120,7 @@ class Router:
             xpu_compat.install()
         elif str(device).startswith("mps") and not os.environ.get(mps_env.VAR):
             import warnings
-            warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/APPLE_MPS.md)")
+            warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/platforms/APPLE_MPS.md)")
         self.b, self.g = b, Grid(b, pitch, device)
         g, r, dev = self.g, b.rules, device
         self.dev = dev
@@ -1974,7 +1974,7 @@ def main(argv=None) -> int:
     ap.add_argument("board", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--pitch", type=float)
-    ap.add_argument("--device", default=mps_env.default_device(), help="cuda > xpu > cpu by default; mps is opt-in and untested (docs/APPLE_MPS.md)")
+    ap.add_argument("--device", default=mps_env.default_device(), help="cuda > xpu > cpu by default; mps is opt-in and untested (docs/platforms/APPLE_MPS.md)")
     ap.add_argument("--iters", type=int, default=2000, help="negotiation rounds at most (a safety cap: the router stops "
                     "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")

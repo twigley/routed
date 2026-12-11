@@ -21,13 +21,13 @@ Status: current, 2026-12-11. Dates are the last change in git. Status words:
 
 | Document | Content | Status |
 |---|---|---|
-| [Intel XPU](INTEL_XPU.md) | The router on an Intel GPU (PyTorch XPU): the shim for wrong XPU operations, Triton scans with `libze-dev` | current |
-| [Native Linux](NATIVE_LINUX.md) | Audit of WSL and Windows assumptions, install, known gaps | current; not tested on a real machine |
-| [macOS](MACOS.md) | Apple Silicon first; CPU by default | current; not tested on a real Mac |
-| [Native Windows](NATIVE_WINDOWS.md) | Setup script, GPU and Triton facts, known gaps | current; not tested on a real machine |
-| [Apple GPU (MPS)](APPLE_MPS.md) | Research and one smoke run on a Mac | reference |
-| [CPU scans with numba](CPU_SCAN.md) | Fast CPU scans: design and measurements | reference |
-| [AMD ROCm plan](AMD_ROCM_PLAN.md) | Audit and plan; nothing run on AMD | plan |
+| [Intel XPU](platforms/INTEL_XPU.md) | The router on an Intel GPU (PyTorch XPU): the shim for wrong XPU operations, Triton scans with `libze-dev` | current |
+| [Native Linux](platforms/NATIVE_LINUX.md) | Audit of WSL and Windows assumptions, install, known gaps | current; not tested on a real machine |
+| [macOS](platforms/MACOS.md) | Apple Silicon first; CPU by default | current; not tested on a real Mac |
+| [Native Windows](platforms/NATIVE_WINDOWS.md) | Setup script, GPU and Triton facts, known gaps | current; not tested on a real machine |
+| [Apple GPU (MPS)](platforms/APPLE_MPS.md) | Research and one smoke run on a Mac | reference |
+| [CPU scans with numba](platforms/CPU_SCAN.md) | Fast CPU scans: design and measurements | reference |
+| [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | Audit and plan; nothing run on AMD | plan |
 
 ## Design and decisions (`design/`)
 

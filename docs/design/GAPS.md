@@ -127,7 +127,7 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
     widths; plane repair (`_repair_planes`: pads a track cut off a pour); skipped-rule reporting (`skipped_rules`,
     docs/design/DRU_AUDIT.md); supply nets found by name (`infer.is_power`, docs/design/POWER_WIDTHS.md); via clean-up pass
     (`_unvia`: werkzeug 72 -> 63 vias, the designer has 41); geometry report in report.json (acute corners, Y-joins,
-    slack against the designer's); Intel GPU (PyTorch XPU) path, docs/INTEL_XPU.md; the GPU router is the default
+    slack against the designer's); Intel GPU (PyTorch XPU) path, platforms/INTEL_XPU.md; the GPU router is the default
     for `pcbroute auto` (2026-12-09; the older router only when `-c`, `--guides` or tracks to keep ask for it);
     a warning when the `--frame` board already has tracks (the GPU router removes them).
   - Open: one via size for the whole board (a Default via over 0.6 mm is shrunk, with a warning) and per-netclass via

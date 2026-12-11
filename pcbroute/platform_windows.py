@@ -1,7 +1,7 @@
 """Native Windows (no WSL): KiCad lookup, folders, opening things, job control, console encoding, the Desktop launcher.
 
 Standard library only; imported by platform_env, which holds the `is_windows()` switch. Everything reads the
-environment at call time so tests can point it at a temp dir. See docs/NATIVE_WINDOWS.md (untested on a real machine).
+environment at call time so tests can point it at a temp dir. See docs/platforms/NATIVE_WINDOWS.md (untested on a real machine).
 """
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def setup_console() -> None:
 
 def platform_row() -> tuple[str, str, str]:
     return ("ok", f"native Windows {platform.version()} (no WSL)",
-            "Untested on a real native Windows machine so far: see docs/NATIVE_WINDOWS.md.")
+            "Untested on a real native Windows machine so far: see docs/platforms/NATIVE_WINDOWS.md.")
 
 
 # --- Desktop launcher (a .cmd, no wsl.exe) ---

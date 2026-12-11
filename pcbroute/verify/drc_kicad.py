@@ -12,7 +12,7 @@ from ..platform_env import is_wsl, kicad_cli_candidates
 
 def find_kicad_cli() -> str | None:
     """First of platform_env.kicad_cli_candidates(): $PCBROUTE_KICAD_CLI, PATH, then the platform's usual installs.
-    shortcut: a Flatpak KiCad (a command prefix, not one executable) is not supported; see docs/NATIVE_LINUX.md."""
+    shortcut: a Flatpak KiCad (a command prefix, not one executable) is not supported; see docs/platforms/NATIVE_LINUX.md."""
     c = kicad_cli_candidates()
     return c[0] if c else None
 

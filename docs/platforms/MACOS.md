@@ -94,7 +94,7 @@ All macOS logic is in `pcbroute/platform_macos.py`; `platform_env.py`, the launc
 
 The router runs on the CPU here. `scripts/setup_env.sh` also installs `numba` (optional, non-fatal), which gives the CPU
 the fast scan kernels the NVIDIA and Intel paths use: on one Apple-silicon Mac, `si` went from 24.8 s to 0.7 s and `ecc83`
-from 13.2 s to 0.9 s with identical routes (docs/CPU_SCAN.md section 4b). The first run compiles for a few seconds and is
+from 13.2 s to 0.9 s with identical routes (CPU_SCAN.md section 4b). The first run compiles for a few seconds and is
 cached. `PCBROUTE_CPU_SCAN=0` turns it off. Without numba everything still works, only slower.
 
 ## Troubleshooting

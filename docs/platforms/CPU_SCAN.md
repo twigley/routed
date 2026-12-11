@@ -112,7 +112,7 @@ Tests: `pytest tests/test_cpu_scan.py`.
 
 numba's threading layer did not clash with torch's `libomp` (the Mac that needed `scripts/omp_fix.sh` ran numba with 12
 threads without problems), so no `NUMBA_THREADING_LAYER` override is needed there. Apple's GPU through MPS was no faster
-than the plain CPU (docs/APPLE_MPS.md section 0), so on a Mac the numba CPU scans are the fast path.
+than the plain CPU (APPLE_MPS.md section 0), so on a Mac the numba CPU scans are the fast path.
 
 ## 4c. Native Windows, Intel Arc 140V (2026-12-09)
 
@@ -145,7 +145,7 @@ checked with `pip install --dry-run` first). Remove: `pip uninstall numba llvmli
 ## 6. Risks and not verified
 
 - Mac and Windows: not run. On macOS numba's OpenMP threading layer may clash with torch's libomp (the same duplicate-OpenMP
-  crash docs/MACOS.md handles); if it aborts, `NUMBA_THREADING_LAYER=workqueue` avoids OpenMP. numba on arm64 is a first-class target.
+  crash MACOS.md handles); if it aborts, `NUMBA_THREADING_LAYER=workqueue` avoids OpenMP. numba on arm64 is a first-class target.
 - Cold start: ~12 s on first use to compile the kernels, then cached in `__pycache__` (a read-only install dir needs
   `NUMBA_CACHE_DIR`). A warm start costs ~1 s of numba import + cache load.
 - The search stops early on target stability like the Triton path; the traced path is the same as Triton's by construction and by test.

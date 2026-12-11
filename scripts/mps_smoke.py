@@ -3,7 +3,7 @@
 Runs every torch op the router uses on mps vs cpu at 100 / 1e4 / 1e6 (/ 1e8 if the unified memory looks big enough)
 elements, reports mismatches, errors, CPU-fallback warnings and timings, then routes tests/fixtures/si/si.kicad_pcb with
 --device mps and --device cpu. Without mps it says so and only does the CPU parts. Ends with a copy-pasteable summary.
-See docs/APPLE_MPS.md for what each op is expected to do. Exit 0 = no mismatch / error / failed route."""
+See docs/platforms/APPLE_MPS.md for what each op is expected to do. Exit 0 = no mismatch / error / failed route."""
 import argparse
 import json
 import os
@@ -50,7 +50,7 @@ def inputs(n):
                 side=int(n ** 0.5) or 1)
 
 
-# name -> fn(x: dict of tensors on the device) -> tensor or tuple; the router call sites are in docs/APPLE_MPS.md
+# name -> fn(x: dict of tensors on the device) -> tensor or tuple; the router call sites are in docs/platforms/APPLE_MPS.md
 OPS = {
     "nonzero": lambda x: x["m"].nonzero(),
     "nonzero(as_tuple)": lambda x: x["m"][: x["side"] ** 2].view(x["side"], -1).nonzero(as_tuple=True),
@@ -176,7 +176,7 @@ if not avail:
 else:
     print("ops that fell back to the CPU:", ", ".join(fb_ops) or "none seen")
     print("mismatches / errors:", len(bad), "-", "; ".join(f"{o}@{n}: {i}" for o, n, i in bad[:6]) or "none")
-    print("route:", "ok" if route_ok else "PROBLEM", "(a GPU route not faster than the cpu one is expected: docs/APPLE_MPS.md)")
+    print("route:", "ok" if route_ok else "PROBLEM", "(a GPU route not faster than the cpu one is expected: docs/platforms/APPLE_MPS.md)")
 print("\n=== COPY THIS BACK ===")
 print(json.dumps(summary, separators=(",", ":")))
 sys.exit(1 if (bad and avail) or not route_ok else 0)

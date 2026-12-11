@@ -51,11 +51,11 @@ def check_platform() -> dict:
     out = {"ok": sys.platform == "linux" or is_macos() or is_windows(), "wsl2": wsl2, "kernel": rel, "distro": distro,
            "python": sys.version.split()[0], "cpus": os.cpu_count()}
     if is_macos():  # shortcut: no Apple GPU yet (MPS is a separate piece of work); torch runs on the CPU
-        out.update(macos=mac.mac_version(), arch=mac.arch(), note=f"macOS: {mac.GPU_NOTE}; untested on a real Mac, see docs/MACOS.md")
+        out.update(macos=mac.mac_version(), arch=mac.arch(), note=f"macOS: {mac.GPU_NOTE}; untested on a real Mac, see docs/platforms/MACOS.md")
     elif is_native_linux():
-        out["note"] = "native Linux (wsl2: false); untested on a real native machine, see docs/NATIVE_LINUX.md"
+        out["note"] = "native Linux (wsl2: false); untested on a real native machine, see docs/platforms/NATIVE_LINUX.md"
     if is_windows():
-        out["note"] = "native Windows (wsl2: false); untested on a real machine, see docs/NATIVE_WINDOWS.md"
+        out["note"] = "native Windows (wsl2: false); untested on a real machine, see docs/platforms/NATIVE_WINDOWS.md"
     return out
 
 

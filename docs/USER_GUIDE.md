@@ -37,8 +37,8 @@ high-current power stages. See the [limitations](LIMITATIONS.md).
 | fab | The company that builds your board |
 
 > **Not on Windows with WSL2?** The steps are the same after you install pcbroute. On native Linux, follow
-> [Native Linux](NATIVE_LINUX.md), start the page with `pcbroute ui`, and read the Windows paths below as your own
-> folders. On macOS, follow [macOS](MACOS.md). On native Windows, follow [Native Windows](NATIVE_WINDOWS.md). These
+> [Native Linux](platforms/NATIVE_LINUX.md), start the page with `pcbroute ui`, and read the Windows paths below as your own
+> folders. On macOS, follow [macOS](platforms/MACOS.md). On native Windows, follow [Native Windows](platforms/NATIVE_WINDOWS.md). These
 > three are implemented but not tested on a real machine.
 
 ## 1. Prepare the board in KiCad (about 15 minutes)

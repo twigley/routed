@@ -2,7 +2,7 @@
 .SYNOPSIS
   Sudo-free (no administrator) lite setup of pcbroute on native Windows 10/11. The equivalent of scripts/setup_env.sh.
 .DESCRIPTION
-  Untested on a real native Windows machine (see docs/NATIVE_WINDOWS.md). ASCII only on purpose: Windows PowerShell 5.1
+  Untested on a real native Windows machine (see docs/platforms/NATIVE_WINDOWS.md). ASCII only on purpose: Windows PowerShell 5.1
   reads a BOM-less file in the ANSI code page.
 
     .\scripts\setup_env.ps1            LITE: micromamba env, PyTorch (CUDA build if nvidia-smi works, else the Intel XPU build
@@ -251,7 +251,7 @@ if ($DryRun) {
 } else {
     Write-Host "installed: micromamba env 'pcbroute' ($EnvDir), torch, askiff, pcbroute"
 }
-if ($kind -eq 'xpu') { Write-Host 'Triton scans on Intel (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK: manual, see docs/INTEL_XPU.md. Without them the plain path runs.' }
+if ($kind -eq 'xpu') { Write-Host 'Triton scans on Intel (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK: manual, see docs/platforms/INTEL_XPU.md. Without them the plain path runs.' }
 Write-Host 'KiCad 9 routing engine: not available on Windows (only --router portfolio needs it; use WSL2 for that).'
 Write-Host "check:  & '$Py' -m pcbroute.cli check-env"
 Write-Host "run:    & '$Py' -m pcbroute.cli ui          (add --make-shortcut for a Desktop icon)"

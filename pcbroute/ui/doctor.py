@@ -25,13 +25,13 @@ def _python():
 
 def _wsl():
     if is_macos():
-        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Tried on one Mac so far (check-env, doctor, GPU smoke test): see docs/MACOS.md."
+        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Tried on one Mac so far (check-env, doctor, GPU smoke test): see docs/platforms/MACOS.md."
     if is_windows():
         return platform_windows.platform_row()
     if not is_wsl():
         if not is_native_linux():
             return FAIL, f"unsupported platform ({sys.platform})", "pcbroute runs on Linux (native or WSL2); Windows Python will not work."
-        return OK, "native Linux (not WSL2)", "Untested on a real native Linux machine so far: see docs/NATIVE_LINUX.md."
+        return OK, "native Linux (not WSL2)", "Untested on a real native Linux machine so far: see docs/platforms/NATIVE_LINUX.md."
     cwd = str(Path.cwd())
     if cwd.startswith("/mnt/"):
         return WARN, f"working folder is on a Windows drive ({cwd})", \
@@ -52,28 +52,28 @@ def _torch():
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
     if dev == "cpu" and xpu_present:  # device.pick_device: Intel GPU without Triton scans < CPU with numba scans
         return OK, f"PyTorch {torch.__version__}: Intel GPU found, routing on the CPU with numba scans (faster here)", \
-            "The GPU only wins with Triton scans (20-60x fewer rounds); setting those up on Windows is manual, see docs/INTEL_XPU.md."
-    fast = importlib.util.find_spec("numba") is not None  # optional fast CPU scans (docs/CPU_SCAN.md)
+            "The GPU only wins with Triton scans (20-60x fewer rounds); setting those up on Windows is manual, see docs/platforms/INTEL_XPU.md."
+    fast = importlib.util.find_spec("numba") is not None  # optional fast CPU scans (docs/platforms/CPU_SCAN.md)
     hint = "" if fast else f" Faster CPU routing (much fewer router seconds in tests, same routes): {sys.executable} -m pip install numba (optional)."
     if dev == "cpu" and is_macos():
-        mps = "The Apple GPU (--device mps) works but was no faster than the CPU on a small board; see docs/APPLE_MPS.md."
+        mps = "The Apple GPU (--device mps) works but was no faster than the CPU on a small board; see docs/platforms/APPLE_MPS.md."
         if fast:
             return OK, f"PyTorch {torch.__version__}, running on the CPU with numba scans (the normal choice on a Mac)", mps
         return WARN, f"PyTorch {torch.__version__}, running on the CPU (works; faster with numba)", mps + hint
     if dev == "cpu" and is_windows():
         return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
             ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the driver. Intel Arc / Core Ultra: update the Intel graphics "
-             "driver (32.0.101.9175 or newer), then run scripts\\setup_env.ps1 -Xpu (it prints the command that replaces a CPU torch); see docs/NATIVE_WINDOWS.md." + hint)
+             "driver (32.0.101.9175 or newer), then run scripts\\setup_env.ps1 -Xpu (it prints the command that replaces a CPU torch); see docs/platforms/NATIVE_WINDOWS.md." + hint)
     if dev == "cpu":
         return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
-            ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/INTEL_XPU.md." + hint)
+            ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/platforms/INTEL_XPU.md." + hint)
     msg = f"PyTorch {torch.__version__} on {dev}: {name}"
     if dev == "cuda" and is_windows() and importlib.util.find_spec("triton") is None:
         return WARN, msg + " (no Triton: plain path)", \
-            "Works. The fast Triton scans need `pip install triton-windows` (community build, optional, not tested here); see docs/NATIVE_WINDOWS.md."
+            "Works. The fast Triton scans need `pip install triton-windows` (community build, optional, not tested here); see docs/platforms/NATIVE_WINDOWS.md."
     if dev == "xpu" and is_windows():  # torch's wheel pulls triton-xpu; whether it builds needs MSVC + Level Zero SDK
         return OK, msg, ("Triton scans (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK here "
-                         "(manual, see docs/INTEL_XPU.md); without them the plain path runs. The 'Level Zero Sysman' warning is harmless.")
+                         "(manual, see docs/platforms/INTEL_XPU.md); without them the plain path runs. The 'Level Zero Sysman' warning is harmless.")
     if dev == "xpu" and not Path("/usr/include/level_zero/ze_api.h").exists():
         return WARN, msg + " (slow path)", "Optional 20x speed-up on Intel: sudo apt install libze-dev. The 'Level Zero Sysman' warning is harmless."
     return OK, msg, ""

@@ -1,4 +1,4 @@
-"""Apple-GPU (MPS) start-up helpers; torch-free so they can run before the first `import torch` (docs/APPLE_MPS.md).
+"""Apple-GPU (MPS) start-up helpers; torch-free so they can run before the first `import torch` (docs/platforms/APPLE_MPS.md).
 
 PYTORCH_ENABLE_MPS_FALLBACK=1 lets an op MPS lacks run on the CPU instead of raising. Inferred (not verified: no Mac here):
 PyTorch reads it once when its MPS library loads, so it must be in the environment before `import torch`.
@@ -30,6 +30,6 @@ def prime(argv=None) -> bool:
 
 def default_device() -> str:
     """cuda > xpu > cpu (the router's --device default; an Intel GPU without Triton scans yields to the CPU when numba
-    is installed, see device.pick_device). mps is opt-in (--device mps): no faster than the CPU (docs/APPLE_MPS.md)."""
+    is installed, see device.pick_device). mps is opt-in (--device mps): no faster than the CPU (docs/platforms/APPLE_MPS.md)."""
     from ..device import pick_device
     return pick_device()

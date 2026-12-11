@@ -1,4 +1,4 @@
-"""CPU twins of the Triton scans in sweep.py, written with numba (optional: `pip install numba`, see docs/CPU_SCAN.md).
+"""CPU twins of the Triton scans in sweep.py, written with numba (optional: `pip install numba`, see docs/platforms/CPU_SCAN.md).
 Same signatures as sweep.py's via / trace / relax / available. Off with PCBROUTE_CPU_SCAN=0; numba is imported lazily."""
 from __future__ import annotations
 

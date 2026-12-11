@@ -40,7 +40,7 @@ print("torch", torch.__version__, "| hip", torch.version.hip, "| cuda", torch.ve
 check("ROCm build of torch", bool(torch.version.hip))
 check("torch.cuda.is_available", torch.cuda.is_available())
 if not torch.cuda.is_available():
-    sys.exit("no GPU visible (see docs/AMD_ROCM_PLAN.md: HSA_OVERRIDE_GFX_VERSION, render/video groups)")
+    sys.exit("no GPU visible (see docs/platforms/AMD_ROCM_PLAN.md: HSA_OVERRIDE_GFX_VERSION, render/video groups)")
 print("device", torch.cuda.get_device_name(0), "| arch", getattr(torch.cuda.get_device_properties(0), "gcnArchName", "?"))
 x = torch.randn(512, 512, device="cuda")
 check("matmul vs cpu", torch.allclose((x @ x).cpu(), x.cpu() @ x.cpu(), rtol=1e-3, atol=1e-2))
