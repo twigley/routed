@@ -43,6 +43,7 @@ header :focus-visible{outline-color:#fff}
 .btn.sm{padding:3px 10px;font-size:13px;min-height:28px}
 input[type=text]{width:100%;border:1px solid var(--line2);background:var(--panel);border-radius:8px;padding:9px 12px;font-family:var(--mono);font-size:14px;min-height:40px}
 input[type=text]:hover{border-color:var(--mute)}
+.picker{display:flex;gap:10px;flex-wrap:wrap}.picker .big{flex:1 1 240px;width:auto}.pickmsg{min-height:1.2em;margin:8px 0 4px;color:var(--mute);font-size:14px}.pickmsg.err{color:var(--bad,#b3261e)}details.more{margin:6px 0 12px}details.more>summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--mute);margin-bottom:8px}
 .row{display:flex;gap:8px;align-items:stretch}.row>input{flex:1}
 .pick{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
 .pick .panel{margin:0}.side{position:sticky;top:16px}
@@ -132,10 +133,17 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
 <div id="v-pick" class="pick">
  <section class="panel">
   <h2><span class="num">1</span>Pick your KiCad project</h2>
-  <p class="sub">Paste a path (Windows, \\wsl.localhost\&hellip; or Linux) or browse. A project folder, .kicad_pro, .kicad_sch or .kicad_pcb all work.</p>
-  <form class="row" id="pathform"><input type="text" id="path" aria-label="Project path" placeholder="C:\Users\you\Documents\my-board" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Look</button></form>
-  <nav class="crumbs" id="crumbs" aria-label="Folder path"></nav>
-  <div class="list" id="list"></div>
+  <p class="sub">Choose a KiCad file or a project folder. A .kicad_pro, .kicad_sch, .kicad_pcb file or a folder with one of them works.</p>
+  <div class="picker">
+   <button class="btn pri big" type="button" id="pickfile"><span>Choose KiCad file&hellip;</span></button>
+   <button class="btn" type="button" id="pickdir"><span>Choose folder&hellip;</span></button>
+  </div>
+  <p class="pickmsg" id="pickmsg" role="status"></p>
+  <details class="more" id="more"><summary>Paste a path or browse folders here</summary>
+   <form class="row" id="pathform"><input type="text" id="path" aria-label="Project path" placeholder="C:\Users\you\Documents\my-board" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Look</button></form>
+   <nav class="crumbs" id="crumbs" aria-label="Folder path"></nav>
+   <div class="list" id="list"></div>
+  </details>
   <div id="proj"></div>
  </section>
  <section class="panel side">
@@ -223,6 +231,15 @@ $("setup").addEventListener("toggle",()=>$("chip").setAttribute("aria-expanded",
 
 /* ---- project picker ---- */
 let cur=null,sel="";
+async function pickNative(kind){
+ const bs=[$("pickfile"),$("pickdir")],m=$("pickmsg");bs.forEach(b=>b.disabled=true);m.className="pickmsg";m.textContent="Waiting for the file dialog. It may open behind this window.";
+ try{const j=await api("/api/pick",{kind,start:$("path").value||""});
+  if(j.ok&&j.path){m.textContent="";await ls(str(j.path))}
+  else if(j.ok){m.textContent="No file chosen."}
+  else{m.className="pickmsg err";m.textContent=str(j.error||"The file dialog did not open. Paste the path instead.");$("more").open=true}
+ }catch(e){m.className="pickmsg err";m.textContent="The file dialog did not open. Paste the path instead.";$("more").open=true}
+ bs.forEach(b=>b.disabled=false)}
+$("pickfile").onclick=()=>pickNative("file");$("pickdir").onclick=()=>pickNative("folder");
 async function ls(p){
  try{const j=await api("/api/ls?path="+encodeURIComponent(p));if(j.error&&!j.entries){put($("proj"),h("div",{class:"notice"},ico("warn"),h("div",{},str(j.error))));return}
   cur=j;sel=str(j.path);$("path").value=str(j.display||j.path);try{localStorage.setItem("pcbroute.path",$("path").value)}catch(e){}

@@ -168,3 +168,25 @@ def test_schematic_only_project_is_placed_with_an_auto_outline(server, tmp_path)
     r = server("POST", "/api/run", {"path": str(tmp_path / "c")})[1]
     assert r["ok"], r
     server("POST", "/api/stop", {})
+
+
+def test_pick_dialog(server, monkeypatch):
+    from pcbroute.ui import pick
+    seen = []
+    monkeypatch.setattr(pick, "_command", lambda kind, start: seen.append((kind, start)) or [
+        sys.executable, "-c", "print(r'C:\\x\\a.kicad_pro')"])
+    assert server("POST", "/api/pick", {"kind": "file", "start": "C:\\boards"})[1] == {"ok": True, "path": "C:\\x\\a.kicad_pro"}
+    assert seen == [("file", "C:\\boards")]
+    assert server("POST", "/api/pick", {"kind": "bad"})[1]["ok"] is False
+    assert server("POST", "/api/pick", {"kind": "file"}, token=False)[0] == 403
+    monkeypatch.setattr(pick, "_command", lambda kind, start: [sys.executable, "-c", "pass"])  # cancel: no output
+    assert server("POST", "/api/pick", {"kind": "folder"})[1] == {"ok": True, "path": None}
+    monkeypatch.setattr(pick, "_command", lambda kind, start: None)
+    assert "Paste the path" in server("POST", "/api/pick", {"kind": "file"})[1]["error"]
+
+
+def test_pick_powershell_script_has_no_unquoted_input(monkeypatch):
+    from pcbroute.ui import pick
+    monkeypatch.setattr(pick.shutil, "which", lambda n: "/x/powershell.exe")
+    cmd = pick._powershell("file", "C:\\a' ; evil ; '")
+    assert "evil" not in cmd[-1] and "FromBase64String('" in cmd[-1]

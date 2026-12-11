@@ -14,6 +14,7 @@ Port busy: the next 20 ports are tried. One job at a time; a job is `python -m p
 | `POST /api/stop` | `{ok:true}` |
 | `GET /api/image` | PNG (kicad-cli `pcb render`, top view) once rendered, else 404 |
 | `POST /api/open` `{what: folder/board}` | `{ok}` (Explorer / default app) |
+| `POST /api/pick` `{kind: file/folder, start}` | `{ok, path}` (`path` is null when the user cancels): opens a native file dialog on the machine that runs pcbroute |
 
 `path` is a folder, a `.kicad_sch` (its `<name>.kicad_pcb` sibling becomes `--frame`) or a `.kicad_pcb` (route only).
 A schematic without a board file is placed with an auto-sized 2-layer outline (draw your own in KiCad for control). Default output:

@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 from ..platform_env import is_wsl, job_popen_kwargs, open_path, open_url, terminate_job
 from . import to_wsl_path
 from .page import PAGE
+from .pick import pick
 from .projects import has_tracks, listing, resolve, win_path, windows_users
 
 TOKEN = secrets.token_urlsafe(16)  # a web page you visit cannot start jobs on your machine without it
@@ -291,6 +292,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(stop_job())
         elif p == "/api/open":
             self._json(open_what(str(d.get("what"))))
+        elif p == "/api/pick":
+            self._json(pick(str(d.get("kind")), str(d.get("start") or "")))
         else:
             self._json({"error": "not found"}, 404)
 
