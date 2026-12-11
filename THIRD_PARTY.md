@@ -94,6 +94,28 @@ recorded.
   unless the owner wants the crate to be MIT on purpose.
 - `ses_to_kicadpcb.py` carries only the BSD-3-Clause copyright line. The full text below must travel with it.
 
+## Dependency licences
+
+Checked on 2026-12-11 with `pip-licenses` (Python, in the project's environment) and the crates.io record of each
+crate in `rust/pcbroute-core/Cargo.lock`. All are compatible with GPL-3.0-or-later.
+
+| Dependency | Licence | Use |
+|---|---|---|
+| numpy, scipy, networkx, numba | BSD-3-Clause family | Runtime |
+| PyYAML, jsonschema, pytest | MIT | Runtime, tests |
+| askiff | Apache-2.0 | Runtime |
+| torch (CUDA, XPU or CPU build) | Apache-2.0, BSD and MIT components | GPU router |
+| matplotlib | Matplotlib licence (PSF-based) | Optional plots |
+| 18 Rust crates (pyo3, cudarc and their dependencies) | MIT or Apache-2.0, plus ISC (libloading) and Unicode-3.0 (unicode-ident) | Optional compiled core |
+
+The Intel XPU build of torch installs Intel runtime packages (oneMKL, oneCCL, DPC++ runtime, TBB and others) under
+Intel's own licences, which are not open source. The repository does not contain them. pip installs them on the
+user's machine. If you publish a container image or an environment with them inside, the Intel terms apply to
+that image.
+
+Other packages in the development environment are not project dependencies and are not shipped: `mutagen`
+(GPL-2.0-or-later) and `tqdm` (MPL-2.0 and MIT).
+
 ## BSD-3-Clause text (PCBWorld)
 
 ```
