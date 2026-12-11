@@ -1,5 +1,5 @@
 # M11 external review brief: routing quality, rules and how we measure it (2026-12-09)
-Status: brief for the two outside reviewers (google/gemini-4-neon, openai/gpt-6.2-astra); answers go to docs/M11_REVIEW.md.
+Status: brief for the two outside reviewers (google/gemini-4-neon, openai/gpt-6.2-astra); answers go to docs/history/M11_REVIEW.md.
 
 ## What this is
 pcbroute is a single-user local tool: a KiCad schematic or board goes in, a placed and routed KiCad board comes out. Its

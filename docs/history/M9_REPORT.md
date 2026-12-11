@@ -1,5 +1,5 @@
 # M9 — Schematic in: function-aware placement (2026-11-27)
-Status: reference (2026-12-05). Placement as built; CLI usage and options are in the README, the product decision in V5_DECISION.md. Numbers are for the dates given.
+Status: reference (2026-12-05). Placement as built; CLI usage and options are in the [reference](../REFERENCE.md), the product decision in [V5 decision](../design/V5_DECISION.md). Numbers are for the dates given.
 
 `pcbroute place schematic.kicad_sch` (or `pcbroute auto schematic.kicad_sch`, which then routes) builds a placed
 KiCad 10 board from a schematic with no hand layout:

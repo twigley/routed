@@ -1,4 +1,4 @@
-"""CLI contract (docs/V5_DECISION.md, project review finding 1): router selection honoured, unsupported options
+"""CLI contract (docs/design/V5_DECISION.md, project review finding 1): router selection honoured, unsupported options
 refused, one set of result words for every backend. Backends are stubbed: these test dispatch, not routing."""
 import json
 

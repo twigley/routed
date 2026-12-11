@@ -17,7 +17,7 @@ routing of the same board, so every number has a human baseline.
   "Looks very messy and unorganized". First impressions decided the thread.
 - **We have:** 45°-only tracks and a straightening pass (`router/route.py` `_straighten`), so we don't look like that. But
   we only measure total length and via count (1113 mm / 83 vias vs the designer's 945 / 41 on WERKZEUG).
-- **Investigate:** turn the scratch geometry checks from the comparison (`docs/WEAVE_COMPARISON_PLAN.md`) into
+- **Investigate:** turn the scratch geometry checks from the comparison (`docs/history/WEAVE_COMPARISON_PLAN.md`) into
   `pcbroute/verify/geometry.py`: acute corners, Y joins, pad-entry angle, slack per connection, segments per track,
   length at minimum clearance, parallel run length between nets. Run on the designer's boards across the corpus to get
   normal ranges.
@@ -70,7 +70,7 @@ routing of the same board, so every number has a human baseline.
 ## 6. Power: track width for current
 - **Said:** "high amperage switching current"; "thin traces ... is this manufacturable"; WeaveEngine uses net class
   widths as given.
-- **We have (corrected by `docs/DRU_AUDIT.md`):** the GPU router does NOT use the IPC-2221 code in `constraints/` (that
+- **We have (corrected by `docs/design/DRU_AUDIT.md`):** the GPU router does NOT use the IPC-2221 code in `constraints/` (that
   feeds the older PNS path). It gives supply/ground nets by name 2x the track width, 0.5–1 mm (`route.py` ~146), a
   wider net class width where set, and caps the Default width at 0.25 mm. Clearance per net class.
 - **Investigate:** on WERKZEUG and two more boards, list power nets: our width vs the designer's vs the class. Check
@@ -90,7 +90,7 @@ routing of the same board, so every number has a human baseline.
 - **Said:** (a user's review of WeaveEngine) rule areas ignored, one via size for the whole board, `.kicad_dru` not read,
   locked tracks not counted, no run cap.
 - **We have:** rule areas for tracks, vias and pours (`router/board.py`), `.kicad_dru` only partly read (clearance / hole / edge rules; conditions scanned for names, not evaluated;
-  everything else skipped silently: `docs/DRU_AUDIT.md`), a deadline. **One via size
+  everything else skipped silently: `docs/design/DRU_AUDIT.md`), a deadline. **One via size
   per board, like them** (`board.py` `via_d`).
 - **Investigate:** list which `.kicad_dru` conditions and constraints we honour vs skip (an audit table); check locked
   tracks are kept and count as connections.
@@ -147,7 +147,7 @@ routing of the same board, so every number has a human baseline.
 
 ## Progress (2026-12-06)
 - Done: point 1 (geometry in report.json, 6fc68dc), point 11 (README Known limitations, 743f236), point 8 partly
-  (`docs/DRU_AUDIT.md`; skipped rules named at run time, 989aeec), point 6 (`docs/POWER_WIDTHS.md`: ours >= the
+  (`docs/design/DRU_AUDIT.md`; skipped rules named at run time, 989aeec), point 6 (`docs/design/POWER_WIDTHS.md`: ours >= the
   designer's except short necks at pins; supply names widened, 59c7f67 / c735ace).
 - Vias: raising VIA_COST globally (16, 24) cut vias 4 % and lost ~15 connections: rejected. Clean-up pass after
   routing (db95945, 18f7771): moves the hop, or up to 2 connections in its way; never loses a connection. 14 boards,

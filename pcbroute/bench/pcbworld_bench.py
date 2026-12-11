@@ -1,7 +1,7 @@
 """PCBWorld-Bench harness: D2-A (synthetic, 128 test boards) and D3-A/B/C (PCBench real boards).
 
 Split lists are PCBWorld's (BSD-3-Clause) `d2a.json` / `d3.json`. Boards live under $PCBROUTE_DATA
-(default .work/data), built by PCBWorld's own scripts (see docs/M2_REPORT.md).
+(default .work/data), built by PCBWorld's own scripts (see docs/history/M2_REPORT.md).
 Clean Pass (CP) = engine reports 0 unrouted and 0 non-connectivity DRC violations; with --verify the saved
 board must also be clean under the user's kicad-cli (errors + unconnected), disagreements are recorded.
 """

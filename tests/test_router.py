@@ -488,7 +488,7 @@ def test_outlines_with_arcs_are_read(tmp_path):
 
 
 def test_review_fixes_footprints_planes_holes_and_stale_fills(tmp_path):
-    """Review points Q1, Q5, Q6, Q10 (docs/M10_REVIEW.md)."""
+    """Review points Q1, Q5, Q6, Q10 (docs/history/M10_REVIEW.md)."""
     from pcbroute.router.grid import BLOCKED, Grid
     from pcbroute.router.route import write
     edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'

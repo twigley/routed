@@ -230,7 +230,7 @@ def _auto_schematic(args) -> int:
 
 
 def labels(rep: dict) -> dict:
-    """The three result words (docs/V5_DECISION.md), the same for every backend: connected (no unconnected item),
+    """The three result words (docs/design/V5_DECISION.md), the same for every backend: connected (no unconnected item),
     router_clean (connected, no DRC violation involving the router's copper), board_clean (connected, no KiCad DRC
     error on the whole board; None when kicad-cli did not run)."""
     k = rep.get("kicad_cli") or {}

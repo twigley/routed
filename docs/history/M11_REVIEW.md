@@ -1,6 +1,6 @@
 # M11 external review: routing quality, rules and measurement (2026-12-09)
 Status: current. Reviewers: google/gemini-4-neon ($0.64) and openai/gpt-6.2-astra ($1.21), via OpenRouter. Packet: the brief
-(docs/M11_REVIEW_BRIEF.md), the scorer, router and constraint sources, quality reports and designer-vs-ours pictures of
+(docs/history/M11_REVIEW_BRIEF.md), the scorer, router and constraint sources, quality reports and designer-vs-ours pictures of
 five boards (aioc, otter-iron, veml7700, adsbee, pic_programmer; all 0 unrouted); personal details scrubbed.
 
 ## Our checks (measured on the five boards, today's code)

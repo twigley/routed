@@ -5,7 +5,7 @@ router. Not a beginner example: for your own first board follow [`docs/USER_GUID
 
 The finished board (6 layers, 31 x 21 mm, 0201 parts, 0.1 mm clearance) stripped back to its power copper,
 then routed unattended. The board itself lives in the OpenESC repo; nothing here modifies it. Do not treat this
-board's "hand" placement in `docs/GAPS.md` as a human reference: that layout was made by an earlier Claude session.
+board's "hand" placement in `docs/design/GAPS.md` as a human reference: that layout was made by an earlier Claude session.
 
 Route the stripped board (legacy portfolio router, the one the result below used):
 
@@ -16,7 +16,7 @@ PCBROUTE_REFILL_POURS=1 pcbroute auto .work/dual_smd/scratch.kicad_pcb -c exampl
     -o .work/dual_smd/run --budget 30m [--workers N]
 ```
 
-Place from the schematic with a frame (the flow in the README), using `make_frame.py` to keep only the parts a
+Place from the schematic with a frame (the flow in the [user guide](../../docs/USER_GUIDE.md)), using `make_frame.py` to keep only the parts a
 designer would pin (FETs, shunts, wiring pads by default; `--pin REGEX` changes that):
 
 ```bash
@@ -38,4 +38,4 @@ The second command uses the legacy router because `rules.yaml` is a constraints 
 Results (laptop, Core Ultra 7 258V, 7 workers = cores - 1 by default, 30 min, 2026-11-24, legacy router): 172 of
 227 connections routed, 0 DRC errors (engine and KiCad 10 after refill), 0 bus-rule violations. Left: +3V3,
 phase-node hops, VBAT, a few gate and long signal nets. Runs vary by about +/-8 connections; more workers and more
-time per attempt are the lever. Dense boards like this one stay incomplete: see Known limitations in the README.
+time per attempt are the lever. Dense boards like this one stay incomplete: see the [limitations](../../docs/LIMITATIONS.md).

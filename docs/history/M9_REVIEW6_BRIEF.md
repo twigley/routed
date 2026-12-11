@@ -2,7 +2,7 @@
 Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 You are one of two outside reviewers (the other is a different model); both of you reviewed this project before
-(docs/M9_REVIEW.md, included, has every earlier review and our check of each claim). The owner is new to PCB
+(docs/history/M9_REVIEW.md, included, has every earlier review and our check of each claim). The owner is new to PCB
 design and relies on the assistant (Claude) to steer. Be blunt; say when we are chasing dreams.
 
 ## Project, one paragraph
@@ -12,7 +12,7 @@ pairwise overlap + bin density), rotation choice, macro-first legalisation of IC
 owned passives, then held), greedy legalisation, local refine. 4 seeds, kept by min weighted HPWL (option: lowest
 RUDY among near-shortest). Router: our own GPU PathFinder-style router, 300 s budget, KiCad DRC counts unconnected.
 
-## What we measured since the last reviews (all in docs/M9_REPORT.md, last sections)
+## What we measured since the last reviews (all in docs/history/M9_REPORT.md, last sections)
 1. Router is deterministic: re-routing a saved board gives the same count (mushak 52/52, am32 6/6). Seed-to-seed
    placement differences are the noise. Different pod hosts (same 4090) change big boards (ottercast 79 vs 93):
    A/B within one host only.

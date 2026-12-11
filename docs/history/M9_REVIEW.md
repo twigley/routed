@@ -208,7 +208,7 @@ Asked again whether the work since the review is sound. Its points, with our che
   orientation), not whitespace. Whitespace spreading (density term, inflation) is the wrong lever; a seed / arrangement
   pick by real routability and rotation-aware moves are not.
 
-## Third opinion (GPT-6.2 Astra, 2026-12-04 night, $0.51; brief in docs/M9_REVIEW5_BRIEF.md)
+## Third opinion (GPT-6.2 Astra, 2026-12-04 night, $0.51; brief in docs/history/M9_REVIEW5_BRIEF.md)
 
 Verdict: keep the analytical placer, stop inflation tuning, and before building a selector or new algorithm,
 measure whether the candidates we already generate include a much better one (failing to *recognise* vs to
@@ -234,7 +234,7 @@ owned passives transformed with the IC). Reporting: keep all 14 boards visible, 
 excess, cm4 separate, pocketmage in a labelled stratum rather than dropped.
 
 ## Review 6: both models on "what generates designer-like arrangements?" (2026-12-05, Neon $0.35, Astra $0.45)
-Brief: docs/M9_REVIEW6_BRIEF.md. Both put the same item first:
+Brief: docs/history/M9_REVIEW6_BRIEF.md. Both put the same item first:
 - **Unpoured local supplies weighted as if poured.** `net_weight` gives any power / ground-named net 0.02-0.5 and
   `congestion` drops it, whether or not a zone carries it in the routed board (mushak's sensor sheets' +3V3_s /
   GND_s; mushak's frame has no pour at all). **Checked:** of 844 unconnected items over 32 routed seeds, 136 are on
@@ -292,12 +292,12 @@ floorplan." Main points:
 - Plan: owner picks one real board and an experienced reviewer; ten untuned framed designs; hybrid workflow vs
   Freerouting on identical placements; go / no-go at 8 / 10 clean and the owner's board approved for fabrication.
 - **Correction to our brief:** we told the reviewer the router had not been compared fairly with FreeRouting since
-  the pilot. It had, on the 16 pilot boards with identical inputs and scoring (docs/M10_REVIEW.md, T1): FreeRouting
+  the pilot. It had, on the 16 pilot boards with identical inputs and scoring (docs/history/M10_REVIEW.md, T1): FreeRouting
   produced no result on 8 boards in 300 s (4 still none at 1800 s), left more unconnected on 4 of the 8 it finished,
   and broke rules Specctra does not carry; ours 0 errors on 15 of 16. Router kept as the default.
 - **Owner's decisions (2026-12-05):** aims are a mix of own use (maybe others), a general tool and learning; no
   target board yet; the user places the parts that carry design intent (connectors, edge parts, key ICs), the tool
   places the rest and routes; small / mid boards only. Autonomous placement of every part is dropped as a goal.
 - **Retraction:** the H1 / H1p / H0 results that briefed reviews 7 and 8 were invalid: the pinned ICs were missing
-  from the written boards (docs/M9_REPORT.md, "RETRACTION"). The owner's product decisions stand on their own
+  from the written boards (docs/history/M9_REPORT.md, "RETRACTION"). The owner's product decisions stand on their own
   (user-placed parts fixed; the tool does the rest), but nothing yet shows how well the tool does in that setup.

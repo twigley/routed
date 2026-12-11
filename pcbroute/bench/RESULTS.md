@@ -56,7 +56,7 @@ Machine: Core Ultra 7 258V (8 cores), Arc 140V via WSL2; torch 2.15.0+xpu; XPU a
   board-window sizes. Kept as a tested reference; not used in routing.
 - **Congestion accumulation → XPU when the planner runs on XPU** (3–10×, but milliseconds either way).
 - **Planner optimisation → XPU only for large boards.** 1.2–1.3× on a 290-connection D3-C board; on D3-A/B boards
-  the CPU is faster (launch overhead; see docs/M4_REPORT.md). Bench and `auto` plan on the CPU inside worker
+  the CPU is faster (launch overhead; see docs/history/M4_REPORT.md). Bench and `auto` plan on the CPU inside worker
   processes, where it runs in parallel with routing; `pcbroute.device.pick_device` selects XPU elsewhere.
 - XPU defects found while porting (torch 2.15.0+xpu, Arc 140V, WSL2 driver 32.0.101.9150), all worked around:
   multi-tensor Adam (`foreach=True`) → device lost; `F.one_hot` drops rows; boolean-mask indexing returns wrong

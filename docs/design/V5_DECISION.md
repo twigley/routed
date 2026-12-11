@@ -1,9 +1,9 @@
 # v5 product and architecture decision (2026-12-05)
-Status: current decision (2026-12-05); the Progress list at the end is a log as of that date. How to run the tool: README.
+Status: current decision (2026-12-05); the Progress list at the end is a log as of that date. How to run the tool: [user guide](../USER_GUIDE.md).
 
-Supersedes the goal, operating model, non-goals and architecture of `PCB_ROUTER_SPEC.md` (v4) where they conflict.
-The v4 spec and the M0-M10 reports stay as history. Basis: the owner's decisions after review 8 (docs/M9_REVIEW.md)
-and the project review (docs/PROJECT_REVIEW.md).
+Supersedes the goal, operating model, non-goals and architecture of `docs/history/PCB_ROUTER_SPEC.md` (v4) where they conflict.
+The v4 spec and the M0-M10 reports stay as history. Basis: the owner's decisions after review 8 (docs/history/M9_REVIEW.md)
+and the project review (docs/history/PROJECT_REVIEW.md).
 
 ## Product
 Given a schematic and a user-approved frame (a KiCad board holding the outline, mechanical parts and the parts the
@@ -55,7 +55,7 @@ Also supported: routing an already placed board (`pcbroute auto board.kicad_pcb`
   GitHub CI lane (156 passed, 37 skipped without KiCad / engine / GPU). Full local suite: 177 passed, 19 skipped,
   ~45 s.
 - 4: the invariant is in (e307e8d): placement fails if a frame part is missing or moved; checked through routing.
-  Baseline done (docs/M9_REPORT.md, "v5 baseline"): 404-453 unconnected per seed over 14 boards vs 137 for replay;
+  Baseline done (docs/history/M9_REPORT.md, "v5 baseline"): 404-453 unconnected per seed over 14 boards vs 137 for replay;
   connected on 11 of 56 runs (replay 6 of 14 boards); 1 board better than replay, 2 tied, 11 worse.
 - 2 (rest): report.json has the same top-level fields for every path (b9999d9). Constraints / guides into the GPU
   router: still refused, not implemented.

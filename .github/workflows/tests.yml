@@ -1,6 +1,6 @@
 # Fast lane (project review, testing plan): unit, CLI-contract and CPU router tests on every push / PR.
 # No KiCad, no PCBWorld engine, no GPU here: tests needing them skip. Engine/KiCad and GPU lanes run on the
-# GPU machine / pod (docs/V5_DECISION.md).
+# GPU machine / pod (docs/design/V5_DECISION.md).
 name: tests
 
 on:

@@ -35,7 +35,7 @@ def _ref(fp) -> str:  # KiCad 7+ property, or KiCad 6 fp_text reference
                 next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))
 
 
-# Mechanical areas a designer kept clear of parts without drawing a keep-out (docs/M9_REPORT.md, ground rules): a user
+# Mechanical areas a designer kept clear of parts without drawing a keep-out (docs/history/M9_REPORT.md, ground rules): a user
 # would draw a rule area there. slug -> [(x0, y0, x1, y1)] in board mm.
 KEEPOUTS = {"am32-esc-development-board": [(132.5, 40.0, 167.5, 75.0)]}  # motor mount, its slots and the wire cut-out
 
@@ -85,7 +85,7 @@ def _outer_copper_zone(z) -> bool:
 
 
 def is_ic(ref: str) -> bool:
-    """U<n> / IC<n>: what a user places themselves along with the connectors (docs/M9_REPORT.md, ground rules)."""
+    """U<n> / IC<n>: what a user places themselves along with the connectors (docs/history/M9_REPORT.md, ground rules)."""
     return bool(re.fullmatch(r"(U|IC)\d+\w*", ref))
 
 

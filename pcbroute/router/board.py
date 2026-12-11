@@ -616,7 +616,7 @@ def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
         in_copper = in_pad or any(n == net and MplPath(poly).contains_point((x, y)) for n, _, poly, _ in zones)
         # (a pad with no copper layer is a paste aperture over the thermal pad: nothing to short)
         # shortcut: only under exposed pads; a smaller thermal pad with paste apertures (aioc U1.9) still loses its via,
-        # keeping it cost aioc supply width and pour coverage (docs/M11_REVIEW2.md row 18)
+        # keeping it cost aioc supply width and pour coverage (docs/history/M11_REVIEW2.md row 18)
         if in_copper and not any(p.net != net and (p.layers or not in_thermal) and overlaps(p) for p in pads):
             out.append((x, y, size, drill, net, in_pad))
     return out

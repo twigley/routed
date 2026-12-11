@@ -2,7 +2,7 @@
 Status: historical (review or brief, kept as a record; its recommendations were decided in V5_DECISION.md and may be done, changed or dropped).
 
 You are a third reviewer. Another model (Gemini) reviewed this project's placement direction twice today; both
-reviews and our checks of them are in docs/M9_REVIEW.md (included). Judge independently: are we, and is the other
+reviews and our checks of them are in docs/history/M9_REVIEW.md (included). Judge independently: are we, and is the other
 reviewer, right? Are we missing something, going in circles, or chasing dreams? Be blunt. The owner
 is new to PCB design and relies on the assistant (Claude) to steer.
 
@@ -51,7 +51,7 @@ RESULTS_TABLE
 - Anything in the code (placer.py density / macro_search / attempt) that is wrong or wasteful?
 - What should the next few days be, concretely? What should we stop doing?
 
-Material: this brief, docs/M9_REVIEW.md (your earlier review + taxonomy), the last two M9_REPORT sections, and the
+Material: this brief, docs/history/M9_REVIEW.md (your earlier review + taxonomy), the last two M9_REPORT sections, and the
 placer source (placer.py, run.py).
 
 ## Since the second review

@@ -1,4 +1,4 @@
-# Do the Claude placement hints change a routed board? (docs/MODEL_REVIEW.md, section 5.) Schematic boards of
+# Do the Claude placement hints change a routed board? (docs/history/MODEL_REVIEW.md, section 5.) Schematic boards of
 # m9_suite, both arms on the GPU router (-c none). Needs KICAD_DEMOS (found automatically) and DUAL_DIR (see m9_suite).
 # Run:  python -m pcbroute.bench.suite examples/bench/hints_ab.yaml .work/bench/hints_ab
 seeds: [0, 1, 2]

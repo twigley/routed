@@ -257,7 +257,7 @@ def poses(root, box=None) -> dict:
 
 def fixed_moved(frame: Path, board_path: Path) -> list[str]:
     """Parts placed in the frame that are missing from, or not at exactly their frame pose in, the written board
-    (docs/V5_DECISION.md: a user's placed part is never moved). Empty when the contract holds."""
+    (docs/design/V5_DECISION.md: a user's placed part is never moved). Empty when the contract holds."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
     loop = (edge_loops(root) or [None])[0]
     want = poses(root, loop and (min(x for x, _ in loop), min(y for _, y in loop),

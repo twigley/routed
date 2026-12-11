@@ -704,7 +704,7 @@ def test_carry_moves_owned_parts_with_their_owner():
 
 
 def test_fixed_moved_reports_moved_and_missing_frame_parts(tmp_path):
-    """docs/V5_DECISION.md: a part the user placed is never moved; placement raises when the check finds one."""
+    """docs/design/V5_DECISION.md: a part the user placed is never moved; placement raises when the check finds one."""
     from pcbroute.place.run import fixed_moved
     fpx = lambda ref, x, rot=0, side="F.Cu": f'(footprint "L:X" (layer "{side}") (at {x} 5 {rot}) (property "Reference" "{ref}"))'  # noqa: E731
     frame, out = tmp_path / "f.kicad_pcb", tmp_path / "o.kicad_pcb"

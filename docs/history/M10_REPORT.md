@@ -266,7 +266,7 @@ of the pin field, then grid routing from the stub's end.
 
 
 ## External review (2026-12-01)
-A full review by another model, with our point-by-point assessment and plan: docs/M10_REVIEW.md.
+A full review by another model, with our point-by-point assessment and plan: docs/history/M10_REVIEW.md.
 
 ## Test hygiene (review T3, 2026-12-01)
 - **Held-out set:** 25 of the 77 designer-routed corpus boards that neither the pilot nor any investigation

@@ -55,7 +55,7 @@ The immediate need is consolidation, not more routing or placement heuristics:
 
 ### 1. The product contract is inconsistent across spec, documentation and CLI
 
-`PCB_ROUTER_SPEC.md` and `README.md` still describe PNS plan-search as the product and placement as a non-goal.
+`docs/history/PCB_ROUTER_SPEC.md` and `README.md` still describe PNS plan-search as the product and placement as a non-goal.
 The latest reports instead describe the own router and an approved-floorplan workflow. The CLI exposes a third
 state:
 
@@ -92,7 +92,7 @@ errors. Preserve the existing-copper policy, normalize report schemas, and disti
 ### 2. The new hybrid-placement direction has no valid baseline yet
 
 The H1/H1p/H0 experiments appeared to show that designer-placed ICs explained most of the placement gap. They
-were retracted because pinned ICs were omitted from the written boards (`docs/M9_REPORT.md:481-489`). The low
+were retracted because pinned ICs were omitted from the written boards (`docs/history/M9_REPORT.md:481-489`). The low
 unconnected counts measured missing parts, not better placement.
 
 The fix is present: `bench/corpus.py:make_frame(..., ics=True)` keeps ICs in the frame, and
