@@ -1,15 +1,20 @@
 # AMD (ROCm / HIP) plan for the GPU router
 
-Status: plan, untested, 2026-12-09. Audit only. Nobody here has an AMD GPU; **nothing below has been run on AMD**; the
-patch in section 5 is not applied. Line numbers are those of the audit and may have moved. For users: on AMD the router
-would run on the CPU today unless the ROCm torch wheel makes it visible as `cuda`, which is unverified. Statements about ROCm
-behaviour come from docs and general knowledge and are marked "unverified" where they matter.
+Status: plan, untested, 2026-12-09. This is an audit only.
 
-Premise: PyTorch's ROCm build reports itself as `torch.cuda` / device `"cuda"` (`torch.version.hip` is set,
-`torch.version.cuda` is None). So most Python-level code is unchanged. The real gaps are the Rust core and Triton
-numerics/performance.
+- Nobody here has an AMD GPU. **Nothing in this plan ran on AMD.** The patch in section 5 is not applied.
+- Line numbers are those of the audit. They can have moved.
+- On AMD the router runs on the CPU today, unless the ROCm torch wheel makes the GPU visible as `cuda`. This is not
+  verified.
+- Statements about ROCm behavior come from documents and general knowledge. We mark them "unverified" where it matters.
 
-## 1. Findings table (pcbroute/router/ at the time of audit)
+Premise: the ROCm build of PyTorch reports itself as `torch.cuda` and the device `"cuda"` (`torch.version.hip` is set,
+`torch.version.cuda` is None). So most Python code does not change. The real gaps are the Rust core and the numerics
+and speed of Triton.
+
+## 1. Findings table
+
+The table lists `pcbroute/router/` at the time of the audit.
 
 | Where | What | On ROCm |
 |---|---|---|
@@ -33,116 +38,158 @@ numerics/performance.
 | docker/pod/Dockerfile | CUDA 13.2 base | Needs a ROCm base (e.g. `rocm/pytorch`). |
 | rust/pcbroute-core/Cargo.toml | `cudarc` with `cuda-13000` | CUDA-only dependency. |
 
-No other `torch.cuda`, `cuda_stream`, `.cu` or triton uses in pcbroute/router/ (route.py, grid.py, sweep.py, core.py,
-escape.py were grepped).
+No other `torch.cuda`, `cuda_stream`, `.cu` or Triton uses exist in `pcbroute/router/` (we searched route.py, grid.py,
+sweep.py, core.py and escape.py).
 
 ## 2. Triton on AMD for the sweep.py kernels
 
-Triton has an AMD (ROCm/HIP) backend, upstream in triton-lang and shipped in PyTorch ROCm wheels. Release notes
-mention gfx90a/gfx942/gfx950 and RDNA3/4 work. Search results did not give a per-feature limits page, so the
-following is analysis of sweep.py, not a verified compatibility claim.
+Triton has an AMD (ROCm/HIP) backend. It is upstream in triton-lang and ships in the PyTorch ROCm wheels. The release
+notes mention gfx90a, gfx942, gfx950 and RDNA3/4 work. Search results gave no page with limits for each feature. So
+the following text is our analysis of sweep.py. It is not a verified compatibility claim.
 
-Kernel features used: `tl.program_id`, `tl.arange`, masked `tl.load`/`tl.store`, `tl.where`, `tl.minimum/maximum`,
-`tl.max(axis=0)` reduction, `tl.atomic_max` on int32, `tl.static_range`, constexpr args, a runtime `for` and a
-`while` loop with loop-carried scalars (`_trace`), `int64` offsets. All basic; no `tl.dot`, no TMA, no
-inline PTX, no shared-memory tricks. These are in the AMD backend's supported core set. Expected to compile.
+The kernels use only basic features:
+
+- `tl.program_id`, `tl.arange`, masked `tl.load` and `tl.store`, `tl.where`, `tl.minimum` and `tl.maximum`
+- `tl.max(axis=0)` reduction, `tl.atomic_max` on int32, `tl.static_range`, constexpr arguments
+- a runtime `for` loop and a `while` loop with loop-carried scalars (`_trace`), and `int64` offsets
+
+The kernels use no `tl.dot`, no TMA, no inline PTX and no shared-memory tricks. These features are in the core set of
+the AMD backend. We expect the kernels to compile.
 
 Specific points:
-- **Wavefront size.** CDNA (MI100/200/300) is wave64; RDNA (Radeon RX 7000/9000) is wave32 (Triton picks the
-  target's size). Kernels use `BLOCK=128` lanes with default `num_warps=4`; Triton on AMD counts "warps" as
-  wavefronts, so 4 x 64 = 256 threads for 128 elements on CDNA (replicated/masked lanes, correct but wasteful). Nothing in
-  the kernels depends on warp width for correctness (no shuffles, no ballot); `tl.max` over `chg` is a block
-  reduction. Tuning: try `num_warps=2` on CDNA. Unverified.
-- **Bit-exactness.** The code promises the same fixed point as the plain relaxation ("exact float32", FMA off).
-  On AMD, LLVM may contract `prev + w*sqrt2` into an FMA unless fusion is disabled. Whether
-  `TRITON_DEFAULT_FP_FUSION=0` is honoured there is unverified. Symptom: GPU vs CPU results differ in last-bit
-  ties, so routes differ slightly (not wrong). The smoke script compares unconnected/DRC, not bits.
-- **atomic_max on a global int32 flag** from every program: supported (hardware atomics); on RDNA/CDNA fine.
-- **Compile cache/first launch**: Triton on HIP compiles to AMDGCN via LLVM; first launch slower. Same cache logic.
-- **CUDA graphs = hipGraph.** Triton kernel launches are capturable on CUDA; on HIP, capture of Triton launches
-  is unverified. Rounds 0-2 run uncaptured, so kernels are already compiled before capture (good). If capture raises,
-  existing code falls back. Otherwise set `GRAPHS = False` (costs launch overhead only).
-- `D.dtype != float32` gate: fine.
+
+- **Wavefront size.** CDNA (MI100, MI200, MI300) is wave64. RDNA (Radeon RX 7000 and 9000) is wave32. Triton picks the
+  size of the target.
+  - The kernels use `BLOCK=128` lanes with the default `num_warps=4`. Triton on AMD counts "warps" as wavefronts. So
+    4 x 64 = 256 threads work on 128 elements on CDNA. The extra lanes are masked. The result is correct, but it
+    wastes threads.
+  - No kernel depends on the warp width for correctness (no shuffles, no ballot). `tl.max` over `chg` is a block
+    reduction.
+  - Tuning: try `num_warps=2` on CDNA. Unverified.
+- **Bit-exactness.** The code promises the same fixed point as the plain relaxation ("exact float32", FMA off). On AMD,
+  LLVM can contract `prev + w*sqrt2` into an FMA unless fusion is off. Whether the AMD backend honors
+  `TRITON_DEFAULT_FP_FUSION=0` is unverified. Symptom: GPU and CPU results differ in tie-breaks of the last bit. So
+  the routes differ slightly. They are not wrong. The smoke script compares unconnected nets and DRC errors, not bits.
+- **`atomic_max` on a global int32 flag** from every program: supported (hardware atomics) on RDNA and CDNA.
+- **Compile cache and first launch.** Triton on HIP compiles to AMDGCN through LLVM. The first launch is slower. The
+  cache logic is the same.
+- **CUDA graphs are hipGraph.** On CUDA, graph capture works for Triton launches. On HIP, the capture of Triton
+  launches is unverified. Rounds 0 to 2 run without capture, so the kernels are compiled before the capture starts.
+  If the capture raises an error, the existing code falls back. Otherwise set `GRAPHS = False`. This costs only launch
+  overhead.
+- The `D.dtype != float32` check is fine.
 
 ## 3. Native code (Rust core)
 
-Found: `rust/pcbroute-core/` (Cargo.toml, src/lib.rs 263 lines, src/kernels.cu 314 lines), PyO3 abi3 cdylib built
-with maturin. No setup.py; pyproject.toml has no GPU extras (only `dev = ["pytest"]`); the crate is built and installed separately (core.py docstring).
-It is **CUDA-only**: cudarc `driver` + `nvrtc` features with `cuda-13000`, driver API calls (`cuInit`,
-`cuDevicePrimaryCtxRetain`, `cuModuleLoadData`, `cuLaunchKernel`, `cuStreamSynchronize`), NVRTC compile to PTX for `sm_XY`
-with `fmad=false`.
+What exists: `rust/pcbroute-core/` has `Cargo.toml`, `src/lib.rs` (263 lines) and `src/kernels.cu` (314 lines). It is a
+PyO3 abi3 cdylib built with maturin. There is no `setup.py`. `pyproject.toml` has no GPU extras (only
+`dev = ["pytest"]`). You build and install the crate separately (see the docstring of core.py).
 
-What a HIP build needs (options, cheapest first):
-1. **Do nothing** (recommended first step): `core.load()` returns None on AMD, the Triton path is used. This costs the speed the Rust core gives.
-2. **HIP backend of the same crate.** cudarc has no HIP backend. Options: (a) bind HIP runtime/driver directly (`hipInit`,
-   `hipDeviceGet`, `hipModuleLoadData`, `hipModuleGetFunction`, `hipModuleLaunchKernel`, `hipStreamSynchronize`) via
-   `libamdhip64.so` loaded at runtime (a small hand-written FFI, ~1:1 with the calls above); (b) compile `kernels.cu` at
-   runtime with **HIPRTC** (`hiprtcCreateProgram`, `--offload-arch=gfxNNN`, `-ffp-contract=off` to match fmad off) to a
-   code object, instead of NVRTC to PTX; (c) a Cargo feature `hip` vs `cuda` selecting the backend, device attribute via
-   `hipDeviceProp` `gcnArchName` instead of compute capability.
-3. Source: kernels.cu needs `#include <hip/hip_runtime.h>` guard or hipify; `__syncthreads_or`, atomics, shared memory are
-   available in HIP. Check any hard-coded 32 (the transpose tile is 32x33 shared, fine on wave64 as it is not warp-synchronous).
-4. Python side: core.py's NVRTC preload is NVIDIA-only; skip when `torch.version.hip`. The stream handle from
-   `torch.cuda.current_stream().cuda_stream` is already a `hipStream_t` on ROCm.
-5. Primary context: HIP has `hipDevicePrimaryCtxRetain` (deprecated in recent HIP; modules can be loaded without
-   explicit contexts) - verify.
+The core is **CUDA-only**:
 
-Effort estimate: 2-4 days with hardware, impossible to validate without it. Do not start before the Triton path is proven on AMD.
+- cudarc with the `driver` and `nvrtc` features and `cuda-13000`
+- driver API calls: `cuInit`, `cuDevicePrimaryCtxRetain`, `cuModuleLoadData`, `cuLaunchKernel`, `cuStreamSynchronize`
+- an NVRTC compile to PTX for `sm_XY` with `fmad=false`
+
+What a HIP build needs (the cheapest option first):
+
+1. **Do nothing** (recommended first step). `core.load()` returns None on AMD, and the router uses the Triton path.
+   This costs the speed that the Rust core gives.
+2. **A HIP backend of the same crate.** cudarc has no HIP backend. These are the options:
+   - (a) Bind the HIP runtime and driver directly: `hipInit`, `hipDeviceGet`, `hipModuleLoadData`,
+     `hipModuleGetFunction`, `hipModuleLaunchKernel` and `hipStreamSynchronize`. Load `libamdhip64.so` at run time.
+     This is a small hand-written FFI, about 1:1 with the calls above.
+   - (b) Compile `kernels.cu` at run time with **HIPRTC** (`hiprtcCreateProgram`, `--offload-arch=gfxNNN`,
+     `-ffp-contract=off` to match fmad off) to a code object, in place of NVRTC to PTX.
+   - (c) Add a Cargo feature `hip` against `cuda` that selects the backend. Read the device architecture from
+     `hipDeviceProp` `gcnArchName` in place of the compute capability.
+3. **Source.** `kernels.cu` needs a guard for `#include <hip/hip_runtime.h>`, or hipify. `__syncthreads_or`, atomics
+   and shared memory exist in HIP. Check for a hard-coded 32. The transpose tile is 32x33 in shared memory. It is
+   fine on wave64, because it is not warp-synchronous.
+4. **Python side.** The NVRTC preload in core.py is for NVIDIA only. Skip it when `torch.version.hip` is set. The
+   stream handle from `torch.cuda.current_stream().cuda_stream` is already a `hipStream_t` on ROCm.
+5. **Primary context.** HIP has `hipDevicePrimaryCtxRetain`. Recent HIP versions deprecate it, and modules can load
+   without an explicit context. Verify this.
+
+Effort estimate: 2 to 4 days with hardware. You cannot validate the work without the hardware. Do not start before the
+Triton path works on AMD.
 
 ## 4. What a user installs
 
-(From AMD docs fetched 2026-12-09; check current pages, versions move fast.)
-- AMD's system-requirements page lists as officially supported: Instinct MI355X/MI350X (gfx950), MI325X/MI300X/MI300A (gfx942),
-  MI250X/MI250/MI210 (gfx90a), MI100 (gfx908); Radeon PRO AI PRO R9700 (gfx1201), W7900/W7800 (gfx1100), W7700/V710 (gfx1101),
-  W6800 (gfx1030, limited); Radeon RX 9070 XT/9070/GRE (gfx1201), RX 9060 family (gfx1200), RX 7900 XTX/XT/GRE (gfx1100),
-  RX 7800 XT/7700 XT/7700 (gfx1101). The page named ROCm 7.14.0 as production release.
-- Linux only is the primary path. Native Windows has a separate, newer path (not evaluated here).
-- **PyTorch wheel**: `pip install torch --index-url https://download.pytorch.org/whl/rocm7.2` (stable index naming `rocmX.Y`; AMD's page showed the nightly
-  `.../whl/nightly/rocm7.2`). Pick the newest `rocm` tag listed on pytorch.org "Get Started". Python 3.12 on Ubuntu 24.04 was the validated image combo.
-  Docker: `rocm/pytorch:latest`.
-- User must be in the `render` and `video` groups; `--device=/dev/kfd --device=/dev/dri` for containers.
-- **Unsupported consumer cards** (RDNA2 e.g. RX 6700, RDNA3 iGPUs): sometimes work with `HSA_OVERRIDE_GFX_VERSION=10.3.0` (RDNA2,
-  gfx1030) or `11.0.0` (RDNA3, gfx1100). Unofficial, may crash or give wrong results. Triton may additionally reject the target arch. Check yours with `rocminfo | grep gfx`.
-  `HIP_VISIBLE_DEVICES` selects the GPU.
-- **WSL2**: AMD's WSL page (ROCm 7.2.1 + Adrenalin 26.2.2) says Ryzen Strix/Strix Halo SKUs are newly supported through the ROCDXG
-  (`librocdxg`) layer; it names no discrete Radeon list on the page we could read. Treat WSL2 ROCm as limited/preview; the dev
-  box here is WSL2 (NVIDIA), unrelated. Prefer native Linux.
+This section comes from AMD documents fetched on 2026-12-09. Check the current pages, because the versions change fast.
 
-## 5. Minimal code changes (patch description, NOT applied)
+- The AMD system-requirements page lists these GPUs as officially supported:
+  - Instinct MI355X and MI350X (gfx950), MI325X, MI300X and MI300A (gfx942), MI250X, MI250 and MI210 (gfx90a), MI100
+    (gfx908)
+  - Radeon PRO AI PRO R9700 (gfx1201), W7900 and W7800 (gfx1100), W7700 and V710 (gfx1101), W6800 (gfx1030, limited)
+  - Radeon RX 9070 XT, 9070 and GRE (gfx1201), the RX 9060 family (gfx1200), RX 7900 XTX, XT and GRE (gfx1100), RX 7800
+    XT, 7700 XT and 7700 (gfx1101)
+  - The page named ROCm 7.14.0 as the production release.
+- Linux is the primary path. Native Windows has a separate, newer path. We did not evaluate it.
+- **PyTorch wheel.** Run `pip install torch --index-url https://download.pytorch.org/whl/rocm7.2`. The stable index
+  names follow `rocmX.Y`. The AMD page showed the nightly index `.../whl/nightly/rocm7.2`. Use the newest `rocm` tag
+  that pytorch.org "Get Started" lists. The validated combination was Python 3.12 on Ubuntu 24.04. For Docker, use
+  `rocm/pytorch:latest`.
+- Add your user to the `render` and `video` groups. Containers need `--device=/dev/kfd --device=/dev/dri`.
+- **Unsupported consumer cards** (RDNA2, for example RX 6700, and RDNA3 integrated GPUs) sometimes work with
+  `HSA_OVERRIDE_GFX_VERSION=10.3.0` (RDNA2, gfx1030) or `11.0.0` (RDNA3, gfx1100). This is unofficial. It can crash or
+  give wrong results. Triton can also reject the target architecture. To check your card, run
+  `rocminfo | grep gfx`. `HIP_VISIBLE_DEVICES` selects the GPU.
+- **WSL2.** The AMD WSL page (ROCm 7.2.1 and Adrenalin 26.2.2) says that Ryzen Strix and Strix Halo are newly supported
+  through the ROCDXG layer (`librocdxg`). The page we could read names no discrete Radeon list. Treat ROCm on WSL2 as
+  limited or preview. The development machine here is WSL2 with NVIDIA, which is not related. Prefer native Linux.
 
-Coordinate with the Intel XPU port that owns pcbroute/router/*.py: both touch grid.py/core.py/route.py device handling.
+## 5. Minimal code changes (not applied)
 
-1. `pcbroute/router/core.py` `load()`: add at top of the try, after `import torch`:
-   `if getattr(torch.version, "hip", None): return None` (skip NVRTC preload and any CUDA-wheel import attempt; makes the
-   fallback explicit and silent instead of a warning).
-2. `pcbroute/router/grid.py` (~line 40): `GRAPHS = not getattr(torch.version, "hip", None)` until hipGraph capture of
-   Triton launches is proven with `amd_smoke.py`; then flip to True. (A `PCBROUTE_GRAPHS` env override is a handy knob.)
-3. `pcbroute/router/sweep.py`: optionally pick `num_warps` per backend (`2` if `torch.version.hip` and device wave64) after measurement. No change needed for correctness.
-4. Tooling: `scripts/setup_env.sh` and `pcbroute/bench/pod_run.sh` GPU detection (`rocm-smi`), skip `cupy-cuda12x` on HIP.
-5. Optional later: Rust core `hip` feature (section 3).
+The Intel XPU port also changes `pcbroute/router/*.py` (grid.py, core.py and route.py device handling). Coordinate the
+two changes.
 
-Note `pcbroute/device.py` ("xpu -> cuda -> mps -> cpu") already returns "cuda" on ROCm, no change.
+1. `pcbroute/router/core.py`, `load()`: after `import torch`, at the top of the `try`, add
+   `if getattr(torch.version, "hip", None): return None`. This skips the NVRTC preload and any import of the CUDA
+   wheel. The fallback is then explicit and silent, not a warning.
+2. `pcbroute/router/grid.py` (about line 40): set `GRAPHS = not getattr(torch.version, "hip", None)`. Keep it so until
+   `amd_smoke.py` proves hipGraph capture of Triton launches. Then set it to True. A `PCBROUTE_GRAPHS` environment
+   override is a useful knob.
+3. `pcbroute/router/sweep.py`: you can pick `num_warps` per backend (`2` if `torch.version.hip` and the device is
+   wave64) after a measurement. The code is correct without this change.
+4. Tooling: `scripts/setup_env.sh` and `pcbroute/bench/pod_run.sh` need GPU detection with `rocm-smi`. Skip
+   `cupy-cuda12x` on HIP.
+5. Optional, later: a `hip` feature of the Rust core (section 3).
 
-## 6. Test plan (10 minutes, someone with an AMD card)
+`pcbroute/device.py` already returns "cuda" on ROCm. It needs no change. Its order is now cuda, then xpu (only when
+xpu beats the CPU), then cpu.
 
-1. Install the ROCm torch wheel in a venv, `pip install -e .` the project (+ `triton` is bundled; do not install the CUDA Triton).
-   KiCad `kicad-cli` on PATH is needed for the DRC comparison.
-2. `python scripts/amd_smoke.py` (default board tests/fixtures/ecc83/ecc83-pp.kicad_pcb, 120 s budget per device). It prints
-   torch/HIP versions, device and gfx arch, checks a matmul against the CPU, launches the Triton scan on a 4x4 grid (expects 3*sqrt2 =
-   4.2426), reports whether the Rust core loaded (expected: not), routes the board on cuda and cpu and compares
-   unconnected and DRC errors. Exit 0 = all pass.
-3. If the Triton check fails: set nothing else; the router will warn and use the plain relaxation (slow but correct) - report the warning text.
-4. If routing crashes or hangs: rerun with `GRAPHS = False` in grid.py (suspect hipGraph capture).
-5. Then `pytest tests/test_router.py -k cuda` (the cuda param runs on ROCm).
-6. Send back: the full smoke output, `rocminfo | grep gfx`, `pip list | grep -Ei "torch|triton"`.
+## 6. Test plan (10 minutes, for someone with an AMD card)
+
+1. Install the ROCm torch wheel in a venv. Run `pip install -e .` in the project. Triton is bundled, so do not
+   install the CUDA Triton. `kicad-cli` must be on the PATH for the DRC comparison.
+2. Run `python scripts/amd_smoke.py`. The default board is `tests/fixtures/ecc83/ecc83-pp.kicad_pcb`, with a budget
+   of 120 s for each device. The script does these steps:
+   - It prints the torch and HIP versions, the device and the gfx architecture.
+   - It checks a matmul against the CPU.
+   - It launches the Triton scan on a 4x4 grid (expected result: 3*sqrt2 = 4.2426).
+   - It reports whether the Rust core loaded (expected: not loaded).
+   - It routes the board on cuda and on cpu and compares unconnected nets and DRC errors.
+
+   Exit code 0 means that all checks pass.
+3. If the Triton check fails, change nothing else. The router prints a warning and uses the plain relaxation (slow but
+   correct). Report the text of the warning.
+4. If routing crashes or hangs, run again with `GRAPHS = False` in grid.py. The suspect is the hipGraph capture.
+5. Run `pytest tests/test_router.py -k cuda`. The cuda parameter runs on ROCm.
+6. Send back the full smoke output, the output of `rocminfo | grep gfx` and the output of
+   `pip list | grep -Ei "torch|triton"`.
 
 ## 7. Risks
 
-- Everything is untested on AMD; this plan can be wrong in any row marked unverified.
-- Triton AMD backend quality varies by GPU (best on CDNA gfx90a/gfx942; RDNA newer/less tested); unofficial gfx overrides may mis-compile silently.
-- FMA contraction could make GPU results differ from CPU/NVIDIA in last-bit ties (route differences, not correctness). Also the Rust core vs Triton equivalence tests do not apply.
-- hipGraph capture of Triton launches may fail or leave the stream in a bad state; the try/except may not recover it.
-- Performance: without the Rust core, AMD runs the slower Triton path (with a Python round loop); expected to be much slower than the CUDA+Rust path.
-- Wave64 vs wave32 tuning is untested; `num_warps=4` is probably suboptimal on CDNA.
-- WSL2 ROCm support is narrow; Windows native not evaluated.
-- Maintenance: a second GPU backend in Rust (HIP) doubles the native test matrix with no CI hardware.
+- Nothing is tested on AMD. Any row marked unverified can be wrong.
+- The quality of the Triton AMD backend depends on the GPU. It is best on CDNA gfx90a and gfx942. RDNA is newer and
+  less tested. Unofficial gfx overrides can compile wrongly without an error.
+- FMA contraction can make GPU results differ from CPU and NVIDIA results in tie-breaks of the last bit. This changes
+  routes. It does not make them wrong. The equivalence tests between the Rust core and Triton do not apply.
+- The hipGraph capture of Triton launches can fail or leave the stream in a bad state. The `try/except` may not
+  recover it.
+- Without the Rust core, AMD runs the slower Triton path with a Python round loop. We expect it to be much slower than
+  CUDA with the Rust core.
+- Wave64 and wave32 tuning is untested. `num_warps=4` is probably not optimal on CDNA.
+- ROCm support on WSL2 is narrow. We did not evaluate native Windows.
+- A second GPU backend in Rust (HIP) doubles the native test matrix. We have no CI hardware for it.

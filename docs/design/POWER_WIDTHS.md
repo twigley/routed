@@ -1,5 +1,19 @@
-# Power-net track widths, designer vs pcbroute
-Status: reference, measurement of 2026-12-06 (three boards, designer routing against pcbroute GPU router output). A snapshot, not regenerated since. `<corpus>` and `<out>` stand for local folders of boards and run results.
+# Power-net track widths: designer against pcbroute
+
+Status: reference. This is a measurement of 2026-12-06 on three boards: the routing of the designer against the output of
+the pcbroute GPU router. It is a snapshot. We did not run it again. `<corpus>` and `<out>` stand for local folders with
+boards and run results.
+
+How to read the tables:
+
+- **D** is the designer board. **P** is the pcbroute board.
+- `netclass w` is the track width of the netclass in mm. `zone D/P` shows whether a pour exists on the net in the
+  designer board and in the pcbroute board (Y or -).
+- `D len` and `P len` are the track length of the net in mm. `min/med/max` are the track widths in mm.
+- The last column is "yes" when the median width of pcbroute is at least the median width of the designer.
+- Each board has a second table. It lists the longest pcbroute power tracks that are thinner than the designer median
+  for the same net, with the nearest pad of any net.
+
 
 ### werkzeug
 

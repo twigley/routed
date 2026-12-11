@@ -1,37 +1,57 @@
 # Apple-silicon GPU (PyTorch `mps`) for the GPU router
 
-Status: research, 2026-12-09, plus one real smoke run on a Mac (section 0). **Sections 1-6 below were written before that run and are unmeasured unless section 0 says otherwise.** Every claim is
-labelled `verified (source, date read)`, `inferred` (reasoned from code or general knowledge) or `unknown`. Same pattern as
-`AMD_ROCM_PLAN.md` and `INTEL_XPU.md`. The Mac user runs `python scripts/mps_smoke.py` and sends the
-printed summary back; that turns most "unknown" rows below into facts.
+Status: research, 2026-12-09, plus one real smoke run on a Mac (section 0). Sections 1 to 6 were written before that
+run. They are unmeasured unless section 0 says otherwise.
 
-## 0. Measured on a real Mac (2026-12-09, the owner's MacBook Pro, macOS 26.6.2 arm64, torch 2.15.0, MPS available)
+Each claim has a label: `verified (source, date read)`, `inferred` (reasoned from code or general knowledge) or
+`unknown`. The pages [AMD ROCm plan](AMD_ROCM_PLAN.md) and [Intel XPU](INTEL_XPU.md) use the same labels. To turn the
+`unknown` rows into facts, run `python scripts/mps_smoke.py` on a Mac and send back the printed summary.
 
-`scripts/mps_smoke.py`, copy-back JSON pasted by the owner:
+## 0. Measured on a real Mac
 
-- **Correctness:** all 20 audited op groups, at 100 / 1e4 / 1e6 / 1e8 elements (unique, sort, argsort and cumsum stop at 1e6), came out exact against the CPU. **0 mismatches, 0 errors, no CPU-fallback warnings** (nonzero, bool-mask index and setitem, unique, repeat_interleave with tensor counts, bincount, gather, index_add_, index_put_ accumulate, pooling, casts and the rest). Unlike the Intel XPU on the older Linux runtime, no stock op is wrong here, so no `mps_compat` shim is needed.
-- **Speed of single ops:** small sizes are dominated by launch latency (first calls 20-260 ms, then 0.2-1 ms); at 1e8 elements the GPU wins by 2-120x on most ops (max_pool2d 37 ms vs 4553 ms, index_put_ accumulate 181 ms vs 1576 ms, repeat_interleave 16 ms vs 143 ms, index_add_ 12 ms vs 107 ms), is slower on a few (bincount 269 vs 46 ms, nonzero(as_tuple) 92 vs 52 ms, bool-mask index 110 vs 65 ms).
-- **Whole route, `si` fixture (8 connections), plain path both ways:** identical result (49 segments, 0 vias, 0 unrouted, 11,537 rounds). Router time **MPS 23.5 s vs CPU 26.3 s**; wall time MPS 33.8 s vs CPU 27.5 s (shader start-up). So MPS is correct and about as fast as this Mac's CPU on a small board, not faster.
-- **What it means:** the plain path needs 11,537 relaxation rounds (CUDA/Triton scans: 70-232 on comparable boards), and each round is many small kernels, so a small board is launch-bound. The GPU should pull ahead only where tensors are large (bigger boards) or where the rounds are cut by a scan kernel. Not yet measured on a bigger board.
-- **`ecc83` fixture (20 connections, 11,639 rounds), same Mac, same day:** router time **MPS 13.1 s vs CPU 13.4 s**
-  (search 12.2 s vs 12.9 s); identical routes (60 segments, 0 vias, 0 unrouted, 0 KiCad DRC errors). So MPS on the plain
-  path is no faster than the CPU on either board: the rounds, not the tensor size, are the limit. For comparison the
-  Intel GPU under WSL needed 43.8 s on this board with the plain path and 3.9 s with Triton scans (232 rounds).
-- **Next (superseded by the two lines above):** (1) run a bigger board on `--device mps` vs `--device cpu` (the `ecc83` fixture, 20 connections, then a real project) to see the trend; (2) if the GPU wins there or the Mac CPU is too slow for the boards you use, port the 4 Triton scan kernels with `torch.mps.compile_shader` (medium effort, section 4).
+Test machine: a MacBook Pro (macOS 26.6.2, arm64, torch 2.15.0, MPS available), 2026-12-09. The owner ran
+`scripts/mps_smoke.py` and pasted the copy-back JSON.
+
+- **Correctness.** 20 audited operation groups ran at 100, 1e4, 1e6 and 1e8 elements. (`unique`, `sort`, `argsort` and
+  `cumsum` stop at 1e6.) All results match the CPU exactly. There were 0 mismatches, 0 errors and no CPU-fallback
+  warnings. The groups include `nonzero`, bool-mask index and setitem, `unique`, `repeat_interleave` with tensor counts,
+  `bincount`, `gather`, `index_add_`, `index_put_` with accumulate, pooling and casts. No stock operation is wrong here
+  (unlike Intel XPU on the older Linux runtime). So no `mps_compat` shim is needed.
+- **Speed of single operations.**
+  - Small sizes are dominated by launch latency: the first calls take 20 to 260 ms, later calls 0.2 to 1 ms.
+  - At 1e8 elements the GPU is 2 to 120x faster on most operations. Examples: `max_pool2d` 37 ms against 4553 ms,
+    `index_put_` with accumulate 181 ms against 1576 ms, `repeat_interleave` 16 ms against 143 ms, `index_add_` 12 ms
+    against 107 ms.
+  - The GPU is slower on a few operations: `bincount` 269 ms against 46 ms, `nonzero(as_tuple)` 92 ms against 52 ms,
+    bool-mask index 110 ms against 65 ms.
+- **Whole route, `si` fixture (8 connections), plain path on both devices.** The result is identical: 49 segments,
+  0 vias, 0 unrouted, 11,537 rounds. Router time is 23.5 s on MPS and 26.3 s on the CPU. Wall time is 33.8 s on MPS
+  (shader start-up) and 27.5 s on the CPU. MPS is correct and about as fast as the CPU of this Mac on a small board.
+  It is not faster.
+- **Whole route, `ecc83` fixture (20 connections, 11,639 rounds), same Mac, same day.** Router time is 13.1 s on MPS
+  and 13.4 s on the CPU (search 12.2 s and 12.9 s). The routes are identical: 60 segments, 0 vias, 0 unrouted and 0 KiCad
+  design rule check (DRC) errors. For comparison, the Intel GPU under WSL needed 43.8 s on this board with the plain
+  path and 3.9 s with Triton scans (232 rounds).
+- **Meaning.** MPS on the plain path is no faster than the CPU on either board. The number of rounds limits the speed,
+  not the tensor size. The plain path needs about 11,500 relaxation rounds (CUDA with Triton scans needs 70 to 232 on
+  comparable boards). Each round is many small kernels. So a board of this size is launch-bound. The GPU can win only
+  with larger tensors or with fewer rounds from a scan kernel. We did not measure a bigger board.
 
 ## 1. Short answer
 
-- The router can be pointed at `--device mps` with a few lines (applied, section 5). It then runs the **plain shifted-tensor
-  path**: no Triton (there is none for Metal), no CUDA graphs, no Rust core. *Inferred from code: `sweep.available()` is
-  False for any device not cuda/xpu, `grid.relax` gates graphs and the core on `D.is_cuda`/`scan`.*
-- Whether it works end to end is **unknown**. Whether it is faster than the Mac's own CPU is **unknown**; it may not be.
-- Fast scans on the Apple GPU need new code (a Metal kernel port, section 4). Not built: it cannot be tested here.
+- You can point the router at `--device mps` with a few lines (applied, section 5). It then runs the **plain
+  shifted-tensor path**. There is no Triton for Metal, no CUDA graphs and no Rust core. *Inferred from code:
+  `sweep.available()` is False for any device other than cuda and xpu. `grid.relax` checks `D.is_cuda` and `scan`
+  before it uses graphs and the core.*
+- It works end to end and gives the CPU result (section 0). It is not faster than the CPU of the Mac.
+- Fast scans on the Apple GPU need new code (a Metal kernel port, section 4). This is not built, because it cannot be
+  tested without a Mac.
 
-## 2. Op audit
+## 2. Operation audit
 
-How the audit was done: grep of `pcbroute/router/*.py` (counts below are call sites in route.py / grid.py / escape.py), plus
-a run of the router on CPU with `torch.as_tensor` hooked to see float64 (none seen: the `si` fixture route created no float64
-device tensor; verified by that run, 2026-12-09).
+How we did the audit: we searched `pcbroute/router/*.py` with grep (the counts below are call sites in route.py,
+grid.py and escape.py). We also ran the router on the CPU with `torch.as_tensor` hooked, to find float64 tensors. The
+`si` route created no float64 device tensor (verified by that run, 2026-12-09).
 
 ### Platform facts
 
@@ -59,7 +79,7 @@ risk exists the row says so.
 | `torch.nonzero` (also `as_tuple`) | route.py 5 sites (`_offsets`, cand cells), grid.py 1 | unknown. Tracker: a May 2022 comment saw it fall back to CPU with a warning (verified, issue #77764, old). Current status unknown. If it falls back it runs per batch, not per round: cheap |
 | bool-mask indexing / `__setitem__` with masks (the `ok` filters in `_foot*`, `D[...] = 0`) | route.py, grid.py many | unknown (usually lowered through nonzero/index; XPU had wrong results here, see xpu_compat) |
 | `torch.unique` (no dim) | route.py 7 sites (`_foot`, `_foot_group`) | unknown. Tracker: `_unique2` missing in May 2022; a July 2026 commit "Fast atomic-free path for flat torch.unique" is referenced (verified: tracker text). So probably native now (inferred) |
-| `repeat_interleave` with a tensor of counts | route.py 7 sites (`_foot_group`, `_costs_core`, `_bad`) | unknown. Wrong rows on stock XPU (INTEL_XPU.md); a correctness check is in the smoke script |
+| `repeat_interleave` with a tensor of counts | route.py 7 sites (`_foot_group`, `_costs_core`, `_bad`) | unknown. Wrong rows on stock XPU ([Intel XPU](INTEL_XPU.md)); a correctness check is in the smoke script |
 | `sort` / `argsort` | `.sort(` is Python list sort in all but one place; `quality.py` argsort 1 | unknown, low relevance (small, per batch) |
 | `cumsum`, `cummax`, `cummin`, `scatter*`, `searchsorted`, `bucketize`, `topk`, `masked_select`, `torch.compile`, CUDA streams/graphs on device, pinned memory, `non_blocking`, `.item()` | **not used** in `pcbroute/router/` (grep: 0 hits) | not needed. (Relevant only for option 4d.) Tracker: `cummax` was requested Aug 2026, no implementation mentioned (verified: tracker text) |
 | `index_add_` (float, duplicate indices) | route.py 6 sites (occupancy +/-1) | unknown; smoke checks exactness vs CPU with duplicates |
@@ -73,75 +93,96 @@ risk exists the row says so.
 | CUDA graphs, `torch.cuda.stream` | grid.py 421-433 | missing; only reached inside the scan branch and `D.is_cuda` |
 | `.cpu()` / `.numpy()` syncs | 13 sites, per batch; one `torch.equal` + the `res` sync every round | work; each is a GPU sync. MPS sync cost: unknown |
 
-## 3. What the plain path implies for speed
+## 3. What the plain path means for speed
 
-Measured on Intel XPU (INTEL_XPU.md, verified there): `si` 75.6 s / 11,537 rounds on the plain path versus 3.9 s / 70
-rounds with Triton scans, versus 325 s for the CPU; `ecc83` 43.8 s / 11,639 rounds plain, CPU not converged at 600 s. So
-the plain path costs ~160x more rounds than scans (one cell per round instead of whole straight runs), but each round is
-a handful of full-grid elementwise ops, and that iGPU still beat its CPU by ~4x on `si`.
+Measured on Intel XPU ([Intel XPU](INTEL_XPU.md), verified there):
 
-What that suggests for Apple GPUs (all inferred, unknown until measured):
+- `si`: 75.6 s and 11,537 rounds on the plain path, 3.9 s and 70 rounds with Triton scans, 325 s on the CPU.
+- `ecc83`: 43.8 s and 11,639 rounds on the plain path. The CPU did not converge at 600 s.
 
-- Op groups that could fall back to CPU (nonzero / unique / repeat_interleave / index_put) are called per batch, not in
-  the round loop. The round loop uses `add`, `minimum`, `pad`, `amin`, `clone`, `torch.equal`: basic ops, probably native.
-  So fallback should cost something per batch (a device-to-CPU copy plus the op, on unified memory) but not dominate.
-- The round loop dispatches ~20 small kernels per round through eager PyTorch (eight direction adds + minimums, pad, amin).
-  On a big grid that is memory-bandwidth bound and the Apple GPU (100-800 GB/s depending on chip) should beat a CPU
-  doing the same shifted-tensor ops; on small windows, launch overhead dominates and the CPU can win.
-- The honest bound: ~10^4 rounds per search is what made the XPU plain path 20x slower than its scan path. A Mac GPU
-  on the plain path is likely somewhere between "no faster than the Mac CPU" and "a few times faster", and
-  **will not** come near a CUDA/Triton scan GPU. Whether it beats the CPU is the one number the smoke script's
-  route comparison measures (it prints both times).
-- Note the CPU path is also the plain path (same `relax`), so "CPU vs MPS" compares the same algorithm; there is no
-  Apple CPU scan kernel.
+So the plain path needs about 160x more rounds than scans. It does one cell per round, and scans do whole straight
+runs. But each round is only a few full-grid element-wise operations. That integrated GPU still beat its CPU by about
+4x on `si`.
+
+What this suggests for Apple GPUs (all inferred before section 0; section 0 now measures the result):
+
+- Operations that can fall back to the CPU (`nonzero`, `unique`, `repeat_interleave`, `index_put`) run once per batch,
+  not in the round loop. The round loop uses `add`, `minimum`, `pad`, `amin`, `clone` and `torch.equal`. These are
+  basic operations and probably native.
+- The round loop starts about 20 small kernels per round through eager PyTorch (eight direction adds and minimums,
+  pad, amin). On a big grid the loop is memory-bandwidth bound. The Apple GPU (100 to 800 GB/s, depending on the chip)
+  should beat a CPU that does the same shifted-tensor operations. On small windows the launch overhead dominates and
+  the CPU can win.
+- A Mac GPU on the plain path is never near a CUDA GPU with Triton scans.
+- The CPU path is also the plain path (same `relax`). So "CPU against MPS" compares the same algorithm. There is no
+  Apple CPU scan kernel in torch. The numba scans are a different CPU path (see [CPU scans](CPU_SCAN.md)).
 
 ## 4. Options for fast scans on the Apple GPU
 
-(a) **Custom Metal kernels through `torch.mps.compile_shader`** (verified to exist, section 2). Port the Triton kernels in
-sweep.py (vertical/diagonal scans, via relaxation, backtrace: 4 kernels, simple masked loads/stores, an int32 atomic-max
-flag) to Metal Shading Language, called on `mps` tensors with no copy. Atomics and simdgroup reductions exist in MSL
-(inferred); what `compile_shader` lets you pass for grid/threadgroup size: unknown, check the full API page.
-Effort: **medium** (4 small kernels, plus a bit-exactness check against the plain path; can only be developed on a Mac).
-Keeps one torch tensor world, so no data movement. Best option if the owner wants a Mac GPU at all.
+**Option (a): custom Metal kernels through `torch.mps.compile_shader`.** The function exists (section 2).
 
-(b) **MLX as a separate backend.** `mx.fast.metal_kernel` exists (verified: https://ml-explore.github.io/mlx/build/html/dev/custom_metal_kernels.html,
-2026-12-09; MSL body, `grid`/`threadgroup` arguments, `atomic_outputs`, `init_value`). MLX also has `cumsum/cummin/cummax`.
-But the router is written on torch tensors everywhere (route.py, grid.py), so MLX means either porting the whole router
-or copying tensors across frameworks every round. Effort: **large**; no advantage over (a) for this code.
+- Port the Triton kernels in sweep.py to Metal Shading Language. There are 4 kernels: vertical and diagonal scans,
+  via relaxation and backtrace. They use simple masked loads and stores and an int32 atomic-max flag.
+- The kernels run on `mps` tensors with no copy. Atomics and simdgroup reductions exist in MSL (inferred). What
+  `compile_shader` lets you pass for the grid and threadgroup size is unknown. Check the full API page.
+- Effort: **medium**. You need a bit-exactness check against the plain path. You can develop it only on a Mac.
+- This is the best option if the owner wants a Mac GPU at all.
 
-(c) **Stay on the CPU with threads.** Zero new code; torch CPU already uses intra-op threads. The Mac CPU is the
-baseline the GPU must beat. Effort: **none**. (Whether torch's CPU threading is a good fit for the shifted-tensor ops
-on Apple cores: unknown.)
+**Option (b): MLX as a separate backend.** `mx.fast.metal_kernel` exists (verified:
+[MLX custom Metal kernels](https://ml-explore.github.io/mlx/build/html/dev/custom_metal_kernels.html), 2026-12-09; it
+takes an MSL body, `grid` and `threadgroup` arguments, `atomic_outputs` and `init_value`). MLX also has `cumsum`,
+`cummin` and `cummax`.
 
-(d) **Scans from torch primitives** (`cumsum` + `cummin` on `D - prefix(cost)`): inferred as possible for a one-direction
-min-plus scan, but impassable (`inf`) cells need segmented resets, float32 prefix sums lose the "same fixed point as
-the plain path" exactness promised in sweep.py, and `cummax`/`cummin` MPS support is unknown (tracker shows a `cummax` request
-open). Not recommended.
+- The router uses torch tensors everywhere (route.py, grid.py). MLX would need a port of the whole router, or a tensor
+  copy between frameworks in every round.
+- Effort: **large**. It has no advantage over option (a) for this code.
 
-**Recommendation.** Ship the guarded plain path (done), have a Mac user run `mps_smoke.py`. Decide from its numbers:
-if the plain MPS route is not clearly faster than the Mac CPU route, document "mps works but use cpu" and stop; if it
-is clearly faster, the next step is (a), medium effort, and only then. Do not start MLX.
+**Option (c): stay on the CPU with threads.** This needs no new code. Torch on the CPU already uses intra-op threads.
+The Mac CPU is the baseline that the GPU must beat. Effort: **none**. Whether the torch CPU threading fits the
+shifted-tensor operations on Apple cores is unknown.
 
-## 5. What was changed in the code (no behaviour change for cuda / xpu / cpu)
+**Option (d): scans from torch primitives** (`cumsum` and `cummin` on `D - prefix(cost)`).
 
-- `pcbroute/router/mps_env.py` (new, torch-free): `default_device()` = cuda > xpu > cpu (**mps is opt-in**, decided 2026-12-09: nothing about
-  it is verified on a Mac); `prime()` sets `PYTORCH_ENABLE_MPS_FALLBACK=1` (a user-set value wins) only when
-  `--device mps` / `PCBROUTE_DEVICE=mps` is given. Never for cuda / xpu / cpu or when no device is named.
-- `pcbroute/router/route.py`: calls `mps_env.prime()` before `import torch` (so `python -m pcbroute.router.route ...` sets
-  it in time), uses `default_device()` for `--device`, and `Router.__init__` warns when device is mps and the variable was not
-  set before torch loaded (e.g. the router was imported from a process that had already imported torch: then set the variable
-  in the shell yourself).
-- `pcbroute/device.py` (used by check-env and the planner) no longer returns mps by default either (2026-12-09), only via `PCBROUTE_DEVICE=mps`;
-  the agent did not touch `platform_env.py` or the UI. `pcbroute.cli` imports torch before the router, so for `pcbroute route
-  --device mps` export `PYTORCH_ENABLE_MPS_FALLBACK=1` in the shell (inferred need; the warning above says so).
-- No `mps_compat` shim: the audit found no op proven wrong or missing, so nothing to replace. If the smoke run shows
-  a mismatch, follow `xpu_compat.py` (probe-based `needed()`, install only for `mps` tensors).
-- Tests: `tests/test_mps_selection.py` (device order with monkeypatched availability, env var only for mps, plain path).
-- `scripts/mps_smoke.py`: ops mps vs cpu at 1e2/1e4/1e6 (1e8 when recommended memory >= 24 GiB), fallback warnings,
-  then the `si` route on mps and cpu. Exits cleanly without mps (CPU parts only: tested on this Linux machine).
+- A one-direction min-plus scan is possible (inferred).
+- Impassable (`inf`) cells need segmented resets.
+- float32 prefix sums lose the "same fixed point as the plain path" exactness that sweep.py promises.
+- MPS support for `cummax` and `cummin` is unknown (the tracker shows an open `cummax` request).
+- We do not recommend this option.
+
+**Recommendation.** Keep the guarded plain path (done). Section 0 shows that the plain MPS route is not clearly faster
+than the Mac CPU route. So the decision is: document "mps works, but use the CPU" and stop. Start option (a) only if
+the owner needs a Mac GPU and wants to spend medium effort. Do not start MLX.
+
+## 5. What the code change did
+
+No behavior changes for cuda, xpu and cpu.
+
+- `pcbroute/router/mps_env.py` (new, no torch import):
+  - `default_device()` returns the result of `device.pick_device`: cuda, else xpu, else cpu. **mps is opt-in**
+    (decided 2026-12-09).
+  - `prime()` sets `PYTORCH_ENABLE_MPS_FALLBACK=1` (a value that you set wins). It does this only when you give
+    `--device mps` or `PCBROUTE_DEVICE=mps`, and never for cuda, xpu or cpu.
+- `pcbroute/router/route.py` calls `mps_env.prime()` before `import torch`. So `python -m pcbroute.router.route ...`
+  sets the variable in time. It uses `default_device()` for `--device`. `Router.__init__` warns when the device is mps
+  and the variable was not set before torch loaded. This happens when another process imported torch first. Then set
+  the variable in the shell yourself.
+- `pcbroute/device.py` (used by check-env and the planner) returns mps only with `PCBROUTE_DEVICE=mps`. The change did
+  not touch `platform_env.py` or the UI.
+- `pcbroute.cli` imports torch before the router. So for a run through the `pcbroute` command, export
+  `PYTORCH_ENABLE_MPS_FALLBACK=1` in the shell and set `PCBROUTE_DEVICE=mps` (inferred need; the warning above says
+  the same). The `pcbroute` command has no `--device` option.
+- There is no `mps_compat` shim. The audit found no operation that is wrong or missing. If a smoke run shows a
+  mismatch, follow `xpu_compat.py`: a probe-based `needed()` and an install only for `mps` tensors.
+- `tests/test_mps_selection.py` tests the device order with monkeypatched availability, the variable only for mps, and
+  the plain path.
+- `scripts/mps_smoke.py` compares mps with cpu at 1e2, 1e4 and 1e6 elements (1e8 when the recommended memory is 24 GiB or
+  more). It reports fallback warnings, then routes `si` on mps and cpu. Without mps it runs only the CPU parts (tested on
+  a Linux machine).
 
 ## 6. Not verified
 
-Everything on a real Mac: op support and exactness, fallback warnings, buffer/size limits, speed, whether the fallback
-variable must precede `import torch`, whether `compile_shader` can express the scans. The per-op coverage matrix could
-not be fetched (HTTP 403).
+- Speed on a board bigger than `ecc83`.
+- Buffer and size limits of MPS.
+- Whether the fallback variable must be set before `import torch`.
+- Whether `compile_shader` can express the scans.
+- The per-operation coverage matrix. The fetch returned HTTP 403.

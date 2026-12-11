@@ -1,7 +1,14 @@
 # Known gaps (living list)
-Status: living list. Router section rewritten 2026-12-09; the placement and routing items before it were last reviewed 2026-12-04, open/done markers as of their dates. See [Limitations](../LIMITATIONS.md) for the user-facing view.
 
-Legend: open / doing / done (date) / parked. Most valuable first within each group.
+Status: living list. We rewrote the router section on 2026-12-09. We last reviewed the placement and routing items before
+it on 2026-12-04. Each open or done marker is valid for its own date. For the view of a user, read the
+[limitations](../LIMITATIONS.md).
+
+This page is for developers. It uses these terms without explanation: DRC (design rule check), PNS (the push-and-shove
+router of KiCad), pour, frame (a board file with the outline and the parts you placed), and `dual_smd` (a test board, see
+the [example](../../examples/openesc_dual_smd/README.md)).
+
+Legend: open, doing, done (date), parked. Inside each group, the most valuable item is first.
 
 ## Placement (schematic in)
 **Caveat (2026-11-29):** the dual_smd "hand" layout used as the reference below was itself laid out by Claude
@@ -13,12 +20,12 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
    dual_smd 76 vs 54.5 unrouted over 6 runs on two machines (hand: 53-56 every time). Escape room and stacking
    are not the cause (A/B below). Found so far by comparing part by part with the hand board:
    - gate resistors 2-7 mm from their gates (hand 1.3 mm): owner rule, side lock, zero gap to the owner,
-     pads-only pours / track keep-outs, closed obstacle outlines (M9_REPORT) — done: laptop 70.7 -> 59.7 +- 0.6
+     pads-only pours / track keep-outs, closed obstacle outlines (see the M9 report) — done: laptop 70.7 -> 59.7 +- 0.6
      (pre-fix rerun), but the 3070 machine 69.7 -> 71.3, no gain; the machine difference is unexplained;
    - current-sense amps away from their shunts (5 / 24 mm, hand 1.8) — shunt rule puts them at 1-3 mm, but the
      routes worse with it on both machines: laptop 70.7 +- 4.5 vs 59.7 (seed 0 shared the CPU with my tests),
      the 3070 machine 74.3 +- 4.6 vs 71.3 +- 0.6; the long sense / BEMF signals to the MCUs fail. Practice score better
-     (Kelvin breaches 12 -> 0 over 6 runs). Decided: kept, for about 7 more unrouted pooled (M9_REPORT). Knockout (laptop, 2 seeds, designer's positions pinned for one group,
+     (Kelvin breaches 12 -> 0 over 6 runs). Decided: kept, for about 7 more unrouted pooled (see the M9 report). Knockout (laptop, 2 seeds, designer's positions pinned for one group,
      the rest ours): amps 90.5, MCUs 79.5, regulators 125 (112 on the clean seed), all worse than our own 59.7.
      The designer's positions only work together, so no single group is "the" fix; amps at their shunts cost
      routing unless the MCUs and the sense routes are arranged around them;
@@ -103,7 +110,9 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
     attempts. Spending that time on more fresh first-round candidates (other seeds / orders) may do better;
     needs an A/B.
 
-## Own router (M10, docs/history/M10_REPORT.md)
+## Own router (M10)
+
+See the [M10 report](../history/M10_REPORT.md).
 - **Prototype** — doing (2026-11-29): `python -m pcbroute.router.route` — our board reader, GPU raster and
   batched negotiated-congestion search, KiCad DRC as referee. First boards fully routed and DRC-clean where
   KiCad's router was not (olimex-rvpc: 0 unconnected in 44 s vs 6 unrouted + 3 DRV in 10 min).
@@ -118,16 +127,16 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
   **Exact pin escapes** for zero-slack fine pitch — done (2026-11-30, `router/escape.py`): the three RP2040
   boards went from 33-45 unconnected with clearance errors to 1-6 unconnected with none (M10_REVIEW, Q9).
   Custom-rule conditions are scanned for names, not evaluated (relaxations ignored).
-- External review (docs/history/M10_REVIEW.md): bug fixes, quality metrics, per-netclass widths, scan / sync work,
+- External review ([M10 review](../history/M10_REVIEW.md)): bug fixes, quality metrics, per-netclass widths, scan / sync work,
   Steiner improvement pass, window growth, escapes done; FreeRouting baseline run (it finishes 8 of 16 pilot
   boards in 300 s; on those, as many unconnected as ours on 4 (all 0) and more on 4). Open there: CPU A* for small batches (P3), preferred
   directions (M1), per-class occupancy (Q8), small outer-layer pours split by our tracks (moteus +3V).
 - **Router status, 2026-12-09** (replaces the 2026-11-29 "open" list, which had gone stale):
   - Done since: differential pair coupling and length tuning (`_couple`, `_tune_pairs`); per-netclass clearance and
     widths; plane repair (`_repair_planes`: pads a track cut off a pour); skipped-rule reporting (`skipped_rules`,
-    docs/design/DRU_AUDIT.md); supply nets found by name (`infer.is_power`, docs/design/POWER_WIDTHS.md); via clean-up pass
+    [DRU audit](DRU_AUDIT.md)); supply nets found by name (`infer.is_power`, [power widths](POWER_WIDTHS.md)); via clean-up pass
     (`_unvia`: werkzeug 72 -> 63 vias, the designer has 41); geometry report in report.json (acute corners, Y-joins,
-    slack against the designer's); Intel GPU (PyTorch XPU) path, platforms/INTEL_XPU.md; the GPU router is the default
+    slack against the designer's); Intel GPU (PyTorch XPU) path, [Intel XPU](../platforms/INTEL_XPU.md); the GPU router is the default
     for `pcbroute auto` (2026-12-09; the older router only when `-c`, `--guides` or tracks to keep ask for it);
     a warning when the `--frame` board already has tracks (the GPU router removes them).
   - Open: one via size for the whole board (a Default via over 0.6 mm is shrunk, with a warning) and per-netclass via
@@ -136,7 +145,7 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
     only); `.kicad_dru` rules other than clearance, hole_clearance, hole_to_hole and edge_clearance are not used and
     conditions are scanned for names, not evaluated; spreading tracks into free space; return paths (not slicing
     ground pours); merge touching collinear track pieces when writing the board; save the best result on Ctrl+C;
-    big FPGA / SoC / DDR boards are not qualified (docs/history/THREAD_FOLLOWUPS_PLAN.md).
+    big FPGA / SoC / DDR boards are not qualified ([thread follow-ups plan](../history/THREAD_FOLLOWUPS_PLAN.md)).
   - Open, older and still valid: custom pads as bounding boxes; the negotiation does not always settle (rvpc: 2
     connections conflict for 40 rounds, then the one-by-one pass); the densest boards (pico-ice 21 left,
     FPGA-to-header channel); net ties placed against other pads (moteus Kelvin shunts: 0.254 mm pads 0.254 mm apart,
@@ -178,7 +187,7 @@ target. Next: judge changes on human-designed, fully routed boards (KiCad demos 
   groups) to judge changes on instead of dual_smd; footprint libraries (submodules) being fetched. Next: router
   test (rip the designer's copper, re-route their placement) and placement test (outline + connectors / holes
   pinned, place from the schematic) per board, short budgets.
-- **Repeatable A/B suite** — done (2026-11-29), results in docs/history/M9_REPORT.md: `python -m pcbroute.bench.suite examples/bench/m9_suite.yaml
+- **Repeatable A/B suite** — done (2026-11-29), results in the [M9 report](../history/M9_REPORT.md): `python -m pcbroute.bench.suite examples/bench/m9_suite.yaml
   out/` — demos + dual_smd (schematic and hand placement), 3 seeds, escape-room and stacking A/B; results in
   out/results.jsonl + summary.md. Runs from a frozen git worktree so code edits cannot leak into it.
 

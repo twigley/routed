@@ -1,11 +1,11 @@
 # Documentation index
 
-Status: current, 2026-12-11. Dates are the last change in git. Status words:
+Status: current, 2026-12-11. Each document has one of three status words:
 
-- **current**: describes the code as it is.
-- **reference**: accurate for its date. Details can have moved.
-- **plan**: not done, or partly done.
-- **historical**: a record of what we decided or measured. Do not use it to learn how to run the tool.
+- **current**: describes the code as it is. Use it to run or change the tool.
+- **design note**: a decision, audit, plan, measurement or living list, accurate for its date. Details can have moved.
+  A note can say "plan" (not done) or "reference" (a snapshot).
+- **history**: a record of what we decided or measured. Do not use it to learn how to run the tool.
 
 ## Use pcbroute
 
@@ -17,26 +17,31 @@ Status: current, 2026-12-11. Dates are the last change in git. Status words:
 | [Reference](REFERENCE.md) | Commands, options, output files, `report.json`, fab minimums, legacy router, troubleshooting | current |
 | [Limitations](LIMITATIONS.md) | What the tool does not do well | current |
 
-## Platforms and hardware
+## Platforms and hardware (`platforms/`)
 
 | Document | Content | Status |
 |---|---|---|
 | [Intel XPU](platforms/INTEL_XPU.md) | The router on an Intel GPU (PyTorch XPU): the shim for wrong XPU operations, Triton scans with `libze-dev` | current |
 | [Native Linux](platforms/NATIVE_LINUX.md) | Audit of WSL and Windows assumptions, install, known gaps | current; not tested on a real machine |
-| [macOS](platforms/MACOS.md) | Apple Silicon first; CPU by default | current; not tested on a real Mac |
+| [macOS](platforms/MACOS.md) | Apple Silicon first; CPU by default | current; tried on one Mac, no full end-to-end run |
 | [Native Windows](platforms/NATIVE_WINDOWS.md) | Setup script, GPU and Triton facts, known gaps | current; not tested on a real machine |
-| [Apple GPU (MPS)](platforms/APPLE_MPS.md) | Research and one smoke run on a Mac | reference |
-| [CPU scans with numba](platforms/CPU_SCAN.md) | Fast CPU scans: design and measurements | reference |
-| [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | Audit and plan; nothing run on AMD | plan |
+| [Apple GPU (MPS)](platforms/APPLE_MPS.md) | Research and one smoke run on a Mac | design note (reference) |
+| [CPU scans with numba](platforms/CPU_SCAN.md) | Fast CPU scans: design and measurements | current (with measurements) |
+| [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | Audit and plan; nothing run on AMD | design note (plan) |
 
 ## Design and decisions (`design/`)
 
 | Document | Content | Status |
 |---|---|---|
-| [V5 decision](design/V5_DECISION.md) | The product decision: schematic plus your floorplan, own GPU router, the three result words | current decision (2026-12-05) |
-| [DRU audit](design/DRU_AUDIT.md) | Which `.kicad_pro` and `.kicad_dru` settings the router honours, reads or skips | reference; line numbers drift |
-| [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against pcbroute, three boards | reference |
-| [Known gaps](design/GAPS.md) | Living list of gaps in placement, routing and standards | living list |
+| [V5 decision](design/V5_DECISION.md) | The product decision: schematic plus your floorplan, own GPU router, the three result words | design note: current decision (2026-12-05) |
+| [DRU audit](design/DRU_AUDIT.md) | Which `.kicad_pro` and `.kicad_dru` settings the router honors, reads or skips | design note (reference); line numbers drift |
+| [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against pcbroute, three boards | design note (reference) |
+| [Known gaps](design/GAPS.md) | Living list of gaps in placement, routing and standards | design note (living list) |
+
+## Developer reference
+
+| Document | Content | Status |
+|---|---|---|
 | [UI API](UI_API.md) | The HTTP API of `pcbroute ui` | current |
 
 ## Project rules
@@ -47,7 +52,7 @@ Status: current, 2026-12-11. Dates are the last change in git. Status words:
 
 ## History (`history/`)
 
-Records of decisions, measurements and reviews. Do not rewrite them. We fix only links and obvious errors.
+All documents in this table have the status **history**. They are records of decisions, measurements and reviews. Do not rewrite them. We fix only links and obvious errors.
 
 | Document | Topic |
 |---|---|
@@ -69,7 +74,7 @@ Records of decisions, measurements and reviews. Do not rewrite them. We fix only
 ## Other places
 
 - [Demo recording](../scripts/demo/README.md): how the demo animation is recorded and rendered (developer tool).
-- [Real-board example](../examples/openesc_dual_smd/README.md): a finished 6-layer board, stripped and routed from scratch.
+- [Real-board example](../examples/openesc_dual_smd/README.md): a finished 6-layer board, stripped and routed from scratch (design note: commands current, results from 2026-11-24).
 - `examples/bench/m9_suite.yaml`: the placement A/B suite (run it with `python -m pcbroute.bench.suite`).
 - `.claude/skills/pcbroute-place/SKILL.md` and `.claude/skills/pcbroute-plan/SKILL.md`: prompts that the `claude`
   CLI reads. They are not user documentation.

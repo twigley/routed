@@ -1,46 +1,67 @@
 # Native Windows (no WSL)
 
-Status: implemented 2026-12-09, **untested on a real native Windows machine** (nobody ran pcbroute itself under Windows
-Python). pcbroute remains a single-user local tool. The WSL2 route in the README keeps working unchanged.
+Status: implemented 2026-12-09. **Not tested on a real native Windows machine.** Nobody ran pcbroute itself under
+Windows Python. pcbroute is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
+unchanged.
 
-## What was simulated and what was actually run
+## What was simulated and what was run
 
-Developed on WSL2. **Simulated** (`tests/test_native_windows.py`): detection (`PCBROUTE_FAKE_WINDOWS=1`), kicad-cli
-lookup, library dirs, pasted paths, open helpers, job stop, launcher text, doctor rows, all with environment variables
-pointed at a temp dir on a Linux filesystem.
+The code was developed on WSL2.
 
-**Actually run on Windows, from WSL** (Windows 10/11 host, PowerShell 5.1, KiCad 10.0.6 in `C:\Program Files\KiCad\10.0`,
-a stock Python 3.14 without pcbroute's environment; every file created on the Windows side was deleted afterwards):
+**Simulated.** `tests/test_native_windows.py` simulates these items:
 
-- The real `kicad-cli.exe` with plain Windows paths and no `wslpath`: `--version` (10.0.6), `pcb drc --format json
-  --severity-all --units mm -o C:\...\drc.json C:\...\b.kicad_pcb` (JSON written, 17 violations found on the fixture),
-  `pcb render` to a PNG in the same folder. So the commands in `verify/drc_kicad.py` and the preview work with native paths.
-  `sch export netlist` and `pcb upgrade` were not run (no schematic fixture); they use the same path helper.
-- `scripts/setup_env.ps1 -DryRun` under Windows PowerShell 5.1 (`-ExecutionPolicy Bypass`): prints every step, creates
-  nothing; `-WithEngine` is refused with exit 1. Not run: PowerShell 7, and any real (non-dry) run.
-- `platform_windows.py` itself under that Python 3.14 (a copy of the module): kicad-cli lookup finds the Program Files
-  install; share/config/3rdparty/start folder resolve; the Desktop is read from the registry; **job stop**: a child in a
-  new process group with a grandchild, `taskkill /PID n /T /F` killed both in about 1 s; the generated `.cmd`, run by
-  real `cmd.exe` with a stub in place of python, ran `pushd` into a folder with a space and passed `-m pcbroute.cli ui`
-  and `PYTHONUTF8=1`; a second server bind on a busy port is refused (Python's `ThreadingHTTPServer` is safe on Windows,
-  no change needed).
-- Facts about that Windows Python: stdout redirected to a file is cp1252 and `print("\u03a9")` raises
-  `UnicodeEncodeError` (hence `setup_console()`); UTF-8 mode is off; `ctypes.RTLD_GLOBAL` exists; neither `triton` nor
-  `pcbroute_core` is importable (the expected state).
-- `winget search KiCad.KiCad` lists the id `KiCad.KiCad` (10.0.8). `nvidia-smi` is not on this host's PATH (no
-  NVIDIA GPU): the CUDA branch of the setup script was never exercised.
+- detection (`PCBROUTE_FAKE_WINDOWS=1`)
+- the `kicad-cli` search, library folders and pasted paths
+- the open helpers, job stop, launcher text and doctor rows
 
-- Intel GPU detection (2026-12-09, real Windows PowerShell 5.1 started from WSL): `Get-CimInstance Win32_VideoController` returns
-  Name `Intel(R) Arc(TM) 140V GPU (16GB)`, DriverVersion `32.0.101.9175`, AdapterCompatibility `Intel Corporation`.
-  `setup_env.ps1 -DryRun` there decides "Intel GPU ... -> Intel XPU wheels (https://download.pytorch.org/whl/xpu)" and prints the
-  pip command; with `-AdaptersJson` (fake adapter lists) the same real PowerShell gave the NVIDIA / AMD / `-NoXpu` / `-Xpu` /
-  `-TorchIndex` / old-driver decisions (`tests/test_windows_xpu.py`, skipped where no `powershell.exe` is reachable).
-  Nothing was installed.
+All tests point their environment variables at a temporary folder on a Linux file system.
 
-**Not verified at all:** the micromamba install and conda env creation, `pip install` of torch/askiff/pcbroute on Windows,
-the whole UI (browser opening via `os.startfile`, Stop button, preview) on a real session, `.desktop`-style Desktop
-icon double-click, any GPU, Intel XPU, paths with non-ASCII user names, OneDrive-redirected folders (only simulated),
-long paths over 260 characters, antivirus interference.
+**Run on Windows from WSL.** Test setup: Windows 10/11 host, PowerShell 5.1, KiCad 10.0.6 in
+`C:\Program Files\KiCad\10.0`, and a stock Python 3.14 without the pcbroute environment. Every file created on the
+Windows side was deleted afterwards.
+
+- The real `kicad-cli.exe` ran with plain Windows paths and no `wslpath`:
+  - `--version` printed 10.0.6.
+  - `pcb drc --format json --severity-all --units mm -o C:\...\drc.json C:\...\b.kicad_pcb` wrote the JSON file.
+    It found 17 violations on the fixture.
+  - `pcb render` wrote a PNG to the same folder.
+  - So the commands in `verify/drc_kicad.py` and the preview work with native paths.
+  - `sch export netlist` and `pcb upgrade` were not run (no schematic fixture). They use the same path helper.
+- `scripts/setup_env.ps1 -DryRun` ran under Windows PowerShell 5.1 (`-ExecutionPolicy Bypass`). It prints every step
+  and creates nothing. `-WithEngine` is refused with exit code 1. PowerShell 7 and a real (not dry) run were not tried.
+- `platform_windows.py` ran under that Python 3.14 (a copy of the module):
+  - The `kicad-cli` search finds the Program Files install. The share, config, 3rdparty and start folders resolve.
+    The Desktop is read from the registry.
+  - Job stop: a child in a new process group with a grandchild. `taskkill /PID n /T /F` killed both in about 1 s.
+  - The generated `.cmd` file ran under the real `cmd.exe` with a stub in place of python. It ran `pushd` into a
+    folder with a space and passed `-m pcbroute.cli ui` and `PYTHONUTF8=1`.
+  - A second server bind on a busy port is refused. Python's `ThreadingHTTPServer` is safe on Windows. No change is
+    needed.
+- Facts about that Windows Python:
+  - Output redirected to a file is cp1252, and `print("\u03a9")` raises `UnicodeEncodeError`. This is why the code has
+    `setup_console()`.
+  - UTF-8 mode is off. `ctypes.RTLD_GLOBAL` exists.
+  - Neither `triton` nor `pcbroute_core` can be imported. This is the expected state.
+- `winget search KiCad.KiCad` lists the id `KiCad.KiCad` (10.0.8).
+- `nvidia-smi` is not on the PATH of this host (no NVIDIA GPU). The CUDA branch of the setup script was never run.
+- Intel GPU detection (2026-12-09, real Windows PowerShell 5.1 started from WSL):
+  - `Get-CimInstance Win32_VideoController` returns Name `Intel(R) Arc(TM) 140V GPU (16GB)`, DriverVersion
+    `32.0.101.9175` and AdapterCompatibility `Intel Corporation`.
+  - `setup_env.ps1 -DryRun` there decides "Intel GPU ... -> Intel XPU wheels (https://download.pytorch.org/whl/xpu)"
+    and prints the pip command.
+  - With `-AdaptersJson` (fake adapter lists), the same PowerShell gave the decisions for NVIDIA, AMD, `-NoXpu`, `-Xpu`,
+    `-TorchIndex` and an old driver (`tests/test_windows_xpu.py`; skipped where no `powershell.exe` is reachable).
+  - Nothing was installed.
+
+**Not verified at all:**
+
+- The micromamba install and the conda environment creation.
+- `pip install` of torch, askiff and pcbroute on Windows.
+- The whole UI in a real session: browser opening with `os.startfile`, the Stop button and the preview.
+- A double-click on the Desktop icon.
+- Any GPU, including Intel XPU.
+- Non-ASCII user names, OneDrive-redirected folders (only simulated), paths longer than 260 characters and
+  antivirus interference.
 
 ## What differs from WSL2 and native Linux
 
@@ -63,57 +84,82 @@ Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`,
 
 ## Install steps (native Windows)
 
-1. **KiCad 10** for Windows: https://www.kicad.org/download/windows/ (default folder) or `winget install KiCad.KiCad`.
-   If you installed elsewhere, set `PCBROUTE_KICAD_CLI` to the full path of `kicad-cli.exe` (`setx PCBROUTE_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"`).
-2. **git** (for askiff): `winget install Git.Git`. Windows 10 1803+ already has `tar.exe` (used to unpack micromamba).
-3. **GPU (optional).** The script decides from what Windows reports (`-DryRun` prints the decision and the exact pip command):
-   - NVIDIA: a current driver so `nvidia-smi` works -> CUDA build (default index `cu128`, `-CudaIndex cu126` for an old
-     driver; see https://pytorch.org/get-started/locally/).
-   - else an Intel GPU in `Get-CimInstance Win32_VideoController` (name starts with `Intel(R)` and has Arc, Graphics, Iris,
-     UHD or Xe in it) -> **XPU build** from `https://download.pytorch.org/whl/xpu`. Install the Intel graphics driver
-     first: PyTorch names **32.0.101.9175 WHQL** as the validated Windows driver and recommends it or newer. No oneAPI
-     install is needed: "the runtime libraries come with the wheel dependencies" (see the table below).
-   - else the CPU build. AMD is not set up.
-   Switches: `-Xpu` forces the XPU build, `-NoXpu` forbids it, `-TorchIndex xpu|cpu|cu126|<url>` overrides the index.
-   Re-running skips torch when the right build is importable (for XPU: `torch.xpu.is_available()`); a CPU torch next to an
-   Intel GPU gets a printed replace command (`pip uninstall -y torch`, then the install) and nothing is uninstalled for
-   you. After an XPU install the script runs the `xpu_compat` self-check and says in plain words if `torch.xpu` is not available.
-4. **pcbroute.** In PowerShell: `git clone <this repository>`, `cd pcbroute`, `.\scripts\setup_env.ps1 -DryRun`, then
-   `.\scripts\setup_env.ps1` (no administrator rights; everything goes under `.work\`; safe to run again). If scripts are
-   blocked: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_env.ps1`.
-5. **Check.** `.\.work\mamba\envs\pcbroute\python.exe -m pcbroute.cli check-env`, and `... -m pcbroute.ui.doctor`.
-   (Or put `.work\mamba\envs\pcbroute\Scripts` on your PATH and use `pcbroute ...`.)
-6. **Run.** `... -m pcbroute.cli ui`; `... -m pcbroute.cli ui --make-shortcut` puts `pcbroute.cmd` on the Desktop,
-   `--remove-shortcut` deletes it.
+1. **Install KiCad 10 for Windows.** Use the [KiCad download page](https://www.kicad.org/download/windows/) (default
+   folder) or run `winget install KiCad.KiCad`. If you install it elsewhere, set `PCBROUTE_KICAD_CLI` to the full path
+   of `kicad-cli.exe`: `setx PCBROUTE_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"`.
+2. **Install git** (askiff needs it): `winget install Git.Git`. Windows 10 1803 and later already have `tar.exe`.
+   The setup script uses it to unpack micromamba.
+3. **Choose a GPU (optional).** The script decides from what Windows reports. `-DryRun` prints the decision and the
+   exact pip command.
+   - NVIDIA: install a current driver so that `nvidia-smi` works. The script then installs the CUDA build. The default
+     index is `cu128`. Use `-CudaIndex cu126` for an old driver. See the
+     [PyTorch selector](https://pytorch.org/get-started/locally/).
+   - Intel: the script looks for an adapter in `Get-CimInstance Win32_VideoController` whose name starts with
+     `Intel(R)` and contains Arc, Graphics, Iris, UHD or Xe. It then installs the **XPU build** from
+     `https://download.pytorch.org/whl/xpu`. Install the Intel graphics driver first. PyTorch names
+     **32.0.101.9175 WHQL** as the validated Windows driver and recommends it or a newer one. You do not need to
+     install oneAPI: "the runtime libraries come with the wheel dependencies" (see the table below).
+   - Otherwise the script installs the CPU build. AMD is not set up.
 
-Sources for the script: micromamba for Windows is `https://micro.mamba.pm/api/micromamba/win-64/latest`, a `.tar.bz2` whose
-`Library/bin/micromamba.exe` is the program (mamba docs, https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html;
-the archive listing was read 2026-12-09). PyTorch's Windows wheels are at `https://download.pytorch.org/whl/<cpu|cu126|cu128|cu130|...>`
-(index listing read 2026-12-09, cp312 win_amd64 wheels present; the pytorch.org selector page is JavaScript and could not be read, so
-the choice of `cu128` as default is from the index and the selector's published options, not from the selector itself).
+   Switches: `-Xpu` forces the XPU build. `-NoXpu` forbids it. `-TorchIndex xpu|cpu|cu126|<url>` sets the index.
+   A second run skips torch when the right build can be imported (for XPU: `torch.xpu.is_available()`). If a CPU torch
+   is next to an Intel GPU, the script prints a command to replace it (`pip uninstall -y torch`, then the install).
+   The script does not uninstall anything. After an XPU install the script runs the `xpu_compat` self-check. If
+   `torch.xpu` is not available, the script says why in plain words.
+4. **Install pcbroute.** In PowerShell, run these commands. The script needs no administrator rights. It puts
+   everything under `.work\`. You can run it again.
+
+       git clone <this repository>
+       cd pcbroute
+       .\scripts\setup_env.ps1 -DryRun
+       .\scripts\setup_env.ps1
+
+   If Windows blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_env.ps1`.
+5. **Check the install.** Run these two commands. You can also put `.work\mamba\envs\pcbroute\Scripts` on your PATH
+   and use `pcbroute ...`.
+
+       .\.work\mamba\envs\pcbroute\python.exe -m pcbroute.cli check-env
+       .\.work\mamba\envs\pcbroute\python.exe -m pcbroute.ui.doctor
+
+6. **Run pcbroute.** Run `... -m pcbroute.cli ui`. Run `... -m pcbroute.cli ui --make-shortcut` to put `pcbroute.cmd`
+   on the Desktop. `--remove-shortcut` deletes it.
+
+Sources for the script:
+
+- micromamba for Windows is `https://micro.mamba.pm/api/micromamba/win-64/latest`. It is a `.tar.bz2` archive.
+  `Library/bin/micromamba.exe` in it is the program. See the
+  [micromamba installation page](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html).
+  We read the archive listing on 2026-12-09.
+- PyTorch Windows wheels are at `https://download.pytorch.org/whl/<cpu|cu126|cu128|cu130|...>`. We read the index
+  listing on 2026-12-09 and found cp312 win_amd64 wheels. The selector page needs JavaScript, so we could not read it.
+  The default `cu128` comes from the index and the published options of the selector.
 
 ## GPU facts
 
-- **CUDA** works on Windows with the CUDA PyTorch wheels (the router's torch path: `grid.py`, `device.pick_device`).
-- **Triton** is not an official Windows package. A community build, `triton-windows` on PyPI (now maintained under
-  `triton-lang/triton-windows`; its releases are tied to specific PyTorch versions), exists. It was **not installed or tried**. The
-  router does not need it: `router/sweep.py` does `try: import triton ... except ImportError: triton = None`, defines its kernels
-  only if it imported, and `sweep.available()` returns False (also after a failed trial launch, with a warning), so `grid.search`
-  keeps the plain relaxation (one cell per round over shifted tensors). Import-time failure is not possible for a missing
-  package; only a package that imports but then raises something other than `ImportError` would be (not seen). The doctor shows a
-  WARN row "no Triton: plain path" on Windows+CUDA. **Cost:** the Triton scans cover whole straight runs per round, the plain path
-  one cell, so CUDA on Windows without Triton is slower than CUDA on Linux/WSL2. How much was not measured and is not claimed.
-- **Rust core `pcbroute_core`** (CUDA/Linux only): `router/core.py` loads it lazily; on Windows the `libnvrtc.so.*` glob matches
-  nothing and `import pcbroute_core` raises `ImportError`, which returns None, so callers use the Triton/plain path. Same graceful
-  degradation as on a Linux box without the module (`tests/test_core_load.py`). Confirmed here: `pcbroute_core` is not importable.
-- **CPU**: works; the doctor warns that it is slower.
-- **CuPy** is only used by `bench/gpu_kernels.py`; the setup script does not install it.
+- **CUDA** works on Windows with the CUDA PyTorch wheels (the router path in `grid.py` and `device.pick_device`).
+- **Triton** is not an official Windows package. A community build exists: `triton-windows` on PyPI, now maintained
+  under `triton-lang/triton-windows`. Its releases are tied to specific PyTorch versions. We did not install or try it.
+  - The router does not need Triton. `router/sweep.py` does `try: import triton ... except ImportError: triton = None`
+    and defines its kernels only if the import works. `sweep.available()` returns False if Triton is missing, and also
+    after a failed trial launch (with a warning). Then `grid.search` keeps the plain relaxation (one cell per round
+    over shifted tensors).
+  - A missing package cannot make the import fail. Only a package that imports but then raises something other than
+    `ImportError` could. We have not seen this.
+  - The doctor shows a WARN row "no Triton: plain path" on Windows with CUDA.
+  - Cost: the Triton scans cover whole straight runs in one round. The plain path covers one cell. So CUDA on Windows
+    without Triton is slower than CUDA on Linux or WSL2. We did not measure how much.
+- **Rust core `pcbroute_core`** works with CUDA on Linux only. `router/core.py` loads it lazily. On Windows the
+  `libnvrtc.so.*` glob matches nothing and `import pcbroute_core` raises `ImportError`. The loader then returns None
+  and the callers use the Triton or plain path. This is the same as on a Linux machine without the module
+  (`tests/test_core_load.py`). We confirmed that `pcbroute_core` cannot be imported here.
+- **CPU** works. The doctor warns that it is slower.
+- **CuPy** is used only by `bench/gpu_kernels.py`. The setup script does not install it.
 
 ## Intel GPU (XPU) on native Windows
 
-Researched 2026-12-09. Target machine of the author: Intel Arc 140V iGPU (Lunar Lake), Windows graphics driver
-32.0.101.9175, which already runs the XPU path under WSL2 (`INTEL_XPU.md`). Labels: **verified** (source, date),
-**inferred**, **unknown**.
+Researched 2026-12-09. Target machine: an Intel Arc 140V integrated GPU (Lunar Lake) with Windows graphics driver
+32.0.101.9175. This machine already runs the XPU path under WSL2 (see [Intel XPU](INTEL_XPU.md)). Each answer has a
+label: **verified** (with source and date), **inferred** or **unknown**.
 
 | Question | Answer | Label |
 |---|---|---|
@@ -130,28 +176,50 @@ Researched 2026-12-09. Target machine of the author: Intel Arc 140V iGPU (Lunar 
 | Optional flag in the script? | **No**: MSVC Build Tools need administrator rights, so this stays a manual step (below); nothing is installed for you | decision |
 | Stock-op bugs (nonzero, bool index, unique, repeat_interleave) on Windows drivers? | **Unknown.** Seen on Linux compute runtime 26.01, fixed by 26.40 under WSL2. Windows ships its own user-mode driver (32.0.101.9175); whether it has the same bug was not measured | unknown |
 
-What this means for pcbroute: nothing breaks if Triton cannot compile. `sweep.available()` does one trial launch; any
-exception (no compiler, no headers) prints one warning "Triton scans unavailable, using the plain relaxation" and the router
-runs the plain path (same answer, about 20-60x more rounds on Linux: si 75.6 s plain vs 3.9 s Triton, `INTEL_XPU.md`).
-The `xpu_compat` shim is probe-based (`PCBROUTE_XPU_SHIM=0|1` forces it) and has no OS-specific code; `tests/test_windows_xpu.py`
-runs it under `PCBROUTE_FAKE_WINDOWS=1`. Only an XPU run on a real Windows machine shows whether it is needed there.
+What this means for pcbroute: nothing breaks if Triton cannot compile.
 
-**Optional manual step for Triton scans** (untested; do it only after the plain XPU path works): install Visual Studio Build
-Tools with the "Desktop development with C++" workload (administrator), unzip the Level Zero SDK, set `ZE_PATH` to it, and run
-from a "Developer Command Prompt" (so `cl.exe` is on PATH). The doctor then still says OK for the torch row; the speed shows in
-`scripts\xpu_smoke.py` (the route time) and by the absence of the "Triton scans unavailable" warning.
+- `sweep.available()` does one trial launch. If any exception occurs (no compiler, no headers), it prints one warning,
+  "Triton scans unavailable, using the plain relaxation".
+- The router then runs the plain path. The answer is the same, but it needs about 20 to 60x more rounds on Linux
+  (`si`: 75.6 s plain, 3.9 s Triton; see [Intel XPU](INTEL_XPU.md)).
+- The `xpu_compat` shim probes for the bugs (`PCBROUTE_XPU_SHIM=0|1` forces it) and has no code for one operating
+  system. `tests/test_windows_xpu.py` runs it under `PCBROUTE_FAKE_WINDOWS=1`.
+- Only an XPU run on a real Windows machine shows whether the shim is needed there.
 
-**Smoke script and what to send back.** After `setup_env.ps1`:
+**Optional manual step for Triton scans.** This step is untested. Do it only after the plain XPU path works.
 
-    .\.work\mamba\envs\pcbroute\python.exe scripts\xpu_smoke.py            (add --skip-cpu to skip the 5 minute CPU route)
+1. Install Visual Studio Build Tools with the "Desktop development with C++" workload. This needs administrator rights.
+2. Unzip the Level Zero SDK.
+3. Set `ZE_PATH` to the unzipped folder.
+4. Run pcbroute from a "Developer Command Prompt", so that `cl.exe` is on the PATH.
 
-It prints torch version, XPU availability, device and driver (note: `driver` there is the Level Zero driver version, not the Windows
-one), the stock-op probe, routes `tests/fixtures/si` on xpu and cpu, compares them and ends with a JSON block. Send back: the whole
-output from `==== SUMMARY`; the setup script's output of the "PyTorch" and "Intel GPU check" steps; `Get-CimInstance
-Win32_VideoController | Select Name,DriverVersion`; and any "Triton scans unavailable" warning text. If `torch.xpu` is not
-available the script says why in plain words (driver, CPU build of torch, or remote desktop).
-Run on this author's WSL2 machine (Linux, torch 2.15.0+xpu, triton 3.9.0, compute runtime 26.40): si on xpu 3.3 s routing (6.6 s wall),
-on cpu 85.1 s, both 49 segments, 0 vias, 0 unrouted, 255.2 mm; the four stock ops ok.
+The doctor still reports OK for the torch row. To see the speed, look at the route time in `scripts\xpu_smoke.py`
+and check that the "Triton scans unavailable" warning is gone.
+
+**Smoke script and what to send back.** After `setup_env.ps1`, run:
+
+    .\.work\mamba\envs\pcbroute\python.exe scripts\xpu_smoke.py
+
+Add `--skip-cpu` to skip the 5 minute CPU route. The script does these steps:
+
+1. It prints the torch version, the XPU availability, the device and the driver. The `driver` value is the Level Zero
+   driver version, not the Windows driver version.
+2. It runs the stock-operation probe.
+3. It routes `tests/fixtures/si` on xpu and on cpu, and compares the two results.
+4. It ends with a JSON block.
+
+Send back this information:
+
+- the whole output from `==== SUMMARY`
+- the output of the "PyTorch" and "Intel GPU check" steps of the setup script
+- the output of `Get-CimInstance Win32_VideoController | Select Name,DriverVersion`
+- the text of any "Triton scans unavailable" warning
+
+If `torch.xpu` is not available, the script says why in plain words (driver, CPU build of torch, or remote desktop).
+
+Reference run on the WSL2 machine of the author (Linux, torch 2.15.0+xpu, triton 3.9.0, compute runtime 26.40): `si`
+routes in 3.3 s on xpu (6.6 s wall) and in 85.1 s on cpu. Both runs give 49 segments, 0 vias, 0 unrouted and 255.2 mm.
+The four stock operations are ok.
 
 ## Audit
 
@@ -199,16 +267,20 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 
 ## Known gaps
 
-- Never run end to end on a real native Windows machine (see "Not verified" above).
-- `--router portfolio`, `-c`/`--guides` (the older router) are unavailable: they need the Linux-only KiCad 9 engine; the tool says so.
-- No `.lnk` shortcut; no installer; no PowerShell 7 test.
-- CUDA without Triton is slower (unmeasured); `triton-windows` is optional and untried.
-- Intel XPU on Windows: set up by the script but never run on native Windows (see the next section). AMD is not set up.
-
+- pcbroute never ran end to end on a real native Windows machine (see "Not verified at all" above).
+- `--router portfolio` and `-c`/`--guides` (the older router) are not available. They need the Linux-only KiCad 9
+  engine. The tool says so.
+- There is no `.lnk` shortcut, no installer and no PowerShell 7 test.
+- CUDA without Triton is slower (not measured). `triton-windows` is optional and untried.
+- The setup script sets up Intel XPU on Windows, but pcbroute never ran it there. AMD is not set up.
 
 ## Which device pcbroute uses
 
-On Windows the Intel GPU has no Triton scans unless you set up MSVC Build Tools + the Level Zero SDK by hand, so it runs the
-slow plain path. pcbroute therefore routes on the CPU with numba scans (installed by `setup_env.ps1`) and only takes the GPU
-if its Triton scans work. Measured on an Arc 140V laptop: `si` 99 s on the GPU plain path, 3.1 s on the CPU with numba
-(CPU_SCAN.md section 4c). Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.
+On Windows the Intel GPU has no Triton scans, unless you set up MSVC Build Tools and the Level Zero SDK by hand. It
+then runs the slow plain path. So pcbroute routes on the CPU with numba scans (`setup_env.ps1` installs them). It
+uses the GPU only if its Triton scans work.
+
+Measured on a laptop with an Arc 140V: `si` takes 99 s on the GPU plain path and 3.1 s on the CPU with numba (see
+[CPU scans](CPU_SCAN.md), section 4c).
+
+Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.
