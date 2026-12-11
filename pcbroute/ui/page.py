@@ -62,7 +62,7 @@ input[type=text]:hover{border-color:var(--mute)}
 .proj{margin-top:16px;border:1px solid var(--good);background:var(--sunk);border-radius:8px;padding:14px 16px}
 .proj b{font-size:16px}
 .proj ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
-.proj li{display:flex;gap:8px;align-items:center}
+.proj li{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ok{color:var(--good)}.warn{color:var(--warn)}.fail{color:var(--bad)}
 .notice{margin:0 0 14px;padding:10px 14px;border-radius:8px;background:var(--warn-bg);color:var(--ink);border:1px solid var(--warn);display:flex;gap:10px}
 .notice svg{color:var(--warn);margin-top:3px}
@@ -75,8 +75,9 @@ input[type=text]:hover{border-color:var(--mute)}
 .seg button:first-child{border-radius:7px 0 0 7px}.seg button:last-of-type{border-radius:0 7px 7px 0}.seg button:only-of-type{border-radius:7px}
 .seg button:hover{background:var(--acc-soft)}
 .seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);position:relative}
-.seg input{width:78px;min-height:34px;padding:4px 8px;margin-left:8px;border-radius:7px}
-.seg .det{margin-left:10px}
+.seg input{width:66px;min-height:34px;padding:4px 8px;margin-left:8px;border-radius:7px;text-align:center}
+#presets{flex-wrap:nowrap}#presets button{padding:5px 11px}
+.seg .det{margin-left:10px}#routers .det{margin:0}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:600;font-size:14px;cursor:pointer}
 .chk input{margin-top:3px;width:18px;height:18px;accent-color:var(--acc);flex:none}
 .err{color:var(--bad);margin:12px 0 0;font-weight:600}.err:empty{display:none}
@@ -109,19 +110,19 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
 .banner.good{background:var(--good-bg);color:var(--good);border-color:var(--good)}
 .banner.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
 .banner.bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin:0 0 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(172px,1fr));margin:0 0 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
 .tile{padding:14px 16px;border-right:1px solid var(--line)}.tile:last-child{border-right:0}
-.tile b{display:block;font-size:24px;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}.tile span{color:var(--mute);font-size:13px}
+.tile b{display:block;font-size:22px;line-height:1.25;font-variant-numeric:tabular-nums}.tile span{color:var(--mute);font-size:13px}
 .tile.flag b{color:var(--bad)}
 .pic{background:var(--sunk);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin:0 0 16px;min-height:80px;text-align:center;color:var(--mute)}
 .pic img{max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
-.hint{color:var(--mute)}.hint ol{margin:6px 0 0;padding-left:20px;color:var(--ink)}.hint b{color:var(--ink)}
+.hint{color:var(--mute)}.hint ol{margin:6px 0 0;padding-left:20px;color:var(--ink)}.hint b,.hint p{color:var(--ink)}.hint p.det{color:var(--mute)}
 .lost{background:var(--bad-bg);color:var(--bad);padding:10px 24px;font-weight:600;text-align:center;border-bottom:1px solid var(--bad)}
 .foot{display:flex;gap:10px;flex-wrap:wrap}
 [hidden]{display:none!important}
 @media(max-width:820px){.pick{grid-template-columns:1fr}.side{position:static}}
-@media(max-width:600px){.hd,main{padding-left:14px;padding-right:14px}.panel{padding:16px}.timer{font-size:32px}.row{flex-wrap:wrap}.tile{border-right:0;border-bottom:1px solid var(--line)}}
+@media(max-width:600px){.hd,main{padding-left:14px;padding-right:14px}.panel{padding:16px}.timer{font-size:32px}.row{flex-wrap:wrap}.tile{border-right:0;border-bottom:1px solid var(--line)}.tile:last-child{border-bottom:0}}
 </style></head>
 <body>
 <header><div class="hd"><svg class="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="2.6"/><circle cx="25" cy="24" r="2.6"/><path d="M9.6 8H18l4 5v8.4"/><path d="M7 10.6V19l4 4h11.4"/></svg>
@@ -266,9 +267,8 @@ let budget="10m",router="gpu",fab="jlcpcb";
 function renderPresets(){put($("presets"),["5m","10m","30m","1h"].map(b=>h("button",{type:"button","aria-pressed":String(budget===b),onclick:()=>{budget=b;renderPresets()}},b)),
  h("input",{type:"text",value:budget,"aria-label":"Time limit",size:"5",onchange:e=>{budget=e.target.value.trim()||"10m";renderPresets()}}))}
 function renderFabs(){put($("fabs"),[["jlcpcb","JLCPCB"],["pcbway","PCBWay"],["none","None"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(fab===v),onclick:()=>{fab=v;renderFabs()}},t)))}
-function renderRouters(){const o=[["gpu","GPU router"]];if(engine)o.push(["portfolio","Older router"]);else router="gpu";
- put($("routers"),o.map(([v,t])=>h("button",{type:"button","aria-pressed":String(router===v),onclick:()=>{router=v;renderRouters()}},t)),
-  engine?null:h("span",{class:"det"},"The older router needs the KiCad engine (see the setup check)."))}
+function renderRouters(){if(!engine){router="gpu";put($("routers"),h("span",{class:"det"},"GPU router. The older router needs the KiCad engine (see the setup check)."));return}
+ put($("routers"),[["gpu","GPU router"],["portfolio","Older router"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(router===v),onclick:()=>{router=v;renderRouters()}},t)))}
 function warnBox(el,ws){put(el,arr(ws).length?h("div",{class:"notice",role:"status"},ico("warn"),h("div",{},arr(ws).map(w=>h("div",{},str(w))))):null)}
 
 /* ---- run ---- */
@@ -305,7 +305,7 @@ function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
  const tiles=[];
  if(r){const n=(v,l,bad)=>{if(v!=null)tiles.push(h("div",{class:"tile"+(bad&&v>0?" flag":"")},h("b",{},String(v)),h("span",{},l)))};
   n(r.unrouted,"unrouted connections",1);n(r.drv,"design-rule problems",1);n(r.vias,"vias");
-  if(Array.isArray(r.size_mm)&&r.size_mm.length===2)n(r.size_mm.map(x=>Math.round(+x*10)/10).join(" \u00d7 ")+" mm","board size");
+  if(Array.isArray(r.size_mm)&&r.size_mm.length===2)n(r.size_mm.map(x=>Math.round(+x*10)/10).join(" \u00d7 "),"board size (mm)");
   if(r.seconds!=null)n(fmt(r.seconds),"time taken")}
  put($("tiles"),tiles);$("tiles").hidden=!tiles.length;
  const pic=$("pic"),key=str(s.image)+"|"+str(s.out);
