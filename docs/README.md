@@ -1,67 +1,75 @@
 # Documentation index
 
-Status of this index: current, 2026-12-09. Status words: **current** (describes the code as it is), **reference**
-(accurate for its date, details may have moved), **plan** (not done or partly done), **historical** (kept as a
-record of what was decided or measured; do not use it to learn how to run the tool), **superseded**.
-Dates are the last change in git.
+Status: current, 2026-12-11. Dates are the last change in git. Status words:
 
-Start here: [`../README.md`](../README.md) (install, quick start, report.json, troubleshooting, limitations), then
-[`USER_GUIDE.md`](USER_GUIDE.md) if you are new to PCB design.
+- **current**: describes the code as it is.
+- **reference**: accurate for its date. Details can have moved.
+- **plan**: not done, or partly done.
+- **historical**: a record of what we decided or measured. Do not use it to learn how to run the tool.
 
-## Using pcbroute
+## Use pcbroute
 
-| Document | What it is | Status |
+| Document | Content | Status |
 |---|---|---|
-| [`../README.md`](../README.md) | what it is, install, quick start, outputs, troubleshooting, limitations | current |
-| [`USER_GUIDE.md`](USER_GUIDE.md) | step by step for a newcomer: prepare in KiCad, run, open, read warnings, finish by hand | current |
-| [`INTEL_XPU.md`](INTEL_XPU.md) | running the router on an Intel GPU (PyTorch XPU), the shim for wrong XPU ops, Triton scans with `libze-dev` | current (2026-12-09) |
-| [`NATIVE_LINUX.md`](NATIVE_LINUX.md) | running on native Linux (no WSL): audit of WSL/Windows assumptions, what changed, install, known gaps | current, untested on a real native machine (2026-12-09) |
-| [`MACOS.md`](MACOS.md) | running on macOS (Apple Silicon first): audit of Linux assumptions, what changed, install, known gaps; CPU by default | current, untested on a real Mac (2026-12-09) |
-| [`NATIVE_WINDOWS.md`](NATIVE_WINDOWS.md) | running on native Windows (no WSL): audit of POSIX/WSL assumptions, what changed, setup script, GPU/Triton facts, known gaps | current, untested on a real native machine (2026-12-09) |
-| [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md) | audit and plan for AMD ROCm; nothing run on AMD | plan, untested (2026-12-09) |
-| [`DRU_AUDIT.md`](DRU_AUDIT.md) | which `.kicad_pro` / `.kicad_dru` settings the router honours, reads, or skips | reference (2026-12-06; line numbers drift) |
-| [`POWER_WIDTHS.md`](POWER_WIDTHS.md) | measured power-net track widths, designer against pcbroute, on three boards | reference, measurement (2026-12-06) |
-| [`GAPS.md`](GAPS.md) | living list of known gaps in placement, routing, standards | living; router section rewritten 2026-12-09 |
-| [`../scripts/demo/README.md`](../scripts/demo/README.md) | how the demo animation is recorded and rendered | current (developer tool) |
-| [`../examples/openesc_dual_smd/README.md`](../examples/openesc_dual_smd/README.md) | real-board test: a finished 6-layer board stripped and routed from scratch | reference (results of 2026-11-24) |
-| `../examples/bench/m9_suite.yaml` | placement A/B suite definition (run with `python -m pcbroute.bench.suite`) | reference |
+| [README](../README.md) | What pcbroute is, install, quick start, main options | current |
+| [User guide](USER_GUIDE.md) | Step by step for a new PCB designer: prepare in KiCad, run, read the result, finish by hand, check before you order | current |
+| [Install](INSTALL.md) | Requirements, lite install and engine, GPU support, other platforms | current |
+| [Reference](REFERENCE.md) | Commands, options, output files, `report.json`, fab minimums, legacy router, troubleshooting | current |
+| [Limitations](LIMITATIONS.md) | What the tool does not do well | current |
 
-## Decisions, design and direction
+## Platforms and hardware
 
-| Document | What it is | Status |
+| Document | Content | Status |
 |---|---|---|
-| [`V5_DECISION.md`](V5_DECISION.md) | the product decision: schematic + your floorplan, own GPU router, the three result words | current decision (2026-12-05) |
-| [`PROJECT_REVIEW.md`](PROJECT_REVIEW.md) | whole-project review of direction, testing and goals | historical (2026-12-05) |
-| [`../PCB_ROUTER_SPEC.md`](../PCB_ROUTER_SPEC.md) | the v4 build spec: plan search over KiCad's router | superseded in part by V5_DECISION |
-| [`THREAD_FOLLOWUPS_PLAN.md`](THREAD_FOLLOWUPS_PLAN.md) | what to take from the public WeaveEngine discussion; has a progress section | plan, partly done (2026-12-06) |
-| [`WEAVE_COMPARISON_PLAN.md`](WEAVE_COMPARISON_PLAN.md) | plan for the head-to-head against WeaveEngine | historical, executed 2026-12-06 |
+| [Intel XPU](INTEL_XPU.md) | The router on an Intel GPU (PyTorch XPU): the shim for wrong XPU operations, Triton scans with `libze-dev` | current |
+| [Native Linux](NATIVE_LINUX.md) | Audit of WSL and Windows assumptions, install, known gaps | current; not tested on a real machine |
+| [macOS](MACOS.md) | Apple Silicon first; CPU by default | current; not tested on a real Mac |
+| [Native Windows](NATIVE_WINDOWS.md) | Setup script, GPU and Triton facts, known gaps | current; not tested on a real machine |
+| [Apple GPU (MPS)](APPLE_MPS.md) | Research and one smoke run on a Mac | reference |
+| [CPU scans with numba](CPU_SCAN.md) | Fast CPU scans: design and measurements | reference |
+| [AMD ROCm plan](AMD_ROCM_PLAN.md) | Audit and plan; nothing run on AMD | plan |
 
-## Milestone reports (history)
+## Design and decisions (`design/`)
 
-| Document | Topic | Status |
+| Document | Content | Status |
 |---|---|---|
-| [`M0_REPORT.md`](M0_REPORT.md) | platform proof, engine build, KiCad 10 bridge (R1) | historical; R1 is still how KiCad 10 boards are handled |
-| [`M1_REPORT.md`](M1_REPORT.md) | constraints (net classes, rules written for the PNS router) | historical |
-| [`M2_REPORT.md`](M2_REPORT.md) | baseline executor on the benchmark | historical |
-| [`M3_REPORT.md`](M3_REPORT.md) | portfolio and selection | historical |
-| [`M4_REPORT.md`](M4_REPORT.md) | differentiable planner | historical |
-| [`M5_REPORT.md`](M5_REPORT.md) | scripted revision and history costs | historical |
-| [`M6_REPORT.md`](M6_REPORT.md) | autonomous agent loop (`pcbroute auto` on the legacy router) | historical |
-| [`M7_REPORT.md`](M7_REPORT.md) | electrical constraints (differential pairs, length groups, keep-away) | historical |
-| [`../pcbroute/bench/RESULTS.md`](../pcbroute/bench/RESULTS.md) | M8 GPU kernel benchmarks | historical |
-| [`M9_REPORT.md`](M9_REPORT.md) | schematic in: function-aware placement, A/B results, v5 baseline | reference (2026-12-05) |
-| [`M10_REPORT.md`](M10_REPORT.md) | our GPU router: design, pilot results, error analysis | reference (2026-12-03) |
+| [V5 decision](design/V5_DECISION.md) | The product decision: schematic plus your floorplan, own GPU router, the three result words | current decision (2026-12-05) |
+| [DRU audit](design/DRU_AUDIT.md) | Which `.kicad_pro` and `.kicad_dru` settings the router honours, reads or skips | reference; line numbers drift |
+| [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against pcbroute, three boards | reference |
+| [Known gaps](design/GAPS.md) | Living list of gaps in placement, routing and standards | living list |
+| [UI API](UI_API.md) | The HTTP API of `pcbroute ui` | current |
 
-## External reviews and briefs (history)
+## Project rules
 
-| Document | Topic | Status |
-|---|---|---|
-| [`M10_REVIEW.md`](M10_REVIEW.md), [`M10_REVIEW2.md`](M10_REVIEW2.md) | outside reviews of the router, and of speed / GPU use | historical |
-| [`M9_REVIEW.md`](M9_REVIEW.md) | outside reviews of placement and routing direction, with our checks | historical |
-| [`M9_REVIEW_BRIEF.md`](M9_REVIEW_BRIEF.md), [`M9_REVIEW5_BRIEF.md`](M9_REVIEW5_BRIEF.md), [`M9_REVIEW6_BRIEF.md`](M9_REVIEW6_BRIEF.md) | the briefs sent to reviewers | historical |
+| Document | Content |
+|---|---|
+| [Writing style](WRITING_STYLE.md) | The rule for all text: Simplified Technical English to about 80 %, project terms, examples |
 
-## Claude skills used by the tool
+## History (`history/`)
 
-`../.claude/skills/pcbroute-place/SKILL.md` (placement intent, used by `pcbroute place` / `auto` on a schematic) and
-`../.claude/skills/pcbroute-plan/SKILL.md` (routing planner, used by `pcbroute plan` and the legacy `auto` escalation).
-These are prompts read by the `claude` CLI, not user documentation.
+Records of decisions, measurements and reviews. Do not rewrite them. We fix only links and obvious errors.
+
+| Document | Topic |
+|---|---|
+| [PCB router spec (v4)](history/PCB_ROUTER_SPEC.md) | The first build spec: plan search over KiCad's router. Superseded in part by the V5 decision |
+| [Project review](history/PROJECT_REVIEW.md) | Whole-project review of direction, testing and goals (2026-12-05) |
+| [M0](history/M0_REPORT.md) | Platform proof, engine build, KiCad 10 bridge (R1). R1 is still how KiCad 10 boards reach the engine |
+| [M1](history/M1_REPORT.md), [M2](history/M2_REPORT.md), [M3](history/M3_REPORT.md) | Constraints; baseline executor; portfolio and selection |
+| [M4](history/M4_REPORT.md), [M5](history/M5_REPORT.md), [M6](history/M6_REPORT.md), [M7](history/M7_REPORT.md) | Differentiable planner; scripted revision; autonomous agent loop; electrical constraints |
+| [M8 benchmarks](../pcbroute/bench/RESULTS.md) | GPU kernel benchmarks |
+| [M9](history/M9_REPORT.md) | Schematic in: function-aware placement, A/B results, v5 baseline |
+| [M10](history/M10_REPORT.md) | Our GPU router: design, pilot results, error analysis |
+| [M9 review](history/M9_REVIEW.md) and the briefs [1](history/M9_REVIEW_BRIEF.md), [5](history/M9_REVIEW5_BRIEF.md), [6](history/M9_REVIEW6_BRIEF.md) | Outside reviews of placement and routing direction, with our checks |
+| [M10 review](history/M10_REVIEW.md), [M10 review 2](history/M10_REVIEW2.md) | Outside reviews of the router, and of speed and GPU use |
+| [M11 review](history/M11_REVIEW.md), [M11 review 2](history/M11_REVIEW2.md), [brief](history/M11_REVIEW_BRIEF.md) | Outside review of routing quality, rules and measurement |
+| [Model review](history/MODEL_REVIEW.md) | Should we train our own model? Model use in pcbroute, and the placement-hint benchmark |
+| [Usability plan](history/USABILITY_PLAN.md) | From a heavy CLI to something a newcomer can use |
+| [Thread follow-ups plan](history/THREAD_FOLLOWUPS_PLAN.md), [Weave comparison plan](history/WEAVE_COMPARISON_PLAN.md) | What to take from the public WeaveEngine discussion, and the head-to-head plan (executed 2026-12-06) |
+
+## Other places
+
+- [Demo recording](../scripts/demo/README.md): how the demo animation is recorded and rendered (developer tool).
+- [Real-board example](../examples/openesc_dual_smd/README.md): a finished 6-layer board, stripped and routed from scratch.
+- `examples/bench/m9_suite.yaml`: the placement A/B suite (run it with `python -m pcbroute.bench.suite`).
+- `.claude/skills/pcbroute-place/SKILL.md` and `.claude/skills/pcbroute-plan/SKILL.md`: prompts that the `claude`
+  CLI reads. They are not user documentation.

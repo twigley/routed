@@ -1,0 +1,118 @@
+# Reference
+
+Status: current, 2026-12-11. Run `pcbroute <command> --help` for every option.
+
+## Commands
+
+```bash
+pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and your floorplan (the usual case)
+pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
+pcbroute auto board.kicad_pcb -o out/ [--rip-existing]          # placed board: route only
+pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
+pcbroute verify out/best/board.kicad_pcb [--fab jlcpcb|pcbway|none]   # DRC, fab and practice checks
+pcbroute report out/                                            # the result in words
+pcbroute ui                                                     # local web page
+```
+
+`pcbroute auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
+The GPU router is the default. `auto` uses the legacy router only with `--router portfolio`, or when you pass `-c`,
+`--guides` or a board with tracks to keep. The GPU router cannot honour these. `auto` then prints a note.
+`pcbroute route` takes only a placed `.kicad_pcb`. If you give it a schematic, it stops and tells you to use `auto`.
+
+| Option | Meaning |
+|---|---|
+| `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board are pinned. Parts in KiCad's pile outside the outline are placed by pcbroute |
+| `--hint` | With `--frame`: your layout is a starting point. Passives and parts that serve one pin are placed again. The other parts start where you drew them and can move |
+| `--budget 30m` | Time limit for the whole run (default 30m for `auto`). It is a limit, not a duration |
+| `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
+| `--fab` | See "Fab minimums" below |
+| `--agent` | Add the Claude pass (placement hints, routing revision). Off by default. `--rules-only` and `--no-agent` are the explicit off switches |
+| `--rip-existing` | Placed board: remove the existing tracks first. The GPU router refuses a board with tracks or vias unless you give this option. It also refuses `-c` and `--guides` |
+| `--router gpu\|portfolio` | `gpu` is the default |
+
+## Output files
+
+For `pcbroute auto <sch> --frame <pcb> -o out`:
+
+```
+out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, drc_detail.json)
+out/best/report.json          the router's report for that board (quality, skipped_rules, geometry, DRC)
+out/report.json               summary over all placement attempts (the file `pcbroute report` reads)
+out/framed_s1/placed/         the placed board of that attempt, placement.json, netlist, Claude answer
+out/framed_s1/best/           the routed board of that attempt
+out/framed_s1.6/...           a second attempt (more spacing), only if the first was not clean
+```
+
+Without `--frame`, the attempt folders are `u65`, `u55` and `u45` (tight to roomy outlines sized by the tool). For a
+placed-board input, `out/best/<name>.kicad_pcb` is your file plus the new copper.
+
+## report.json
+
+Top of `out/report.json` (the best attempt; also repeated under `best` and in `attempts`):
+
+| Field | Meaning |
+|---|---|
+| `connected` | Nothing is left unconnected (KiCad DRC after a pour refill) |
+| `router_clean` | The board is connected, and no DRC violation involves the router's tracks or vias |
+| `board_clean` | The board is connected and KiCad finds no DRC error on the whole board. `null` if `kicad-cli` did not run |
+| `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
+| `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
+| `outline_mm` | Board size: width and height |
+| `kicad_cli` | `unconnected`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included) |
+
+`pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
+`ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`.
+
+`out/best/report.json` adds:
+
+- `skipped_rules`: rules from your `.kicad_pro` or `.kicad_dru` that the router does not honour. The router also
+  prints them at the start of a run. An empty list means that nothing was skipped.
+- `quality`: track length, via count, `netclass_wider` (nets whose class asks for wider tracks),
+  `narrower_than_designer` (nets that the input board ran wider than the router did), and plane fill. If the input
+  board had routing, the designer's numbers (`designer`, `length_ratio`, `via_ratio`) appear next to ours.
+- `geometry`: acute corners, Y joins, and slack (routed length against the shortest possible) per net.
+- `device` and `total_s`: where the run happened and how long it took.
+
+## Fab minimums
+
+`auto --fab jlcpcb|pcbway|none` (default `jlcpcb`). The router keeps its tracks and vias within the fab's minimum
+sizes. The written board is measured against them (`fab` and `result` in `report.json`). A violation means
+`NOT READY TO ORDER`. This includes a violation that comes from the input design.
+
+The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
+them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).
+
+## The legacy router (portfolio)
+
+These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `infer-constraints`, `constraints`,
+`report` and `verify` run without it (`verify` then runs only the kicad-cli check and the practice checks).
+
+- `pcbroute route board.kicad_pcb -c constraints.yaml -o out/`, and `auto` with `--router portfolio`, `-c` or
+  `--guides`, use the legacy portfolio router. It is KiCad's push-and-shove router, driven through the PCBWorld engine.
+- It keeps existing copper locked unless you pass `--rip-existing`. It accepts `-c` rules and `--guides`.
+- It can call a Claude planner (`claude -p`, Haiku) when routing stalls. Cap the cost with `--agent-budget`
+  (USD, default 1.0).
+- `infer-constraints`, `constraints`, `plan` (a chat with Claude that writes `guides.yaml` or `constraints.yaml`),
+  `revise` (route guided nets of a portfolio run again) and `bench` (PCBWorld benchmark splits) belong to this path.
+- KiCad 10 boards are converted down to KiCad 9 for the engine. The router splices the routed copper back into your
+  original file ([M0 report](history/M0_REPORT.md), R1).
+- Fab profiles and IPC-2221B voltage clearance (`pcbroute/constraints/standards.py`) apply on this path through
+  `constraints.yaml` (`fab: {profile: ...}`).
+
+## Troubleshooting
+
+| What you see | Cause and fix |
+|---|---|
+| `pcbroute route needs a board (.kicad_pcb), but ... is a schematic` | You gave `route` a `.kicad_sch`. Use `pcbroute auto board.kicad_sch --frame board.kicad_pcb` |
+| `kicad-cli (KiCad 10) not found` | Install KiCad 10 on Windows in the default folder, or set `PCBROUTE_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
+| `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save |
+| `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
+| Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
+| `pcbroute auto --router gpu: not supported: ...` | The GPU router refuses `-c`, `--guides`, and existing tracks or vias without `--rip-existing`. It does not ignore them silently |
+| `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first |
+| No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
+| `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
+| `claude CLI not on PATH` in `placement.json` | Harmless. pcbroute skips the Claude pass and uses rule-based placement |
+| WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
+| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `-c`, `--guides`, `plan`, `revise` or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
+| `ok: False` for `engine_route` in `check-env` | The engine build failed or did not finish. Run `bash scripts/setup_env.sh --with-engine` again |

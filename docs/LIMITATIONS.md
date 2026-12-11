@@ -1,0 +1,34 @@
+# Limitations
+
+Status: current, 2026-12-11. We found these limits by routing open-source KiCad boards and checking each result with
+KiCad's own DRC. We compared the result with the designer's own routing of the same placement.
+
+**Warning:** Always run KiCad's DRC and look at the board before you order it.
+
+- **Use.** The tool suits small and mid-size boards with slow digital logic, microcontrollers and USB. It does not
+  suit RF, fast memory, high-speed serial buses or high-current switching. Route those boards by hand.
+- **Placement from a schematic is the weaker half.** On the 14-board baseline of 2026-12-05, 11 of 56 runs placed
+  from a schematic came out fully connected. One board did better than the designer's own placement
+  ([V5 decision](design/V5_DECISION.md)). The more parts you place yourself, the better the result. Expect to finish
+  a few connections by hand ([user guide](USER_GUIDE.md#5-finish-a-missing-connection-by-hand)).
+- **Signal integrity.** The router finds differential pairs by name (`_P`/`_N` and similar). It routes them side by
+  side and matches their length. It checks impedance on outer layers only. It does not control crosstalk. Return
+  paths are handled in a rough way: a cost on an outer layer with a ground pour, and repair of plane islands after
+  routing.
+- **Power.** The router does not know currents. It finds supply nets by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` and
+  similar). It gives them 2x the track width (0.5 to 1 mm), or the width of their net class, and narrows them at
+  tight pins. Give high-current nets a wide net class.
+- **Design rules.** The router reads clearance, hole and edge rules from `.kicad_dru`. It scans their conditions
+  for net names only and does not evaluate them. It does not use other rule types. The board has one via size. The
+  router prints each skipped rule at the start of a run and lists it in `report.json` (`skipped_rules`). Details:
+  [DRU audit](design/DRU_AUDIT.md).
+- **Vias.** Through vias only. The router uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the
+  via clean-up pass.
+- **No rules files for the GPU router.** `auto` switches to the legacy router, with a note, when you pass `-c` or
+  `--guides`. With `--router gpu` the router refuses them. It reads the board's own `.kicad_pro` and `.kicad_dru`.
+- **Big boards.** Dense boards take longer (`--budget` is the limit). Large FPGA, SoC and BGA boards are not
+  qualified.
+- **Platforms.** Linux and WSL2 are tested. Native Linux, macOS and native Windows are not tested on real machines.
+  The schematic and the frame must be KiCad 10. pcbroute upgrades older frames to KiCad 10 on a copy.
+
+Known gaps and open work: [GAPS](design/GAPS.md).
