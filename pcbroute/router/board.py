@@ -70,6 +70,7 @@ class Rules:
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
     skipped: list = field(default_factory=list, repr=False)  # design rules we do not (fully) honour, one sentence each
+    audit: dict = field(default_factory=dict, repr=False, compare=False)
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
@@ -322,12 +323,27 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
         for con in rule.children("constraint"):
             mn = con.child("min")
             m = re.fullmatch(r"([-\d.]+)\s*(mm|mil|um|in)?", sexpr.unquote(mn[1])) if mn is not None and len(mn) > 1 else None
+            row = dict(rule=rn, constraint=con[1], condition=cond, requested=sexpr.dumps(con).strip(),
+                       layer=sexpr.dumps(rule.child("layer")).strip() if rule.child("layer") else None,
+                       status="ignored", scope=None, effective_mm=None)
+            r.audit.setdefault("custom_rules", []).append(row)
+            if m and con[1] in _DRU_USED:
+                row["requested_mm"] = float(m[1]) * _UNIT[m[2] or "mm"]
             if con[1] not in _DRU_USED:
                 continue
             if m is None:
                 r.skipped.append(f"{rn}: {con[1]} constraint has no min (a max/opt only); ignored")
                 continue
-            v = float(m[1]) * _UNIT[m[2] or "mm"]
+            v = row["requested_mm"]
+            if con[1] == "clearance" and not cond and not row["layer"] and v >= r.clearance:
+                # A global floor also applies to pad exceptions recorded by earlier rules.
+                r.clearance = v
+                for net in r.net_pad_clr:
+                    r.net_pad_clr[net] = max(v, r.net_pad_clr[net])
+                row.update(scope="board", status="enforced")
+                continue
+            if con[1] != "clearance":
+                row.update(scope="board", status="approximated" if cond or row["layer"] else "enforced")
             if cond and con[1] != "clearance":
                 r.skipped.append(f"{rn}: {con[1]} has a condition; applied board-wide")
             if con[1] == "clearance":
@@ -357,6 +373,8 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                     rx = wildcard(name)
                     side[ab] |= {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
                 hit = min((s for s in side.values() if s), key=len) if side["A"] and side["B"] else side["A"] | side["B"]
+                if hit:
+                    row.update(scope="nets", nets=sorted(hit), status="approximated")
                 # "A.Type != 'Pad'": tracks and vias only (clearbell: 0.3 mm for audio nets, which its 0.5 mm QFN
                 # pins cannot give; the pads keep the class value)
                 no_pad = re.search(r"[AB]\.Type\s*!=\s*'pad'", cond, re.I)
@@ -381,6 +399,10 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                             if x != "pad" or y != "pad":
                                 key = "/".join(sorted((x, y)))
                                 r.pair_clr[key] = max(r.pair_clr.get(key, 0.0), v)
+                                row.update(scope="item_pairs", status="approximated")
+                                row.setdefault("pairs", []).append(key)
+                    if row["scope"] is None and not why:
+                        r.skipped.append(f"{rn}: clearance matches no supported nets or item types; ignored")
 
 
 def _text_box(g, var: dict | None = None, em: float = 1.0) -> tuple[list, float] | None:
@@ -412,7 +434,9 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
     floors / holes: the fab's minimums (constraints/standards.py); they only ever raise what we make."""
     r = Rules()
     floors, holes = floors or {}, holes or {}
-    if not pro.exists():  # the defaults are above every fab minimum but this one
+    if not pro.exists():
+        r.hole_to_hole = max(r.hole_to_hole, floors.get("min_hole_to_hole", 0))
+        r.hole_clearance = max(r.hole_clearance, holes.get("via_hole_to_track", 0))
         r.pth_clearance = holes.get("pth_to_track", 0.0)
         return r
     d = json.loads(pro.read_text(encoding="utf-8"))
@@ -537,8 +561,9 @@ def load(path: Path, fab: str | None = None) -> Board:
         floors = standards.fab_floors(fab, len(copper), _stackup(root).get("outer_copper_mm"))
         holes = standards.fab_holes(fab, len(copper))
     rules = _rules(path.with_suffix(".kicad_pro"), floors, holes)
-    ns = json.loads(path.with_suffix(".kicad_pro").read_text(encoding="utf-8")).get("net_settings", {}) \
-        if path.with_suffix(".kicad_pro").exists() else {}
+    project = path.with_suffix(".kicad_pro")
+    pj = json.loads(project.read_text(encoding="utf-8")) if project.exists() else {}
+    ns = pj.get("net_settings", {})
     member = _net_classes(ns, {p.net for p in pads if p.net})
     rules.net_clr = _net_clearances(ns, member, rules.clearance)
     dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})
@@ -555,7 +580,6 @@ def load(path: Path, fab: str | None = None) -> Board:
     widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
     rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs)) > rules.track + 1e-9}
     # KiCad 10 tuning profiles: an impedance width per layer, which KiCad's DRC takes as the track's maximum there
-    pj = json.loads(path.with_suffix(".kicad_pro").read_text(encoding="utf-8")) if path.with_suffix(".kicad_pro").exists() else {}
     prof = {t.get("profile_name"): {e["signal_layer"]: e["width"] / 1e6 for e in t.get("layer_entries", []) if e.get("width")}
             for t in (pj.get("tuning_profiles") or {}).get("tuning_profiles_impedance_geometric", [])}
     cls_prof = {c.get("name"): prof.get(c.get("tuning_profile")) for c in ns.get("classes", [])}
@@ -564,6 +588,8 @@ def load(path: Path, fab: str | None = None) -> Board:
             for lay, w in (cls_prof.get(c) or {}).items():
                 rules.net_layer_max.setdefault(n, {})[lay] = min(w, rules.net_layer_max.get(n, {}).get(lay, math.inf))
     _dru(path.with_suffix(".kicad_dru"), member, rules)
+    from .rule_audit import record
+    record(rules, pj, project.exists(), member, fab, floors, holes, len(copper), _stackup(root))
     rules.skipped = list(dict.fromkeys(rules.skipped + sorted(ko_skipped)))
     tb = root.child("title_block")
     var = {k: sexpr.unquote(tb.child(c)[1]) for k, c in (("TITLE", "title"), ("REVISION", "rev"), ("ISSUE_DATE", "date"),

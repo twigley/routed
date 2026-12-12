@@ -2003,6 +2003,10 @@ def main(argv=None) -> int:
 def _route_board(a, dst: Path) -> dict:
     t0 = time.monotonic()
     b = bmod.load(a.board, a.fab)
+    for row in b.rules.audit["custom_rules"]:
+        if row["status"] != "enforced":
+            print(f"rule review: {row['rule']} {row['constraint']} {row['status']} "
+                  f"(scope: {row['scope'] or 'none'})")
     pitch = a.pitch or min(0.1, max(0.025, round((b.rules.track + b.rules.clearance) / 8, 3)))
     r = Router(b, pitch, a.device)
     t_grid = time.monotonic() - t0
@@ -2019,7 +2023,8 @@ def _route_board(a, dst: Path) -> dict:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
-               total_s=round(time.monotonic() - t0, 1), device=a.device, skipped_rules=b.rules.skipped)
+               total_s=round(time.monotonic() - t0, 1), device=a.device, skipped_rules=b.rules.skipped,
+               rule_audit=b.rules.audit)
     q, d0 = r.quality(segs, vias), design_stats(a.board)
     ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
     q.update(designer={"length_mm": d0["length_mm"], "vias": d0["vias"]},
@@ -2059,7 +2064,7 @@ def _route_board(a, dst: Path) -> dict:
                 write(a.board, dst, segs, vias, b.rules, kept)
                 d = drc_kicad.run_drc(dst, save=True)
         new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was))
-        rep["kicad_drc"] = {"unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
+        rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
@@ -2077,7 +2082,8 @@ def _route_board(a, dst: Path) -> dict:
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
     if a.fab != "none":
         from ..verify import fab as fabmod  # measured on the written board: DRC passes what the board's rules allow
-        rep["fab"] = {"profile": a.fab, "violations": fabmod.check(dst, a.fab, a.board)}
+        rep["fab"] = {"profile": a.fab, "violations": fabmod.check(dst, a.fab, a.board),
+                      "coverage": fabmod.coverage()}
     rep["result"] = outcome(rep)
     (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
     return rep

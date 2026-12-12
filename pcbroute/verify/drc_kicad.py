@@ -82,6 +82,6 @@ def run_drc(board: Path, cli: str | None = None, timeout: float = 600, save: boo
         cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", *refill,
                "-o", _arg_path(cli, out), _arg_path(cli, board)]
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
-        if not out.exists():
+        if r.returncode or not out.exists():
             raise RuntimeError(f"kicad-cli drc failed ({r.returncode}): {r.stdout}{r.stderr}")
         return parse_drc_json(json.loads(out.read_text(encoding="utf-8")))

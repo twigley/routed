@@ -59,6 +59,9 @@ It exits with 2 if either fails or no board was placed. Check `board_clean` for 
 The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields, the legacy router
 and a troubleshooting table.
 
+For automated checks, run `pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
+This requires clean whole-board KiCad DRC and a passing fab check. See [strict verification](docs/REFERENCE.md#strict-verification).
+
 ## More
 
 - [Documentation index](docs/README.md)

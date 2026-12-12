@@ -131,6 +131,7 @@ def check(board: Path, fab: str | None = "jlcpcb") -> dict:
         extra = [v for v in vias if standards.via_costs_extra(fab, *v)]
         if extra:
             cost.append({"rule": f"{fab} small vias cost extra", "count": len(extra), "drill_pad": sorted(set(extra))})
-    return {"fab": fab, "counts": {"must": sum(m["count"] for m in must), "cost": sum(c["count"] for c in cost),
+    return {"fab": fab, "fab_coverage": fabmod.coverage() if fab and fab != "none" else None,
+            "counts": {"must": sum(m["count"] for m in must), "cost": sum(c["count"] for c in cost),
                                    "should": len(should)}, "must": must, "cost": cost, "should": should,
             "measured": measured}  # every distance checked, per rule (for calibrating LIMIT)

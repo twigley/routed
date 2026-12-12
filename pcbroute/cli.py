@@ -218,11 +218,11 @@ def _auto_schematic(args, result_stream=None) -> int:
                            workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
                            agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
                            model=args.agent_model, planner=args.planner, fab=args.fab)
-        lab = labels(rep)
+        lab = {**labels(rep), "checks": _checks(rep, args.fab)}
         entry.update(clean=_auto_ok(rep["clean_pass"], lab), unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
                      router="gpu" if gpu else "portfolio", **lab,
-                     fab=rep.get("fab"), result=rep.get("result"))
+                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
         print(f"  routed: {_status(lab)} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
                log["outline_mm"][0] * log["outline_mm"][1])
@@ -249,6 +249,27 @@ def _auto_schematic(args, result_stream=None) -> int:
     return 0 if b and b["clean"] else 2
 
 
+def _checks(rep: dict, profile: str | None = None) -> dict:
+    """Check coverage. Legacy fab_ok means no known violations, even when a check did not run."""
+    k = rep.get("kicad_cli") or {}
+    drc = "unavailable"
+    if k.get("errors") is not None and k.get("unconnected") is not None:
+        drc = "failed" if k["errors"] or k["unconnected"] else "passed"
+    fab = rep.get("fab") or {}
+    practice = rep.get("practice") or {}
+    # The portfolio backend stores a passing fab check only in practice.
+    selected = fab.get("profile", practice.get("fab"))
+    violations = fab.get("violations", practice.get("must"))
+    status = "unavailable"
+    if violations:
+        status = "failed"
+    elif profile == "none" or (profile is None and selected == "none"):
+        status = "disabled"
+    elif violations == [] and selected and (profile is None or selected == profile):
+        status = "passed"
+    return {"kicad_cli": drc, "fab": status}
+
+
 def labels(rep: dict) -> dict:
     """The three result words (docs/design/V5_DECISION.md), the same for every backend: connected (no unconnected item),
     router_clean (connected, no DRC violation involving the router's copper), board_clean (connected, no KiCad DRC
@@ -262,6 +283,9 @@ def labels(rep: dict) -> dict:
 
 def _status(lab: dict) -> str:
     low = "" if lab.get("fab_ok", True) else "NOT READY TO ORDER (below fab minimums, see the report): "
+    fab = lab.get("checks", {}).get("fab")
+    if not low and fab in ("disabled", "unavailable"):
+        low = f"Fab check {fab}. "
     return low + ("BOARD CLEAN" if lab["board_clean"] else "ROUTER CLEAN (board DRC has errors)" if lab["router_clean"]
             and lab["board_clean"] is False else "ROUTER CLEAN (board DRC not run)" if lab["router_clean"] else
             "CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE")
@@ -306,7 +330,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb") -> 
     unrouted = drc.get("unconnected", r["unrouted"])
     return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
-            "result": r.get("result")}
+            "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", [])}
 
 
 def _cmd_place(args) -> int:
@@ -355,7 +379,8 @@ def _run_auto(args, result_stream) -> int:
         out.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
             rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), args.fab or "jlcpcb")
-            rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final)}
+            rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
+                   "checks": _checks(rep, args.fab)}
             publish_auto(Path(td) / "best" / board.name, out, rep)
         print(json.dumps(rep, indent=2, default=str) if args.json else
               f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
@@ -367,7 +392,7 @@ def _run_auto(args, result_stream) -> int:
                    k=args.k, seed=args.seed, agent=args.agent, agent_rounds=args.agent_rounds,
                    agent_budget_usd=args.agent_budget, model=args.agent_model, rip_existing=args.rip_existing,
                    planner=args.planner, fab=args.fab)
-    lab = labels(rep)
+    lab = {**labels(rep), "checks": _checks(rep, args.fab)}
     short = {k: rep.get(k) for k in ("output", "clean_pass", "unrouted", "drv", "vias", "agent_cost_usd", "seconds")}
     short.update(router="portfolio", **lab)
     short["kicad_cli_clean"] = rep.get("kicad_cli", {}).get("clean")
@@ -380,39 +405,74 @@ def _run_auto(args, result_stream) -> int:
 
 
 def _cmd_verify(args) -> int:
-    import sys
+    import subprocess
     from .executor.engine_client import engine_installed
     from .verify import drc_kicad
     board = Path(args.board).resolve()
-    res, eng = {"board": str(board)}, None
+    res, eng = {"board": str(board), "strict": args.strict}, None
+    if args.critical_nets:
+        from .verify.critical import review
+        try:
+            res["critical_nets"] = review(board, Path(args.critical_nets))
+        except (ValueError, OSError) as e:
+            print(f"pcbroute verify --critical-nets: {e}", file=sys.stderr)
+            return 1
+    have_cli = drc_kicad.find_kicad_cli()
     if engine_installed():  # lite install: skip the engine DRC, kicad-cli below is the check
         import tempfile
         from .executor.worker import evaluate_file
         from .io.downconvert import downconvert_file
-        with tempfile.TemporaryDirectory() as td:  # engine reads KiCad 9: down-convert a copy if needed
-            k9 = Path(td) / board.name
-            downconvert_file(board, k9)
-            for ext in (".kicad_pro", ".kicad_dru"):
-                if board.with_suffix(ext).exists():
-                    k9.with_suffix(ext).write_bytes(board.with_suffix(ext).read_bytes())
-            eng = evaluate_file(k9, python=sys.executable)
-        res["engine"] = {k: eng[k] for k in ("clean_pass", "unrouted", "drv", "drv_by_type", "vias", "wirelength_mm")}
+        try:
+            with tempfile.TemporaryDirectory() as td:  # engine reads KiCad 9: down-convert a copy if needed
+                k9 = Path(td) / board.name
+                downconvert_file(board, k9)
+                for ext in (".kicad_pro", ".kicad_dru"):
+                    if board.with_suffix(ext).exists():
+                        k9.with_suffix(ext).write_bytes(board.with_suffix(ext).read_bytes())
+                eng = evaluate_file(k9, python=sys.executable)
+            res["engine"] = {k: eng[k] for k in ("clean_pass", "unrouted", "drv", "drv_by_type", "vias", "wirelength_mm")}
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            res["engine_error"] = str(e)
     else:
-        res["engine"] = "not installed (only the kicad-cli check ran; add it with: bash scripts/setup_env.sh --with-engine)"
-        if not drc_kicad.find_kicad_cli():
-            print("pcbroute verify: no engine and no kicad-cli found, nothing to check with. Install KiCad 10 "
-                  "(or set PCBROUTE_KICAD_CLI), or add the engine: bash scripts/setup_env.sh --with-engine", file=sys.stderr)
-            return 1
-    if drc_kicad.find_kicad_cli():
-        d = drc_kicad.run_drc(board)
-        res["kicad_cli"] = {"version": d.kicad_version, "clean": d.clean, "errors": len(d.errors),
-                            "unconnected": len(d.unconnected), "by_type": d.by_type()}
-        if eng and d.clean != eng["clean_pass"]:
-            res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
+        res["engine"] = "not installed (add it with: bash scripts/setup_env.sh --with-engine)"
+    if have_cli:
+        try:
+            d = drc_kicad.run_drc(board)
+            if args.strict and not all(isinstance(d.raw.get(k), list) for k in ("violations", "unconnected_items")):
+                raise ValueError("incomplete KiCad DRC result")
+            res["kicad_cli"] = {"version": d.kicad_version, "clean": d.clean, "errors": len(d.errors),
+                                "unconnected": len(d.unconnected), "by_type": d.by_type()}
+            if eng and d.clean != eng["clean_pass"]:
+                res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            res["kicad_error"] = str(e)
+    elif args.strict or eng is None:
+        res["kicad_error"] = ("Install KiCad 10 or set PCBROUTE_KICAD_CLI." if args.strict else
+                              "No engine and no kicad-cli found. Install KiCad 10 or add the engine with "
+                              "bash scripts/setup_env.sh --with-engine")
     from .verify import practice
-    res["practice"] = practice.check(board, args.fab)
+    if have_cli or eng is not None:
+        try:
+            res["practice"] = practice.check(board, args.fab)
+        except (OSError, RuntimeError, ValueError) as e:
+            res["practice_error"] = str(e)
+    checks = res["checks"] = _checks(res, args.fab)
+    checks["engine"] = "unavailable" if eng is None else "passed" if eng["clean_pass"] else "failed"
+    errors = [res[k] for k in ("kicad_error", "practice_error", "engine_error") if k in res]
+    if errors:
+        for error in errors:
+            print(f"pcbroute verify: {error}", file=sys.stderr)
+        rc = 1
+    elif args.strict and checks["fab"] == "unavailable":
+        print("pcbroute verify: missing result for the selected fab", file=sys.stderr)
+        rc = 1
+    elif "failed" in (checks["engine"], checks["kicad_cli"]) or (args.strict and checks["fab"] != "passed"):
+        rc = 2
+    else:
+        rc = 0
+    res["ok"] = rc == 0
     print(json.dumps(res, indent=2))
-    return 0 if (eng is None or eng["clean_pass"]) and res.get("kicad_cli", {}).get("clean", True) else 2
+    return rc
 
 
 def _cmd_report(args) -> int:
@@ -424,10 +484,15 @@ def _cmd_report(args) -> int:
         print(rep.get("reason") or "Nothing could be placed. Check the placement attempts.")
         return 0
     print(f"output:  {rep.get('output')}")
-    print(f"result:  {_status(labels(rep))}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}  "
+    checks = rep.get("checks") or _checks(rep)
+    lab = {**labels(rep), "checks": checks}
+    print(f"result:  {_status(lab)}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}  "
           f"vias {rep.get('vias') or rep.get('best', {}).get('vias')}")
-    if rep.get("kicad_cli"):
-        print(f"kicad-cli {rep['kicad_cli'].get('version')}: clean={rep['kicad_cli'].get('clean')}")
+    print(f"checks:  kicad-cli {checks['kicad_cli']}, fab {checks['fab']}")
+    if version := (rep.get("kicad_cli") or {}).get("version"):
+        print(f"kicad-cli version: {version}")
+    for warning in rep.get("skipped_rules", []):
+        print("rule:   ", warning)
     for ph in rep.get("phases", []):
         print("phase:  ", {k: v for k, v in ph.items() if k not in ("rounds", "warnings", "errors")})
     for f in rep.get("failures", [])[:20]:
@@ -655,6 +720,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=_cmd_place)
     p = sub.add_parser("verify", help="engine DRC + kicad-cli DRC + good-practice / fab checks of a board")
     p.add_argument("board")
+    p.add_argument("--strict", action="store_true",
+                   help="require clean kicad-cli DRC and a passing fab check. --fab none cannot pass")
+    p.add_argument("--critical-nets", metavar="FILE", help="JSON file for an advisory critical-net review")
     p.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"], help="fab whose minimums to check")
     p.set_defaults(fn=_cmd_verify)
     p = sub.add_parser("report", help="summarise an output folder")

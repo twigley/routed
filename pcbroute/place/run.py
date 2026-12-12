@@ -4,6 +4,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import os
+import re
 import shutil
 import subprocess
 import time
@@ -338,7 +340,6 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True) -> dict:
 
 def _on(feature: str) -> bool:
     """A/B switches for benchmarks: PCBROUTE_PLACE_ESCAPE=0 / PCBROUTE_PLACE_CONGESTION=0 turn a step off."""
-    import os
     return os.environ.get(f"PCBROUTE_PLACE_{feature}", "1") != "0"
 
 
@@ -385,12 +386,43 @@ def _copy_project(pro: Path, dst: Path, fab: str, copper: int) -> None:
     shutil.copy(pro, dst)
 
 
+def _renamed_rule_nets(dru: Path, renames: dict[str, str]) -> list[str]:
+    """Flag direct net selectors that would lose a target when frame nets are renamed."""
+    from ..constraints.engine import wildcard
+    text = "\n".join(line for line in dru.read_text(encoding="utf-8-sig").splitlines()
+                     if not line.lstrip().startswith("#"))
+    patterns = [wildcard(name) for name in re.findall(r"\b[AB]\.(?:NetName|Net)\s*[!=]=\s*'([^']*)'", text, re.I)]
+    return sorted(old for old, new in renames.items() if any(rx.match(old) and not rx.match(new) for rx in patterns))
+
+
+def _placement_rules(sch: Path, frame: Path | None, out_dir: Path) -> Path | None:
+    """Use the schematic project's custom rules, never an unrelated frame or stale output's rules."""
+    from ..io.outputs import check_destination
+    board_path = sch.with_suffix(".kicad_pcb")
+    check_destination(board_path, out_dir)
+    if out_dir.resolve() == sch.parent.resolve() or (frame and (out_dir / board_path.name).resolve() == Path(frame).resolve()):
+        raise SystemExit("pcbroute: placement would overwrite the input project. Choose another output folder.")
+    dru = sch.with_suffix(".kicad_dru")
+    if frame:
+        other = Path(frame).with_suffix(".kicad_dru")
+        if other.is_file() and (not dru.is_file() or other.read_bytes() != dru.read_bytes()):
+            raise SystemExit(f"pcbroute: frame rules in {other} differ from or are missing in {dru}. "
+                             "Reconcile the rules and net names in a project copy before placing.")
+    if not dru.is_file():
+        return None
+    dst = out_dir / dru.name
+    if dst.exists() and dst.read_bytes() != dru.read_bytes():
+        raise SystemExit(f"pcbroute: conflicting custom rules in {dst}. Choose another output folder.")
+    return dru
+
+
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
                     util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
                     fab: str = "none") -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
+    dru = _placement_rules(sch, frame, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     nl = netlist.from_schematic(sch, out_dir / "netlist")
     libs = footprints.lib_dirs(sch.parent)
@@ -416,6 +448,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         # PCM_Espressif WROOM on the board, RF_Module in the schematic) was sized from the library and had C3 on its pins
         spare = {**board.library_footprints(frame), **spare}
         renames = board.frame_net_map(froot, nl.parts)
+        if dru and renames and (affected := _renamed_rule_nets(dru, renames)):
+            raise SystemExit(f"pcbroute: frame net names used by {dru} would change: {affected}. "
+                             "Align the frame and schematic net names on a copy before placing.")
         pinned, outline, copper, loops, obstacles = frame_parts(frame)
         # the ground pour refills around parts; every other frame copper / keep-out blocks its side
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
@@ -474,12 +509,22 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     pro = sch.with_suffix(".kicad_pro")
     if pro.exists():
         _copy_project(pro, dst.with_suffix(".kicad_pro"), fab, copper)
+    if dru:
+        if not dst.with_suffix(".kicad_dru").exists():
+            shutil.copy(dru, dst.with_suffix(".kicad_dru"))
+        log["custom_rules"] = str(dru)
     log["kicad_check"] = _refill_and_check(dst)
     if frame and not hint:  # the user's placed parts: present, and exactly where they put them
         bad = fixed_moved(frame, dst)
         if bad:
             raise RuntimeError(f"placement moved or dropped parts placed in the frame: {bad}")
     x0, y0, x1, y1 = res["outline"]
+    if os.environ.get("PCBROUTE_PIN_ACCESS") == "1":
+        try:
+            from .pin_access import diagnose
+            log["pin_access"] = diagnose(dst, fab)
+        except Exception as e:  # diagnostic only, including on installs without torch
+            log["pin_access"] = {"status": "unavailable", "error": f"{type(e).__name__}: {e}"}
     log.update(board=str(dst), outline_mm=[round(x1 - x0, 2), round(y1 - y0, 2)], hpwl_mm=res["hpwl_mm"],
                refs_hidden=res["refs_hidden"], congestion_peak=res["congestion_peak"], net_renames=renames,
                assembly_gap_mm=res["assembly_gap_mm"], escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"],

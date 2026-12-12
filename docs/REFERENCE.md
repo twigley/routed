@@ -9,7 +9,7 @@ pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and 
 pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
 pcbroute auto board.kicad_pcb -o out/ [--rip-existing]          # placed board: route only
 pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
-pcbroute verify out/best/board.kicad_pcb [--fab jlcpcb|pcbway|none]   # DRC, fab and practice checks
+pcbroute verify out/best/board.kicad_pcb [--strict] [--fab jlcpcb|pcbway|none] [--critical-nets nets.json]
 pcbroute report out/                                            # the result in words
 pcbroute ui                                                     # local web page
 ```
@@ -37,7 +37,55 @@ If time runs out between attempts, `auto` keeps the best completed route.
 `auto` exits with 0 when routing passes and the selected fab has no violations.
 It exits with 2 for an incomplete route, a routing error, a fab violation or no placement.
 Check `board_clean` separately for errors elsewhere on the board.
-`verify` bases its exit code on DRC. Read its practice checks for fab violations.
+By default, `verify` bases its exit code on DRC. Read its practice checks for fab violations.
+
+## Strict verification
+
+For automated checks, run `pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
+The default profile is JLCPCB. The JSON field `ok` follows the command exit code.
+
+| Exit | Meaning with `--strict` |
+|---|---|
+| 0 | Whole-board KiCad DRC and the selected fab check passed. The optional engine also passed if installed. |
+| 1 | A required check could not run or its result was missing. Check the diagnostic on stderr. |
+| 2 | A check failed or you disabled the fab check with `--fab none`. |
+
+`checks.kicad_cli`, `checks.fab` and `checks.engine` show the status of each check. An absent optional engine
+is `unavailable`. Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
+The limits cover only the selected fabrication profile. They cannot establish product compliance.
+
+## Critical nets
+
+Use `verify --critical-nets nets.json` with exact KiCad net names. Each signal needs a distinct reference net.
+Omit `layers` to allow all copper layers. For example, this file checks the clock on the front layer.
+
+```json
+{"CLK": {"reference": "GND", "layers": ["F.Cu"]}}
+```
+
+Refill zones in KiCad and save a copy first. The advisory check samples track centrelines at intervals
+of at most 0.1 mm. It checks for the specified reference net in saved fills on an adjacent layer.
+`critical_nets.nets` gives the first uncovered point on each affected segment, layer exceptions and via locations.
+Missing tracks, an inconsistent or missing copper stack-up, or missing adjacent fills leave the result uncertain.
+Read `unknown` even when another issue sets the status to `review`. A `covered_samples` result cannot prove
+plane continuity or a return path at a via. Findings do not affect strict verification.
+
+## Placement diagnostics
+
+Placement copies the schematic project's `.kicad_dru` file. Reconcile different frame rules or affected
+frame net names on a copy before you place parts. Use a fresh output directory.
+
+Set `PCBROUTE_PIN_ACCESS=1` for a schematic run to record `pin_access` in each placement log.
+This adds a CPU routing grid to the placement time and memory cost. To check an existing placement, run
+
+```bash
+python -m pcbroute.place.pin_access placed/board.kicad_pcb --fab jlcpcb --routed out/best/board.kicad_pcb
+```
+
+Use the same fab profile as the router. The standalone probe defaults to `none`. The optional routed board
+must have the same pad UUIDs. The comparison counts unconnected pad endpoints named by KiCad.
+It can miss failures reported only on tracks or vias. The probe ignores existing tracks and checks local access
+independently for each pin. It does not change placement scores.
 
 ## Output files
 
@@ -82,6 +130,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `connected` | Nothing is left unconnected (KiCad DRC after a pour refill) |
 | `router_clean` | The board is connected, and no DRC violation involves the router's tracks or vias |
 | `board_clean` | The board is connected and KiCad finds no DRC error on the whole board. `null` if `kicad-cli` did not run |
+| `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
 | `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
 | `outline_mm` | Board size: width and height |
@@ -92,8 +141,12 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 
 `out/best/report.json` adds:
 
-- `skipped_rules`: rules from your `.kicad_pro` or `.kicad_dru` that the router does not honour. The router also
-  prints them at the start of a run. An empty list means that nothing was skipped.
+- `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
+- `rule_audit` records GPU search settings, project minima, net classes, net overrides and the fab profile
+  with its content hash. The values describe the project supplied to the router, which may be a placement copy.
+  Each custom constraint includes its source expression, scope, status and effective minimum where available.
+  Check `approximated` and `ignored` entries. KiCad DRC reports the overall result separately.
+  A width target can differ from the final copper width.
 - `quality`: track length, via count, `netclass_wider` (nets whose class asks for wider tracks),
   `narrower_than_designer` (nets that the input board ran wider than the router did), and plane fill. If the input
   board had routing, the designer's numbers (`designer`, `length_ratio`, `via_ratio`) appear next to ours.
@@ -105,6 +158,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 `auto --fab jlcpcb|pcbway|none` (default `jlcpcb`). The router keeps its tracks and vias within the fab's minimum
 sizes. The written board is measured against them (`fab` and `result` in `report.json`). A violation means
 `NOT READY TO ORDER`. This includes a violation that comes from the input design.
+Each finding includes the worst measured features for its rule and source, their locations in mm and
+a suggested correction. See `fab.coverage` for measurement tolerances and unchecked features.
 
 When the GPU router places a schematic, KiCad uses the output project's rules to fill pours.
 If the input project's copper-to-edge minimum is below the selected fab minimum, the tool raises it in the output copy.
