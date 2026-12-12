@@ -7,6 +7,21 @@ from pcbroute.router import board as bmod
 from pcbroute.router.route import outcome
 from pcbroute.verify import fab
 
+
+@pytest.mark.parametrize("profile,edge,expected", [("jlcpcb", 0.01, 0.2), ("pcbway", 0.01, 0.25),
+                                                 ("none", 0.01, 0.01), ("jlcpcb", 0.5, 0.5)])
+def test_placement_refill_uses_fab_edge_rule(tmp_path, profile, edge, expected):
+    from pcbroute.place.run import _copy_project
+    src = tmp_path / "in.kicad_pro"
+    dst = tmp_path / "out.kicad_pro"
+    key = "min_copper_edge_clearance"
+    original = json.dumps({"board": {"design_settings": {"rules": {key: edge, "min_clearance": 0.15}}}})
+    src.write_text(original)
+    _copy_project(src, dst, profile, 2)
+    assert src.read_text() == original
+    assert json.loads(dst.read_text())["board"]["design_settings"]["rules"] == {key: expected, "min_clearance": 0.15}
+
+
 EDGE = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
                 for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
 LOOSE = {"min_track_width": 0.05, "min_clearance": 0.05, "min_via_diameter": 0.2, "min_through_hole_diameter": 0.1,

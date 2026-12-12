@@ -30,6 +30,8 @@ def stubs(monkeypatch):
 
     def gpu(b, out, budget, fab="jlcpcb"):
         calls["gpu"].append(b)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / b.name).write_bytes(b.read_bytes())
         return _gpu_rep(errors=3)
 
     def portfolio(b, out, **kw):

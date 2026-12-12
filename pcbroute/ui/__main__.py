@@ -138,7 +138,8 @@ def compute_result(out: Path, seconds: float) -> dict:
         return bad
     best = rep.get("best") or {}
     if "attempts" in rep and not best:
-        return {**bad, "headline": "Nothing could be placed on your floorplan: see the log for why.", "report": str(rp)}
+        reason = rep.get("reason") or "Nothing could be placed on your floorplan: see the log for why."
+        return {**bad, "headline": reason, "report": str(rp)}
     rep = {**rep, **{k: v for k, v in best.items() if k in ("unrouted", "drv", "kicad_cli", "fab", "result")}}
     lab = labels(rep)
     st = _status({**lab, "fab_ok": True})  # the fab verdict overrides the headline below

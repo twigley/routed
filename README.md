@@ -47,14 +47,15 @@ You can also run `pcbroute ui`. It opens a local web page where you pick a board
 |---|---|
 | `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board stay where they are. Parts in the pile are placed by pcbroute |
 | `--hint` | With `--frame`: your layout is a starting point. Passives and parts that serve one pin are placed again |
-| `--budget 30m` | Time limit, not a duration. The router stops earlier when all nets are routed or the result stops improving |
+| `--budget 30m` | Approximate time budget. Placement, setup and final checks can finish after the deadline |
 | `--layers N`, `--both-sides` | For a schematic without a frame: number of copper layers (default 2), and parts on the bottom side |
 | `--fab jlcpcb\|pcbway\|none` | The fab whose minimum sizes the router keeps and the board is checked against (default `jlcpcb`). A violation gives `NOT READY TO ORDER` |
 | `--agent` | Add Claude placement hints. Off by default; placement then uses rules only |
 | `--rip-existing` | For a placed board: remove the existing tracks first |
 
 Other commands: `pcbroute place` (placement only), `pcbroute verify` (DRC and fab checks), `pcbroute report`
-(summary of a run). `pcbroute auto` exits with 0 when the result is clean and 2 when it is not.
+(summary of a run). `pcbroute auto` exits with 0 when routing and the selected fab checks pass.
+It exits with 2 if either fails or no board was placed. Check `board_clean` for errors elsewhere on the board.
 The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields, the legacy router
 and a troubleshooting table.
 

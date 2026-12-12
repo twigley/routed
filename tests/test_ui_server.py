@@ -10,6 +10,24 @@ import pytest
 from pcbroute.ui import __main__ as ui
 from pcbroute.ui import projects
 
+
+def test_start_folder_skips_inaccessible_profile(monkeypatch, tmp_path):
+    locked, user = tmp_path / "locked", tmp_path / "user"
+    target = user / "Documents" / "KiCad"
+    target.mkdir(parents=True)
+    is_dir = projects.Path.is_dir
+
+    def probe(path):
+        if locked in path.parents:
+            raise PermissionError(path)
+        return is_dir(path)
+
+    monkeypatch.setattr(projects, "is_windows", lambda: False)
+    monkeypatch.setattr(projects, "windows_users", lambda: [locked, user])
+    monkeypatch.setattr(projects.Path, "is_dir", probe)
+    assert projects.start_folder() == target
+
+
 FAKE = r'''
 import json, sys, time
 from pathlib import Path

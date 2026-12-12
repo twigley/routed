@@ -33,6 +33,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 
 | Document | Content | Status |
 |---|---|---|
+| [Routing CLI fix plan](design/CLI_FIX_PLAN.md) | Exit codes, output files, time limits, reports and JSON | design note (implemented and tested) |
 | [V5 decision](design/V5_DECISION.md) | The product decision: schematic plus your floorplan, own GPU router, the three result words | design note: current decision (2026-12-05) |
 | [DRU audit](design/DRU_AUDIT.md) | Which `.kicad_pro` and `.kicad_dru` settings the router honors, reads or skips | design note (reference); line numbers drift |
 | [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against pcbroute, three boards | design note (reference) |

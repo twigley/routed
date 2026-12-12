@@ -370,9 +370,25 @@ def _pitch(pro: Path) -> float:
         return 0.45
 
 
+def _copy_project(pro: Path, dst: Path, fab: str, copper: int) -> None:
+    """KiCad refills zones using the project rules, independently of the routing grid."""
+    if fab != "none":
+        from ..constraints.standards import fab_floors
+        data = json.loads(pro.read_text(encoding="utf-8-sig"))
+        rules = data.get("board", {}).get("design_settings", {}).get("rules", {})
+        key = "min_copper_edge_clearance"
+        floor = fab_floors(fab, copper)[key]
+        if key in rules and rules[key] < floor:
+            rules[key] = floor
+            dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            return
+    shutil.copy(pro, dst)
+
+
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
-                    util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None) -> dict:
+                    util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
+                    fab: str = "none") -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -457,7 +473,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     board.write(dst, items, nl.parts, res["outline"], copper, frame, pour_net=gnd)
     pro = sch.with_suffix(".kicad_pro")
     if pro.exists():
-        shutil.copy(pro, dst.with_suffix(".kicad_pro"))
+        _copy_project(pro, dst.with_suffix(".kicad_pro"), fab, copper)
     log["kicad_check"] = _refill_and_check(dst)
     if frame and not hint:  # the user's placed parts: present, and exactly where they put them
         bad = fixed_moved(frame, dst)

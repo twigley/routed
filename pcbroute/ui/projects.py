@@ -29,8 +29,11 @@ def start_folder() -> Path:
     if is_windows():
         return platform_windows.start_folder()
     for u in windows_users():
-        if (d := u / "Documents" / "KiCad").is_dir():
-            return d
+        try:
+            if (d := u / "Documents" / "KiCad").is_dir():
+                return d
+        except PermissionError:  # WSL can list a profile without access to its Documents folder.
+            continue
     if (d := Path.home() / "Documents" / "KiCad").is_dir():  # native KiCad's default project folder
         return d
     return Path.home()

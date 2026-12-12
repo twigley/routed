@@ -125,27 +125,31 @@ def run_auto(board: Path, out: Path, constraints: str | None = None, guides_path
             break
 
     # output (§1: the original file is never modified)
-    best_dir = out / "best"
-    best_dir.mkdir(parents=True, exist_ok=True)
-    final = best_dir / board.name
-    if best.get("saved"):
-        splice_copper(board, Path(best["saved"]), final)
-        shutil.copy(w["pro"], final.with_suffix(".kicad_pro"))
-        shutil.copy(w["dru"], final.with_suffix(".kicad_dru"))
-        (out / "guides.final.json").write_text(json.dumps(g, indent=1))
-    if best.get("saved"):
-        log["si"] = si_rules.si_report(Path(best["saved"]), crep, crep.get("stackup", {}))
-    if verify and final.exists() and drc_kicad.find_kicad_cli():
-        d = drc_kicad.run_drc(final, save=True)
-        log["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
-                            "clean": d.clean, "agrees_with_engine": d.clean == best["clean_pass"]}
-    if final.exists():
-        log["practice"] = practice.check(final, crep["fab"]["profile"])
-        if must := log["practice"]["must"]:
-            log["fab"] = {"profile": crep["fab"]["profile"], "violations": must}
-    log.update(output=str(final), best_engine_board=best.get("saved"), work_board=str(work), clean_pass=best["clean_pass"], unrouted=best.get("unrouted"), drv=best.get("drv"),
-               vias=best.get("vias"), wirelength_mm=best.get("wirelength_mm"), agent_cost_usd=round(cost, 5),
-               seconds=round(time.monotonic() - t0, 1), failures=best.get("failures", []),
-               placement_flags=patch.get("flags", []))
-    (out / "report.json").write_text(json.dumps(log, indent=2, default=str))
+    import tempfile
+    from .io.outputs import publish_auto, write_summary
+    with tempfile.TemporaryDirectory(dir=out, prefix=".portfolio-") as td:
+        final = Path(td) / board.name
+        if best.get("saved"):
+            splice_copper(board, Path(best["saved"]), final)
+            shutil.copy(w["pro"], final.with_suffix(".kicad_pro"))
+            shutil.copy(w["dru"], final.with_suffix(".kicad_dru"))
+            (out / "guides.final.json").write_text(json.dumps(g, indent=1))
+        if best.get("saved"):
+            log["si"] = si_rules.si_report(Path(best["saved"]), crep, crep.get("stackup", {}))
+        if verify and final.exists() and drc_kicad.find_kicad_cli():
+            d = drc_kicad.run_drc(final, save=True)
+            log["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
+                                "clean": d.clean, "agrees_with_engine": d.clean == best["clean_pass"]}
+        if final.exists():
+            log["practice"] = practice.check(final, crep["fab"]["profile"])
+            if must := log["practice"]["must"]:
+                log["fab"] = {"profile": crep["fab"]["profile"], "violations": must}
+        log.update(output=str(out / "best" / board.name), best_engine_board=best.get("saved"), work_board=str(work), clean_pass=best["clean_pass"], unrouted=best.get("unrouted"), drv=best.get("drv"),
+                   vias=best.get("vias"), wirelength_mm=best.get("wirelength_mm"), agent_cost_usd=round(cost, 5),
+                   seconds=round(time.monotonic() - t0, 1), failures=best.get("failures", []),
+                   placement_flags=patch.get("flags", []))
+        if final.is_file():
+            publish_auto(final, out, log)
+        else:
+            write_summary(out, log)
     return log

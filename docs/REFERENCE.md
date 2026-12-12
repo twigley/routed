@@ -1,6 +1,6 @@
 # Reference
 
-Status: current, 2026-12-11. Run `pcbroute <command> --help` for every option.
+Status: current, 2026-12-12. Run `pcbroute <command> --help` for every option.
 
 ## Commands
 
@@ -23,14 +23,38 @@ The GPU router is the default. `auto` uses the legacy router only with `--router
 |---|---|
 | `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board are pinned. Parts in KiCad's pile outside the outline are placed by pcbroute |
 | `--hint` | With `--frame`: your layout is a starting point. Passives and parts that serve one pin are placed again. The other parts start where you drew them and can move |
-| `--budget 30m` | Time limit for the whole run (default 30m for `auto`). It is a limit, not a duration |
+| `--budget 30m` | Time budget for `auto` (default 30m). Placement uses part of the budget. The GPU router accepts less than 60 seconds |
+| `--json` | For `auto`, write one JSON result to stdout and progress to stderr |
 | `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
 | `--fab` | See "Fab minimums" below |
 | `--agent` | Add the Claude pass (placement hints, routing revision). Off by default. `--rules-only` and `--no-agent` are the explicit off switches |
 | `--rip-existing` | Placed board: remove the existing tracks first. The GPU router refuses a board with tracks or vias unless you give this option. It also refuses `-c` and `--guides` |
 | `--router gpu\|portfolio` | `gpu` is the default |
 
+The time budget is approximate. Placement in progress, router setup and final checks can finish after the deadline.
+If time runs out between attempts, `auto` keeps the best completed route.
+
+`auto` exits with 0 when routing passes and the selected fab has no violations.
+It exits with 2 for an incomplete route, a routing error, a fab violation or no placement.
+Check `board_clean` separately for errors elsewhere on the board.
+`verify` bases its exit code on DRC. Read its practice checks for fab violations.
+
 ## Output files
+
+Use a fresh output folder for each design. On a rerun, schematic attempts get a suffix if their folder exists.
+The GPU router checks the board in a fresh folder before it publishes the result.
+If an old rule file would apply to the new board, the command stops and asks for another folder.
+
+On WSL and Windows, `auto` writes `out/report.json` as a regular file that Windows can open.
+A successful rerun replaces an older pcbroute link with this file.
+On native Linux, `auto` normally links the report to `best/summary.json`.
+
+The router exchanges the complete `best` folder in one step when the filesystem supports it.
+On Windows drives such as `/mnt/c`, it moves the previous folder aside, installs the new folder and replaces the report.
+If installation or report replacement fails, the router tries to restore the previous result.
+These steps are separate. If the process stops abruptly, check for a `.publish-*-old` backup.
+Compare `report.json` with `best/summary.json` before using a result from an interrupted run.
+Choose a fresh folder if `best` contains subfolders or links.
 
 For `pcbroute auto <sch> --frame <pcb> -o out`:
 
@@ -47,6 +71,9 @@ Without `--frame`, the attempt folders are `u65`, `u55` and `u45` (tight to room
 placed-board input, `out/best/<name>.kicad_pcb` is your file plus the new copper.
 
 ## report.json
+
+If no schematic attempt reached routing, `best` is `null`. Read `reason` for the cause and `attempts` for placement details.
+For a completed schematic route, `clean` includes the fab check. Use `router_clean` and `fab_ok` to see the two results separately.
 
 Top of `out/report.json` (the best attempt; also repeated under `best` and in `attempts`):
 
@@ -78,6 +105,10 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 `auto --fab jlcpcb|pcbway|none` (default `jlcpcb`). The router keeps its tracks and vias within the fab's minimum
 sizes. The written board is measured against them (`fab` and `result` in `report.json`). A violation means
 `NOT READY TO ORDER`. This includes a violation that comes from the input design.
+
+When the GPU router places a schematic, KiCad uses the output project's rules to fill pours.
+If the input project's copper-to-edge minimum is below the selected fab minimum, the tool raises it in the output copy.
+Stricter rules stay in place. Use `--fab none` to keep the original rule.
 
 The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
 them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).

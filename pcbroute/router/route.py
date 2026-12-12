@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from collections import Counter
 import time
 import uuid
@@ -37,6 +38,7 @@ from matplotlib.path import Path as MplPath
 from scipy import ndimage
 
 from ..io import sexpr
+from ..io.outputs import COMPANIONS, check_destination, publish
 from ..io.splice import refuse_overwrite
 from ..place.footprints import _arc
 from . import board as bmod
@@ -1987,6 +1989,18 @@ def main(argv=None) -> int:
     if n := locked_copper(a.board):  # write() replaces all copper, and nothing here treats locked copper as fixed
         sys.exit(f"pcbroute: {a.board.name} has {n} locked track(s) / via(s). The router replaces all tracks and vias "
                  "and cannot keep locked ones yet, so nothing was routed. Unlock them in KiCad to let it replace them.")
+    check_destination(a.board, a.out)
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=a.out.parent, prefix=".route-", ignore_cleanup_errors=True) as td:
+        staged = Path(td) / a.board.name
+        rep = _route_board(a, staged)
+        publish(staged, a.out)
+    print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
+    print(rep["result"]["message"])
+    return 0 if rep["result"]["ok"] else 2
+
+
+def _route_board(a, dst: Path) -> dict:
     t0 = time.monotonic()
     b = bmod.load(a.board, a.fab)
     pitch = a.pitch or min(0.1, max(0.025, round((b.rules.track + b.rules.clearance) / 8, 3)))
@@ -1998,11 +2012,10 @@ def main(argv=None) -> int:
         print(f"warning: {w}")
     rep = r.run(a.iters, a.budget)
     segs, vias = r.items()
-    a.out.mkdir(parents=True, exist_ok=True)
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
     write(a.board, dst, segs, vias, b.rules, kept)
     rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
-    for ext in (".kicad_pro", ".kicad_dru"):
+    for ext in COMPANIONS:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
@@ -2066,10 +2079,8 @@ def main(argv=None) -> int:
         from ..verify import fab as fabmod  # measured on the written board: DRC passes what the board's rules allow
         rep["fab"] = {"profile": a.fab, "violations": fabmod.check(dst, a.fab, a.board)}
     rep["result"] = outcome(rep)
-    (a.out / "report.json").write_text(json.dumps(rep, indent=1))
-    print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
-    print(rep["result"]["message"])
-    return 0 if rep["result"]["ok"] else 2  # 2 as `pcbroute auto`; the board and report are written either way
+    (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
+    return rep
 
 
 if __name__ == "__main__":
