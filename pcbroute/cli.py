@@ -159,6 +159,31 @@ def _auto_ok(clean_pass: bool, lab: dict) -> bool:
     return clean_pass and lab["router_clean"] and lab["fab_ok"]
 
 
+def _placement_problem(log: dict) -> str | None:
+    """An unrouted board may have opens, but must have a complete placement and DRC."""
+    check = log.get("kicad_check") or {}
+    problems = []
+    if log.get("unplaced"):
+        problems.append("Some parts did not fit: " + ", ".join(log["unplaced"]))
+    if log.get("no_footprint"):
+        problems.append("Missing footprints: " + ", ".join(log["no_footprint"]))
+    counts = check.get("blocking_error_counts", {})
+    if counts:
+        details = ", ".join(f"{key}={n}" for key, n in sorted(counts.items()))
+        problems.append("Placement DRC failed" + (f" ({details})" if details else ""))
+    elif check.get("status") not in ("passed", "failed"):
+        reason = check.get("error") or check.get("skipped") or "no valid KiCad result"
+        problems.append(f"Placement DRC unavailable: {reason}")
+    return ". ".join(problems) or None
+
+
+def _report_other_drc(log: dict) -> None:
+    counts = (log.get("kicad_check") or {}).get("nonblocking_error_counts")
+    if counts:
+        detail = ", ".join(f"{k}={n}" for k, n in sorted(counts.items()))
+        print(f"KiCad errors that do not block placement ({detail}). Review before fabrication.", file=sys.stderr)
+
+
 def _auto_schematic(args, result_stream=None) -> int:
     """Schematic in: place, route; if routing is incomplete, re-place roomier: a bigger auto outline, or with a
     frame (fixed outline) more spacing and another seed. Prefer a route that passes the fab checks.
@@ -216,15 +241,24 @@ def _auto_schematic(args, result_stream=None) -> int:
         entry = {"util": u, "spread": spread, "grow": grow, "outline_mm": log["outline_mm"], "placed": log["board"],
                  "outline_delta_mm": delta or [0.0, 0.0], "placement_s": round(time.monotonic() - attempt_start, 3),
                  "placement_limited": log.get("placement_limited", False),
-                 "unplaced": log["unplaced"]}
+                 "unplaced": log["unplaced"], "no_footprint": log.get("no_footprint", []),
+                 "kicad_check": log.get("kicad_check")}
+        tries.append(entry)
+        print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
+        _report_other_drc(log)
+        if problem := _placement_problem(log):
+            entry["placement_error"] = problem
+            print(problem, file=sys.stderr)
+            if (log.get("kicad_check") or {}).get("status") not in ("passed", "failed"):
+                failure = problem
+                break
+            if log.get("no_footprint"):
+                break  # a new seed cannot supply a footprint
+            continue
         constraints = args.constraints
         if constraints and constraints != "none" and log.get("net_renames"):  # rules follow the renamed frame nets
             from .place.run import translate_constraints
             constraints = str(translate_constraints(Path(constraints), log["net_renames"], d / "constraints.yaml"))
-        tries.append(entry)
-        print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
-        if log["unplaced"]:
-            continue
         remaining = deadline - time.monotonic()
         allowance = remaining / (len(steps) - k)
         if log.get("placement_limited"):
@@ -271,11 +305,12 @@ def _auto_schematic(args, result_stream=None) -> int:
     if failure:
         summary["attempt_error"] = failure
     if not best:
-        missing = tries[-1]["unplaced"] if tries else []
-        summary["reason"] = failure or ("The time budget expired before routing could start. Try a longer budget."
-                                       if now >= deadline else "Some parts did not fit. Check the placement attempts.")
-        if missing:
-            summary["reason"] += f" {len(missing)} unplaced on the last attempt: {', '.join(missing)}."
+        last_problem = tries[-1].get("placement_error") if tries else None
+        summary["reason"] = failure or last_problem or (
+            "The time budget expired before routing could start. Try a longer budget."
+            if now >= deadline else "No routable placement. Check the placement attempts.")
+        if last_problem and now >= deadline:
+            summary["reason"] += ". The time budget expired before routing could start."
     if best:  # the same top-level fields as a board run's report (output, unrouted, drv, kicad_cli, router, labels)
         summary.update({k: v for k, v in best[1].items() if k not in ("util", "spread", "grow")},
                        output=str(out / "best" / Path(best[1]["output"]).name))
@@ -384,11 +419,15 @@ def _cmd_place(args) -> int:
             print(json.dumps({"error": str(exc)}))
         print(f"pcbroute place: {exc}", file=sys.stderr)
         return 1
+    problem = _placement_problem(log)
+    _report_other_drc(log)
     print(json.dumps(log, indent=2) if args.json else
           f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm, {log['parts']} parts, "
           f"{len(log['bottom'])} on the bottom, wirelength estimate {log['hpwl_mm']} mm"
-          + (f", NOT PLACED: {log['unplaced']}" if log["unplaced"] else "") + ")")
-    return 0 if not log["unplaced"] else 2
+          + ")" + (f"\n{problem}" if problem else ""))
+    if (log.get("kicad_check") or {}).get("status") not in ("passed", "failed"):
+        return 1
+    return 2 if problem else 0
 
 
 def _cmd_auto(args) -> int:
@@ -755,7 +794,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-verify", dest="verify", action="store_false", help="skip the kicad-cli check")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_route)
-    p = sub.add_parser("auto", help="unattended: constraints, revision, agent escalation, verify (THE default); "
+    placement_help = ("For schematic input, missing footprints, unplaced parts, or KiCad conflicts that moving "
+                      "a part can resolve block the attempt. Other DRC errors are reported in kicad_check and "
+                      "do not block routing. A missing or invalid KiCad check stops placement. "
+                      "Pad spacing uses the largest applicable net class clearance from the schematic project.")
+    p = sub.add_parser("auto", description=placement_help, help="unattended: constraints, revision, agent escalation, verify (THE default); "
                                     "a .kicad_sch is placed first")
     p.add_argument("board", help=".kicad_pcb, or a .kicad_sch to place and route")
     p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
@@ -784,7 +827,9 @@ def main(argv: list[str] | None = None) -> int:
                         "switch to portfolio, with a note; with --router gpu they are refused")
     p.add_argument("--json", action="store_true", help="write one JSON result to stdout and progress to stderr")
     p.set_defaults(fn=_cmd_auto)
-    p = sub.add_parser("place", help="schematic -> placed board (no routing)")
+    p = sub.add_parser("place", help="schematic -> placed board (no routing)",
+                       description=placement_help + " Exit 2 for a blocked placement, 1 for a check failure. "
+                       "Exit 0 can still include nonblocking DRC errors.")
     p.add_argument("board", metavar="schematic")
     p.add_argument("-o", "--output", default="placed")
     p.add_argument("--seed", type=int, default=0)

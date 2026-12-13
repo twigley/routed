@@ -212,7 +212,7 @@ def test_schematic_reuse(tmp_path, monkeypatch):
         board = folder / "t.kicad_pcb"
         board.write_text("new")
         attempts.append(board)
-        return dict(board=str(board), outline_mm=[10, 10], unplaced=[])
+        return dict(board=str(board), outline_mm=[10, 10], unplaced=[], kicad_check={"status": "passed"})
 
     def gpu(board, folder, *a):
         folder.mkdir()

@@ -17,7 +17,8 @@ def job(monkeypatch, tmp_path):
 
     def place(args, out, *args_, **kwargs):
         state.now += state.placement_s
-        return {"board": str(out / "b.kicad_pcb"), "outline_mm": [10, 20], "unplaced": state.missing}
+        return {"board": str(out / "b.kicad_pcb"), "outline_mm": [10, 20], "unplaced": state.missing,
+                "kicad_check": {"status": "passed"}}
 
     def route(argv):
         state.budgets.append(float(argv[argv.index("--budget") + 1]))
@@ -73,3 +74,58 @@ def test_unplaced_and_old_empty_report(job, capsys):
     assert cli.main(["report", str(job.out)]) == 0
     assert "placed" in capsys.readouterr().out
     assert compute_result(job.out, job.now)["verdict"] == "FAILED"
+
+
+@pytest.mark.parametrize("check, missing, code, reason", [
+    ({"status": "failed", "blocking_error_counts": {"shorting_items": 1}}, [], 2, "shorting_items=1"),
+    ({"status": "passed"}, ["H1"], 2, "H1"),
+    ({"status": "error", "error": "invalid DRC JSON"}, [], 1, "invalid DRC JSON"),
+    (None, [], 1, "no valid KiCad result"),
+])
+def test_illegal_placement_never_reaches_router(job, monkeypatch, capsys, check, missing, code, reason):
+    log = dict(board="b.kicad_pcb", outline_mm=[10, 20], unplaced=[], no_footprint=missing,
+               kicad_check=check, parts=2, bottom=[], hpwl_mm=8)
+    monkeypatch.setattr(cli, "_place", lambda *a, **kw: log)
+    assert cli.main(["place", "b.kicad_sch", "-o", str(job.out)]) == code
+    assert reason in capsys.readouterr().out
+    report = run(job, "20s", code)
+    assert not job.budgets and report["best"] is None and reason in report["reason"]
+    assert report["attempts"][0]["kicad_check"] == check
+    assert reason in report["attempts"][0]["placement_error"]
+
+
+def test_retry_after_short_only_routes_valid_placement(job, monkeypatch):
+    original = cli._place
+    def place(*args, **kwargs):
+        log = original(*args, **kwargs)
+        if job.now == job.placement_s:
+            log["kicad_check"] = {"status": "failed", "blocking_error_counts": {"shorting_items": 1}}
+        return log
+    monkeypatch.setattr(cli, "_place", place)
+    report = run(job, "20s", 0)
+    assert len(job.budgets) == 1 and len(report["attempts"]) == 2
+    assert report["best"]["kicad_check"]["status"] == "passed"
+    assert "route_wall_s" not in report["attempts"][0]
+
+
+def test_nonblocking_drc_is_reported_and_auto_routes(job, monkeypatch, capsys):
+    counts = {"footprint_type_mismatch": 2, "starved_thermal": 2}
+    check = dict(status="failed", error_counts=counts, blocking_error_counts={}, nonblocking_error_counts=counts)
+    log = dict(board="b.kicad_pcb", outline_mm=[10, 20], unplaced=[], no_footprint=[],
+               kicad_check=check, parts=2, bottom=[], hpwl_mm=8)
+    monkeypatch.setattr(cli, "_place", lambda *a, **kw: log)
+    assert cli.main(["place", "b.kicad_sch", "-o", str(job.out), "--json"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out)["kicad_check"] == check and "starved_thermal=2" in output.err
+    report = run(job, "20s", 0)
+    assert len(job.budgets) == 1 and report["best"]["kicad_check"] == check
+    assert "footprint_type_mismatch=2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["auto", "place"])
+def test_placement_help_describes_drc_and_class_rules(command, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([command, "--help"])
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "do not block routing" in help_text and "net class clearance" in help_text

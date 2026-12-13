@@ -158,6 +158,25 @@ adds `skipped_rules`, `quality` and `geometry`. The [reference](REFERENCE.md#rep
 
 ## 4. What the warnings mean
 
+When you start from a schematic, `place` and `auto` check the written board in KiCad.
+An open connection is normal before routing. A short between a movable capacitor and a
+fixed connector can be fixed by moving the capacitor, so `auto` skips that placement and
+can try another. It also skips placements with unplaced parts or missing footprint assignments.
+An unavailable or unreadable KiCad check stops the attempt.
+
+A conflict between fixed parts, an error inside one footprint, a footprint type mismatch
+or a starved thermal stays in the report and allows routing to continue. Check
+`kicad_check.blocking_error_counts` and `kicad_check.nonblocking_error_counts` in
+`placement.json` or the attempt in `report.json`. The full `kicad_check.errors` list includes
+item details. `place` exits with 2 for a blocked placement and 1 if checking failed.
+Exit 0 can still leave board errors. Review the final DRC and run `pcbroute verify --strict`
+on the routed board before fabrication.
+
+For example, with 0.2 mm Default clearance and a 0.5 mm Power class, a Power pad needs
+at least 0.5 mm to a pad on a different net. Other signal pads on the same component can
+still use their own spacing. If a net belongs to several classes, pcbroute uses the largest
+clearance. Keep the matching `.kicad_pro` beside the schematic.
+
 - **`skipped_rules` is not empty.** Your `.kicad_dru` or Board Setup asks for something the router does not do. An
   example is a rule that applies only inside an area. The list says which rules. The DRC after the run shows whether it
   matters. Details: [DRU audit](design/DRU_AUDIT.md).

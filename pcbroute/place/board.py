@@ -59,7 +59,7 @@ def _flip(n: Node) -> None:
     for c in n[1:]:
         if not isinstance(c, Node):
             continue
-        if c.head in XY_HEADS and len(c) >= 3:
+        if (c.head in XY_HEADS or (n.head == "drill" and c.head == "offset")) and len(c) >= 3:
             c[2] = f"{-float(c[2]):g}"
             if c.head == "at" and len(c) > 3 and c[3] not in ("unlocked", "locked"):
                 c[3] = f"{-float(c[3]):g}"
@@ -149,13 +149,7 @@ def footprint_node(it: Item, part: Part) -> Node:
             _rotate_at(c, it.rot)
         elif c.head == "pad":
             _rotate_at(c, it.rot)
-            num = sexpr.unquote(c[1])
-            if num in part.pins:
-                net, ptype, pfunc = part.pins[num]
-                c[:] = [x for x in c if not (isinstance(x, Node) and x.head in ("net", "pinfunction", "pintype"))]
-                extra = [Node(["net", _q(net)])] + ([Node(["pinfunction", _q(pfunc)])] if pfunc else []) + \
-                        ([Node(["pintype", _q(ptype)])] if ptype else [])
-                c[len(c):] = extra
+            _link_pad(c, part)
             if c.child("uuid") is None:
                 c.append(_uuid())
     have = {sexpr.unquote(c[1]) for c in n.children("property")}
@@ -199,15 +193,23 @@ def library_footprints(path: Path) -> dict[str, Node]:
     return {k: v[0] for k, v in out.items()}
 
 
+def _link_pad(pad: Node, part: Part) -> None:
+    """Never retain donor-board connections, even for an unassigned pad."""
+    pad[:] = [x for x in pad if not (isinstance(x, Node) and x.head in ("net", "pinfunction", "pintype"))]
+    pin = part.pins.get(sexpr.unquote(pad[1]))
+    if pin:
+        net, ptype, pfunc = pin
+        pad.append(Node(["net", _q(net)]))
+        if pfunc:
+            pad.append(Node(["pinfunction", _q(pfunc)]))
+        if ptype:
+            pad.append(Node(["pintype", _q(ptype)]))
+
+
 def _link(fpn: Node, part: Part) -> None:
     """A frame footprint kept as drawn: pads take the schematic's nets, and it is linked to its symbol."""
     for pad in fpn.children("pad"):
-        num = sexpr.unquote(pad[1])
-        pad[:] = [x for x in pad if not (isinstance(x, Node) and x.head in ("net", "pinfunction", "pintype"))]
-        if num in part.pins:
-            net, ptype, pfunc = part.pins[num]
-            pad[len(pad):] = [Node(["net", _q(net)])] + ([Node(["pinfunction", _q(pfunc)])] if pfunc else []) + \
-                ([Node(["pintype", _q(ptype)])] if ptype else [])
+        _link_pad(pad, part)
     for head, val in (("path", part.path), ("sheetname", part.sheetname or "/"), ("sheetfile", part.sheetfile)):
         c = fpn.child(head)
         if c is None:

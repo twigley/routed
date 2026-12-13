@@ -124,6 +124,29 @@ def test_footprint_node_rotates_flips_and_nets():
     assert {t[1]: sexpr.unquote(t[2]) for t in n.children("fp_text")} == {"reference": "R7", "value": "4k7"}
 
 
+def test_flip_mirrors_drill_offset_without_moving_3d_model():
+    n = sexpr.parse('(footprint "J" (pad "1" thru_hole oval (drill 1 (offset 0.1 0.3))) '
+                    '(model "J.step" (offset (xyz 1 2 3))))')
+    board._flip(n)
+    assert n.child("pad").child("drill").child("offset")[1:] == ["0.1", "-0.3"]
+    assert n.child("model").child("offset").child("xyz")[1:] == ["1", "2", "3"]
+
+
+def test_reused_footprint_does_not_keep_donor_pad_nets(tmp_path):
+    donor = Part("R1", "1k", "Lib:R_0603", "/old", "/", "x.kicad_sch",
+                 pins={"2": ("VCC", "passive", "old")})
+    placed = board.footprint_node(placer.Item("R1", fp(), "passive"), donor)
+    path = tmp_path / "source.kicad_pcb"
+    path.write_text(f"(kicad_pcb {sexpr.dumps(placed)})")
+    recovered = footprints.info("Lib:R_0603", board.library_footprints(path)["Lib:R_0603"])
+    part = Part("R2", "1k", "Lib:R_0603", "/new", "/", "x.kicad_sch",
+                pins={"1": ("SIG", "passive", "")})
+    result = board.footprint_node(placer.Item("R2", recovered, "passive"), part)
+    connected, unused = result.children("pad")
+    assert sexpr.unquote(connected.child("net")[1]) == "SIG"
+    assert all(unused.child(key) is None for key in ("net", "pintype", "pinfunction"))
+
+
 def test_library_footprints_undo_footprint_node(tmp_path):
     part = Part("R7", "4k7", "Lib:R_0603", "/abc", "/", "x.kicad_sch", pins={"1": ("SIG", "passive", "")})
     lib = fp()

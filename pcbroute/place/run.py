@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 from ..io import sexpr
@@ -84,7 +86,23 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
                 break
         loops.append(loop)
     area = lambda lp: abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(lp, lp[1:] + lp[:1]))) / 2  # noqa: E731
-    return sorted(loops, key=area, reverse=True)
+    if not loops:
+        return []
+    loops.sort(key=area, reverse=True)
+    # A frame can have routed slots inside a motor or connector footprint.
+    # Chain those edges locally so they cannot change the outer board bounds.
+    for fp in root.children("footprint"):
+        edges = [sexpr.Node(["gr_" + g.head[3:], *g[1:]]) for g in fp.children() if _edge(g)]
+        if not edges:
+            continue
+        at = fp.child("at")
+        x, y = float(at[1]), float(at[2])
+        angle = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
+        # Bottom-side graphics have already been mirrored in the board file.
+        for local in edge_loops(sexpr.Node(["graphics", *edges])):
+            points = [placer.local_to_board(u, v, angle, False) for u, v in local]
+            loops.append([(x + dx, y + dy) for dx, dy in points])
+    return loops
 
 
 CLEAR = 0.2  # mm kept between frame copper and placed parts
@@ -189,6 +207,37 @@ def _side(layers: list[str]) -> bool | None:
     return None if top and bot else (False if top else True if bot else "inner")
 
 
+def _drawn_copper(root):
+    """Outer copper graphics in the board and its retained footprints, in board coordinates."""
+    for obj in [root, *root.children("footprint")]:
+        at = obj.child("at") if obj is not root else None
+        for g in obj.children():
+            if g.head not in ("gr_poly", "fp_poly", "gr_rect", "fp_rect",
+                              "gr_arc", "fp_arc", "gr_line", "fp_line", "gr_circle", "fp_circle"):
+                continue
+            layer = g.child("layers") or g.child("layer")
+            if not layer:
+                continue
+            layers = [sexpr.unquote(s) for s in layer[1:] if isinstance(s, str)]
+            side = _side([s for s in layers if s.endswith(".Cu")])
+            if side == "inner":
+                continue
+            local = sexpr.Node(["fp_" + g.head[3:], *g[1:]])
+            pts = footprints._points(local)
+            if len(pts) < 2:
+                continue
+            if len(pts) == 2:
+                (x0, y0), (x1, y1) = pts
+                pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            if at:
+                x, y = float(at[1]), float(at[2])
+                angle = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
+                pts = [(x + dx, y + dy) for dx, dy in
+                       (placer.local_to_board(u, v, angle, False) for u, v in pts)]
+            width = (g.child("stroke") or g).child("width")
+            yield side, pts, ("copper", float(width[1]) / 2 if width else 0.0)
+
+
 def frame_obstacles(root) -> list[tuple]:
     """Copper and keep-outs already in a frame, as (kind, side, net or None, polygon) for the placer: vias (both
     sides), outer-layer tracks, outer-layer zone fills (caller exempts the ground pour), rule areas that forbid
@@ -211,21 +260,36 @@ def frame_obstacles(root) -> list[tuple]:
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             out.append(("track", side, net_of(g), [(min(xs) - h, min(ys) - h), (max(xs) + h, min(ys) - h),
                                           (max(xs) + h, max(ys) + h), (min(xs) - h, max(ys) + h)]))
-        elif g.head == "gr_text" and g.child("layer") is not None and "SilkS" in g.child("layer")[1] \
-                and g.child("hide") is None:  # the frame's own silkscreen labels (pad names, board name)
+        elif g.head == "gr_text" and g.child("layer") is not None and g.child("hide") is None and \
+                sexpr.unquote(g.child("layer")[1]) in ("F.SilkS", "B.SilkS", "F.Mask", "B.Mask", "F.Cu", "B.Cu"):
+            # Text on a mask layer is an aperture and can bridge exposed pads.
+            layer = sexpr.unquote(g.child("layer")[1])
             at, txt = g.child("at"), sexpr.unquote(g[1])
             font = g.child("effects").child("font") if g.child("effects") is not None else None
             h = float(font.child("size")[2]) if font is not None and font.child("size") is not None else 1.0
             just = g.child("effects").child("justify") if g.child("effects") is not None else None
             w = 0.85 * h * max(len(ln) for ln in txt.split("\n")) + CLEAR
+            if layer.endswith(".Cu"):
+                # The silkscreen estimate clips wide glyphs on copper (Bitaxe's
+                # mirrored "204"). Reserve full character widths plus stroke.
+                size = font.child("size") if font is not None else None
+                stroke = font.child("thickness") if font is not None else None
+                w = max(w, (float(size[1]) if size else h) * 1.2 * max(map(len, txt.split("\n")))
+                        + (float(stroke[1]) if stroke else 0.0) + CLEAR)
             x, y = float(at[1]), float(at[2])
             x0 = x if just is not None and "left" in just else x - w if just is not None and "right" in just else x - w / 2
             hh = h * (txt.count("\n") + 1) / 2 + CLEAR
             ang = float(at[3]) if len(at) > 3 else 0.0
             box = [(x0, y - hh), (x0 + w, y - hh), (x0 + w, y + hh), (x0, y + hh)]
-            if round(ang) % 180:  # vertical text: rotate the box about the anchor
+            if layer.endswith((".Mask", ".Cu")):
+                dy = hh if just and "top" in just else -hh if just and "bottom" in just else 0.0
+                box = [(px, py + dy) for px, py in box]
+                mirror = -1 if just is not None and "mirror" in just else 1
+                box = [(x + dx, y + dy) for dx, dy in
+                       (placer.local_to_board(mirror * (px - x), py - y, ang, False) for px, py in box)]
+            elif round(ang) % 180:
                 box = [(x + (py - y), y - (px - x)) for px, py in box]
-            out.append(("text", _side([sexpr.unquote(g.child("layer")[1])]), None, box))
+            out.append(("text" if layer.endswith(".SilkS") else "keepout", _side([layer]), None, box))
         elif g.head in ("gr_rect", "gr_poly") and g.child("layer") is not None and \
                 sexpr.unquote(g.child("layer")[1]) in ("F.Mask", "B.Mask"):
             # a drawn solder-mask opening: bare copper on purpose (am32's power / phase copper, left open for heat
@@ -362,37 +426,141 @@ def translate_constraints(path: Path, renames: dict[str, str], out: Path) -> Pat
     return out
 
 
-def _refill_and_check(board_path: Path, drop_dangling: bool = True) -> dict:
-    """KiCad 10 fills the pour (and re-saves the board in its own writer), then reports placement problems:
-    courtyard overlaps, footprints that differ from their library, schematic parity."""
-    from collections import Counter
+def _drc_sections(report: dict) -> tuple[list[dict], list[dict], list[dict]]:
+    if not isinstance(report, dict):
+        raise ValueError("expected a JSON object")
+    if "included_severities" in report:
+        severities = report["included_severities"]
+        if not isinstance(severities, list) or "error" not in severities:
+            raise ValueError("report did not include error severity")
+    sections = []
+    for name in ("violations", "unconnected_items", "schematic_parity"):
+        entries = report.get(name, [] if name == "schematic_parity" else None)
+        if not isinstance(entries, list) or any(
+            not isinstance(entry, dict) or not isinstance(entry.get("type"), str) or not entry["type"]
+            or not isinstance(entry.get("severity"), str) or not entry["severity"]
+            or not isinstance(entry.get("items", []), list)
+            or any(not isinstance(item, dict) for item in entry.get("items", []))
+            for entry in entries
+        ):
+            raise ValueError(f"missing or invalid {name}")
+        sections.append(entries)
+    return tuple(sections)
+
+
+def _drc_items(root: sexpr.Node) -> dict[str, str | None]:
+    """Map board item UUIDs, including footprint pads and graphics, to their footprint references."""
+    items = {}
+
+    def visit(node, ref=None):
+        if node.head == "footprint":
+            ref = next((sexpr.unquote(p[2]) for p in node.children("property")
+                        if len(p) > 2 and sexpr.unquote(p[1]) == "Reference"), None)
+        uid = node.child("uuid") or node.child("tstamp")
+        if uid and len(uid) > 1:
+            items[sexpr.unquote(uid[1])] = ref
+        for child in node.children():
+            visit(child, ref)
+
+    visit(root)
+    return items
+
+
+_POSITION_ERRORS = frozenset({
+    "clearance", "shorting_items", "hole_clearance", "hole_to_hole", "holes_co_located",
+    "courtyards_overlap", "pth_inside_courtyard", "npth_inside_courtyard", "copper_edge_clearance",
+    "solder_mask_bridge", "items_not_allowed", "silk_overlap", "silk_over_copper", "silk_edge_clearance",
+    "footprint_inside_courtyard", "footprint_overlaps_outline", "footprint_outside_board",
+})
+
+
+def placement_blocker(error: dict) -> bool:
+    """Can a different placement separate the reported objects? Keep all other DRC findings visible."""
+    if error["type"] not in _POSITION_ERRORS:
+        return False
+    items = error.get("items", [])
+    if not any(i.get("placement_origin") == "movable" for i in items):
+        return False
+    # A rigid move cannot change the separation of two features of the same footprint.
+    ref = items[0].get("reference")
+    if len(items) > 1 and ref and all(i.get("reference") == ref for i in items):
+        return False
+    return True
+
+
+def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_root: sexpr.Node | None = None) -> dict:
+    """Refill the written board and retain the full error details. Open connections are expected before routing."""
     from ..verify.drc_kicad import _arg_path, find_kicad_cli
-    cli = find_kicad_cli()
-    if not cli:
-        return {"skipped": "kicad-cli not found (pour not filled)"}
     rep = board_path.with_suffix(".drc.json")
-    subprocess.run([cli, "pcb", "drc", "--refill-zones", "--save-board", "--schematic-parity", "--format", "json",
-                    "--severity-all", "-o", _arg_path(cli, rep), _arg_path(cli, board_path)], capture_output=True, timeout=600)
-    if not rep.exists():
-        return {"error": "kicad-cli drc failed"}
-    j = json.loads(rep.read_text(encoding="utf-8"))
-    dangling = {i["uuid"] for v in j["violations"] if v["type"] == "via_dangling" for i in v["items"] if "uuid" in i}
+    try:
+        rep.unlink(missing_ok=True)
+        cli = find_kicad_cli()
+        if not cli:
+            return {"status": "unavailable", "skipped": "kicad-cli not found (pour not filled)"}
+        result = subprocess.run([cli, "pcb", "drc", "--refill-zones", "--save-board", "--schematic-parity",
+                                 "--format", "json", "--severity-all", "--units", "mm",
+                                 "-o", _arg_path(cli, rep), _arg_path(cli, board_path)], capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"status": "error", "error": f"Could not run kicad-cli DRC: {exc}"}
+    if result.returncode or not rep.is_file():
+        detail = result.stderr.strip() or result.stdout.strip() or "no successful report produced"
+        failure = {"status": "error", "error": f"kicad-cli DRC failed (exit {result.returncode}): {detail}"}
+        if rep.is_file():
+            failure["report"] = str(rep)
+        return failure
+    try:
+        report = json.loads(rep.read_text(encoding="utf-8-sig"))
+        violations, unconnected, parity = _drc_sections(report)
+    except (OSError, ValueError) as exc:
+        return {"status": "error", "report": str(rep), "error": f"Could not read KiCad DRC report: {exc}"}
+    dangling = {i["uuid"] for v in violations if v["type"] == "via_dangling" for i in v.get("items", [])
+                if isinstance(i.get("uuid"), str)}
     if dangling and drop_dangling:  # frame vias whose parts moved away: remove, then check again
         text = board_path.read_text(encoding="utf-8")
         keep, last = [], 0
         for head, a, b in sexpr.top_level_spans(text):
-            if head == "via" and sexpr.unquote(sexpr.parse(text[a:b]).child("uuid")[1]) in dangling:
+            uid = sexpr.parse(text[a:b]).child("uuid") if head == "via" else None
+            if uid and sexpr.unquote(uid[1]) in dangling:
                 keep.append(text[last:a])
                 last = b
-        board_path.write_text("".join(keep) + text[last:], encoding="utf-8", newline="\n")
-        out = _refill_and_check(board_path, drop_dangling=False)
-        out["dangling_vias_removed"] = len(dangling)
-        return out
+        if keep:
+            board_path.write_text("".join(keep) + text[last:], encoding="utf-8", newline="\n")
+            out = _refill_and_check(board_path, drop_dangling=False, frame_root=frame_root)
+            out["dangling_vias_removed"] = len(keep)
+            return out
+    errors = [v for v in [*violations, *parity] if v["severity"] == "error"]
+    if errors:
+        frame_items = _drc_items(frame_root) if frame_root is not None else {}
+        actual_items = _drc_items(sexpr.parse(board_path.read_text(encoding="utf-8")))
+        for violation in errors:
+            for item in violation.get("items", []):
+                uid = item.get("uuid")
+                ref = actual_items.get(uid) if isinstance(uid, str) else None
+                if ref:
+                    item["reference"] = ref
+                if isinstance(uid, str) and uid in actual_items:
+                    item["placement_origin"] = "frame" if uid in frame_items else "movable" if ref else "generated"
+                else:
+                    item["placement_origin"] = "unknown"
     placement = ("courtyards_overlap", "lib_footprint_mismatch", "pth_inside_courtyard", "npth_inside_courtyard",
                  "copper_edge_clearance", "silk_overlap", "silk_over_copper", "silk_edge_clearance", "text_height",
                  "via_dangling")
-    return {"placement_issues": dict(Counter(v["type"] for v in j["violations"] if v["type"] in placement)),
-            "schematic_parity": dict(Counter(v["type"] for v in j.get("schematic_parity", [])))}
+    blocking = [i for i, v in enumerate(errors) if placement_blocker(v)]
+    counts = Counter(v["type"] for v in errors)
+    blocked = Counter(errors[i]["type"] for i in blocking)
+    summary = {"status": "failed" if errors else "passed", "report": str(rep),
+               "blocking_error_indices": blocking, "blocking_error_counts": dict(blocked),
+               "nonblocking_error_counts": dict(counts - blocked),
+               "error_counts": dict(counts), "errors": errors,
+               "unconnected": len(unconnected), "ignored_checks": report.get("ignored_checks", []),
+               "placement_issues": dict(Counter(v["type"] for v in violations if v["type"] in placement)),
+               "schematic_parity": dict(Counter(v["type"] for v in parity))}
+    if "schematic_parity" not in report:
+        summary["schematic_parity_skipped"] = "KiCad report omitted schematic parity"
+    elif not parity and not board_path.with_suffix(".kicad_sch").is_file():
+        summary["schematic_parity_skipped"] = "No matching schematic was staged"
+    return summary
 
 
 def _on(feature: str) -> bool:
@@ -426,6 +594,35 @@ def _pitch(pro: Path) -> float:
         return float(nc["track_width"]) + float(nc["clearance"])
     except (OSError, ValueError, KeyError, StopIteration):
         return 0.45
+
+
+def _placement_clearances(pro: Path, fab: str, copper: int, frame_root: sexpr.Node | None = None, *,
+                          nets: Iterable[str] = ()) -> dict:
+    from ..constraints.engine import _stackup
+    from ..constraints.standards import fab_floors, fab_holes
+    from ..router.board import _net_classes, _net_clearances
+
+    try:
+        project = json.loads(pro.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        project = {}
+    rules = project.get("board", {}).get("design_settings", {}).get("rules", {})
+    net_settings = project.get("net_settings", {})
+    default = next((c for c in net_settings.get("classes", []) if c.get("name") == "Default"), {})
+    thickness = _stackup(frame_root).get("outer_copper_mm") if frame_root is not None else None
+    floors = fab_floors(fab, copper, thickness) if fab != "none" else {}
+    holes = fab_holes(fab, copper, thickness) if fab != "none" else {}
+    clearances = {
+        "clearance": max(rules.get("min_clearance", 0), default.get("clearance", 0.2),
+                         floors.get("min_clearance", 0), holes.get("smd_pad_gap", 0)),
+        "hole_clearance": max(rules.get("min_hole_clearance", 0.25), holes.get("pth_to_track", 0)),
+        "hole_to_hole": max(rules.get("min_hole_to_hole", 0.25), holes.get("pad_hole_to_hole", 0)),
+        "edge_clearance": max(rules.get("min_copper_edge_clearance", 0.5), floors.get("min_copper_edge_clearance", 0)),
+    }
+    by_net = _net_clearances(net_settings, _net_classes(net_settings, nets), clearances["clearance"])
+    if by_net:
+        clearances["net_clearances"] = by_net
+    return clearances
 
 
 def _copy_project(pro: Path, dst: Path, fab: str, copper: int) -> None:
@@ -504,7 +701,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         locked = _locked_refs(froot)
         # the frame's footprints as drawn: a part whose board footprint differs from the schematic's (esp32_canbus:
         # PCM_Espressif WROOM on the board, RF_Module in the schematic) was sized from the library and had C3 on its pins
-        spare = {**board.library_footprints(frame), **spare}
+        frame_copies = board.library_footprints(frame)
+        spare = {**frame_copies, **spare}
         renames = board.frame_net_map(froot, nl.parts)
         if dru and renames and (affected := _renamed_rule_nets(dru, renames)):
             raise SystemExit(f"pcbroute: frame net names used by {dru} would change: {affected}. "
@@ -514,6 +712,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
                      for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
         obstacles += [o for f in froot.children("footprint") if (o := _foreign(f, nl.parts))]
+        obstacles.extend(_drawn_copper(froot))
     if agent:  # after the frame: Claude must know the board size to keep its distances sensible
         from . import agent as pagent
         size = [round(outline[2] - outline[0], 1), round(outline[3] - outline[1], 1)] if outline else "auto-sized, compact"
@@ -528,7 +727,10 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         if not p.footprint:
             skipped.append(ref)
             continue
-        node = spare.get(p.footprint) or spare.get("ref=" + ref)  # the designer's copy first: libraries change
+        # The writer retains the actual fixed footprint, including local pad edits.
+        # Another instance of the same library ID can have different copper.
+        node = frame_copies.get("ref=" + ref) if ref in pinned and (not hint or ref in locked) else None
+        node = node or spare.get(p.footprint) or spare.get("ref=" + ref)
         # (KiCad's ESP32-WROOM courtyard now spans the antenna keep-out, 48 x 41 mm against the designer's 20 x 20)
         fp = footprints.info(p.footprint, node) if node is not None else footprints.load(p.footprint, libs)
         it = placer.Item(ref, fp, roles.kind[ref])
@@ -548,30 +750,32 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.x, it.y, it.rot, it.bottom = pinned[ref]
             it.fixed = True
         items.append(it)
-    for it in items:  # a pinned courtyard mostly off the board is a mechanical drawing (mushak's motors and wheels,
-        if it.fixed and outline and placer.mostly_off(it, outline):  # 93 x 40 mm): inside, only its pads block
+    # An overhanging mechanical drawing may be much larger than the pads. Never
+    # discard an explicit courtyard, even for a connector mostly outside the board.
+    for it in items:
+        if it.fixed and outline and not it.fp.has_courtyard and placer.mostly_off(it, outline):
             it.fp = dataclasses.replace(it.fp, box=placer.pads_extent(it.fp))
     fixed_side = {it.ref: it.bottom for it in items if it.fixed}
     for it in items:  # a gate resistor stays on its pinned transistor's side: pulled onto the gate pin, the FET's
         o = roles.owner.get(it.ref, ("",))[0]  # own courtyard had pushed all 12 on dual_smd to the other side
         if o in fixed_side and function._prefix(o) == "Q" and not it.fixed:
             it.bottom, it.may_flip = fixed_side[o], False
+    pro = sch.with_suffix(".kicad_pro")
+    clearances = _placement_clearances(pro, fab, copper, froot if frame else None, nets=nl.nets)
     res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops, deadline=deadline,
                        layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
-                       pitch=_pitch(sch.with_suffix(".kicad_pro")) if _on("CONGESTION") else None,
-                       obstacles=obstacles, min_text=_min_text(sch.with_suffix(".kicad_pro")),
-                       escape=_via_ring(sch.with_suffix(".kicad_pro")) if _on("ESCAPE") else 0.0, spread=spread)
+                       pitch=_pitch(pro) if _on("CONGESTION") else None, obstacles=obstacles, min_text=_min_text(pro),
+                       escape=_via_ring(pro) if _on("ESCAPE") else 0.0, spread=spread, **clearances)
     dst = out_dir / (sch.stem + ".kicad_pcb")
     gnd = max(roles.ground, key=lambda n: len(nl.nets[n]), default=None)
     board.write(dst, items, nl.parts, res["outline"], copper, frame, pour_net=gnd)
-    pro = sch.with_suffix(".kicad_pro")
     if pro.exists():
         _copy_project(pro, dst.with_suffix(".kicad_pro"), fab, copper)
     if dru:
         if not dst.with_suffix(".kicad_dru").exists():
             shutil.copyfile(dru, dst.with_suffix(".kicad_dru"))
         log["custom_rules"] = str(dru)
-    log["kicad_check"] = _refill_and_check(dst)
+    log["kicad_check"] = _refill_and_check(dst, frame_root=froot) if frame else _refill_and_check(dst)
     if frame:
         check_frame(frame, dst, hint)
         log["frame_checked"] = True

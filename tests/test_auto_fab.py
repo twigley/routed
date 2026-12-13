@@ -19,7 +19,8 @@ def run_auto(request, tmp_path, monkeypatch):
         folder.mkdir(parents=True, exist_ok=True)
         board = folder / "board.kicad_pcb"
         board.write_text("(kicad_pcb)")
-        return {"board": str(board), "outline_mm": [10 + len(calls), 10], "unplaced": []}
+        return {"board": str(board), "outline_mm": [10 + len(calls), 10], "unplaced": [],
+                "kicad_check": {"status": "passed"}}
 
     def run(ext, fab, failures):
         def route(board, folder, profile):

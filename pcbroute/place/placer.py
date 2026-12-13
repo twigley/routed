@@ -2,7 +2,7 @@
 overlap + outline / edge / corner terms, Adam on CPU torch; then rotations, a short re-solve, and legalisation.
 
 Coordinates are board mm (KiCad: y down). A part's position is its footprint origin; `rot` is KiCad's footprint
-orientation in degrees (0/90/180/270); `bottom` places it on B.Cu (mirrored about the footprint x axis).
+orientation in degrees; `bottom` places it on B.Cu (mirrored about the footprint x axis).
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from matplotlib.transforms import Bbox
 from .footprints import Footprint
 from .function import Roles
 from .netlist import Netlist
-from . import experiments
+from . import experiments, geometry
 
 W_BLOCK = 0.5        # per mm of a functional block's box (a signal net's wirelength counts 1)
 BLOCK = "\0block:"   # net-name prefix of a block's cohesion net
@@ -52,7 +52,7 @@ class Item:
     kind: str
     x: float = 0.0
     y: float = 0.0
-    rot: int = 0
+    rot: float = 0
     bottom: bool = False
     fixed: bool = False
     may_flip: bool = False
@@ -115,7 +115,13 @@ def rect(it: Item, inflated: bool = True) -> tuple[float, float, float, float]:
     grown by the part's congestion allowance (placement spacing, not the real courtyard)."""
     x0, y0, x1, y1 = it.fp.box
     cx, cy = local_to_board((x0 + x1) / 2, (y0 + y1) / 2, it.rot, it.bottom)
-    w, h = (x1 - x0, y1 - y0) if it.rot % 180 == 0 else (y1 - y0, x1 - x0)
+    w, h = x1 - x0, y1 - y0
+    if it.rot % 90:
+        a = math.radians(it.rot % 180)
+        c, s = abs(math.cos(a)), abs(math.sin(a))
+        w, h = c * w + s * h, s * w + c * h
+    elif it.rot % 180:
+        w, h = h, w
     m = max(it.inflate, it.escape) if inflated else 0.0
     return cx, cy, w / 2 + m, h / 2 + m
 
@@ -138,8 +144,21 @@ def net_weight(net: str, n: int, roles: Roles) -> float:
 
 class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
-                 both_sides: bool = False, shape: list | None = None, obstacles: list | None = None):
+                 both_sides: bool = False, shape: list | None = None, obstacles: list | None = None, *,
+                 clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
+                 edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
+        self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
+        self.edge_clearance = edge_clearance
+        self.pad_nets = {ref: {pin: data[0] for pin, data in p.pins.items()} for ref, p in nl.parts.items()}
+        for net, nodes in nl.nets.items():
+            for ref, pin in nodes:
+                self.pad_nets.setdefault(ref, {}).setdefault(pin, net)
+        self.net_clearances = net_clearances or {}
+        # Use only as an upper bound when screening a footprint's whole pad box.
+        self.part_clearances = {ref: max(clearance, max((self.net_clearances.get(net, 0.0) for net in pins.values()),
+                                                        default=0.0))
+                                for ref, pins in self.pad_nets.items()} if self.net_clearances else {}
         # obstacles: (side, polygon[, pads only]) frame copper / keep-outs; side False = top, True = bottom, None =
         # both. A via only clashes with pads (the dual_smd designer has vias under driver bodies), the rest with
         # the whole courtyard.
@@ -483,60 +502,108 @@ class Problem:
             best = min(best, (score, r)) if best else (score, r)
         return best[1]
 
-    def _free(self, it: Item, x: float, y: float, others) -> bool:
+    def _free(self, it: Item, x: float, y: float, others, pad_neighbors=None) -> bool:
         b = _box(it, x, y)
         X0, Y0, X1, Y1 = self.outline
         if b[0] < X0 + EDGE_MARGIN - 1e-6 or b[1] < Y0 + EDGE_MARGIN - 1e-6 or \
                 b[2] > X1 - EDGE_MARGIN + 1e-6 or b[3] > Y1 - EDGE_MARGIN + 1e-6:
             return False
+        geom = geometry.at_pose(it.fp, it.rot, it.bottom)
+        pbox = geometry.moved(geom.box, x, y)
+        net = self.pad_nets.get(it.ref, {})
+        clearance = self.part_clearances.get(it.ref, self.clearance)
         pads = None
         for side, path, e, pads_only in self.obst:
-            if not ((side is None or side == it.bottom or it.fp.tht) and b[0] < e[2] and e[0] < b[2]
-                    and b[1] < e[3] and e[1] < b[3]):
+            if side is not None and side != it.bottom and not (it.fp.tht or geom.back):
                 continue
             if side is not None and side != it.bottom and not pads_only:
                 pads_only = "poly"  # other side, met only because the part is THT: only its pins come through
             if pads_only:  # True: a via, its extent is the obstacle; "poly": a pour or track keep-out a body may
                 # overlap, only pads may not (dual_smd's gate resistors sit over the LS pour's edge)
-                pads = pads if pads is not None else pad_boxes(it, x, y)
-                near = [q for q in pads if q[0] < e[2] and e[0] < q[2] and q[1] < e[3] and e[1] < q[3]]  # (e has the clearance)
+                back = side is not None and side != it.bottom and bool(geom.back)
+                if isinstance(pads_only, tuple) and pads_only[0] == "copper":
+                    half_width = pads_only[1]
+                    gap = max(self.clearance, geom.clearance, self.hole_clearance if geom.hole else 0.0)
+                    if not _hit(geometry.moved(pbox, 0, 0, half_width + max(gap, clearance)), e):
+                        continue
+                    layer = geometry.LAYER_BITS["B.Cu" if side else "F.Cu"]
+                    side_pads = []
+                    for p in geom.pads:
+                        if not back or p.layers & layer:
+                            pad_gap = max(gap, self.net_clearances.get(net.get(p.number), 0.0))
+                            side_pads.append(geometry.moved(p.box, x, y, half_width + pad_gap))
+                        elif p.hole:
+                            side_pads.append(geometry.moved(p.hole.box, x, y, half_width + gap))
+                else:
+                    if not _hit(pbox, e):
+                        continue
+                    if pads is None:
+                        pads = [geometry.moved(p.box, x, y) for p in geom.pads]
+                    side_pads = [geometry.moved(r, x, y) for r in geom.back] if back else pads
+                near = [q for q in side_pads if q[0] < e[2] and e[0] < q[2] and q[1] < e[3] and e[1] < q[3]]
                 if near and (pads_only is True or any(path.intersects_bbox(Bbox([[q[0], q[1]], [q[2], q[3]]]), filled=True)
                                                       for q in near)):
                     return False
-            elif path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
+            elif _hit(b, e) and path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
                 return False
         mine = _through(it, x, y)
         owner = self.roles.owner.get(it.ref, ("",))[0]
-        for q in others:  # (x0, y0, x1, y1, bottom, tht, what reaches the other side (_through), ref)
-            g = 0.0 if q[7] == owner else GAP
-            if not (b[0] < q[2] + g and q[0] < b[2] + g and b[1] < q[3] + g and q[1] < b[3] + g):
-                continue
-            if q[4] == it.bottom:
-                return False
-            if it.fp.tht and q[5]:  # two THT parts, one each side: only their pads meet (faderbuddy's test points)
-                if any(_hit((r[0] - GAP, r[1] - GAP, r[2] + GAP, r[3] + GAP), t) for r in mine for t in q[6]):
+        for q in others:
+            if q[4] == it.bottom or it.fp.back_courtyard or q[11]:
+                owned = q[7] == owner or self.roles.owner.get(q[7], ("",))[0] == it.ref
+                g = 0.0 if owned else GAP
+                if b[0] < q[2] + g and q[0] < b[2] + g and b[1] < q[3] + g and q[1] < b[3] + g:
                     return False
+                continue
+            if it.fp.tht and q[5]:  # two THT parts, one each side: only their pads meet (faderbuddy's test points)
                 continue
             # other side: only THT pads and a fine-pitch IC's pin centres (+ via ring) must stay uncovered, bodies
             # may overlap (faderbuddy's SMD parts sit under its fader)
             if q[6] and any(_hit(b, r) for r in q[6]) or mine and any(_hit(q, r) for r in mine):
                 return False
+        if geom.pads:
+            if not self._pads_in_board(geom, pbox, b, x, y):
+                return False
+            for q in others if pad_neighbors is None else pad_neighbors:
+                other = q[10]
+                if not other.pads or not (geom.layers & other.layers or geom.hole or other.hole):
+                    continue
+                reach = geometry.pair_reach(geom, other, max(clearance, self.part_clearances.get(q[7], self.clearance)),
+                                            self.hole_clearance, self.hole_to_hole)
+                if geometry.clash(
+                        geom, other, q[8] - x, q[9] - y, net, self.pad_nets.get(q[7], {}),
+                        self.net_clearances, self.clearance, reach, self.hole_clearance, self.hole_to_hole):
+                    return False
         return self.shape is None or self._in_shape(b)  # (last: the dearest test)
 
-    def _in_shape(self, b) -> bool:
+    def _pads_in_board(self, geom, pbox, court, x, y) -> bool:
+        # Usually the already-checked courtyard covers the board-edge margin required by every pad and drill.
+        margin = max(self.edge_clearance, EDGE_MARGIN if geom.hole else 0.0)
+        if _contains(geometry.moved(court, 0, 0, EDGE_MARGIN), geometry.moved(pbox, 0, 0, margin)):
+            return True
+        for p in geom.pads:
+            for s, m in [(s, self.edge_clearance) for s in p.copper] + ([(p.hole, margin)] if p.hole else []):
+                b = geometry.moved(s.box, x, y)
+                if not _contains(self.outline, geometry.moved(b, 0, 0, m), tol=geometry.TOL):
+                    return False
+                if self.shape is not None and not self._in_shape(b, m):
+                    return False
+        return True
+
+    def _in_shape(self, b, margin: float = EDGE_MARGIN) -> bool:
         gx, gy, c, bad = self.safe  # one box (refine asks millions of times): the safe-cell lookup without numpy
-        m = EDGE_MARGIN
+        m = margin
         i0, i1 = int((b[0] - m - gx) // c), int((b[2] + m - gx) // c)
         j0, j1 = int((b[1] - m - gy) // c), int((b[3] + m - gy) // c)
         if i0 >= 0 and j0 >= 0 and i1 < bad.shape[0] - 1 and j1 < bad.shape[1] - 1 and \
                 bad[i1 + 1, j1 + 1] - bad[i0, j1 + 1] - bad[i1 + 1, j0] + bad[i0, j0] == 0:
             return True
-        return bool(self._in_shape_many(np.array([b], float))[0])
+        return bool(self._in_shape_many(np.array([b], float), margin)[0])
 
-    def _in_shape_many(self, B) -> np.ndarray:
+    def _in_shape_many(self, B, margin: float = EDGE_MARGIN) -> np.ndarray:
         """Per box row (x0, y0, x1, y1), grown by the edge margin: inside the board loop, outside every cut-out,
         no outline vertex inside."""
-        m = EDGE_MARGIN
+        m = margin
         x0, y0, x1, y1 = B[:, 0] - m, B[:, 1] - m, B[:, 2] + m, B[:, 3] + m
         (gx, gy, c, bad), sure = self.safe, None
         i0, i1 = np.floor((x0 - gx) / c).astype(int), np.floor((x1 - gx) / c).astype(int)
@@ -608,7 +675,9 @@ class Problem:
         X0, Y0, X1, Y1 = self.outline
         cx, cy, hw, hh = rect(it)
         P = np.array([q[:4] for q in placed]).reshape(-1, 4)
-        hard = np.array([q[4] == it.bottom for q in placed], bool)
+        # Reserve the union of the courtyard bounds on both faces for parts
+        # with an explicit opposite-side courtyard (e.g. M.2 edge fingers).
+        hard = np.array([q[4] == it.bottom or it.fp.back_courtyard or q[11] for q in placed], bool)
         soft = ~hard  # other side: only what reaches through (_through) must stay clear
         if it.fp.tht:  # (THT against THT is pads against pads: left to _free)
             soft &= ~np.array([bool(q[5]) for q in placed], bool).reshape(-1)
@@ -617,9 +686,26 @@ class Problem:
         Ps = P[soft]
         # a satellite may touch its owner's courtyard (KiCad only forbids overlap; dual_smd's gate resistors sit 0.05 mm
         # from their FETs, decoupling caps hug their IC)
-        G = np.array([0.0 if q[7] == self.roles.owner.get(it.ref, ("",))[0] else GAP for q in placed])
-        # the screen below settles every overlap but THT against THT across sides: only those go back to _free
-        across = [q for q in placed if it.fp.tht and q[5] and q[4] != it.bottom]
+        owner = self.roles.owner.get(it.ref, ("",))[0]
+        G = np.array([0.0 if q[7] == owner or self.roles.owner.get(q[7], ("",))[0] == it.ref else GAP for q in placed])
+        # Ordinary pads on opposite layers cannot interact. On the same side, pads well inside both courtyards
+        # are already clear once the courtyards pass the screen below.
+        geom = geometry.at_pose(it.fp, it.rot, it.bottom)
+        court = _box(it, 0.0, 0.0)
+        pad_neighbors, pad_bounds = [], []
+        clearance = self.part_clearances.get(it.ref, self.clearance)
+        for q in placed if geom.pads else ():
+            other = q[10]
+            if not other.pads or not (geom.layers & other.layers or geom.hole or other.hole):
+                continue
+            gap = geometry.pair_reach(geom, other, max(clearance, self.part_clearances.get(q[7], self.clearance)),
+                                      self.hole_clearance, self.hole_to_hole)
+            if q[4] == it.bottom and _contains(court, geometry.moved(geom.box, 0, 0, gap / 2)) and \
+                    _contains(q, geometry.moved(other.box, q[8], q[9], gap / 2)):
+                continue
+            pad_neighbors.append(q)
+            pad_bounds.append(geometry.moved(other.box, q[8], q[9], gap))
+        pad_bounds = np.asarray(pad_bounds).reshape(-1, 4)
         r = 0.0
         while True:
             batch = []
@@ -656,8 +742,16 @@ class Problem:
             for part in (cand[:16], cand[16:]):  # the nearest few exactly, then the rest (a part that fits nowhere:
                 if self.shape is not None and len(part) > 16:  # a curved outline refuses thousands) shape-screened
                     part = part[self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[part])]
-                for i in part:
-                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), across):  # exact (shape, obstacles)
+                if len(pad_bounds):
+                    pad_xy = xy[part]
+                    a, b, c, d = geom.box
+                    near = ((pad_xy[:, :1] + a <= pad_bounds[:, 2]) & (pad_xy[:, :1] + c >= pad_bounds[:, 0]) &
+                            (pad_xy[:, 1:] + b <= pad_bounds[:, 3]) & (pad_xy[:, 1:] + d >= pad_bounds[:, 1]))
+                else:
+                    near = [()] * len(part)
+                for i, near_i in zip(part, near):
+                    neighbors = (pad_neighbors[j] for j in np.flatnonzero(near_i)) if len(near_i) else ()
+                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors):
                         yield float(xy[i, 0]), float(xy[i, 1])
 
     def legalize(self, step: float = 0.25) -> list[str]:
@@ -928,13 +1022,17 @@ def _box(it: Item, x: float, y: float) -> tuple[float, float, float, float]:
 
 
 def _occ(it: Item) -> tuple:
-    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, _through(it, it.x, it.y), it.ref)
+    return (*_box(it, it.x, it.y), it.bottom, it.fp.tht, _through(it, it.x, it.y), it.ref,
+            it.x, it.y, geometry.at_pose(it.fp, it.rot, it.bottom), it.fp.back_courtyard)
 
 
 def _through(it: Item, x: float, y: float) -> list | None:
     """What of a part reaches the other side: a THT part's pads, a pin-clear IC's pin centres (its escape vias), or
     nothing (an SMD body: other-side parts may sit under it)."""
-    return pad_boxes(it, x, y) if it.fp.tht else pad_rects(it, x, y) if it.clear_other else None
+    back = geometry.at_pose(it.fp, it.rot, it.bottom).back
+    if it.clear_other:
+        return [geometry.moved(b, x, y) for b in back] + pad_rects(it, x, y)
+    return [geometry.moved(b, x, y) for b in back] if back else None
 
 
 def pad_rects(it: Item, x: float, y: float) -> list[tuple[float, float, float, float]]:
@@ -989,6 +1087,10 @@ def _safe_cells(paths, loops, c: float = 0.5):
 
 def _hit(a, r) -> bool:
     return a[0] <= r[2] and r[0] <= a[2] and a[1] <= r[3] and r[1] <= a[3]
+
+
+def _contains(a, b, tol=0.0) -> bool:
+    return a[0] - tol <= b[0] and a[1] - tol <= b[1] and b[2] <= a[2] + tol and b[3] <= a[3] + tol
 
 
 def _ref_font(it: Item) -> tuple[float, bool]:
@@ -1115,7 +1217,9 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
-          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None) -> dict:
+          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, *,
+          clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
+          edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
     seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %). With `pitch`
     (track + clearance, mm), parts in areas the RUDY estimate over-subscribes are spaced out before legalising.
@@ -1132,6 +1236,11 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def expired() -> bool:
         return deadline is not None and time.monotonic() >= deadline
 
+    def problem(parts):
+        return Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
+                       hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
+                       net_clearances=net_clearances)
+
     start = [(it.x, it.y, it.rot, it.bottom) for it in items]
 
     def finish(pr: Problem, s: int):
@@ -1146,7 +1255,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
             it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
         set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))  # each IC steps down on its own in legalize
-        pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
+        pr = problem(items)
         pr.solve(iters, seed=s, deadline=deadline)
         pr.choose_rotations()
         lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
@@ -1154,7 +1263,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         if pitch and soft["inflate"] and not expired():
             peak[s] = pr.inflate(layers, pitch, cap=spread * INFLATE_MM)
             if any(it.inflate for it in items):
-                pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)  # geometry changed
+                pr = problem(items)  # geometry changed
                 pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True, deadline=deadline)
         held = [it for it in items if not it.fixed and (it.kind == "ic" or it.fp.w * it.fp.h >= BIG_AREA)]
         if MACRO_FIRST and held and not expired():
@@ -1163,21 +1272,21 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             # them, re-solve the rest round them.
             if MACRO_SEARCH:
                 pr.macro_search(held)
-            sub = Problem([it for it in items if it.fixed or it in held], nl, roles, box, both_sides, shape, obstacles)
+            sub = problem([it for it in items if it.fixed or it in held])
             was = {it.ref: (it.x, it.y) for it in held}
             if not sub.legalize():
                 carry(items, roles, was)
                 for it in held:
                     it.fixed = True
                 try:
-                    pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
+                    pr = problem(items)
                     pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, deadline=deadline)
                     failed = pr.legalize()
                 finally:
                     for it in held:
                         it.fixed = False
                 rel = {**sub.relaxed, **pr.relaxed}  # big parts relaxed in sub, the rest in the full legalise
-                pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
+                pr = problem(items)
                 pr.relaxed = rel
                 if not failed:
                     finish(pr, s)
@@ -1236,7 +1345,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         roles.apart = saved_apart
     for it, (x, y, r, b) in zip(items, best[2]):
         it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
-    pr = (Problem(items, nl, roles, box, both_sides, shape, obstacles) if "CAPACITY" in trials
+    pr = (problem(items) if "CAPACITY" in trials
           else Problem(items, nl, roles, box, both_sides))
     cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None
     return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,

@@ -1,0 +1,57 @@
+case,arm,footprints,unique_refs,moved,unplaced,missing,before,after,shorts_before,shorts_after,blocking,frame_only,within_movable,movable_other,other,hpwl_mm,seconds,errors,revision
+machdyne-werkzeug,fixed,56,56,0,0,,0,0,0,0,0,0,0,0,0,978.4,23.47,,567c961c969ffb72cac603f642b55aa5626c0b36
+machdyne-werkzeug,capacity,56,56,31,0,,0,0,0,0,0,0,0,0,0,980.7,60.83,,567c961c969ffb72cac603f642b55aa5626c0b36
+machdyne-werkzeug,align,56,56,0,0,,0,0,0,0,0,0,0,0,0,978.4,43.64,,567c961c969ffb72cac603f642b55aa5626c0b36
+machdyne-werkzeug,power,56,56,0,0,,0,0,0,0,0,0,0,0,0,978.4,39.82,,567c961c969ffb72cac603f642b55aa5626c0b36
+pmw3360-breakout,fixed,20,20,0,0,,0,0,0,0,0,0,0,0,0,222.9,111.68,,cd8874d863a454403262b8525a7f16351b66f0b8
+pmw3360-breakout,capacity,20,20,0,0,,0,0,0,0,0,0,0,0,0,222.9,34.09,,cd8874d863a454403262b8525a7f16351b66f0b8
+pmw3360-breakout,align,20,20,0,0,,0,0,0,0,0,0,0,0,0,222.9,58.86,,cd8874d863a454403262b8525a7f16351b66f0b8
+pmw3360-breakout,power,20,20,0,0,,0,0,0,0,0,0,0,0,0,222.9,69.61,,cd8874d863a454403262b8525a7f16351b66f0b8
+stereo-hat,fixed,43,38,0,0,,0,0,0,0,0,0,0,0,0,635.7,41.59,,a43185e74704857a35b21ad40bf36dccef796c53
+stereo-hat,capacity,43,38,30,0,,0,0,0,0,0,0,0,0,0,578.2,80.55,,a43185e74704857a35b21ad40bf36dccef796c53
+stereo-hat,align,43,38,0,0,,0,0,0,0,0,0,0,0,0,635.7,39.22,,a43185e74704857a35b21ad40bf36dccef796c53
+stereo-hat,power,43,38,0,0,,0,0,0,0,0,0,0,0,0,635.7,29.93,,a43185e74704857a35b21ad40bf36dccef796c53
+antmicro-m2-pcie-adapter,fixed,20,20,0,0,,4,0,0,0,0,0,0,0,0,1062.8,65.13,,11844f18ce14393043affde9e7aa8d51c0cd3ba7
+antmicro-m2-pcie-adapter,capacity,20,20,4,0,,3,0,0,0,0,0,0,0,0,1062.4,46.39,,11844f18ce14393043affde9e7aa8d51c0cd3ba7
+antmicro-m2-pcie-adapter,align,20,20,0,0,,4,0,0,0,0,0,0,0,0,1062.8,22.2,,11844f18ce14393043affde9e7aa8d51c0cd3ba7
+antmicro-m2-pcie-adapter,power,20,20,0,0,,4,0,0,0,0,0,0,0,0,1062.8,24.87,,11844f18ce14393043affde9e7aa8d51c0cd3ba7
+eurorack-pmod,fixed,153,152,0,0,H1 H2,37,27,0,0,0,27,0,0,0,3561.2,144.94,copper_edge_clearance=3 courtyards_overlap=23 footprint_type_mismatch=1,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00
+eurorack-pmod,capacity,153,152,92,0,H1 H2,37,27,0,0,0,27,0,0,0,3609.7,136.81,copper_edge_clearance=3 courtyards_overlap=23 footprint_type_mismatch=1,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00
+eurorack-pmod,align,153,152,5,0,H1 H2,36,27,0,0,0,27,0,0,0,3559.5,120.77,copper_edge_clearance=3 courtyards_overlap=23 footprint_type_mismatch=1,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00
+eurorack-pmod,power,153,152,5,0,H1 H2,37,27,0,0,0,27,0,0,0,3561.5,122.55,copper_edge_clearance=3 courtyards_overlap=23 footprint_type_mismatch=1,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00
+am32-esc-development-board,fixed,96,95,0,0,,8,8,0,0,0,8,0,0,0,1327.0,47.08,copper_edge_clearance=8,26066c3a96b1d9ad6ef70e5d7306867866f30270
+am32-esc-development-board,capacity,96,95,77,0,,8,8,0,0,0,8,0,0,0,1304.1,487.57,copper_edge_clearance=8,26066c3a96b1d9ad6ef70e5d7306867866f30270
+am32-esc-development-board,align,96,95,1,0,,8,8,0,0,0,8,0,0,0,1326.6,80.78,copper_edge_clearance=8,26066c3a96b1d9ad6ef70e5d7306867866f30270
+am32-esc-development-board,power,96,95,0,0,,8,8,0,0,0,8,0,0,0,1327.0,73.72,copper_edge_clearance=8,26066c3a96b1d9ad6ef70e5d7306867866f30270
+twistedfields-rp2040-debugger,fixed,69,67,0,0,,8,8,0,0,0,8,0,0,0,1096.4,113.78,annular_width=4 hole_clearance=4,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+twistedfields-rp2040-debugger,capacity,69,67,41,0,,8,8,0,0,0,8,0,0,0,1147.4,67.9,annular_width=4 hole_clearance=4,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+twistedfields-rp2040-debugger,align,69,67,1,0,,8,8,0,0,0,8,0,0,0,1096.2,109.29,annular_width=4 hole_clearance=4,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+twistedfields-rp2040-debugger,power,69,67,0,0,,8,8,0,0,0,8,0,0,0,1096.4,71.43,annular_width=4 hole_clearance=4,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+bitaxe-ultra,fixed,137,136,0,0,,16,3,6,0,0,3,0,0,0,1581.1,310.28,footprint_type_mismatch=3,942bbd97aab09b12d826c6e82c64f3fb91246c4c
+bitaxe-ultra,capacity,137,136,93,0,,27,3,7,0,0,3,0,0,0,1599.2,251.12,footprint_type_mismatch=3,942bbd97aab09b12d826c6e82c64f3fb91246c4c
+bitaxe-ultra,align,137,136,4,0,,16,3,6,0,0,3,0,0,0,1580.4,243.01,footprint_type_mismatch=3,942bbd97aab09b12d826c6e82c64f3fb91246c4c
+bitaxe-ultra,power,137,136,6,0,,15,3,6,0,0,3,0,0,0,1580.6,204.99,footprint_type_mismatch=3,942bbd97aab09b12d826c6e82c64f3fb91246c4c
+mushak-micromouse,fixed,117,114,0,0,,35,32,0,0,0,26,6,0,0,1295.6,43.95,copper_edge_clearance=16 footprint_type_mismatch=16,f24780fbce2783239e5b92825e5c38171fdafc6c
+mushak-micromouse,capacity,117,114,74,0,,37,32,0,0,0,26,6,0,0,1286.4,64.04,copper_edge_clearance=16 footprint_type_mismatch=16,f24780fbce2783239e5b92825e5c38171fdafc6c
+mushak-micromouse,align,117,114,7,0,,35,32,0,0,0,26,6,0,0,1293.0,54.43,copper_edge_clearance=16 footprint_type_mismatch=16,f24780fbce2783239e5b92825e5c38171fdafc6c
+mushak-micromouse,power,117,114,1,0,,35,32,0,0,0,26,6,0,0,1296.0,43.76,copper_edge_clearance=16 footprint_type_mismatch=16,f24780fbce2783239e5b92825e5c38171fdafc6c
+twistedfields-rp2040-base,fixed,325,322,0,0,,92,8,24,0,0,8,0,0,0,5844.7,560.08,hole_clearance=8,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+twistedfields-rp2040-base,capacity,325,322,254,0,,93,8,20,0,0,8,0,0,0,5780.9,572.31,hole_clearance=8,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+twistedfields-rp2040-base,align,325,322,9,0,,,8,,0,0,8,0,0,0,5842.6,515.44,hole_clearance=8,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+twistedfields-rp2040-base,power,325,322,6,0,,,8,,0,0,8,0,0,0,5843.3,508.88,hole_clearance=8,d51dc5441ad7371df24abd6f7f8783ccf11461ff
+ottercast-audio-v2,fixed,226,219,0,0,,11,11,0,0,0,4,7,0,0,2837.6,133.46,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2,199395d7249aaf12432e42bff828dd665546d6a4
+ottercast-audio-v2,capacity,226,219,199,0,,13,11,1,0,0,4,7,0,0,2799.8,140.59,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2,199395d7249aaf12432e42bff828dd665546d6a4
+ottercast-audio-v2,align,226,219,4,0,,11,11,0,0,0,4,7,0,0,2835.3,125.58,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2,199395d7249aaf12432e42bff828dd665546d6a4
+ottercast-audio-v2,power,226,219,0,0,,11,11,0,0,0,4,7,0,0,2837.6,178.73,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2,199395d7249aaf12432e42bff828dd665546d6a4
+pico-ice-rev3,fixed,101,101,0,0,,4,4,0,0,0,4,0,0,0,2122.6,44.67,footprint_type_mismatch=2 starved_thermal=2,00e13360969d01fbb9663e4ea17f723c1a8e8400
+pico-ice-rev3,capacity,101,101,78,0,,4,4,0,0,0,4,0,0,0,2114.7,237.33,footprint_type_mismatch=2 starved_thermal=2,00e13360969d01fbb9663e4ea17f723c1a8e8400
+pico-ice-rev3,align,101,101,1,0,,4,4,0,0,0,4,0,0,0,2122.7,77.57,footprint_type_mismatch=2 starved_thermal=2,00e13360969d01fbb9663e4ea17f723c1a8e8400
+pico-ice-rev3,power,101,101,1,0,,4,4,0,0,0,4,0,0,0,2122.2,43.63,footprint_type_mismatch=2 starved_thermal=2,00e13360969d01fbb9663e4ea17f723c1a8e8400
+pocketmage-v36-keyboard,fixed,137,137,0,0,,163,30,56,3,0,30,0,0,0,4392.1,126.18,clearance=11 copper_edge_clearance=12 shorting_items=3 solder_mask_bridge=4,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f
+pocketmage-v36-keyboard,capacity,137,137,65,0,,168,30,62,3,0,30,0,0,0,4379.1,173.7,clearance=11 copper_edge_clearance=12 shorting_items=3 solder_mask_bridge=4,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f
+pocketmage-v36-keyboard,align,137,137,4,0,,163,30,56,3,0,30,0,0,0,4389.1,199.48,clearance=11 copper_edge_clearance=12 shorting_items=3 solder_mask_bridge=4,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f
+pocketmage-v36-keyboard,power,137,137,5,0,,162,30,55,3,0,30,0,0,0,4390.0,176.35,clearance=11 copper_edge_clearance=12 shorting_items=3 solder_mask_bridge=4,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f
+cm4-baseboard,fixed,508,507,0,0,,7,3,0,0,0,2,1,0,0,10460.3,989.69,clearance=1 courtyards_overlap=2,d248c2921e8e7f4c9b30c96ea5f376d9b2780f1e
+cm4-baseboard,capacity,508,507,429,0,,,3,,0,0,2,1,0,0,10881.9,803.93,clearance=1 courtyards_overlap=2,d248c2921e8e7f4c9b30c96ea5f376d9b2780f1e
+cm4-baseboard,align,508,507,23,0,,,3,,0,0,2,1,0,0,10454.4,404.8,clearance=1 courtyards_overlap=2,d248c2921e8e7f4c9b30c96ea5f376d9b2780f1e
+cm4-baseboard,power,508,507,11,0,,,3,,0,0,2,1,0,0,10459.3,974.34,clearance=1 courtyards_overlap=2,d248c2921e8e7f4c9b30c96ea5f376d9b2780f1e

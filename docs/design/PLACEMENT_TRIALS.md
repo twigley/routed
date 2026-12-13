@@ -15,6 +15,8 @@ I ran the working tree based on `2c2592c` in WSL with an Intel XPU, KiCad 10.0.6
 | align | `PCBROUTE_PLACE_ALIGN=1` tries small legal moves to align the pads of two-terminal signal nets |
 | power | `PCBROUTE_PLACE_POWER_ANCHORS=1` tries small legal moves toward declared supply outputs or fixed connector fallback pins |
 
+The [follow-up experiment](trials/README.md) checks changed poses and full KiCad errors, then routes selected layouts under an equal search allowance.
+
 ## Results
 
 The table gives auto wall time, excluding the separate strict check. Open items come from KiCad. The wirelength estimate is the placer’s half-perimeter wirelength (HPWL). A partial route's length cannot be compared with a complete route's length.

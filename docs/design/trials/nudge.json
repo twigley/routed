@@ -1,0 +1,32 @@
+{
+  "ref": "C1",
+  "delta_mm": [
+    0.25,
+    0.0
+  ],
+  "gap_mm": 1.0,
+  "budget_s": 20,
+  "fab": "jlcpcb",
+  "baseline": {
+    "strict": true,
+    "unrouted": 0,
+    "kicad_errors": 0,
+    "fab": "passed",
+    "vias": 9,
+    "length_mm": 258.0,
+    "seconds": 58.08,
+    "verify_seconds": 16.587,
+    "device": "xpu"
+  },
+  "moved": {
+    "strict": true,
+    "unrouted": 0,
+    "kicad_errors": 0,
+    "fab": "passed",
+    "vias": 9,
+    "length_mm": 258.4,
+    "seconds": 47.216,
+    "verify_seconds": 13.067,
+    "device": "xpu"
+  }
+}

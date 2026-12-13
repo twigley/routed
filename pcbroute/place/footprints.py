@@ -81,6 +81,9 @@ class Footprint:
     pad_boxes: list[tuple[float, float, float, float]] = field(default_factory=list)  # local pad extents
     tht: bool = False
     centres: dict = field(default_factory=dict, repr=False, compare=False)  # pin -> mean local pad centre (cache)
+    placement_geometry: dict = field(default_factory=dict, repr=False, compare=False)
+    has_courtyard: bool = False
+    back_courtyard: bool = False  # library-local opposite face, before mirroring
 
     @property
     def w(self) -> float:
@@ -141,6 +144,7 @@ def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
 
 def info(fpid: str, node: sexpr.Node) -> Footprint:
     crt, fab, padpts, silk = [], [], [], []
+    back_courtyard = False
     pads: dict[str, list[tuple[float, float]]] = {}
     tht, sides = False, set()
     for it in node.children():
@@ -149,6 +153,7 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
         if it.head in ("fp_line", "fp_rect", "fp_poly", "fp_circle", "fp_arc"):
             if lname.endswith("CrtYd"):
                 crt += _points(it)
+                back_courtyard |= lname == "B.CrtYd"
             elif lname.endswith("Fab"):
                 fab += _points(it)
         elif it.head == "fp_text" and it[1] == "user" and lname.endswith("SilkS") and it.child("hide") is None \
@@ -184,7 +189,7 @@ def info(fpid: str, node: sexpr.Node) -> Footprint:
     m = 0.0 if crt else COURTYARD_MARGIN
     boxes = [(a[0], a[1], b[0], b[1]) for a, b in zip(padpts[::2], padpts[1::2])]
     return Footprint(fpid, node, (min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m), pads=pads, tht=tht,
-                     pad_boxes=boxes)
+                     pad_boxes=boxes, has_courtyard=bool(crt), back_courtyard=back_courtyard)
 
 
 def load(fpid: str, libs: dict[str, Path]) -> Footprint:

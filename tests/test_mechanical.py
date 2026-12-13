@@ -38,7 +38,8 @@ def _growth_requires_authorisation_even_after_bad_route(tmp_path, allow, expecte
         d.mkdir(parents=True)
         placed = d / "b.kicad_pcb"
         placed.write_bytes((frame or src).read_bytes())
-        return dict(board=str(placed), outline_mm=[44, 22] if frame else [40, 20], unplaced=[])
+        return dict(board=str(placed), outline_mm=[44, 22] if frame else [40, 20], unplaced=[],
+                    kicad_check={"status": "passed"})
 
     def route(b, folder, *_):
         folder.mkdir()
@@ -84,7 +85,7 @@ def _timeout_keeps_missing_parts(tmp_path):
     def place(*args, deadline, **kw):
         assert deadline == 20
         clock[0] += 31
-        return dict(board="b.kicad_pcb", outline_mm=[40, 20], unplaced=["J1"])
+        return dict(board="b.kicad_pcb", outline_mm=[40, 20], unplaced=["J1"], kicad_check={"status": "passed"})
 
     with patch.object(cli, "_place", place), patch.object(run.time, "monotonic", lambda: clock[0]):
         assert cli.main(["auto", "b.kicad_sch", "--budget", "30s", "-o", str(tmp_path)]) == 2

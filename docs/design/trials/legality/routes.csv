@@ -1,0 +1,10 @@
+case,arm,open,errors,fab,engine,strict,auto_s,verify_s,exit,frame_checked
+antmicro-m2-pcie-adapter,align,28,0,passed,failed,False,152.543,46.52,2,True
+antmicro-m2-pcie-adapter,capacity,26,0,passed,failed,False,69.064,19.622,2,True
+antmicro-m2-pcie-adapter,fixed,27,0,passed,failed,False,63.345,19.57,2,True
+machdyne-werkzeug,capacity,93,0,failed,failed,False,122.234,35.417,2,True
+machdyne-werkzeug,fixed,94,0,failed,failed,False,166.637,53.386,2,True
+mushak-micromouse,fixed,140,32,failed,failed,False,55.761,19.457,2,True
+mushak-micromouse,power,150,32,failed,failed,False,60.869,17.309,2,True
+stereo-hat,capacity,67,0,failed,unavailable,False,99.365,62.965,1,True
+stereo-hat,fixed,54,0,failed,unavailable,False,229.481,73.602,1,True

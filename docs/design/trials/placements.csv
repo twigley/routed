@@ -1,0 +1,52 @@
+case,revision,arm,footprints,moved,hpwl_mm,seconds,frame_checked,unplaced,missing,relaxed,errors
+machdyne-werkzeug,567c961c969ffb72cac603f642b55aa5626c0b36,fixed,56,0,978.4,30.5,True,0,,,
+machdyne-werkzeug,567c961c969ffb72cac603f642b55aa5626c0b36,capacity,56,31,980.7,20.21,True,0,,,
+machdyne-werkzeug,567c961c969ffb72cac603f642b55aa5626c0b36,align,56,0,978.4,18.18,True,0,,,
+machdyne-werkzeug,567c961c969ffb72cac603f642b55aa5626c0b36,power,56,0,978.4,12.54,True,0,,,
+pmw3360-breakout,cd8874d863a454403262b8525a7f16351b66f0b8,fixed,20,0,223.3,29.42,True,0,,,
+pmw3360-breakout,cd8874d863a454403262b8525a7f16351b66f0b8,capacity,20,0,223.3,11.24,True,0,,,
+pmw3360-breakout,cd8874d863a454403262b8525a7f16351b66f0b8,align,20,0,223.3,14.24,True,0,,,
+pmw3360-breakout,cd8874d863a454403262b8525a7f16351b66f0b8,power,20,0,223.3,18.4,True,0,,,
+stereo-hat,a43185e74704857a35b21ad40bf36dccef796c53,fixed,43,0,635.7,31.15,True,0,,,
+stereo-hat,a43185e74704857a35b21ad40bf36dccef796c53,capacity,43,30,578.2,22.65,True,0,,,
+stereo-hat,a43185e74704857a35b21ad40bf36dccef796c53,align,43,0,635.7,24.25,True,0,,,
+stereo-hat,a43185e74704857a35b21ad40bf36dccef796c53,power,43,0,635.7,15.64,True,0,,,
+antmicro-m2-pcie-adapter,11844f18ce14393043affde9e7aa8d51c0cd3ba7,fixed,20,0,1064.5,15.52,True,0,,,courtyards_overlap=4
+antmicro-m2-pcie-adapter,11844f18ce14393043affde9e7aa8d51c0cd3ba7,capacity,20,8,1061.4,13.42,True,0,,,courtyards_overlap=3
+antmicro-m2-pcie-adapter,11844f18ce14393043affde9e7aa8d51c0cd3ba7,align,20,1,1062.8,12.03,True,0,,,courtyards_overlap=4
+antmicro-m2-pcie-adapter,11844f18ce14393043affde9e7aa8d51c0cd3ba7,power,20,0,1064.5,16.84,True,0,,,courtyards_overlap=4
+eurorack-pmod,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00,fixed,153,0,3470.7,77.8,True,0,H1 H2,,copper_edge_clearance=3 courtyards_overlap=24 footprint_type_mismatch=1 solder_mask_bridge=9
+eurorack-pmod,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00,capacity,153,98,3517.1,75.39,True,0,H1 H2,,copper_edge_clearance=3 courtyards_overlap=25 footprint_type_mismatch=1 solder_mask_bridge=8
+eurorack-pmod,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00,align,153,4,3468.4,77.25,True,0,H1 H2,,copper_edge_clearance=3 courtyards_overlap=23 footprint_type_mismatch=1 solder_mask_bridge=9
+eurorack-pmod,ddb9aa92fab7f74783f7ed3bf248eec56a6ceb00,power,153,1,3470.7,76.65,True,0,H1 H2,,copper_edge_clearance=3 courtyards_overlap=24 footprint_type_mismatch=1 solder_mask_bridge=9
+am32-esc-development-board,26066c3a96b1d9ad6ef70e5d7306867866f30270,fixed,96,0,1403.4,35.66,True,0,,,copper_edge_clearance=8
+am32-esc-development-board,26066c3a96b1d9ad6ef70e5d7306867866f30270,capacity,96,0,1403.4,336.58,True,0,,congestion spacing,copper_edge_clearance=8
+am32-esc-development-board,26066c3a96b1d9ad6ef70e5d7306867866f30270,align,96,0,1403.4,38.9,True,0,,,copper_edge_clearance=8
+am32-esc-development-board,26066c3a96b1d9ad6ef70e5d7306867866f30270,power,96,0,1403.4,39.33,True,0,,,copper_edge_clearance=8
+twistedfields-rp2040-debugger,d51dc5441ad7371df24abd6f7f8783ccf11461ff,fixed,69,0,1096.4,27.61,True,0,,,annular_width=4 hole_clearance=4
+twistedfields-rp2040-debugger,d51dc5441ad7371df24abd6f7f8783ccf11461ff,capacity,69,41,1147.4,22.69,True,0,,,annular_width=4 hole_clearance=4
+twistedfields-rp2040-debugger,d51dc5441ad7371df24abd6f7f8783ccf11461ff,align,69,1,1096.2,23.54,True,0,,,annular_width=4 hole_clearance=4
+twistedfields-rp2040-debugger,d51dc5441ad7371df24abd6f7f8783ccf11461ff,power,69,0,1096.4,17.23,True,0,,,annular_width=4 hole_clearance=4
+bitaxe-ultra,942bbd97aab09b12d826c6e82c64f3fb91246c4c,fixed,137,0,1567.8,189.35,True,0,,,clearance=1 footprint_type_mismatch=3 shorting_items=6 solder_mask_bridge=6
+bitaxe-ultra,942bbd97aab09b12d826c6e82c64f3fb91246c4c,capacity,137,96,1572.7,210.84,True,0,,,clearance=4 footprint_type_mismatch=3 shorting_items=7 solder_mask_bridge=13
+bitaxe-ultra,942bbd97aab09b12d826c6e82c64f3fb91246c4c,align,137,5,1567.0,192.79,True,0,,,clearance=1 footprint_type_mismatch=3 shorting_items=6 solder_mask_bridge=6
+bitaxe-ultra,942bbd97aab09b12d826c6e82c64f3fb91246c4c,power,137,7,1567.1,177.05,True,0,,,footprint_type_mismatch=3 shorting_items=6 solder_mask_bridge=6
+mushak-micromouse,f24780fbce2783239e5b92825e5c38171fdafc6c,fixed,117,0,1298.5,30.24,True,0,,,copper_edge_clearance=19 footprint_type_mismatch=16
+mushak-micromouse,f24780fbce2783239e5b92825e5c38171fdafc6c,capacity,117,73,1317.8,29.46,True,0,,,copper_edge_clearance=21 footprint_type_mismatch=16
+mushak-micromouse,f24780fbce2783239e5b92825e5c38171fdafc6c,align,117,4,1297.4,20.23,True,0,,,copper_edge_clearance=19 footprint_type_mismatch=16
+mushak-micromouse,f24780fbce2783239e5b92825e5c38171fdafc6c,power,117,4,1297.2,18.7,True,0,,,copper_edge_clearance=19 footprint_type_mismatch=16
+twistedfields-rp2040-base,d51dc5441ad7371df24abd6f7f8783ccf11461ff,fixed,325,0,5809.2,546.51,True,0,,,courtyards_overlap=7 hole_clearance=29 hole_to_hole=5 shorting_items=24 solder_mask_bridge=27
+twistedfields-rp2040-base,d51dc5441ad7371df24abd6f7f8783ccf11461ff,capacity,325,248,5938.4,459.37,True,0,,congestion spacing,courtyards_overlap=8 hole_clearance=34 hole_to_hole=5 shorting_items=20 solder_mask_bridge=26
+ottercast-audio-v2,199395d7249aaf12432e42bff828dd665546d6a4,fixed,226,0,2762.1,52.99,True,0,,,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2
+ottercast-audio-v2,199395d7249aaf12432e42bff828dd665546d6a4,capacity,226,200,2762.0,62.16,True,0,,,clearance=2 footprint_type_mismatch=7 shorting_items=1 solder_mask_bridge=3
+ottercast-audio-v2,199395d7249aaf12432e42bff828dd665546d6a4,align,226,2,2761.6,62.13,True,0,,,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2
+ottercast-audio-v2,199395d7249aaf12432e42bff828dd665546d6a4,power,226,2,2761.4,53.18,True,0,,,clearance=2 footprint_type_mismatch=7 solder_mask_bridge=2
+pico-ice-rev3,00e13360969d01fbb9663e4ea17f723c1a8e8400,fixed,101,0,2123.1,38.68,True,0,,,footprint_type_mismatch=2 starved_thermal=2
+pico-ice-rev3,00e13360969d01fbb9663e4ea17f723c1a8e8400,capacity,101,78,2115.4,169.17,True,0,,congestion spacing,footprint_type_mismatch=2 starved_thermal=2
+pico-ice-rev3,00e13360969d01fbb9663e4ea17f723c1a8e8400,align,101,2,2122.5,34.95,True,0,,,footprint_type_mismatch=2 starved_thermal=2
+pico-ice-rev3,00e13360969d01fbb9663e4ea17f723c1a8e8400,power,101,1,2122.7,41.09,True,0,,,footprint_type_mismatch=2 starved_thermal=2
+pocketmage-v36-keyboard,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f,fixed,137,0,4055.1,109.94,True,0,,,clearance=36 copper_edge_clearance=13 shorting_items=56 solder_mask_bridge=58
+pocketmage-v36-keyboard,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f,capacity,137,44,4048.0,104.9,True,0,,,clearance=32 copper_edge_clearance=13 shorting_items=62 solder_mask_bridge=61
+pocketmage-v36-keyboard,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f,align,137,6,4051.4,77.91,True,0,,,clearance=36 copper_edge_clearance=13 shorting_items=56 solder_mask_bridge=58
+pocketmage-v36-keyboard,b8d77d67e22d14b14fe49ceccb1ac6c199f4b83f,power,137,10,4053.7,92.55,True,0,,,clearance=37 copper_edge_clearance=13 shorting_items=55 solder_mask_bridge=57
+cm4-baseboard,d248c2921e8e7f4c9b30c96ea5f376d9b2780f1e,fixed,508,0,10221.3,461.17,True,0,,,clearance=4 courtyards_overlap=2 solder_mask_bridge=1

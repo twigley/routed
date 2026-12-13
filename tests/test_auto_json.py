@@ -20,7 +20,8 @@ def place(args, out, *a, **kw):
     out.mkdir(parents=True, exist_ok=True)
     board = out / "demo.kicad_pcb"
     board.write_text("(kicad_pcb)")
-    return dict(board=str(board), outline_mm=[10, 10], unplaced=["R1"] if case == "empty" else [])
+    return dict(board=str(board), outline_mm=[10, 10], unplaced=["R1"] if case == "empty" else [],
+                kicad_check={"status": "passed"})
 
 def route(board, out, *a, **kw):
     print("router progress")

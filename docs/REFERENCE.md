@@ -39,6 +39,31 @@ Schematic runs reserve a third of the remaining budget, up to 30 seconds, for ro
 placement iterations. Legalisation, writes and checks can still use this reserve. Inspect `placement_s`,
 `route_wall_s`, `budget_expired` and the unplaced list on each relevant attempt.
 
+For schematic input, `place` and `auto` check the written placement with KiCad before routing.
+Open connections are expected here. Missing footprints, unplaced parts and position-dependent
+errors involving a movable part block that placement. Examples include a pad short between
+parts and a movable pad too close to the board edge. `auto` can retry when time permits.
+Conflicts entirely within a footprint or among fixed items, footprint type mismatches,
+starved thermals, parity findings and errors without a known movable item remain in the
+report and do not prevent routing. A missing footprint assignment requires a schematic change.
+`place` retains the diagnostic board and `placement.json` and exits with 2 for an invalid
+placement. A missing or unreadable KiCad result is an operational failure (exit 1 if no
+earlier route was selected). These checks apply to generated placements. Supplying an
+existing board directly to `auto` uses the board routing workflow.
+
+Inside `kicad_check`, `status` describes the full check and can be `failed` on a routable
+placement. `error_counts` includes all errors. `blocking_error_counts` and
+`nonblocking_error_counts` split the totals. `blocking_error_indices` gives zero-based
+positions in `errors`. Inspect `ignored_checks` too. An error can include item references and
+`placement_origin`. An item retained from the frame can still conflict with a newly
+placed part. Use the full error and its coordinates to identify the conflict.
+
+Placement uses the schematic project's net classes for pad spacing. For pads on different
+nets, the larger applicable clearance wins. If a net matches several classes, pcbroute
+conservatively takes the largest clearance. The board minimum, Default clearance, supplier
+floor and local pad constraints still apply. Final KiCad DRC remains necessary for custom
+rules and geometry that the placer estimates.
+
 `auto` exits with 0 when routing passes and the selected fab has no violations.
 It exits with 2 for an incomplete route, a routing error, a fab violation or no placement.
 Check `board_clean` separately for errors elsewhere on the board.
@@ -149,6 +174,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
 | `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
+| `no_footprint` | Schematic references missing footprint assignments |
+| `placement_error` | Why a schematic attempt was rejected before routing |
 | `outline_mm` | Board size: width and height |
 | `kicad_cli` | `unconnected`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included) |
 
