@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -25,9 +26,12 @@ def upgrade_frame(frame: Path, out_dir: Path) -> Path:
     cli = find_kicad_cli()
     if not cli:
         raise FileNotFoundError("kicad-cli (KiCad 10) is needed to upgrade an older frame board")
-    dst = out_dir / ("frame_" + Path(frame).name)
-    shutil.copy(frame, dst)
-    subprocess.run([cli, "pcb", "upgrade", "--force", _arg_path(cli, dst)], capture_output=True, timeout=300)
+    dst = Path(tempfile.mkdtemp(prefix="frame-", dir=out_dir)) / frame.name
+    shutil.copyfile(frame, dst)  # retain write access even when the source is read-only
+    result = subprocess.run([cli, "pcb", "upgrade", "--force", _arg_path(cli, dst)], capture_output=True,
+                            text=True, encoding="utf-8", errors="replace", timeout=300)
+    if result.returncode or not dst.is_file() or (format_version(dst)[0] or 0) < int(board.K10_VERSION):
+        raise RuntimeError(f"KiCad 10 upgrade failed for {frame}: {result.stderr or result.stdout or 'invalid board version'}")
     return dst
 
 
@@ -87,13 +91,64 @@ CLEAR = 0.2  # mm kept between frame copper and placed parts
 FACING = ("J", "P", "CN", "CON", "USB", "SW", "BT")  # reference prefixes of what a case or a cable fixes in place
 
 
+def _edge(g) -> bool:
+    layer = g.child("layer")
+    return bool(g.head and g.head.startswith(("gr_", "fp_")) and layer and sexpr.unquote(layer[1]) == "Edge.Cuts")
+
+
+def _edge_signature(root):
+    """Compare edge geometry at KiCad nm precision, including slots and footprint cutouts."""
+    def coords(n):
+        return tuple(coords(x) if isinstance(x, sexpr.Node) else round(float(x), 6)
+                     if re.fullmatch(r"[-+\d.eE]+", x) and any(c.isdigit() for c in x) else x for x in n)
+
+    shapes = []
+    for container in [root, *root.children("footprint")]:
+        for g in container.children():
+            if not _edge(g):
+                continue
+            pose = () if container is root else (coords(container.child("at")), container.child("layer")[1])
+            geom = tuple(coords(c) for c in g.children() if c.head in {"start", "mid", "end", "center", "pts", "angle"})
+            if not geom:
+                raise ValueError(f"Cannot check Edge.Cuts geometry for {g.head}")
+            shapes.append((pose, g.head, geom))
+    return sorted(shapes, key=repr)
+
+
+def _locked_refs(root):
+    refs = set()
+    for fp in root.children("footprint"):
+        locked = fp.child("locked")
+        if ("locked" in fp or (locked is not None and "no" not in locked)
+                or any(_edge(g) for g in fp.children())):
+            refs.update(sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference")
+    return refs
+
+
+def check_frame(frame: Path, result: Path, hint: bool) -> None:
+    expected = sexpr.parse(frame.read_text(encoding="utf-8"))
+    actual = sexpr.parse(result.read_text(encoding="utf-8"))
+    if _edge_signature(expected) != _edge_signature(actual):
+        raise RuntimeError(f"Edge.Cuts changed unexpectedly in {result}")
+    moved = fixed_moved(frame, result, only=_locked_refs(expected) if hint else None)
+    if moved:
+        raise RuntimeError(f"Moved or missing frame parts in {result}: {moved}")
+
+
 def grow_frame(frame: Path, out: Path, frac: float) -> dict | None:
     """A copy of a frame with a rectangular outline grown by `frac` of its width and height, on the sides with no
     connector / switch within 5 mm (those stay where the case needs them); copper pours reaching the moved sides
     follow. None if the outline is not a rectangle or every side is held."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
     loops = edge_loops(root)
-    if len(loops) != 1 or len({(round(x, 3), round(y, 3)) for x, y in loops[0]}) != 4:
+    edges = [g for g in root.children() if _edge(g)]
+    if (len(loops) != 1 or sorted(g.head for g in edges) not in (["gr_rect"], ["gr_line"] * 4)
+            or any(_edge(g) for fp in root.children("footprint") for g in fp.children())):
+        return None
+    corners = set(loops[0])
+    if (loops[0][0] != loops[0][-1] or len(corners) != 4 or len({x for x, _ in corners}) != 2
+            or len({y for _, y in corners}) != 2
+            or any(x != u and y != v for (x, y), (u, v) in zip(loops[0], loops[0][1:]))):
         return None
     pinned, (X0, Y0, X1, Y1), *_ = frame_parts(Path(frame))
     held = {k for k, lim in (("l", X0), ("r", X1), ("t", Y0), ("b", Y1))
@@ -116,11 +171,11 @@ def grow_frame(frame: Path, out: Path, frac: float) -> dict | None:
         if g.head and g.head.startswith("gr_") and lay is not None and sexpr.unquote(lay[1]) == "Edge.Cuts":
             for h in ("start", "end"):
                 if (c := g.child(h)) is not None:
-                    c[1], c[2] = (f"{v:g}" for v in move(float(c[1]), float(c[2])))
+                    c[1], c[2] = (f"{v:.12g}" for v in move(float(c[1]), float(c[2])))
         elif g.head == "zone":
             for poly in g.children("polygon"):
                 for q in poly.child("pts").children("xy"):
-                    q[1], q[2] = (f"{v:g}" for v in move(float(q[1]), float(q[2])))
+                    q[1], q[2] = (f"{v:.12g}" for v in move(float(q[1]), float(q[2])))
             for f in list(g.children("filled_polygon")):  # stale fill: KiCad refills
                 g.remove(f)
     Path(out).write_text(sexpr.dumps(root) + "\n", encoding="utf-8", newline="\n")
@@ -257,7 +312,7 @@ def poses(root, box=None) -> dict:
     return out
 
 
-def fixed_moved(frame: Path, board_path: Path) -> list[str]:
+def fixed_moved(frame: Path, board_path: Path, only: set[str] | None = None) -> list[str]:
     """Parts placed in the frame that are missing from, or not at exactly their frame pose in, the written board
     (docs/design/V5_DECISION.md: a user's placed part is never moved). Empty when the contract holds."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
@@ -267,6 +322,8 @@ def fixed_moved(frame: Path, board_path: Path) -> list[str]:
     got = poses(sexpr.parse(Path(board_path).read_text(encoding="utf-8")))
     bad = []
     for ref, (x, y, r, b) in want.items():
+        if only is not None and ref not in only:
+            continue
         g = got.get(ref)
         if g is None:
             bad.append(f"{ref}: missing")
@@ -383,7 +440,7 @@ def _copy_project(pro: Path, dst: Path, fab: str, copper: int) -> None:
             rules[key] = floor
             dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
             return
-    shutil.copy(pro, dst)
+    shutil.copyfile(pro, dst)
 
 
 def _renamed_rule_nets(dru: Path, renames: dict[str, str]) -> list[str]:
@@ -419,7 +476,7 @@ def _placement_rules(sch: Path, frame: Path | None, out_dir: Path) -> Path | Non
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
                     util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
-                    fab: str = "none") -> dict:
+                    fab: str = "none", deadline: float | None = None) -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     dru = _placement_rules(sch, frame, out_dir)
@@ -441,9 +498,10 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             for _, a, b in sorted((s for s in sexpr.top_level_spans(text) if s[0] in ("segment", "arc", "via")),
                                   key=lambda s: -s[1]):
                 text = text[:a] + text[b:]
-            frame = out_dir / ("frame_" + Path(frame).name.removeprefix("frame_"))
+            frame = Path(tempfile.mkdtemp(prefix="hint-", dir=out_dir)) / Path(frame).name
             frame.write_text(text, encoding="utf-8", newline="\n")
         froot = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
+        locked = _locked_refs(froot)
         # the frame's footprints as drawn: a part whose board footprint differs from the schematic's (esp32_canbus:
         # PCM_Espressif WROOM on the board, RF_Module in the schematic) was sized from the library and had C3 on its pins
         spare = {**board.library_footprints(frame), **spare}
@@ -475,7 +533,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         fp = footprints.info(p.footprint, node) if node is not None else footprints.load(p.footprint, libs)
         it = placer.Item(ref, fp, roles.kind[ref])
         it.may_flip = both_sides and not it.fp.tht and it.kind not in ("connector", "mount")
-        if ref in pinned and hint:  # the frame's layout is a starting point: passives and parts serving one pin (a
+        if ref in pinned and hint and ref not in locked:  # locked and mechanical parts stay fixed even with hints
             if it.kind != "passive" and ref not in roles.owner:  # decoupling cap, pull-up, a crystal's load cap) go
                 # where they serve; the rest stay where drawn unless they overlap or sit off the board, a connector
                 # moved out to the nearest edge, or left as drawn where it already hangs over one (a panel BNC)
@@ -498,7 +556,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         o = roles.owner.get(it.ref, ("",))[0]  # own courtyard had pushed all 12 on dual_smd to the other side
         if o in fixed_side and function._prefix(o) == "Q" and not it.fixed:
             it.bottom, it.may_flip = fixed_side[o], False
-    res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops,
+    res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops, deadline=deadline,
                        layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(sch.with_suffix(".kicad_pro")) if _on("CONGESTION") else None,
                        obstacles=obstacles, min_text=_min_text(sch.with_suffix(".kicad_pro")),
@@ -511,13 +569,13 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         _copy_project(pro, dst.with_suffix(".kicad_pro"), fab, copper)
     if dru:
         if not dst.with_suffix(".kicad_dru").exists():
-            shutil.copy(dru, dst.with_suffix(".kicad_dru"))
+            shutil.copyfile(dru, dst.with_suffix(".kicad_dru"))
         log["custom_rules"] = str(dru)
     log["kicad_check"] = _refill_and_check(dst)
-    if frame and not hint:  # the user's placed parts: present, and exactly where they put them
-        bad = fixed_moved(frame, dst)
-        if bad:
-            raise RuntimeError(f"placement moved or dropped parts placed in the frame: {bad}")
+    if frame:
+        check_frame(frame, dst, hint)
+        log["frame_checked"] = True
+    log["placement_limited"] = res.get("placement_limited", False)
     x0, y0, x1, y1 = res["outline"]
     if os.environ.get("PCBROUTE_PIN_ACCESS") == "1":
         try:
@@ -531,7 +589,11 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                power_stage=roles.stack, unplaced=res["failed"], no_footprint=skipped,
                bottom=sorted(it.ref for it in items if it.bottom),
                roles={"edge": sorted(roles.edge), "corner": sorted(roles.corner), "owners": len(roles.owner),
+                      "fixed": sorted(it.ref for it in items if it.fixed),
+                      "anchors": sorted(it.ref for it in items if it.anchor or it.hold),
                       "blocks": roles.blocks, "apart": roles.apart, "notes": roles.notes},
                seconds=round(time.monotonic() - t0, 1))
+    if res.get("experiments", {}).get("enabled"):
+        log["experiments"] = res["experiments"]
     (out_dir / "placement.json").write_text(json.dumps(log, indent=2))
     return log

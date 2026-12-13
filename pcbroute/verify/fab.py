@@ -7,6 +7,7 @@ Not measured: silk text size / clearance (cosmetic), crossing copper and overlap
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -26,9 +27,9 @@ TOL = 1e-3
 FILL_TOL = 5e-3   # KiCad's polygon approximation of a pour
 
 
-def coverage() -> dict:
+def coverage(fab: str | None = None, board: Path | None = None, *, root=None) -> dict:
     """Scope of the selected supplier profile, independent of how many violations were found."""
-    return {
+    result = {
         "checks": ["track width", "via diameter and drill", "annular rings", "hole spacing",
                    "hole to track gaps", "copper gaps", "copper to board edge"],
         "not_checked": ["solder mask webs", "trace-to-pad drill and etch tolerances",
@@ -39,6 +40,26 @@ def coverage() -> dict:
                         "The via model assumes through vias."],
         "sample_step_mm": STEP, "tolerance_mm": TOL, "pour_tolerance_mm": FILL_TOL,
     }
+    if fab and fab != "none":
+        profile = standards.FABS[fab.lower()]
+        if root is None and board is not None:
+            root = sexpr.parse(Path(board).read_text(encoding="utf-8"))
+        copper = _stackup(root).get("outer_copper_mm") if root is not None else None
+        assumptions = []
+        if not copper:
+            assumptions.append("Outer copper thickness absent. Using standard 1 oz limits.")
+        elif not (0.030 <= copper <= 0.040 or 0.060 <= copper <= 0.080):
+            assumptions.append("Copper thickness outside nominal 1 oz and 2 oz profiles. Confirm limits with supplier.")
+        if fab.lower() == "pcbway" and copper and copper >= 0.060:
+            assumptions.append("PCBWay 2 oz copper rules require confirmation. Core checks use standard limits.")
+        result.update(source=profile["source"], feature_rules_checked=profile["feature_rules_checked"],
+                      outer_copper_mm=copper, assumptions=assumptions)
+        if "smd_pad_gap" in profile:
+            result["checks"].append("different-net SMD pad spacing")
+        if root is not None and "pth_recommended_1oz" in profile and copper and 0.030 <= copper <= 0.040:
+            layers = sum(1 for l in root.child("layers").children() if sexpr.unquote(l[1]).endswith(".Cu"))
+            result["recommended_pth_ring_mm"] = profile["pth_recommended_1oz"]["2" if layers <= 2 else "multi"]
+    return result
 
 
 def _suggestion(rule):
@@ -78,14 +99,15 @@ def _gaps(a, S):
     return np.minimum(ends, back)
 
 
-def check(board: Path, fab: str, input_board: Path | None = None) -> list[dict]:
-    """Violations of `fab`'s minimums on `board`, one entry per rule and source with the worst value. input_board:
+def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: dict | None = None) -> list[dict]:
+    """Violations of `fab`'s minimums on `board`, one worst value per rule, source and limit. input_board:
     the board before routing; vias it already had are the design's."""
     b = bmod.load(board)
     root = sexpr.parse(Path(board).read_text(encoding="utf-8"))
     layers = len(b.copper)
-    fl = standards.fab_floors(fab, layers, _stackup(root).get("outer_copper_mm"))
-    hl = standards.fab_holes(fab, layers)
+    copper = _stackup(root).get("outer_copper_mm")
+    fl = standards.fab_floors(fab, layers, copper)
+    hl = standards.fab_holes(fab, layers, copper)
     found: dict = {}
 
     def bad(rule, source, values, limit, features, tol=TOL):
@@ -94,7 +116,7 @@ def check(board: Path, fab: str, input_board: Path | None = None) -> list[dict]:
         v = np.atleast_1d(np.asarray(values, float))
         below = np.flatnonzero(v < limit - tol)
         if len(below):
-            e = found.setdefault((rule, source), {"rule": rule, "source": source, "count": 0, "mm": math.inf,
+            e = found.setdefault((rule, source, limit), {"rule": rule, "source": source, "count": 0, "mm": math.inf,
                                                   "limit": limit, "suggestion": _suggestion(rule)})
             e["count"] += len(below)
             j = below[v[below].argmin()]
@@ -267,20 +289,120 @@ def check(board: Path, fab: str, input_board: Path | None = None) -> list[dict]:
                 bad(f"{ {'via': 'via', 'pth': 'plated', 'npth': 'unplated'}[kind]} hole to track", "routing",
                     _gaps(a, T[o]) - r - tw[o] / 2, hl[key], lambda j: [hole(i), track(np.flatnonzero(o)[j])])
 
-    pads = [p for p in copper_pads]
+    pads = copper_pads
+    # Router pads preserve footprint and pad order. Use the actual pad type so a
+    # connector finger or a drill-free test aperture does not become an SMD part.
+    nodes = [(fp, pad) for fp in root.children("footprint") for pad in fp.children("pad")]
+    smd = {id(p): pair for p, pair in zip(b.pads, nodes, strict=True) if pair[1][2] == "smd" and p.layers}
+    smd_limit = max(clr, hl.get("smd_pad_gap", 0.0))
     PX = np.array([(p.x, p.y, math.hypot(p.w, p.h) / 2) for p in pads]).reshape(-1, 3)
     for i, p in enumerate(pads):  # the design's own pads against each other
-        near = np.nonzero(np.hypot(PX[i + 1:, 0] - p.x, PX[i + 1:, 1] - p.y) < PX[i + 1:, 2] + PX[i, 2] + clr)[0]
+        near = np.nonzero(np.hypot(PX[i + 1:, 0] - p.x, PX[i + 1:, 1] - p.y) < PX[i + 1:, 2] + PX[i, 2] + smd_limit)[0]
         for q in (pads[j + i + 1] for j in near):
             if q.net != p.net and set(p.layers) & set(q.layers) and not q.prims:
-                w, h, r = q.w / 2, q.h / 2, min(q.rr, q.w / 2, q.h / 2)
-                c = [local_to_board(sx * (w - r), sy * (h - r), q.angle, False) for sx, sy in
-                     ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]  # q's outline: its corner-centre box, grown by r
-                S = np.array([(*c[k], *c[k + 1]) for k in range(4)]) + [q.x, q.y, q.x, q.y]
-                Q = _sample(S)[0]
-                d = pad_dist(p, Q[:, 0], Q[:, 1]).min() - r
+                d = _pad_gap(p, q)
                 if d > TOL:  # (overlapping pads: one piece of copper, or a short that DRC reports)
-                    bad("pad to pad clearance", "input", d, clr, lambda _: [_pad(p), _pad(q)])
+                    limit = smd_limit if id(p) in smd and id(q) in smd else clr
+                    bad("pad to pad clearance", "input", d, limit, lambda _: [_pad(p), _pad(q)])
+    if advisory is not None:
+        advisory.update(_supplier_advice(fab.lower(), copper, b, smd))
     for e in found.values():
         e["mm"] = round(e["mm"], 3)
     return sorted(found.values(), key=lambda e: (e["source"], e["rule"]))
+
+
+def _pad_gap(p, q):
+    """Sample q's corner-centre box, then subtract the corner radius."""
+    w, h, r = q.w / 2, q.h / 2, min(q.rr, q.w / 2, q.h / 2)
+    c = [local_to_board(sx * (w - r), sy * (h - r), q.angle, False) for sx, sy in
+         ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]
+    S = np.array([(*c[k], *c[k + 1]) for k in range(4)]) + [q.x, q.y, q.x, q.y]
+    Q = _sample(S)[0]
+    return float(pad_dist(p, Q[:, 0], Q[:, 1]).min() - r)
+
+
+def _package(fp):
+    """Recognise conventional KiCad footprint IDs only. Do not infer a package from pad pitch."""
+    name = sexpr.unquote(fp[1]).split(":")[-1].upper()
+    chip = re.match(r"(?:R|C|L|D|FB)_(0201|0402|0603|0805|1206)(?:_|$)", name)
+    if chip:
+        return chip[1]
+    ic = re.match(r"(?:[A-Z]{0,2}(QFN|QFP|BGA)|(SOIC|SOP|SOT))[-_]", name)
+    if ic:
+        return "SOIC" if ic[2] == "SOP" else ic[1] or ic[2]
+    return None
+
+
+def _supplier_advice(fab, copper, b, smd):
+    """Conditional review using saved pad geometry. No finding here blocks a fab pass."""
+    profile = standards.FABS[fab]
+    weight = "2oz" if copper and copper >= 0.06 else "1oz"
+    assess_web = "mask_web" in profile
+    mask = profile["mask_web" if assess_web else "mask_pad_gap"][weight]
+    assembly = profile.get("assembly")
+    packages, pads, openings, unsupported = {}, [], [], 0
+    for p in b.pads:
+        if id(p) not in smd:
+            continue
+        fp, node = smd[id(p)]
+        packages[p.fp] = _package(fp) if assembly else None
+        if node[3] not in ("circle", "rect", "roundrect", "oval") or node.child("chamfer"):
+            unsupported += 1
+            continue
+        mask_layers = {sexpr.unquote(x) for x in (node.child("layers") or [])[1:]}
+        margin = bmod._f(node.child("solder_mask_margin"), 1,
+                         bmod._f(fp.child("solder_mask_margin"), 1, b.rules.mask_exp))
+        sides = {l for l in p.layers if l.replace(".Cu", ".Mask") in mask_layers or "*.Mask" in mask_layers}
+        pads.append(p)
+        openings.append((sides, margin))
+    findings = {}
+
+    def advise(rule, condition, p, q, gap, limit):
+        if gap >= limit - TOL:
+            return
+        key = (rule, condition, p.fp, q.fp)
+        if key not in findings or gap < findings[key]["mm"]:
+            findings[key] = dict(rule=rule, condition=condition, features=[_pad(p), _pad(q)], mm=gap, limit=limit)
+
+    # Group by footprint pair so a row of fine-pitch pins produces a single actionable finding.
+    radius = [math.hypot(p.w, p.h) / 2 + max(0, m) for p, (_, m) in zip(pads, openings)]
+    if pads:
+        tree = cKDTree([(p.x, p.y) for p in pads])
+        largest = max(radius)
+        reach = max(max(mask.values()), max(map(max, assembly["spacing"])) if assembly else 0)
+        for i, p in enumerate(pads):
+            for j in tree.query_ball_point((p.x, p.y), radius[i] + largest + reach, return_sorted=True):
+                if j <= i:
+                    continue
+                q = pads[j]
+                if not set(p.layers).intersection(q.layers):
+                    continue
+                common = openings[i][0] & openings[j][0]
+                dist = math.hypot(q.x - p.x, q.y - p.y) - radius[i] - radius[j]
+                package_p, package_q = packages[p.fp], packages[q.fp]
+                spacing = 0
+                if p.fp != q.fp and package_p and package_q:
+                    a, c = sorted(assembly["packages"].index(k) for k in (package_p, package_q))
+                    spacing = assembly["spacing"][a][c - a]
+                if dist > max(spacing, max(mask.values()) if common else 0):
+                    continue
+                gap = _pad_gap(p, q)
+                if spacing:
+                    advise("assembly pad gap", f"{package_p} / {package_q}", p, q, gap, spacing)
+                if common and gap > TOL:
+                    web = gap - openings[i][1] - openings[j][1]
+                    for colour, limit in mask.items():
+                        advise("estimated mask web" if assess_web else "mask bridge pad spacing",
+                               f"{weight} {colour}", p, q, web if assess_web else gap, limit)
+    for item in findings.values():
+        item["mm"] = round(item["mm"], 5)
+    return {
+        "advisory": True, "source": profile["source"], "assembly_source": profile.get("assembly_source"),
+        "mask": "Estimated opening gap, PCBWay normal process" if assess_web else "Copper pad spacing for a bridge",
+        "mask_limits_mm": mask, "weight_basis": weight, "unsupported_shape_pads": unsupported,
+        "recognised_packages": sum(bool(p) for p in packages.values()), "smd_footprints": len(packages),
+        "limitations": ["Confirm mask colour, copper weight, merged apertures and the final Gerbers.",
+                        "Only same-side SMD pad pairs are screened. Drawn mask graphics and vias are excluded.",
+                        "Assembly uses nearest pad edges as a proxy. Check component bodies and rework access."],
+        "findings": list(findings.values()),
+    }

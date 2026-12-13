@@ -5,7 +5,8 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 
 **Warning:** Always run KiCad's DRC and look at the board before you order it.
 
-- **Use.** The tool suits small and mid-size boards with slow digital logic, microcontrollers and USB. It does not
+- **Use.** The tool suits small and mid-size boards with slow digital logic and microcontrollers. Review USB
+  layout against your interface and device requirements separately. It does not
   suit RF, fast memory, high-speed serial buses or high-current switching. Route those boards by hand.
 - **Placement from a schematic is the weaker half.** On the 14-board baseline of 2026-12-05, 11 of 56 runs placed
   from a schematic came out fully connected. One board did better than the designer's own placement
@@ -18,8 +19,10 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 - **Power.** The router does not know currents. It finds supply nets by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` and
   similar). It gives them 2x the track width (0.5 to 1 mm), or the width of their net class, and narrows them at
   tight pins. Give high-current nets a wide net class.
-- **Design rules.** The router reads clearance, hole and edge rules from `.kicad_dru`. It scans their conditions
-  for net names only and does not evaluate them. It does not use other rule types. The board has one via size. The
+- **Design rules.** The router reads clearance, hole and edge rules from `.kicad_dru`. Later global rules
+  override earlier rules of the same type. It handles identical scopes and ignored rules, but only scans
+  conditions for names and item types. Partially overlapping scopes can give different results in KiCad.
+  Check `rule_audit.custom_rules` for severity, order and approximation. The board has one via size. The
   router prints each skipped rule at the start of a run and lists it in `report.json` (`skipped_rules`). Details:
   [DRU audit](design/DRU_AUDIT.md).
 - **Vias.** Through vias only. The router uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the

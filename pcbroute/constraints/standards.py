@@ -24,6 +24,9 @@ def ipc2221b_b2(volts: float) -> float:
 # written there as floors that PNS and DRC both honour. "cheap_vias": (min drill, min pad) pairs that cost nothing extra.
 FABS = {
     "jlcpcb": {  # 1 oz; multilayer 0.09/0.09, 2 oz 0.16 (1-2 layer) / 0.15 (multilayer)
+        "source": "https://jlcpcb.com/capabilities/pcb-capabilities/",
+        "assembly_source": "https://jlcpcb.com/help/article/minimum-spacing-for-smd-components",
+        "feature_rules_checked": "2026-12-13",
         "2": {"min_track_width": 0.10, "min_clearance": 0.10},
         "multi": {"min_track_width": 0.09, "min_clearance": 0.09},
         "2oz": {"2": 0.16, "multi": 0.15},
@@ -34,8 +37,34 @@ FABS = {
         # "Via hole to Track", "PTH to Track", "NPTH to Track", "Pad Hole-to-Hole Spacing", "PTH annular ring" (1 oz abs. min)
         "holes": {"via_hole_to_track": 0.2, "pth_to_track": 0.28, "npth_to_track": 0.2, "pad_hole_to_hole": 0.45},
         "pth_ring": {"2": 0.18, "multi": 0.15},
+        "pth_ring_2oz": 0.254,
+        "pth_recommended_1oz": {"2": 0.25, "multi": 0.20},
+        "smd_pad_gap": 0.15,  # SMD pads on different nets, separate from track spacing
+        # Pad spacing needed for a bridge, not the finished mask web width.
+        "mask_pad_gap": {"1oz": {"green/red/yellow/blue/purple": 0.10, "black/white": 0.13},
+                         "2oz": {"any colour": 0.20}},
+        # JLCPCB's assembly recommendations (2026-09-09). Upper triangle in mm.
+        "assembly": {
+            "packages": ["0201", "0402", "0603", "0805", "1206", "QFN", "QFP", "SOIC", "SOT", "BGA"],
+            "spacing": [
+                [0.15, 0.15, 0.18, 0.18, 0.25, 1, 0.5, 0.4, 0.2, 1],
+                [0.15, 0.18, 0.18, 0.25, 1, 0.5, 0.4, 0.2, 1],
+                [0.18, 0.18, 0.25, 1, 0.5, 0.4, 0.2, 1],
+                [0.18, 0.25, 1, 0.5, 0.4, 0.2, 1],
+                [0.35, 1, 0.5, 0.4, 0.2, 1],
+                [1, 1, 1, 1, 1.5],
+                [1.25, 1.25, 1, 1.5],
+                [0.5, 0.4, 1],
+                [0.4, 1],
+                [2],
+            ],
+        },
     },
     "pcbway": {  # standard table, 1-14 layers
+        "source": "https://www.pcbway.com/capabilities.html",
+        "feature_rules_checked": "2026-12-13",
+        # Normal-process column, green solder mask bridge row. Published in mil.
+        "mask_web": {"1oz": {"green": 0.1016, "variegated/black": 0.1143}, "2oz": {"green": 0.127}},
         "2": {"min_track_width": 0.10, "min_clearance": 0.10},
         "multi": {"min_track_width": 0.10, "min_clearance": 0.10},
         "2oz": {},
@@ -61,10 +90,13 @@ def fab_floors(name: str, copper_layers: int, outer_copper_mm: float | None = No
     return out
 
 
-def fab_holes(name: str, copper_layers: int) -> dict:
-    """Minimums with no KiCad board-setup key: hole to track, pad hole to hole, plated pad ring (pth_ring)."""
+def fab_holes(name: str, copper_layers: int, outer_copper_mm: float | None = None) -> dict:
+    """Feature limits with no global KiCad board-setup key. A PTH ring is not a via ring."""
     f = FABS[name.lower()]
-    return {**f["holes"], "pth_ring": f["pth_ring"]["2" if copper_layers <= 2 else "multi"]}
+    ring = f["pth_ring"]["2" if copper_layers <= 2 else "multi"]
+    if outer_copper_mm and outer_copper_mm >= 0.06:
+        ring = f.get("pth_ring_2oz", ring)
+    return {**f["holes"], "pth_ring": ring, **({"smd_pad_gap": f["smd_pad_gap"]} if "smd_pad_gap" in f else {})}
 
 
 def via_costs_extra(name: str, drill: float, diameter: float) -> bool:

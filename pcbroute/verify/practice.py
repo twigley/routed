@@ -124,14 +124,17 @@ def check(board: Path, fab: str | None = "jlcpcb") -> dict:
                 for x, xp in on(n, {x for x in nl.parts if two(x, "R")}):
                     near("buck_feedback", x, xp, [(ic, k)])
 
+    advisory = None
     if fab and fab != "none":
         from . import fab as fabmod  # (torch, through the router's pad geometry)
-        must = [{**v, "rule": f"{fab} {v['rule']}"} for v in fabmod.check(board, fab)]
+        advisory = {}
+        must = [{**v, "rule": f"{fab} {v['rule']}"} for v in fabmod.check(board, fab, advisory=advisory)]
         vias = [(float(v.child("drill")[1]), float(v.child("size")[1])) for v in root.children("via")]
         extra = [v for v in vias if standards.via_costs_extra(fab, *v)]
         if extra:
             cost.append({"rule": f"{fab} small vias cost extra", "count": len(extra), "drill_pad": sorted(set(extra))})
-    return {"fab": fab, "fab_coverage": fabmod.coverage() if fab and fab != "none" else None,
+    return {"fab": fab, "fab_coverage": fabmod.coverage(fab, root=root) if advisory is not None else None,
+            "supplier_review": advisory,
             "counts": {"must": sum(m["count"] for m in must), "cost": sum(c["count"] for c in cost),
                                    "should": len(should)}, "must": must, "cost": cost, "should": should,
             "measured": measured}  # every distance checked, per rule (for calibrating LIMIT)

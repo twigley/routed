@@ -1,0 +1,65 @@
+# Paired placement and routing benchmarks
+
+Design note, 13 December 2026. Use the same KiCad installation, device, fabricator profile and time limits for both arms. Work from a frozen source tree. Use one writer per results directory.
+
+## Stage the inputs
+
+The [paired generator](../../pcbroute/bench/paired.py) reconstructs the 14 development cases in the [M9 report](../history/M9_REPORT.md) from the local corpus manifest. It copies the projects into a new directory and writes `frames.json` and `paired.yaml`. It does not require sending boards to an agent. The original historical run manifest was unavailable. These are new trials with an explicit JLCPCB profile.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m pcbroute.bench.paired .work/corpus .work/stage-v5 --budget 300s --timeout 600
+python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 --dry-run
+python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 \
+    --cases machdyne-werkzeug --variants replay fixed capacity align power --seeds 0
+```
+
+Omit the filters on the last command to run the full suite. Four seeds on five placement arms plus one designer replay give 21 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
+
+| Arm | Placement |
+|---|---|
+| replay | Keep every original part. Remove the old routes and use the same writer and zone policy as the other frames. Seed 0 only. |
+| fixed | Keep mechanical anchors and U/IC parts. Replace the rest using the normal placer. |
+| hint | Let the placer rearrange the replay frame with `--hint`. No outline growth requested. |
+| capacity | Fixed frame with `PCBROUTE_PLACE_CAPACITY=1` |
+| align | Fixed frame with `PCBROUTE_PLACE_ALIGN=1` |
+| power | Fixed frame with `PCBROUTE_PLACE_POWER_ANCHORS=1` |
+
+Each trial sets the other experiment switches to zero. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
+
+## Score and resume
+
+- `results.jsonl` retains every completed run, including missing reports, process failures and timeouts. `summary.md` shows the current selection only. A dry run does not create results. Run the same selection to resume. Use a new directory to repeat a failure.
+- Each fresh attempt uses a separate output directory. Its `manifest.json` captures the selected case and seed, effective arguments, source revision and source hash, input and companion file hashes, machine, KiCad version and a hash of relevant environment flags. The key includes the auto budget and timeout. Declare additional dependencies under the case's `files` list. External library installations, device drivers and other binaries are not fully fingerprinted. Freeze those separately.
+- `clean` counts successful routing with no reported fab failure. The historical field can be true without full check coverage. Use `strict` as the primary endpoint. The runner checks the selected output with `verify --strict` and the same fab. Use top-level `parity: true` to include schematic parity for schematic inputs. With `strict: false` the independent check is skipped.
+- Inspect `first` and the selected result separately. First counts represent the first internal attempt, including failed placement. Strict verification applies to the selected board. Failed or missing outputs remain in pass-rate denominators. Missing counts do not become zero in the unrouted mean. `seconds` includes auto startup and all retries. The independent verification time is separate. The auto budget is approximate. The external timeout kills the CLI process if exceeded.
+- Pair against fixed by split, case and seed. A positive length or via change means the trial used more. Compare only mutually strict-passing routes for these metrics. Report seed pairs and distinct board counts separately. Inspect setup failures, inherited board defects and changes in device before drawing conclusions. Do not select the best seed without accounting for all runs.
+
+## Smoke evidence
+
+On the development machine, the PCBench case `0003_kitspace_grove_adaptor` routed from the unrouted KiCad board with pcbroute XPU and from the matching DSN with the existing [FreeRouting runner](../../pcbroute/bench/freerouting_runner.py) using FreeRouting 2.1.0 and ten passes. Both had a 60-second router allowance and passed KiCad, optional engine and JLCPCB checks. The same engine measured 15.974 mm and 16.828 mm respectively, with zero vias each. This single case checks interoperability. The timed portions differ, so the results do not establish a speed advantage.
+
+A 90-second designer replay pilot on `machdyne-werkzeug` left seven unconnected items on both internal attempts. KiCad reported zero error-severity violations. The JLCPCB check flagged nine plated pad rings, worst 0.15 mm against 0.18 mm. The CLI took 118.49 seconds plus 26.11 seconds for independent verification during concurrent work. Treat this as evidence of failure handling. The historical run used different conditions.
+
+## Bounded local routing trial
+
+```bash
+python -m pcbroute.bench.trial_move placed/board.kicad_pcb --ref R1 --dx 0.25 --dy 0 --budget 10
+```
+
+Use an unrouted placement without tracks or vias. Supply the original `--frame FILE` for a frame-based placement.
+Nominate only a designer-approved movable part. The probe supports standard two-pad SMD resistors and
+capacitors. Explicit approval still matters because a board file alone cannot reveal every mechanical
+restriction or electrical role. In particular, a shorter route may move a capacitor away from its supply pin.
+
+The trial translates one part by at most 1 mm. It rejects frame pins, locks, groups, recorded edge or corner
+roles, and failed courtyard, edge and keep-out checks. It conservatively includes the opposite side in the
+spacing test. Both temporary projects must pass preflight KiCad DRC with no errors. Open connections are
+expected before routing. Each copy receives the same search allowance, from 1 to 60 seconds, with
+separate verification time. Compare the returned JSON for unconnected items, errors, fab status, strict
+result, vias and length. Do not rank incomplete routes by length. No change is applied or published.
+
+The TS4231 breakout pilot used the replay placement without existing copper. C1 moved 0.25 mm along
+positive X. Both XPU runs used a 10-second search allowance, connected all nets, had zero KiCad errors
+and used two vias. The baseline used 40.6 mm of track and the trial used 41.2 mm. Both failed the JLCPCB
+check, so neither passed strict verification. The trial gives no reason to adopt the move.

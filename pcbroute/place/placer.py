@@ -7,6 +7,7 @@ orientation in degrees (0/90/180/270); `bottom` places it on B.Cu (mirrored abou
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,6 +18,7 @@ from matplotlib.transforms import Bbox
 from .footprints import Footprint
 from .function import Roles
 from .netlist import Netlist
+from . import experiments
 
 W_BLOCK = 0.5        # per mm of a functional block's box (a signal net's wirelength counts 1)
 BLOCK = "\0block:"   # net-name prefix of a block's cohesion net
@@ -238,7 +240,7 @@ class Problem:
 
     # --- smooth solve
     def solve(self, iters: int = 1500, seed: int = 0, lam0: float = 0.05, lam1: float = 200.0, lr: float | None = None,
-              init: bool = True, release: bool = False) -> None:
+              init: bool = True, release: bool = False, deadline: float | None = None) -> None:
         """release: designer's parts not on hold move too, pulled back to their spot (the fine solve, after the
         rest settled round them: in the coarse one, overlap forces of up to 500x shove a big module across the board)."""
         torch.manual_seed(seed)
@@ -298,6 +300,8 @@ class Problem:
             return GAMMA * torch.logsumexp(v / GAMMA, dim=1)
 
         for t in range(iters):
+            if deadline is not None and t % 16 == 0 and time.monotonic() >= deadline:
+                break
             lam = lam0 * (lam1 / lam0) ** (t / max(1, iters - 1))
             opt.zero_grad()
             p = torch.where(mov[:, None], pos, pos.detach())
@@ -849,6 +853,8 @@ class Problem:
             j0, j1 = int(np.clip((y0 - Y0) // b, 0, ny - 1)), int(np.clip((y1 - Y0) // b, 0, ny - 1))
             dem[j0:j1 + 1, i0:i1 + 1] += (1 + 0.3 * max(0, len(pins) - 2) ** 0.5) * (w + h) / (w * h)
         ratio = dem / (layers / pitch)
+        if experiments.enabled("CAPACITY"):
+            ratio /= experiments.capacity(self, ratio.shape, b, layers, pitch)
         peaks = []
         for it in self.items:
             cx, cy, hw, hh = rect(it, inflated=False)
@@ -1109,7 +1115,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
-          assembly_gap: float = DEFAULT_ASSEMBLY_GAP) -> dict:
+          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
     seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %). With `pitch`
     (track + clearance, mm), parts in areas the RUDY estimate over-subscribes are spaced out before legalising.
@@ -1119,26 +1125,39 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     box = outline or auto_outline(items, both_sides, util)
 
     peak = {}
+    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS") if experiments.enabled(key)]
+    moves = {}
     soft = {"inflate": True}
 
+    def expired() -> bool:
+        return deadline is not None and time.monotonic() >= deadline
+
     start = [(it.x, it.y, it.rot, it.bottom) for it in items]
+
+    def finish(pr: Problem, s: int):
+        if not expired():
+            pr.refine(assembly_gap=assembly_gap)
+        if TIDY and not expired():
+            pr.tidy(assembly_gap=assembly_gap)
+        if ("ALIGN" in trials or "POWER_ANCHORS" in trials) and not expired():
+            moves[s] = experiments.refine(pr, assembly_gap, deadline)
 
     def attempt(s: int) -> tuple[Problem, list[str]]:
         for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
             it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
         set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))  # each IC steps down on its own in legalize
         pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
-        pr.solve(iters, seed=s)
+        pr.solve(iters, seed=s, deadline=deadline)
         pr.choose_rotations()
         lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
-        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
-        if pitch and soft["inflate"]:
+        pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True, deadline=deadline)
+        if pitch and soft["inflate"] and not expired():
             peak[s] = pr.inflate(layers, pitch, cap=spread * INFLATE_MM)
             if any(it.inflate for it in items):
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)  # geometry changed
-                pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True)
+                pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True, deadline=deadline)
         held = [it for it in items if not it.fixed and (it.kind == "ic" or it.fp.w * it.fp.h >= BIG_AREA)]
-        if MACRO_FIRST and held:
+        if MACRO_FIRST and held and not expired():
             # the solve knows neither the board's shape nor frame obstacles: legalising everything at once moves ICs
             # 10-25 mm and strands their satellites (mushak +50 % wirelength). Legalise the big parts alone, hold
             # them, re-solve the rest round them.
@@ -1152,7 +1171,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                     it.fixed = True
                 try:
                     pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
-                    pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2)
+                    pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, deadline=deadline)
                     failed = pr.legalize()
                 finally:
                     for it in held:
@@ -1161,21 +1180,17 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 pr = Problem(items, nl, roles, box, both_sides, shape, obstacles)
                 pr.relaxed = rel
                 if not failed:
-                    pr.refine(assembly_gap=assembly_gap)
-                    if TIDY:
-                        pr.tidy(assembly_gap=assembly_gap)
+                    finish(pr, s)
                     return pr, failed
         failed = pr.legalize()
         if not failed:
-            pr.refine(assembly_gap=assembly_gap)
-            if TIDY:
-                pr.tidy(assembly_gap=assembly_gap)
+            finish(pr, s)
         return pr, failed
 
     escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))
     for tries in range(max_grow + 1):
         pr, failed = attempt(seed)
-        if not failed or not auto or tries == max_grow:
+        if not failed or not auto or tries == max_grow or expired():
             break
         x0, y0, x1, y1 = box
         k = math.sqrt(grow)
@@ -1189,6 +1204,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     best = (failed != [], pr.hpwl(weighted=True), snap(), failed, dict(pr.relaxed), rudy95(pr))
     cands = [best]
     for s in range(seed + 1, seed + restarts if not failed else seed):
+        if expired():
+            break
         pr, f = attempt(s)
         cand = (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), rudy95(pr))
         cands.append(cand)
@@ -1200,6 +1217,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     if best[3]:  # every seed left parts unplaced: soft preferences must not make placement impossible
         saved_apart = list(roles.apart)
         for what in ("keep-apart pairs", "congestion spacing"):
+            if expired():
+                break
             if what == "keep-apart pairs":
                 if not roles.apart:
                     continue
@@ -1208,6 +1227,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 soft["inflate"] = False
             dropped.append(what)
             for s in (seed, seed + 1):
+                if expired():
+                    break
                 pr, f = attempt(s)
                 best = min(best, (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), 0.0), key=lambda c: c[:2])
             if not best[3]:
@@ -1215,9 +1236,12 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         roles.apart = saved_apart
     for it, (x, y, r, b) in zip(items, best[2]):
         it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
-    pr = Problem(items, nl, roles, box, both_sides)
+    pr = (Problem(items, nl, roles, box, both_sides, shape, obstacles) if "CAPACITY" in trials
+          else Problem(items, nl, roles, box, both_sides))
     cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None
     return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
+            "experiments": {"enabled": trials, "moves_by_seed": moves},
+            "placement_limited": expired(),
             "grow_steps": tries, "refs_hidden": place_refs(items, box, min_h=min_text, shape=shape), "congestion_peak": cong,
             "dropped_to_fit": dropped, "assembly_gap_mm": assembly_gap,
             "escape_room": {r: {"margin_mm": best[4].get(r, (round(escape * spread, 3), True))[0],

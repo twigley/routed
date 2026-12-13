@@ -14,7 +14,7 @@ def verify(tmp_path, monkeypatch, capsys):
                      '(via (at 5 5) (size 0.18) (drill 0.1) (layers "F.Cu" "B.Cu") (net "GND")))')
     monkeypatch.setattr("pcbroute.executor.engine_client.engine_installed", lambda: False)
     monkeypatch.setattr(drc_kicad, "find_kicad_cli", lambda: "kicad-cli")
-    monkeypatch.setattr(drc_kicad, "run_drc", lambda b: drc_kicad.parse_drc_json(
+    monkeypatch.setattr(drc_kicad, "run_drc", lambda b, **kw: drc_kicad.parse_drc_json(
         {"violations": [], "unconnected_items": []}))
 
     def run(*args):
@@ -51,13 +51,45 @@ def test_strict_fab_evidence(verify, monkeypatch, profile, practice_result, expe
     (practice, "check", "fab"), (drc_kicad, "run_drc", "kicad_cli"),
 ])
 def test_missing_evidence_keeps_json(verify, monkeypatch, component, method, status):
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("check failed to run")
 
     monkeypatch.setattr(component, method, fail)
     rc, rep, err = verify("--strict")
     assert rc == 1 and rep["checks"][status] == "unavailable"
     assert "check failed to run" in err
+
+
+@pytest.mark.parametrize("issues,expected", [
+    ([{"severity": "error", "type": "missing_footprint"}], 2),
+    ([{"severity": "warning", "type": "footprint_symbol_mismatch"}], 0),
+    (None, 1),
+])
+def test_refilled_parity_snapshot(verify, tmp_path, monkeypatch, issues, expected):
+    sch = tmp_path / "original.kicad_sch"
+    sch.write_text('(kicad_sch (sheet (property "Sheetfile" "sub.kicad_sch")))')
+    (tmp_path / "sub.kicad_sch").write_text("(kicad_sch)")
+    src = tmp_path / "demo.kicad_pcb"
+    src.with_suffix(".kicad_dru").write_text("(version 1)")
+    original = src.read_bytes()
+
+    def drc(board, **kw):
+        assert board != src and board.stem == "original"
+        assert kw == {"refill": True, "save": True, "parity": True}
+        assert (board.parent / "sub.kicad_sch").is_file()
+        assert board.with_suffix(".kicad_dru").read_text() == "(version 1)"
+        board.write_text("refilled")
+        return drc_kicad.parse_drc_json({"violations": [], "unconnected_items": [], "schematic_parity": issues})
+
+    def check(board, fab):
+        assert board.read_text() == "refilled" or issues is None
+        return {"fab": fab, "must": []}
+
+    monkeypatch.setattr(drc_kicad, "run_drc", drc)
+    monkeypatch.setattr(practice, "check", check)
+    rc, rep, _ = verify("--strict", "--schematic", str(sch))
+    assert rc == expected and src.read_bytes() == original
+    assert rep["parity"]["status"] == {0: "passed", 1: "unavailable", 2: "failed"}[expected]
 
 
 def test_engine_error_keeps_other_checks(verify, monkeypatch):
@@ -85,7 +117,7 @@ def test_critical_nets_are_advisory(verify, monkeypatch, tmp_path):
     ({}, 1, "unavailable"),
 ])
 def test_strict_whole_board(verify, monkeypatch, raw, expected, status):
-    monkeypatch.setattr(drc_kicad, "run_drc", lambda b: drc_kicad.parse_drc_json(raw))
+    monkeypatch.setattr(drc_kicad, "run_drc", lambda b, **kw: drc_kicad.parse_drc_json(raw))
     monkeypatch.setattr(practice, "check", lambda b, fab: {"fab": fab, "must": []})
     rc, rep, _ = verify("--strict")
     assert rc == expected and rep["checks"]["kicad_cli"] == status

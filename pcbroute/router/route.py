@@ -2015,6 +2015,7 @@ def _route_board(a, dst: Path) -> dict:
     for w in b.rules.skipped:
         print(f"warning: {w}")
     rep = r.run(a.iters, a.budget)
+    search_end = time.monotonic()
     segs, vias = r.items()
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
     write(a.board, dst, segs, vias, b.rules, kept)
@@ -2023,8 +2024,9 @@ def _route_board(a, dst: Path) -> dict:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
-               total_s=round(time.monotonic() - t0, 1), device=a.device, skipped_rules=b.rules.skipped,
+               device=a.device, skipped_rules=b.rules.skipped,
                rule_audit=b.rules.audit)
+    verify_start = time.monotonic()
     q, d0 = r.quality(segs, vias), design_stats(a.board)
     ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
     q.update(designer={"length_mm": d0["length_mm"], "vias": d0["vias"]},
@@ -2070,7 +2072,12 @@ def _route_board(a, dst: Path) -> dict:
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
-        rep["quality"]["score"] = {"designer": score(a.board, d0["width"]), "ours": score(dst, d0["width"])}
+        scores = {"designer": score(a.board, d0["width"]), "ours": score(dst, d0["width"])}
+        if d.unconnected:
+            # Partial pair lengths can look better than a complete route.
+            scores["ours"].pop("pairs", None)
+            scores["ours"]["pairs_unavailable"] = "board has unconnected items"
+        rep["quality"]["score"] = scores
     # all vias of the written board (routed + kept stitching) against all of the designer's, after the DRC's drops
     q["via_ratio"] = round(design_stats(dst)["vias"] / d0["vias"], 2) if d0["vias"] else None
     from ..verify.geometry import geometry  # acute corners, Y joins, slack; never fails the route
@@ -2083,7 +2090,11 @@ def _route_board(a, dst: Path) -> dict:
     if a.fab != "none":
         from ..verify import fab as fabmod  # measured on the written board: DRC passes what the board's rules allow
         rep["fab"] = {"profile": a.fab, "violations": fabmod.check(dst, a.fab, a.board),
-                      "coverage": fabmod.coverage()}
+                      "coverage": fabmod.coverage(a.fab, dst)}
+    end = time.monotonic()
+    rep["total_s"] = round(end - t0, 3)
+    rep["timing_s"] = dict(setup=round(t_grid, 3), route_and_repair=round(search_end - t0 - t_grid, 3),
+                           write=round(verify_start - search_end, 3), verify_and_score=round(end - verify_start, 3))
     rep["result"] = outcome(rep)
     (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
     return rep

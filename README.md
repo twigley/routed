@@ -3,9 +3,9 @@
 pcbroute turns a KiCad schematic and your floorplan into a placed and routed KiCad board. It uses its own GPU router
 and checks the result with KiCad's design rule check (DRC). It can also route a board that is already placed.
 
-**Who it is for.** Makers and designers of small and mid-size boards: microcontrollers, USB and slow digital logic.
+**Who it is for.** Makers and designers of small and mid-size microcontroller and slow digital boards.
 You place the parts that matter (connectors, edge parts, key chips) and draw the outline in KiCad. pcbroute places
-the other parts without moving yours, and routes all nets.
+the other parts without moving yours and attempts to route each net. Check the report for connections to finish by hand.
 
 **What it is not for.** RF, fast memory, high-speed serial buses and high-current power stages. Read the
 [limitations](docs/LIMITATIONS.md) before you order a board.
@@ -46,7 +46,8 @@ You can also run `pcbroute ui`. It opens a local web page where you pick a board
 | Option | Meaning |
 |---|---|
 | `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board stay where they are. Parts in the pile are placed by pcbroute |
-| `--hint` | With `--frame`: your layout is a starting point. Passives and parts that serve one pin are placed again |
+| `--hint` | Allow unlocked parts to move. The frame outline stays fixed |
+| `--allow-outline-growth` | With `auto --frame --hint`, let the placer try larger rectangular boards. Check the fit before ordering |
 | `--budget 30m` | Approximate time budget. Placement, setup and final checks can finish after the deadline |
 | `--layers N`, `--both-sides` | For a schematic without a frame: number of copper layers (default 2), and parts on the bottom side |
 | `--fab jlcpcb\|pcbway\|none` | The fab whose minimum sizes the router keeps and the board is checked against (default `jlcpcb`). A violation gives `NOT READY TO ORDER` |
@@ -60,6 +61,7 @@ The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fie
 and a troubleshooting table.
 
 For automated checks, run `pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
+Add `--schematic board.kicad_sch` to check the output against the original schematic.
 This requires clean whole-board KiCad DRC and a passing fab check. See [strict verification](docs/REFERENCE.md#strict-verification).
 
 ## More

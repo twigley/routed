@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -122,18 +123,20 @@ def _cmd_route(args) -> int:
     return 0 if best["clean_pass"] and report.get("si", {}).get("ok", True) else 2
 
 
-def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None, frame=None) -> dict:
+def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None, frame=None,
+           deadline: float | None = None) -> dict:
     from .place.run import place_schematic
     frame = frame or (Path(args.frame) if args.frame else None)
     return place_schematic(Path(args.board), out, frame=frame, copper=args.layers,
                            both_sides=args.both_sides, agent=args.agent and not args.rules_only,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint,
+                           fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline,
                            fab=(args.fab or "jlcpcb") if getattr(args, "router", None) == "gpu" else "none")
 
 
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
 FRAME_SPREADS = (1.0, 1.6)        # fixed outline: the retry spaces congested parts / fine-pitch ICs out more
-GROW_STEPS = (0.1, 0.2)           # --hint: then the outline grows (free sides) by this much of its size
+GROW_STEPS = (0.1, 0.2)           # explicit --allow-outline-growth only
 FRAME_MIN_ROUTE_S = 1200          # a frame retry only if each attempt still gets this long to route (dense boards
                                   # starve when split: dual_smd at 15 min/attempt left 191 unrouted vs 76 at 30 min)
 
@@ -166,7 +169,8 @@ def _auto_schematic(args, result_stream=None) -> int:
     from .io.outputs import fresh_attempt, publish_auto, write_summary
     os.environ["PCBROUTE_REFILL_POURS"] = "1"  # our ground pour is refilled after routing (worker.copper_zones)
     out, total = Path(args.output), _seconds(args.budget)
-    deadline = time.monotonic() + total
+    start = time.monotonic()
+    deadline = start + total
     gpu = args.router == "gpu"
     bad = [b for b in (args.constraints not in (None, "none") and "-c/--constraints", args.guides and "--guides") if b] if gpu else []
     if bad:  # a freshly placed board has no copper to keep; rules files are what the GPU router cannot take yet
@@ -178,26 +182,40 @@ def _auto_schematic(args, result_stream=None) -> int:
         print("pcbroute: the result folder contains an input project. Choose another output folder.", file=sys.stderr)
         return 1
     steps = [(None, s, 0.0) for s in FRAME_SPREADS] if args.frame else [(u, 1.0, 0.0) for u in PLACE_UTILS]
-    if args.frame and args.hint:  # the designer's outline is a hint too: grown on free sides when nothing fits
+    if args.allow_outline_growth:
         steps += [(None, FRAME_SPREADS[-1], g) for g in GROW_STEPS]
     if args.frame and not gpu:
         steps = steps[:max(1, int(total // FRAME_MIN_ROUTE_S))]
     out.mkdir(parents=True, exist_ok=True)
-    tries, best = [], None
+    tries, best, failure = [], None, None
     for k, (u, spread, grow) in enumerate(steps):
         if time.monotonic() >= deadline:
             break
         name = f"u{round(u * 100)}" if u else f"framed_s{spread:g}" + (f"_g{round(grow * 100)}" if grow else "")
         d = fresh_attempt(out / name)
-        frame = None
+        attempt_start = time.monotonic()
+        frame = delta = None
         if grow:
             from .place.run import grow_frame
             d.mkdir(parents=True, exist_ok=True)
-            if grow_frame(Path(args.frame), d / "frame.kicad_pcb", grow) is None:
+            sides = grow_frame(Path(args.frame), d / "frame.kicad_pcb", grow)
+            if sides is None:
                 continue  # not a rectangle, or every side holds a connector / switch
             frame = d / "frame.kicad_pcb"
-        log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame)
+            delta = [round(sides.get(a, 0) + sides.get(b, 0), 6) for a, b in (("l", "r"), ("t", "b"))]
+            print(f"trying outline growth: +{delta[0]} x +{delta[1]} mm")
+        # Leave at least a third of the remaining time (up to 30 s) for a route. Always finish
+        # legalisation, writing and DRC, even when they run past this soft limit.
+        cutoff = deadline - min(30.0, (deadline - attempt_start) / 3)
+        try:
+            log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            failure = f"Placement failed: {exc}"
+            print(failure, file=sys.stderr)
+            break
         entry = {"util": u, "spread": spread, "grow": grow, "outline_mm": log["outline_mm"], "placed": log["board"],
+                 "outline_delta_mm": delta or [0.0, 0.0], "placement_s": round(time.monotonic() - attempt_start, 3),
+                 "placement_limited": log.get("placement_limited", False),
                  "unplaced": log["unplaced"]}
         constraints = args.constraints
         if constraints and constraints != "none" and log.get("net_renames"):  # rules follow the renamed frame nets
@@ -207,9 +225,13 @@ def _auto_schematic(args, result_stream=None) -> int:
         print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
         if log["unplaced"]:
             continue
-        allowance = (deadline - time.monotonic()) / (len(steps) - k)
+        remaining = deadline - time.monotonic()
+        allowance = remaining / (len(steps) - k)
+        if log.get("placement_limited"):
+            allowance = remaining  # no spare time for another full placement
         if allowance <= 0:
             break
+        route_start = time.monotonic()
         if gpu:
             rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab or "jlcpcb")
         else:
@@ -218,6 +240,19 @@ def _auto_schematic(args, result_stream=None) -> int:
                            workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
                            agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
                            model=args.agent_model, planner=args.planner, fab=args.fab)
+        entry["route_wall_s"] = round(time.monotonic() - route_start, 3)
+        if rep.get("timing_s"):
+            entry["timing_s"] = rep["timing_s"]
+        if args.frame:
+            from .place.run import check_frame
+            try:
+                check_frame(Path(log["board"]), Path(rep["output"]), hint=False)
+            except (OSError, ValueError, RuntimeError) as exc:
+                failure = f"Frame verification failed: {exc}"
+                entry["frame_error"] = failure
+                print(failure, file=sys.stderr)
+                break
+            entry["frame_checked"] = True
         lab = {**labels(rep), "checks": _checks(rep, args.fab)}
         entry.update(clean=_auto_ok(rep["clean_pass"], lab), unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
@@ -230,10 +265,17 @@ def _auto_schematic(args, result_stream=None) -> int:
             best = (key, entry, d)
         if entry["clean"]:
             break
-    summary = {"attempts": tries, "best": best[1] if best else None}
+    now = time.monotonic()
+    summary = {"attempts": tries, "best": best[1] if best else None, "budget_s": total,
+               "budget_expired": now >= deadline, "attempts_wall_s": round(now - start, 3)}
+    if failure:
+        summary["attempt_error"] = failure
     if not best:
-        summary["reason"] = ("The time budget expired before routing could start. Try a longer budget."
-                             if time.monotonic() >= deadline else "Some parts did not fit. Check the placement attempts.")
+        missing = tries[-1]["unplaced"] if tries else []
+        summary["reason"] = failure or ("The time budget expired before routing could start. Try a longer budget."
+                                       if now >= deadline else "Some parts did not fit. Check the placement attempts.")
+        if missing:
+            summary["reason"] += f" {len(missing)} unplaced on the last attempt: {', '.join(missing)}."
     if best:  # the same top-level fields as a board run's report (output, unrouted, drv, kicad_cli, router, labels)
         summary.update({k: v for k, v in best[1].items() if k not in ("util", "spread", "grow")},
                        output=str(out / "best" / Path(best[1]["output"]).name))
@@ -246,7 +288,7 @@ def _auto_schematic(args, result_stream=None) -> int:
           (f"{_status(b)}: {out / 'best'} ({b['outline_mm'][0]} x {b['outline_mm'][1]} mm, "
            f"unrouted {b['unrouted']}, DRV {b['drv']}); report: {out / 'report.json'}" if b else summary["reason"]),
           file=result_stream)
-    return 0 if b and b["clean"] else 2
+    return 1 if failure and not b else 0 if b and b["clean"] else 2
 
 
 def _checks(rep: dict, profile: str | None = None) -> dict:
@@ -330,11 +372,18 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb") -> 
     unrouted = drc.get("unconnected", r["unrouted"])
     return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
-            "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", [])}
+            "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
+            "timing_s": r.get("timing_s"), "total_s": r.get("total_s")}
 
 
 def _cmd_place(args) -> int:
-    log = _place(args, Path(args.output))
+    try:
+        log = _place(args, Path(args.output))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        if args.json:
+            print(json.dumps({"error": str(exc)}))
+        print(f"pcbroute place: {exc}", file=sys.stderr)
+        return 1
     print(json.dumps(log, indent=2) if args.json else
           f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm, {log['parts']} parts, "
           f"{len(log['bottom'])} on the bottom, wirelength estimate {log['hpwl_mm']} mm"
@@ -406,18 +455,51 @@ def _run_auto(args, result_stream) -> int:
 
 def _cmd_verify(args) -> int:
     import subprocess
-    from .executor.engine_client import engine_installed
+    import tempfile
     from .verify import drc_kicad
-    board = Path(args.board).resolve()
-    res, eng = {"board": str(board), "strict": args.strict}, None
+    source = Path(args.board).resolve()
+    schematic = Path(args.schematic).resolve() if args.schematic else None
+    res = {"board": str(source), "strict": args.strict, "schematic": str(schematic) if schematic else None,
+           "refilled": False, "parity": {"status": "not_requested" if not schematic else "unavailable"}}
+    have_cli = drc_kicad.find_kicad_cli()
+    snapshot = bool(args.strict or schematic or args.critical_nets)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        try:
+            board = drc_kicad.stage_project(source, Path(td), schematic) if snapshot and have_cli else source
+            if have_cli:
+                d = (drc_kicad.run_drc(board, save=True, parity=bool(schematic), refill=True)
+                     if snapshot else drc_kicad.run_drc(board))
+                if snapshot and not all(isinstance(d.raw.get(k), list) for k in ("violations", "unconnected_items")):
+                    raise ValueError("incomplete KiCad DRC result")
+                res["refilled"] = snapshot
+                res["kicad_cli"] = {"version": d.kicad_version, "clean": d.clean, "errors": len(d.errors),
+                                    "unconnected": len(d.unconnected), "by_type": d.by_type(),
+                                    "ignored_checks": d.raw.get("ignored_checks", [])}
+                if schematic:
+                    items = d.raw.get("schematic_parity")
+                    if not isinstance(items, list):
+                        raise ValueError("missing KiCad schematic parity result")
+                    failed = any(x.get("severity") == "error" for x in items)
+                    res["parity"] = {"status": "failed" if failed else "passed", "items": items}
+            elif args.strict or schematic:
+                res["kicad_error"] = "Install KiCad 10 or set PCBROUTE_KICAD_CLI."
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            res["kicad_error"] = str(e)
+            board = source
+        return _verify_snapshot(args, board, res, have_cli)
+
+
+def _verify_snapshot(args, board, res, have_cli):
+    import subprocess
+    from .executor.engine_client import engine_installed
+    eng = None
     if args.critical_nets:
         from .verify.critical import review
         try:
-            res["critical_nets"] = review(board, Path(args.critical_nets))
+            res["critical_nets"] = review(board, Path(args.critical_nets),
+                                          incomplete=res.get("kicad_cli", {}).get("unconnected") != 0)
         except (ValueError, OSError) as e:
-            print(f"pcbroute verify --critical-nets: {e}", file=sys.stderr)
-            return 1
-    have_cli = drc_kicad.find_kicad_cli()
+            res["critical_error"] = str(e)
     if engine_installed():  # lite install: skip the engine DRC, kicad-cli below is the check
         import tempfile
         from .executor.worker import evaluate_file
@@ -435,20 +517,10 @@ def _cmd_verify(args) -> int:
             res["engine_error"] = str(e)
     else:
         res["engine"] = "not installed (add it with: bash scripts/setup_env.sh --with-engine)"
-    if have_cli:
-        try:
-            d = drc_kicad.run_drc(board)
-            if args.strict and not all(isinstance(d.raw.get(k), list) for k in ("violations", "unconnected_items")):
-                raise ValueError("incomplete KiCad DRC result")
-            res["kicad_cli"] = {"version": d.kicad_version, "clean": d.clean, "errors": len(d.errors),
-                                "unconnected": len(d.unconnected), "by_type": d.by_type()}
-            if eng and d.clean != eng["clean_pass"]:
-                res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
-            res["kicad_error"] = str(e)
-    elif args.strict or eng is None:
-        res["kicad_error"] = ("Install KiCad 10 or set PCBROUTE_KICAD_CLI." if args.strict else
-                              "No engine and no kicad-cli found. Install KiCad 10 or add the engine with "
+    if eng and "kicad_cli" in res and res["kicad_cli"]["clean"] != eng["clean_pass"]:
+        res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
+    if not have_cli and eng is None:
+        res["kicad_error"] = ("No engine and no kicad-cli found. Install KiCad 10 or add the engine with "
                               "bash scripts/setup_env.sh --with-engine")
     from .verify import practice
     if have_cli or eng is not None:
@@ -458,7 +530,7 @@ def _cmd_verify(args) -> int:
             res["practice_error"] = str(e)
     checks = res["checks"] = _checks(res, args.fab)
     checks["engine"] = "unavailable" if eng is None else "passed" if eng["clean_pass"] else "failed"
-    errors = [res[k] for k in ("kicad_error", "practice_error", "engine_error") if k in res]
+    errors = [res[k] for k in ("kicad_error", "practice_error", "engine_error", "critical_error") if k in res]
     if errors:
         for error in errors:
             print(f"pcbroute verify: {error}", file=sys.stderr)
@@ -466,7 +538,7 @@ def _cmd_verify(args) -> int:
     elif args.strict and checks["fab"] == "unavailable":
         print("pcbroute verify: missing result for the selected fab", file=sys.stderr)
         rc = 1
-    elif "failed" in (checks["engine"], checks["kicad_cli"]) or (args.strict and checks["fab"] != "passed"):
+    elif "failed" in (checks["engine"], checks["kicad_cli"], res["parity"]["status"]) or (args.strict and checks["fab"] != "passed"):
         rc = 2
     else:
         rc = 0
@@ -617,11 +689,12 @@ def _cmd_bench(args) -> int:
 
 def _place_opts(p) -> None:
     p.add_argument("--frame", help="(schematic input) KiCad 10 board with the outline and any pinned parts")
+    p.add_argument("--fp-board", help="(schematic input) use footprints from this board before library lookup")
     p.add_argument("--layers", type=int, default=2, help="(schematic input, no frame) copper layers")
     p.add_argument("--both-sides", action="store_true", help="(schematic input) allow parts on the bottom")
     p.add_argument("--rules-only", action="store_true", help="(schematic input) place without the Claude pass")
     p.add_argument("--hint", action="store_true", help="(with --frame) the frame's layout is a starting point, not "
-                   "fixed: passives and parts serving one pin are re-placed, the rest start where drawn and may move")
+                   "fixed: locked parts and the outline stay fixed, other parts may move")
 
 
 def _cmd_ui(args) -> int:
@@ -688,6 +761,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
                    help="the fab whose minimums the routing keeps and the board is checked against (default: jlcpcb)")
     _place_opts(p)
+    p.add_argument("--allow-outline-growth", action="store_true",
+                   help="with --frame --hint, also try enlarging free sides of a rectangular board by 10%% or 20%%")
     p.add_argument("-c", "--constraints")
     p.add_argument("--guides", help="guides.yaml with planning hints")
     p.add_argument("-o", "--output", default="out")
@@ -723,6 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--strict", action="store_true",
                    help="require clean kicad-cli DRC and a passing fab check. --fab none cannot pass")
     p.add_argument("--critical-nets", metavar="FILE", help="JSON file for an advisory critical-net review")
+    p.add_argument("--schematic", metavar="FILE", help="check KiCad schematic parity on a refilled project copy")
     p.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"], help="fab whose minimums to check")
     p.set_defaults(fn=_cmd_verify)
     p = sub.add_parser("report", help="summarise an output folder")
@@ -768,6 +844,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_bench)
     args = ap.parse_args(argv)
+    if getattr(args, "allow_outline_growth", False) and not (args.board.endswith(".kicad_sch") and args.frame and args.hint):
+        ap.error("--allow-outline-growth requires schematic input with --frame and --hint")
     from .executor.engine_client import EngineMissing
     try:
         return args.fn(args)

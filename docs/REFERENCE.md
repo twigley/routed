@@ -1,6 +1,6 @@
 # Reference
 
-Status: current, 2026-12-12. Run `pcbroute <command> --help` for every option.
+Updated 2026-12-13. Run `pcbroute <command> --help` for every option.
 
 ## Commands
 
@@ -9,7 +9,7 @@ pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and 
 pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
 pcbroute auto board.kicad_pcb -o out/ [--rip-existing]          # placed board: route only
 pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
-pcbroute verify out/best/board.kicad_pcb [--strict] [--fab jlcpcb|pcbway|none] [--critical-nets nets.json]
+pcbroute verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [--critical-nets nets.json]
 pcbroute report out/                                            # the result in words
 pcbroute ui                                                     # local web page
 ```
@@ -22,7 +22,9 @@ The GPU router is the default. `auto` uses the legacy router only with `--router
 | Option | Meaning |
 |---|---|
 | `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board are pinned. Parts in KiCad's pile outside the outline are placed by pcbroute |
-| `--hint` | With `--frame`: your layout is a starting point. Passives and parts that serve one pin are placed again. The other parts start where you drew them and can move |
+| `--hint` | With `--frame`, allow unlocked parts to move. Lock parts with strict mechanical requirements in KiCad. The outline stays fixed by default |
+| `--allow-outline-growth` | Requires schematic `auto` with `--frame --hint`. Try 10% and 20% enlargement on free sides of eligible rectangular frames. Review `outline_delta_mm` |
+| `--fp-board` | Use this board as a footprint source for schematic placement before consulting libraries |
 | `--budget 30m` | Time budget for `auto` (default 30m). Placement uses part of the budget. The GPU router accepts less than 60 seconds |
 | `--json` | For `auto`, write one JSON result to stdout and progress to stderr |
 | `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
@@ -33,6 +35,9 @@ The GPU router is the default. `auto` uses the legacy router only with `--router
 
 The time budget is approximate. Placement in progress, router setup and final checks can finish after the deadline.
 If time runs out between attempts, `auto` keeps the best completed route.
+Schematic runs reserve a third of the remaining budget, up to 30 seconds, for routing by limiting optional
+placement iterations. Legalisation, writes and checks can still use this reserve. Inspect `placement_s`,
+`route_wall_s`, `budget_expired` and the unplaced list on each relevant attempt.
 
 `auto` exits with 0 when routing passes and the selected fab has no violations.
 It exits with 2 for an incomplete route, a routing error, a fab violation or no placement.
@@ -54,6 +59,12 @@ The default profile is JLCPCB. The JSON field `ok` follows the command exit code
 is `unavailable`. Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
 The limits cover only the selected fabrication profile. They cannot establish product compliance.
 
+Strict verification stages a writable copy with the board's project and custom rules. KiCad refills zones
+and saves that copy for the other checks. The JSON fields `refilled` and `kicad_cli.ignored_checks` describe coverage.
+Use `--schematic path/to/design.kicad_sch` to request KiCad parity. Include relative child sheets under the
+schematic directory. Inspect `parity.status` and `parity.items`. Parity errors fail verification. Warnings
+remain visible. With no schematic the status is `not_requested`.
+
 ## Critical nets
 
 Use `verify --critical-nets nets.json` with exact KiCad net names. Each signal needs a distinct reference net.
@@ -63,14 +74,19 @@ Omit `layers` to allow all copper layers. For example, this file checks the cloc
 {"CLK": {"reference": "GND", "layers": ["F.Cu"]}}
 ```
 
-Refill zones in KiCad and save a copy first. The advisory check samples track centrelines at intervals
+With KiCad CLI available, the tool refills a copy first. The advisory check samples track centrelines at intervals
 of at most 0.1 mm. It checks for the specified reference net in saved fills on an adjacent layer.
 `critical_nets.nets` gives the first uncovered point on each affected segment, layer exceptions and via locations.
 Missing tracks, an inconsistent or missing copper stack-up, or missing adjacent fills leave the result uncertain.
 Read `unknown` even when another issue sets the status to `review`. A `covered_samples` result cannot prove
 plane continuity or a return path at a via. Findings do not affect strict verification.
+See [supplier and electrical checks](design/SUPPLIER_ELECTRICAL.md) for explicit pair, skew, impedance and
+reference layer targets, supplier assumptions, and advisory mask and assembly checks.
 
 ## Placement diagnostics
+
+Three optional experiments test shared routing capacity, pad alignment and power anchors.
+See the [benchmark protocol](design/BENCHMARK_PROTOCOL.md) for independent switches and comparisons.
 
 Placement copies the schematic project's `.kicad_dru` file. Reconcile different frame rules or affected
 frame net names on a copy before you place parts. Use a fresh output directory.
@@ -151,7 +167,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
   `narrower_than_designer` (nets that the input board ran wider than the router did), and plane fill. If the input
   board had routing, the designer's numbers (`designer`, `length_ratio`, `via_ratio`) appear next to ours.
 - `geometry`: acute corners, Y joins, and slack (routed length against the shortest possible) per net.
-- `device` and `total_s`: where the run happened and how long it took.
+- `device` and `total_s` cover the router through verification and scoring. `timing_s` separates setup,
+  routing and repair, writing, and verification and scoring. Use benchmark process time for startup and publication.
 
 ## Fab minimums
 

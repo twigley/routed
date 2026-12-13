@@ -128,7 +128,9 @@ Options for this run:
   layer count of the frame.
 - `--both-sides` allows parts on the bottom of a board whose outline pcbroute sizes.
 - `--hint` treats your frame as a starting point. pcbroute places your passives and single-pin helpers again. Your
-  big parts start where you put them and can move.
+  unlocked parts can move. Lock connectors and other parts that must fit the enclosure. The outline stays fixed.
+- Only add `--allow-outline-growth` with `auto --frame --hint` if a larger rectangular board will fit.
+  Review `outline_delta_mm` and the final Edge.Cuts shape in KiCad.
 - `--fab jlcpcb|pcbway|none` selects the fab whose minimum sizes the router keeps (default `jlcpcb`).
 - `--agent` adds Claude placement hints. It needs the Claude CLI. By default, placement uses rules only.
 

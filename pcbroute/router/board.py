@@ -313,9 +313,17 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
     courtyards) are ignored, which is stricter than KiCad or misses a rule; evaluate them if a board needs it."""
     if not path.exists():
         return
-    text = "\n".join(x for x in path.read_text(encoding="utf-8").splitlines() if not x.lstrip().startswith("#"))
-    for rule in sexpr.parse("(dru " + text + ")").children("rule"):
-        cond = " ".join(sexpr.unquote(c[1]) for c in rule.children("condition") if len(c) > 1)
+    text = "\n".join(x for x in path.read_text(encoding="utf-8-sig").splitlines() if not x.lstrip().startswith("#"))
+    rules = sexpr.parse("(dru " + text + ")").children("rule")
+    # KiCad resolves each constraint last-match-first, including severity ignore.
+    # Only prove shadowing for identical or unrestricted scopes. Partial overlaps
+    # still need the conservative search approximation and final KiCad DRC.
+    scopes = [(" ".join(sexpr.unquote(c[1]) for c in rule.children("condition") if len(c) > 1),
+               sexpr.dumps(rule.child("layer")).strip() if rule.child("layer") else None) for rule in rules]
+    last = {(con[1], *scopes[i]): i for i, rule in enumerate(rules) for con in rule.children("constraint")}
+    for i, rule in enumerate(rules):
+        cond, layer = scopes[i]
+        severity = sexpr.unquote(rule.child("severity")[1]) if rule.child("severity") else "error"
         rn = f"rule '{sexpr.unquote(rule[1])}'" if len(rule) > 1 else "an unnamed rule"
         unused = [con[1] for con in rule.children("constraint") if con[1] not in _DRU_USED]
         if unused:
@@ -324,12 +332,19 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
             mn = con.child("min")
             m = re.fullmatch(r"([-\d.]+)\s*(mm|mil|um|in)?", sexpr.unquote(mn[1])) if mn is not None and len(mn) > 1 else None
             row = dict(rule=rn, constraint=con[1], condition=cond, requested=sexpr.dumps(con).strip(),
-                       layer=sexpr.dumps(rule.child("layer")).strip() if rule.child("layer") else None,
+                       layer=layer, severity=severity, order=i + 1,
                        status="ignored", scope=None, effective_mm=None)
             r.audit.setdefault("custom_rules", []).append(row)
             if m and con[1] in _DRU_USED:
                 row["requested_mm"] = float(m[1]) * _UNIT[m[2] or "mm"]
             if con[1] not in _DRU_USED:
+                continue
+            winner = max(last.get((con[1], c, l), -1) for c in ("", cond) for l in (None, layer))
+            if winner > i:
+                row.update(status="overridden", overridden_by=winner + 1)
+                continue
+            if severity.lower() == "ignore":
+                row["reason"] = "severity ignore"
                 continue
             if m is None:
                 r.skipped.append(f"{rn}: {con[1]} constraint has no min (a max/opt only); ignored")
@@ -340,10 +355,10 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 r.clearance = v
                 for net in r.net_pad_clr:
                     r.net_pad_clr[net] = max(v, r.net_pad_clr[net])
-                row.update(scope="board", status="enforced")
+                row.update(scope="board", status="approximated" if severity != "error" else "enforced")
                 continue
             if con[1] != "clearance":
-                row.update(scope="board", status="approximated" if cond or row["layer"] else "enforced")
+                row.update(scope="board", status="approximated" if cond or layer or severity != "error" else "enforced")
             if cond and con[1] != "clearance":
                 r.skipped.append(f"{rn}: {con[1]} has a condition; applied board-wide")
             if con[1] == "clearance":
@@ -559,7 +574,7 @@ def load(path: Path, fab: str | None = None) -> Board:
     floors = holes = None
     if fab and fab != "none":
         floors = standards.fab_floors(fab, len(copper), _stackup(root).get("outer_copper_mm"))
-        holes = standards.fab_holes(fab, len(copper))
+        holes = standards.fab_holes(fab, len(copper), _stackup(root).get("outer_copper_mm"))
     rules = _rules(path.with_suffix(".kicad_pro"), floors, holes)
     project = path.with_suffix(".kicad_pro")
     pj = json.loads(project.read_text(encoding="utf-8")) if project.exists() else {}
