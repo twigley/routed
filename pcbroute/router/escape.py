@@ -183,7 +183,8 @@ def plan(g, built, forced: list[int]) -> dict:
             net = b.pads[q].net
             c = max(cl, r.clr(net), r.pair("track", "track"))
             cv = max(cl, r.clr(net), r.pair("track", "via"))
-            Rv = max(cv + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + w / 2 + half
+            vd, vh = g.vias[ci]
+            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + w / 2 + half
             for R, owner in ((c + w / 2 + r.track / 2 + half, ot), (c + w / 2 + r.neck / 2 + margin(g.pitch, c + r.neck / 2), on), *((Rv, o) for o in vias)):
                 xs, ys = [x for x, _ in pts], [y for _, y in pts]
                 sl, px, py = g._window(min(xs) - R, min(ys) - R, max(xs) + R, max(ys) + R)

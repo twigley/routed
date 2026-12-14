@@ -36,12 +36,12 @@ def test_hole_clearance_with_condition(tmp_path):
     assert s == ["rule 'h': hole_clearance has a condition; applied board-wide"]
 
 
-def test_netclass_bigger_via_and_diff_pair(tmp_path):
+def test_netclass_vias_are_followed_and_diff_pair_is_warned(tmp_path):
     pro = {"net_settings": {"classes": [
         {"name": "Default", "clearance": 0.2, "track_width": 0.25},
         {"name": "Fat", "via_diameter": 1.2, "via_drill": 0.6, "diff_pair_width": 0.2}]}}
     s = _load(tmp_path, pro=pro)
-    assert any("'Fat' asks for via 1.2/0.6" in x for x in s) and any("differential" in x for x in s)
+    assert not any("via" in x for x in s) and any("differential" in x for x in s)
 
 
 def test_default_via_and_track_capped(tmp_path):

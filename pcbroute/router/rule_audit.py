@@ -38,7 +38,7 @@ def record(r, project, has_project, member, fab, floors, holes, layers, stack):
         search_mm=dict(board_values, track=r.track, neck=r.neck,
                        via_diameter=r.via_d, via_drill=r.via_drill, pth_clearance=r.pth_clearance,
                        default_width_target=r.track_wanted or r.track),
-        nets={n: dict(classes=sorted(member[n]), clearance_mm=r.clr(n), pad_clearance_mm=r.clr_pad(n),
+        nets={n: dict(classes=sorted(member[n]), clearance_mm=r.clr(n), via_mm=r.via(n), pad_clearance_mm=r.clr_pad(n),
                       class_width_target_mm=r.net_width.get(n), layer_max_mm=r.net_layer_max.get(n, {}))
               for n in sorted(member) if member[n] != {"Default"} or n in r.net_clr or n in r.net_layer_max},
     )

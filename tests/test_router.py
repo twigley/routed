@@ -1462,3 +1462,57 @@ def test_a_collided_stitching_via_beside_another_of_its_net_is_not_moved(tmp_pat
     segs = [(4.6, 1, 4.6, 3, "F.Cu", "A", 0.25)]  # collides with the via at 5 only
     out = stitching_that_fits(b.kept_vias, segs, [], b.rules, Router(b, 0.1, "cpu").g)
     assert [v[:2] for v in out] == [(5.8, 2.0)]
+
+
+def test_a_netclass_width_is_a_limit_not_a_preference(tmp_path):
+    pad = lambda ref, x, y, code, net: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "w.kicad_pcb"  # G1 / G2 leave a 1 mm gap on the straight line: room for 0.25 mm, not for 0.8 mm
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "G") '
+                 f'{pad("P1", 3, 5, 1, "A")} {pad("P2", 17, 5, 1, "A")} {pad("P3", 17, 8, 1, "A")} {pad("G1", 10, 4, 2, "G")} '
+                 f'{pad("G2", 10, 6, 2, "")} {edge})')
+    classes = [{"name": "Default", "clearance": 0.2, "track_width": 0.25}]
+    wide = {"name": "Power", "clearance": 0.2, "track_width": 0.8}
+    classes = [*classes, wide]
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": classes, "netclass_patterns": [{"netclass": "Power", "pattern": "A"}]}}))
+    r = Router(bmod.load(p), 0.1, "cpu")
+    assert r.run(iters=20, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, vias = r.items()
+    assert {s[6] for s in segs if s[5] == "A"} == {0.8}
+    assert r.quality(segs, vias)["below_class_width"] == {}
+    def feet():
+        return [[set(x.tolist()) for x in r._job_foot(o)] for o in r.jobs]
+    for o in r.jobs:
+        o.pop("_foot", None), o.pop("wide", None)  # as during negotiation
+    r._prefetch_foot(r.jobs)  # the batched footprints must be as wide as the single ones
+    batched = feet()
+    for o in r.jobs:
+        o.pop("_foot", None)
+    assert batched == feet()
+
+
+def test_each_netclass_gets_its_own_via(tmp_path):
+    pad = lambda ref, x, y, side, code, net: (  # noqa: E731
+        f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '
+        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "{side}.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "v.kicad_pcb"  # each net goes from the front to the back, so it needs a via
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "S") (net 2 "PWR") '
+                 f'{pad("A", 3, 3, "F", 1, "S")} {pad("B", 17, 3, "B", 1, "S")} '
+                 f'{pad("C", 3, 7, "F", 2, "PWR")} {pad("D", 17, 7, "B", 2, "PWR")} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [
+        {"name": "Default", "clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3},
+        {"name": "Power", "clearance": 0.2, "via_diameter": 1.2, "via_drill": 0.6}],
+        "netclass_patterns": [{"netclass": "Power", "pattern": "PWR"}]}}))
+    b = bmod.load(p)
+    assert b.rules.net_via == {"PWR": (1.2, 0.6)} and b.rules.via("S") == (0.6, 0.3)
+    r = Router(b, 0.1, "cpu")
+    assert r.run(iters=20, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    out = tmp_path / "out.kicad_pcb"
+    write(p, out, *r.items(), b.rules)
+    text = out.read_text()
+    assert "(size 1.2) (drill 0.6)" in text and "(size 0.6) (drill 0.3)" in text

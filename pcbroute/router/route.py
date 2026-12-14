@@ -157,22 +157,35 @@ class Router:
         p = g.pitch
         e = lambda R: (R + 0.01 + p * p / (4 * R)) / p  # noqa: E731  same margin as the pad raster (grid.py)
         self.kern = []  # footprint kernels per netclass clearance (grid.classes): where others may not put a centre
-        for cl in g.classes:
+        dmin, hmin = min(d for d, _ in g.vias), min(h for _, h in g.vias)  # (other nets' vias: the smallest;
+        self.via_small = (dmin, hmin)  #  _others grows them for a net whose own is larger)
+        for cl, (vd, vh) in zip(g.classes, g.vias):
             ct, cv, cvv = max(cl, r.pair("track", "track")), max(cl, r.pair("track", "via")), max(cl, r.pair("via", "via"))
-            hole = r.via_drill / 2 + r.hole_clearance  # a via's hole clearance, when larger than its copper's
-            tv = _disk(e(max(r.via_d / 2 + cv, hole) + r.track / 2), dev)
+            hole, low = vh / 2 + r.hole_clearance, hmin / 2 + r.hole_clearance  # hole clearance, if larger than copper's
+            tv = _disk(e(max(vd / 2 + cv, hole) + r.track / 2), dev)
+            vt = _disk(e(max(dmin / 2 + cv, low) + r.track / 2), dev)
             self.kern.append({"track": _disk(e(r.track + ct), dev),                # other tracks near our tracks
                               "neck": _disk(e(r.neck / 2 + r.track / 2 + ct), dev),  # ... near our narrow tracks
-                              "track_via": tv, "via_track": tv,                   # tracks near our vias, and back
-                              "via_via": _disk(e(max(max(r.via_d / 2 + cvv, hole) + r.via_d / 2, r.via_drill + r.hole_to_hole)), dev)})
+                              "track_via": tv, "via_track": vt,                   # tracks near our vias, and back
+                              "via_via": _disk(e(max(max(vd / 2 + cvv, hole) + dmin / 2,
+                                                             (vh + hmin) / 2 + r.hole_to_hole)), dev)})
         self.k_pad = max(int(k["via_via"].shape[-1]) for k in self.kern)
         self.koff = [{name: _offsets(K) for name, K in k.items()} for k in self.kern]
         self._e, self._wkern = e, {}
         # a wider netclass width where one is set; supply / ground nets with none: twice the track width, at least
         # 0.5 mm, at most 1 mm (no currents are known; the corpus designers run supplies 0.5-2 mm)
         plain = max(r.track_wanted, r.track)
-        self.width = [r.net_width.get(n) or (max(plain, min(max(POWER_WIDTH * r.track, 0.5), 1.0)) if _power(n) else plain)
-                      for n in b.nets]
+        def wanted(n):
+            if n in r.net_width:  # a user class's width: exactly that
+                return r.net_width[n]
+            if _power(n):
+                return max(plain, min(max(POWER_WIDTH * r.track, 0.5), 1.0))
+            return plain
+        self.width = [wanted(n) for n in b.nets]
+        # cells a required width adds on each side: the search may not go where they do not fit
+        self.must = [math.ceil((w - r.track) / 2 / p - 1e-9) if (w := r.net_width.get(n, 0.0)) > r.track + 1e-9 else 0
+                     for n in b.nets]
+        self._zone: dict = {}  # net -> (H, W): beside its own pads narrower than its width, where it may narrow
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
         self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
@@ -180,16 +193,20 @@ class Router:
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
         # only nets wider than plain ones shape the search; the user's plain width is applied afterwards, where it fits
-        self.seek = [e if r.net_width.get(n) or _power(n) else 0 for e, n in zip(self.extra, b.nets)]
+        self.seek = [e if r.net_width.get(n) or m or _power(n) else 0 for e, n, m in zip(self.extra, b.nets, self.must)]
         # a wide track's footprint reaches (w - track) farther than a normal one's
         self.k_pad += 2 * max(0, math.ceil((max(self.width, default=0) - r.track) / p - 1e-9))
         # cells to grow others' footprints by, per class: they assume the smallest clearance (classes[0])
         self.grow = [math.ceil((c - g.classes[0]) / p - 1e-9) for c in g.classes]
-        hole = (r.via_drill + r.hole_to_hole + 0.01) / p  # same-net vias: closer than this breaks hole-to-hole
-        n = int(math.ceil(hole))
-        yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
-        self.hole_off = np.stack(np.nonzero((xx * xx + yy * yy < hole * hole) & ((xx != 0) | (yy != 0))), 1) - n
-        self.hole_r2 = hole * hole
+        # cells to grow others' vias by, per class: how much larger its via is than the smallest
+        self.vgrow = [math.ceil(max(d - dmin, h - hmin) / 2 / p - 1e-9) for d, h in g.vias]
+        def holes(drill):  # same-net vias: closer than this breaks hole-to-hole
+            hole = (drill + r.hole_to_hole + 0.01) / p
+            n = int(math.ceil(hole))
+            yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
+            return np.stack(np.nonzero((xx * xx + yy * yy < hole * hole) & ((xx != 0) | (yy != 0))), 1) - n, hole * hole
+        self.hole_off, self.hole_r2 = holes(r.via_drill)
+        self.net_holes = {g.net_id[n]: holes(h) for n, (_, h) in r.net_via.items() if n in g.net_id}
         self.via_cost = VIA_COST * (r.via_d + r.clearance) / p  # a via costs like ~8 via-widths of track
         L, H, W = g.L, g.H, g.W
         self.hist = torch.zeros((L, H, W), device=dev)
@@ -303,6 +320,20 @@ class Router:
         bad = F.pad((~full).float(), (e, e, e, e), value=1.0)
         return F.max_pool2d(bad, 2 * e + 1, 1) <= 0
 
+    def _escape(self, k: int) -> torch.Tensor:
+        """(H, W) cells within one track width of net k's pads that are narrower than its required width."""
+        z = self._zone.get(k)
+        if z is None:
+            g, w = self.g, self.b.rules.net_width[self.b.nets[k]]
+            z = torch.zeros((g.H, g.W), device=self.dev)
+            for q, pad in enumerate(self.b.pads):
+                if pad.net == self.b.nets[k] and len(g.pad_cells[q]) and min(pad.w, pad.h) < w - 1e-9:
+                    c = torch.as_tensor(g.pad_cells[q], device=self.dev)
+                    z[c[:, 1], c[:, 2]] = 1.0
+            n = math.ceil(w / g.pitch)
+            z = self._zone[k] = F.max_pool2d(z[None], 2 * n + 1, 1, n)[0] > 0
+        return z
+
     def _levels(self, k: int, p: np.ndarray, wide=None) -> np.ndarray:
         """Per path cell: 0 only the neck width fits, 1 the normal width, 2 the net's own wider width (only where
         the widening pass found room: `wide`, a (path, mask) pair for this very path)."""
@@ -313,6 +344,8 @@ class Router:
         o = self.g.owner_t[self.g.net_cls[k]]
         v = o[Pt[:, 0], Pt[:, 1], Pt[:, 2]]
         lev = ((v == FREE) | (v == k)).to(torch.int8)
+        if self.must[k]:  # a required width: the search kept room for it everywhere but beside narrow pads
+            lev = torch.where((lev == 1) & ~self._escape(k)[Pt[:, 1], Pt[:, 2]], 2, lev).to(torch.int8)
         if wide is not None and wide[0] is p:
             lev = torch.where((lev == 1) & torch.as_tensor(wide[1], device=self.dev), 2, lev).to(torch.int8)
         return lev
@@ -333,7 +366,8 @@ class Router:
         d = self.grow[g.net_cls[k]]
         if d > 0:
             t = F.max_pool2d(t, 2 * d + 1, 1, d)
-            v = F.max_pool2d(v[None], 2 * d + 1, 1, d)[0]
+        if dv := d + self.vgrow[g.net_cls[k]]:
+            v = F.max_pool2d(v[None], 2 * dv + 1, 1, dv)[0]
         return t, v
 
     def _room(self, k: int, win) -> torch.Tensor:
@@ -456,7 +490,8 @@ class Router:
             r, cl = self.b.rules, self.g.classes[ci]
             ct, cv = max(cl, r.pair("track", "track")), max(cl, r.pair("track", "via"))
             self._wkern[(ci, w)] = (_offsets(_disk(self._e(w + ct), self.dev)),  # w/2 + max(w, others' normal track)/2 + ct
-                                    _offsets(_disk(self._e(max(r.via_d / 2 + cv, r.via_drill / 2 + r.hole_clearance) + w / 2), self.dev)))
+                                    _offsets(_disk(self._e(max(self.via_small[0] / 2 + cv, self.via_small[1] / 2 + r.hole_clearance) + w / 2),
+                                                 self.dev)))
         return self._wkern[(ci, w)]
 
     # --- footprints (where other nets may not put a track / via centre)
@@ -510,7 +545,8 @@ class Router:
         same kernels, one dilation and one sort over (connection, cell) keys, instead of a few small operations and
         host syncs per connection. Fills each connection's cache."""
         g = self.g
-        todo = [j for j in jobs if j["path"] is not None and not (j.get("_foot") is not None and j["_foot"][0] is j["path"])]
+        todo = [j for j in jobs if j["path"] is not None and not (j.get("_foot") is not None and j["_foot"][0] is j["path"])
+                and not self.must[j["net"]]]  # (required widths: _job_foot knows their levels)
         if len(todo) < 2:
             return
         HW, NT = g.H * g.W, g.L * g.H * g.W
@@ -590,6 +626,9 @@ class Router:
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
+        # shortcut: the core's kernel has no hard widths or mixed via sizes; port them to kernels.cu if this gets slow
+        if any(self.must[j["net"]] for j in jobs) or any(self.vgrow):
+            pc = None
         if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
                 and not any(j.get("via_level") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
@@ -603,6 +642,13 @@ class Router:
             full = (ot == FREE) | (ot == k)
             ok_t = (on == FREE) | (on == k)  # a superset of full: the narrow track fits wherever the full one does
             ok_v = (ov == FREE) | (ov == k)
+            if self.must[k]:  # the class width is a limit, not a preference
+                zone = self._escape(k)[i0:i1, j0:j1]
+                m = self.must[k]
+                fits = self._wide_ok(full, m) | zone
+                ok_t &= fits
+                ok_v &= fits.all(0)  # the wide track ending at a via fits too
+                others_t = torch.where(zone, others_t, F.max_pool2d(others_t, 2 * m + 1, 1, m))
             if hard:
                 ok_t &= others_t <= 0
                 ok_v &= others_v <= 0
@@ -817,16 +863,20 @@ class Router:
         self._nv[k] = ([o["path"] for o in jobs], V, own)
         return V, own
 
+    def _holes(self, k: int):
+        return getattr(self, "net_holes", {}).get(k) or (self.hole_off, self.hole_r2)
+
     def _same_net_holes(self, j):
         """Window cells (i, j) where j's via would sit too close to a via of another connection of its net."""
         i0, i1, j0, j1 = j["win"]
         V, own = self._net_vias(j["net"])
         v = V[own != next(n for n, o in enumerate(self.by_net[j["net"]]) if o is j)] if len(V) else V
-        r = int(np.abs(self.hole_off).max()) if len(self.hole_off) else 0  # only vias whose hole disc reaches the window
+        off = self._holes(j["net"])[0]
+        r = int(np.abs(off).max()) if len(off) else 0  # only vias whose hole disc reaches the window
         v = v[(v[:, 1] >= i0 - r) & (v[:, 1] < i1 + r) & (v[:, 2] >= j0 - r) & (v[:, 2] < j1 + r)] if len(v) else v
         if not len(v):
             return None
-        c = (v[:, None, 1:] + self.hole_off[None]).reshape(-1, 2) - (i0, j0)
+        c = (v[:, None, 1:] + off[None]).reshape(-1, 2) - (i0, j0)
         c = c[(c[:, 0] >= 0) & (c[:, 0] < i1 - i0) & (c[:, 1] >= 0) & (c[:, 1] < j1 - j0)]
         return torch.as_tensor(c, device=self.dev) if len(c) else None
 
@@ -848,13 +898,13 @@ class Router:
             n = len(j["path"])
             out[id(j)] = np.concatenate([j["path"][bad[a:a + n]], v[vbad[b:b + len(v)]]])
             a, b = a + n, b + len(v)
-        for jobs in self.by_net.values():  # same-net vias of different connections too close (not the same cell)
+        for k, jobs in self.by_net.items():  # same-net vias of different connections too close (not the same cell)
             vv = [(j, c) for j in jobs if j["path"] is not None for c in self._vias(j)]
             if len(vv) < 2:
                 continue
             P = np.array([c[1:] for _, c in vv], float)
             d2 = ((P[:, None] - P[None]) ** 2).sum(-1)
-            for x, y in zip(*np.nonzero((d2 > 0) & (d2 < self.hole_r2))):
+            for x, y in zip(*np.nonzero((d2 > 0) & (d2 < self._holes(k)[1]))):
                 if vv[x][0] is not vv[y][0]:
                     out[id(vv[x][0])] = np.concatenate([out[id(vv[x][0])], vv[x][1][None]])
         return [out[id(j)] for j in self.jobs]
@@ -1138,7 +1188,7 @@ class Router:
         segs, vias = self.items({n, p})
         li = {c: k for k, c in enumerate(self.b.copper)}
         return pair_lengths(self.b, self.b.nets[n], self.b.nets[p], [(*s[:4], s[6], li[s[4]], s[5]) for s in segs],
-                            [(x, y, self.b.rules.via_d, net) for x, y, net in vias])
+                            [(x, y, self.b.rules.via(net)[0], net) for x, y, net in vias])
 
     def _tune_pairs(self, t0: float, budget_s: float, tol_mm: float = 0.1) -> int:
         """Equal lengths inside each pair (designers tune P / N to within 0.1 mm): the shorter net gets
@@ -1221,7 +1271,7 @@ class Router:
         copper = np.concatenate([rest, *(o["path"] for o in others),
                                  *(g.pad_cells[q] for q, p in enumerate(self.b.pads) if g.net_id.get(p.net) == net)])
         vias = np.concatenate([self._vias(o) for o in (j, *others)])[:, 1:]
-        via_apart = apart + (r.via_d - self.width[net]) / 2
+        via_apart = apart + (r.via(self.b.nets[net])[0] - self.width[net]) / 2
         for perp in (np.array([d[1], -d[0]]), np.array([-d[1], d[0]])):
             def cut(u, v):  # the 45-degree cut of a corner from direction u to v
                 n = abs(u + v).max()
@@ -1523,7 +1573,10 @@ class Router:
         neck = sum(math.dist(s[:2], s[2:4]) for s in segs if s[6] < r.track)
         routed = {self.b.nets[j["net"]] for j in self.jobs if j["path"] is not None}
         return {"length_mm": round(length, 1), "vias": len(vias), "neck_share": round(neck / max(length, 1e-9), 3),
-                "netclass_wider": sorted(n for n in r.net_width if n in routed),  # their netclass asks for more
+                "netclass_wider": sorted(n for n, w in r.net_width.items() if n in routed and w > r.track + 1e-9),
+                "below_class_width": {n: mm for n in sorted(routed) if (mm := round(sum(
+                    math.hypot(s[2] - s[0], s[3] - s[1]) for s in segs if s[5] == n and s[6] < min(
+                        r.net_width.get(n, 0.0), r.net_layer_max.get(n, {}).get(s[4], math.inf)) - 1e-9), 2))},  # their netclass asks for more
 }
 
     # --- geometry
@@ -1559,7 +1612,11 @@ class Router:
                     any(j["path"] is not None and (j["path"] == end).all(1).any() for j in self.by_net.get(k, [])):
                 w = min(w, r.net_layer_max.get(self.b.nets[k], {}).get(self.b.copper[l], math.inf))
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
-        segs, vias = merge_vias(sorted(segs), sorted(vias), r.via_drill + r.hole_to_hole, r.via_d)
+        segs, kept = sorted(segs), []
+        for size in sorted({r.via(n) for *_, n in vias}):  # (vias merge within a net, so size by size)
+            segs, some = merge_vias(segs, sorted(v for v in vias if r.via(v[2]) == size), size[1] + r.hole_to_hole, size[0])
+            kept += some
+        vias = sorted(kept)
         return drop_doubles(split_at_tees(segs)), vias
 
 
@@ -1698,7 +1755,7 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
         dv = np.hypot(*np.moveaxis(P[:, None] - V[None], -1, 0))
         return ~(_pt_seg(P, S) < need_s - 1e-4).any(1) & ~(dv < need_v - 1e-4).any(1)
 
-    ours = [(x, y, rules.via_d, rules.via_drill, n) for x, y, n in vias]
+    ours = [(x, y, *rules.via(n), n) for x, y, n in vias]
     out, hit = [], []
     for v in kept:
         (out if v[5] or clear(np.array([v[:2]]), v, ours)[0] else hit).append(v)
@@ -1747,7 +1804,8 @@ def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
     if not layers:
         return None
     # the raster is for our via size: a larger one needs that much more room all round
-    e = math.ceil(max(0.0, size - b.rules.via_d, drill - b.rules.via_drill) / 2 / g.pitch - 1e-9)
+    vd, vh = b.rules.via(net)
+    e = math.ceil(max(0.0, size - vd, drill - vh) / 2 / g.pitch - 1e-9)
     (i, j), m = g.cell(x, y), int(reach / g.pitch) + e
     i0, j0 = max(0, i - m), max(0, j - m)
     for raster in g.owner_vs[:2]:  # clear of SMD pads first, else with the ring over a pad's edge
@@ -1862,7 +1920,7 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> 
     end = body.rstrip().rfind(")")
     new = [f'\t(segment (start {x1:.4f} {y1:.4f}) (end {x2:.4f} {y2:.4f}) (width {w}) (layer "{l}") {ref(n)} '
            f'(uuid "{uuid.uuid4()}"))' for x1, y1, x2, y2, l, n, w in segs]
-    new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via_d}) (drill {rules.via_drill}) (layers "{copper[0]}" "{copper[-1]}") '
+    new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via(n)[0]}) (drill {rules.via(n)[1]}) (layers "{copper[0]}" "{copper[-1]}") '
             f'{ref(n)} (uuid "{uuid.uuid4()}"))' for x, y, n in vias]
     dst.write_text(body[:end] + "\n".join(new) + "\n" + body[end:], encoding="utf-8", newline="\n")
 
@@ -2080,6 +2138,10 @@ def _route_board(a, dst: Path) -> dict:
         rep["quality"]["score"] = scores
     # all vias of the written board (routed + kept stitching) against all of the designer's, after the DRC's drops
     q["via_ratio"] = round(design_stats(dst)["vias"] / d0["vias"], 2) if d0["vias"] else None
+    if narrow := q.get("below_class_width"):
+        warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm" for n, mm in narrow.items())
+        rep["skipped_rules"] = [*rep["skipped_rules"], warn]
+        print(f"warning: {warn}")
     from ..verify.geometry import geometry  # acute corners, Y joins, slack; never fails the route
     for name, src in (("geometry", dst), ("geometry_designer", a.board if d0["length_mm"] else None)):
         if src is not None:

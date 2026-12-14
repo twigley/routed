@@ -193,6 +193,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 - `quality`: track length, via count, `netclass_wider` (nets whose class asks for wider tracks),
   `narrower_than_designer` (nets that the input board ran wider than the router did), and plane fill. If the input
   board had routing, the designer's numbers (`designer`, `length_ratio`, `via_ratio`) appear next to ours.
+  `below_class_width` gives the length, per net, that is narrower than its net class width. This happens only
+  beside pads narrower than the track, or on short repair tracks. The router warns about each one.
 - `geometry`: acute corners, Y joins, and slack (routed length against the shortest possible) per net.
 - `device` and `total_s` cover the router through verification and scoring. `timing_s` separates setup,
   routing and repair, writing, and verification and scoring. Use benchmark process time for startup and publication.

@@ -156,9 +156,11 @@ class Grid:
         # one raster set per netclass clearance in use: a track of class c keeps max(c, the pad's class, the pad's
         # local override) from a pad (KiCad: the larger of the two items' clearances)
         # (a rule can raise a net's clearance to tracks and vias but not to pads: a class is the pair)
-        keys = sorted({(r.clr(n), r.clr_pad(n)) for n in board.nets}) or [(r.clearance, r.clearance)]
-        self.classes = [c for c, _ in keys]  # the track / via clearance of each
-        self.net_cls = np.array([keys.index((r.clr(n), r.clr_pad(n))) for n in board.nets], np.int64)
+        keys = sorted({(r.clr(n), r.clr_pad(n), *r.via(n)) for n in board.nets}) \
+            or [(r.clearance, r.clearance, r.via_d, r.via_drill)]
+        self.classes = [k[0] for k in keys]  # the track / via clearance of each
+        self.vias = [(k[2], k[3]) for k in keys]  # its via (diameter, drill)
+        self.net_cls = np.array([keys.index((r.clr(n), r.clr_pad(n), *r.via(n))) for n in board.nets], np.int64)
         planes = bmod_planes(board)
         built = [self._raster(*k) for k in keys]
         self.layer_cost = torch.ones(L, device=device)  # per-layer cost factor: plane layers cost more
@@ -238,7 +240,7 @@ class Grid:
         self.owner_vs = [torch.as_tensor(np.stack([_combine(b[i]) for b in built]).astype(small), device=device) for i in (2, 3, 4)]
         self.owner_v = self.owner_vs[0]
 
-    def _raster(self, cl: float, cp: float):
+    def _raster(self, cl: float, cp: float, vd: float, vh: float):
         """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads)."""
         board, r, pitch = self.board, self.board.rules, self.pitch
         L, H, W = self.L, self.H, self.W
@@ -252,7 +254,7 @@ class Grid:
             li = [board.copper.index(l) for l in p.layers]
             c = max(cp, r.clr_pad(p.net), p.clearance)  # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
-            Rv = max(cv + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + half  # copper clearance or hole clearance
+            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + half  # copper clearance or hole clearance
             Rt, Rn = c + r.track / 2 + half, c + r.neck / 2 + marg(c + r.neck / 2)
             for R, owner in ((Rt, ot), (Rv, ov), (Rn, on)):
                 sl, d = self._sdf(p, R)
@@ -262,7 +264,7 @@ class Grid:
                     _claim(owner[l], sl, d < R, k)
             if p.drill:  # holes: hole-to-hole for vias (any net), and hole clearance for tracks if no copper (NPTH)
                 hc = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)
-                hv = p.drill / 2 + max(r.hole_to_hole + r.via_drill / 2, hc + r.via_d / 2 if p.npth else 0) + half
+                hv = p.drill / 2 + max(r.hole_to_hole + vh / 2, hc + vd / 2 if p.npth else 0) + half
                 self._hole_all(ov, p, hv - p.drill / 2)
                 # every layer, for other nets (a plated pad barely wider than its drill: copper clearance alone lets
                 # a track nearer the hole than the hole clearance; cm5-minima's USB shield pins)
@@ -275,9 +277,9 @@ class Grid:
                         if sl is not None:
                             for l in range(L):
                                 o[l][sl][d < R] = BLOCKED
-        self._edges(ot, ov, on)
+        self._edges(ot, ov, on, vd)
         for lays, no_t, no_v, poly in board.keepouts:  # no copper inside: centres kept half a width (+ margin) out
-            for flag, R, maps in ((no_t, r.track / 2 + 0.01, (ot, on)), (no_v, r.via_d / 2 + 0.01, (ov,))):
+            for flag, R, maps in ((no_t, r.track / 2 + 0.01, (ot, on)), (no_v, vd / 2 + 0.01, (ov,))):
                 sl, m = self._near(poly, R) if flag else (None, None)
                 for l in (board.copper.index(x) for x in lays) if sl is not None else ():
                     for o in maps:
@@ -291,7 +293,7 @@ class Grid:
                 if sl is not None:
                     v = o[l][sl]
                     v[m & ~np.isin(v, own)] = BLOCKED
-            sl, m = self._near(poly, max(cl + r.via_d / 2, r.hole_clearance + r.via_drill / 2) + sw / 2 + half)
+            sl, m = self._near(poly, max(cl + vd / 2, r.hole_clearance + vh / 2) + sw / 2 + half)
             if sl is not None:
                 ov[l][sl][m] = BLOCKED
         # solder-mask openings drawn as shapes: no track on that side inside them (+ w/2), no via (+ via/2)
@@ -305,7 +307,7 @@ class Grid:
                 if len(own) == 1:
                     v[m & (v == FREE)] = own[0]  # (the ring around it too)
                 v[m & ~np.isin(v, own)] = BLOCKED
-            sl, m = self._near(poly, r.via_d / 2 + gap)
+            sl, m = self._near(poly, vd / 2 + gap)
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, m] = BLOCKED
         for x, y, size, drill, net, in_pad in board.kept_vias:  # the design's thermal vias: copper and a hole
@@ -317,7 +319,7 @@ class Grid:
                 if sl is not None:
                     for l in range(L):
                         _claim(owner[l], sl, np.hypot(px - x, py - y) < R, k)
-            R = max(size / 2 + max(cl, r.pair("via", "via")) + r.via_d / 2, drill / 2 + r.hole_to_hole + r.via_drill / 2) + half
+            R = max(size / 2 + max(cl, r.pair("via", "via")) + vd / 2, drill / 2 + r.hole_to_hole + vh / 2) + half
             sl, px, py = self._window(x - R, y - R, x + R, y + R)  # no via of ours beside it, whatever the net
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, np.hypot(px - x, py - y) < R] = BLOCKED
@@ -326,7 +328,7 @@ class Grid:
         ov_any, ov_near = ov.copy(), ov.copy()
         thermal = exposed_pads(board.pads)
         near, under = np.zeros((L, H, W), bool), np.zeros((L, H, W), bool)
-        gap = r.via_d / 2 + VIA_PAD_GAP + 0.001  # (+ rounding of the written coordinates)
+        gap = vd / 2 + VIA_PAD_GAP + 0.001  # (+ rounding of the written coordinates)
         for p in board.pads:
             if p.drill:
                 continue
@@ -337,7 +339,7 @@ class Grid:
                     under[l][sl] |= d <= 0
                 else:
                     near[l][sl] |= d < gap
-                    ov_near[l][sl][d <= r.via_drill / 2] = BLOCKED
+                    ov_near[l][sl][d <= vh / 2] = BLOCKED
         ov[near & ~under] = BLOCKED
         return ot, on, ov, ov_near, ov_any
 
@@ -406,18 +408,19 @@ class Grid:
         pts = np.stack(np.broadcast_arrays(px, py), -1).reshape(-1, 2)
         return sl, MplPath(poly).contains_points(pts).reshape(py.shape[0], px.shape[1])
 
-    def _edges(self, ot, ov, on):
+    def _edges(self, ot, ov, on, vd):
         """Outside the outline and the edge-clearance band are blocked. Inside = the regions holding pads."""
         if not self.board.edges:
             return
-        if getattr(self, "_edge_masks", None) is None:  # the same for every clearance class: once
-            self._edge_masks = self._edge_bands()
-        bt, bv = self._edge_masks
+        masks = self.__dict__.setdefault("_edge_masks", {})  # the same for every class of one via size: once
+        if vd not in masks:
+            masks[vd] = self._edge_bands(vd)
+        bt, bv = masks[vd]
         ot[:, bt] = BLOCKED
         on[:, bt] = BLOCKED
         ov[:, bv] = BLOCKED
 
-    def _edge_bands(self):
+    def _edge_bands(self, vd):
         H, W, p = self.H, self.W, self.pitch
         em = np.zeros((H, W), bool)
         for x1, y1, x2, y2 in self.board.edges:
@@ -431,7 +434,7 @@ class Grid:
         inside = np.isin(lab, [k for k in keep if k > 0])
         dist = ndimage.distance_transform_edt(~em) * p
         r = self.board.rules
-        return ~inside | (dist < r.edge + r.track / 2 + p), ~inside | (dist < r.edge + r.via_d / 2 + p)
+        return ~inside | (dist < r.edge + r.track / 2 + p), ~inside | (dist < r.edge + vd / 2 + p)
 
 
 def relax(D, step, CVb, max_iter: int, scan: bool = False, tgt=None) -> int:

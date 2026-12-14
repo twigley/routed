@@ -56,6 +56,8 @@ class Rules:
     neck: float = 0.25      # narrower track allowed where the full width does not fit (fine-pitch pads)
     via_d: float = 0.6
     via_drill: float = 0.3
+    net_via: dict = field(default_factory=dict)  # net -> (diameter, drill) where its class differs from Default's
+    via_min: tuple = (0.0, 0.0, 0.0)  # board / fab minimum (diameter, drill, annular ring)
     edge: float = 0.5       # copper to board edge; KiCad's default when the project sets none
     hole_clearance: float = 0.25
     hole_to_hole: float = 0.25
@@ -74,6 +76,9 @@ class Rules:
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
+
+    def via(self, net: str) -> tuple[float, float]:
+        return self.net_via.get(net, (self.via_d, self.via_drill))
 
     def clr_pad(self, net: str) -> float:
         """The net's clearance where the other item (or itself) is a pad."""
@@ -483,6 +488,7 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
     r.via_d = max(r.via_d, r.via_drill + 2 * ring)  # the annular ring minimum
     if (default.get("via_diameter") or 0) > r.via_d + 1e-6:
         r.skipped.append(f"Default via {default['via_diameter']:g} mm is larger than 0.6 mm; shrunk to {r.via_d:g} mm")
+    r.via_min = (mins.get("min_via_diameter") or 0, mins.get("min_through_hole_diameter") or 0, ring)
     # an explicit 0 lets copper reach the edge (eurorack-pmod: an LED pad 0.16 mm from it, its via beside the pad):
     # a fab's usual routed-edge minimum then, not KiCad's 0.5 mm default for an unset rule
     # shortcut: other small values (0.01, 0.025) are taken as set; floor them too if a fab rejects one
@@ -578,6 +584,8 @@ def load(path: Path, fab: str | None = None) -> Board:
     rules = _rules(path.with_suffix(".kicad_pro"), floors, holes)
     project = path.with_suffix(".kicad_pro")
     pj = json.loads(project.read_text(encoding="utf-8")) if project.exists() else {}
+    mins_track = max(pj.get("board", {}).get("design_settings", {}).get("rules", {}).get("min_track_width") or 0,
+                     (floors or {}).get("min_track_width", 0))
     ns = pj.get("net_settings", {})
     member = _net_classes(ns, {p.net for p in pads if p.net})
     rules.net_clr = _net_clearances(ns, member, rules.clearance)
@@ -586,14 +594,24 @@ def load(path: Path, fab: str | None = None) -> Board:
           and any(c.get(k) and c.get(k) != dflt.get(k) for k in ("diff_pair_width", "diff_pair_gap"))]
     if dp:
         rules.skipped.append(f"net classes {', '.join(dp)} set a differential pair width/gap; not used")
+    sizes = {}  # netclass -> (diameter, drill), raised to the minimums like Default's
+    low_d, low_h, ring = rules.via_min
     for c in ns.get("classes", []):
         vd, vh = c.get("via_diameter"), c.get("via_drill")
-        if c.get("name") != "Default" and ((vd and abs(vd - rules.via_d) > 1e-6) or (vh and abs(vh - rules.via_drill) > 1e-6)):
-            rules.skipped.append(f"net class '{c.get('name')}' asks for via {vd}/{vh} mm; every via is "
-                                 f"{rules.via_d:g}/{rules.via_drill:g} mm")
+        if c.get("name") != "Default" and (vd or vh):
+            h = max(vh or rules.via_drill, low_h)
+            sizes[c.get("name")] = (max(vd or rules.via_d, low_d, h + 2 * ring), h)
+    for n, cs in member.items():  # several classes: the largest
+        if own := [sizes[c] for c in cs if c in sizes]:
+            size = (max(d for d, _ in own), max(h for _, h in own))
+            if size != (rules.via_d, rules.via_drill):
+                rules.net_via[n] = size
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
     widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
-    rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs)) > rules.track + 1e-9}
+    rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs))}
+    if rules.net_width:  # no user class is narrower than the base track; every wider one is then a hard limit
+        rules.track = max(min(rules.track, *rules.net_width.values()), mins_track)
+        rules.neck = min(rules.neck, rules.track)
     # KiCad 10 tuning profiles: an impedance width per layer, which KiCad's DRC takes as the track's maximum there
     prof = {t.get("profile_name"): {e["signal_layer"]: e["width"] / 1e6 for e in t.get("layer_entries", []) if e.get("width")}
             for t in (pj.get("tuning_profiles") or {}).get("tuning_profiles_impedance_geometric", [])}
