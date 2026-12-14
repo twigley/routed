@@ -141,8 +141,9 @@ def score(path: Path, designer_width: dict | None = None) -> dict:
         Pp, k = S[m], sk[m]
         d = _pt_seg(Pp[:, :2], T[iN, :4]) - (T[k, 4][:, None] + T[iN, 4][None]) / 2
         d[T[k, 5][:, None] != T[iN, 5][None]] = np.inf
+        near = max(cut, b.rules.pair_gap.get(p, 0.0) + 0.15)  # (a class may ask for a wide gap)
         lp, ln = pair_lengths(b, p, n, tracks, vias)
-        rows.append((float((Pp[:, 2] * (d.min(1) <= cut)).sum() / Pp[:, 2].sum()), abs(lp - ln)))
+        rows.append((float((Pp[:, 2] * (d.min(1) <= near)).sum() / Pp[:, 2].sum()), abs(lp - ln)))
     if rows:
         out["pairs"] = {"n": len(rows), "coupled": round(float(np.mean([r[0] for r in rows])), 3),
                         "mismatch_mm": round(float(np.mean([r[1] for r in rows])), 2),

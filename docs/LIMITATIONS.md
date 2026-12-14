@@ -12,6 +12,10 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   from a schematic came out fully connected. One board did better than the designer's own placement
   ([V5 decision](design/V5_DECISION.md)). The more parts you place yourself, the better the result. Expect to finish
   a few connections by hand ([user guide](USER_GUIDE.md#5-finish-a-missing-connection-by-hand)).
+- **Differential pairs.** A pair gets the differential pair width and gap of a net class that you define, when
+  they differ from the `Default` values. The router does not hold a gap that is smaller than the clearance. Beside
+  pads, the two nets can be closer or farther than the gap. `report.json` gives the share of each pair at its gap
+  (`quality.pair_gap`) and warns when the gap does not hold. KiCad DRC does not check the class gap.
 - **Signal integrity.** The router finds differential pairs by name (`_P`/`_N` and similar). It routes them side by
   side and matches their length. It checks impedance on outer layers only. It does not control crosstalk. Return
   paths are handled in a rough way: a cost on an outer layer with a ground pour, and repair of plane islands after

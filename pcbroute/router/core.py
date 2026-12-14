@@ -11,6 +11,7 @@ import os
 import warnings
 
 _CORE = False  # not tried yet
+ABI = 2  # lib.rs abi()
 
 
 def load():
@@ -24,6 +25,8 @@ def load():
                 if lib.rsplit(".so.", 1)[1].isdigit():
                     ctypes.CDLL(lib, mode=ctypes.RTLD_GLOBAL)
             import pcbroute_core
+            if getattr(pcbroute_core, "abi", lambda: 1)() != ABI:
+                raise RuntimeError("an older build: rebuild it from rust/pcbroute-core")
             pcbroute_core.arch()  # builds the kernels for this GPU, or raises
             _CORE = pcbroute_core
         except ImportError:

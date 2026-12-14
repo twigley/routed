@@ -1,4 +1,6 @@
 """The Rust core (rust/pcbroute-core) gives bit-identical distances and paths to the Triton kernels in sweep.py."""
+import json
+
 import pytest
 import torch
 
@@ -59,17 +61,29 @@ def test_rust_core_matches_triton(shape):
 
 
 @pytest.mark.parametrize("hard", [False, True])
-def test_rust_costs_match_torch(monkeypatch, hard):
+@pytest.mark.parametrize("classes", [False, True])
+def test_rust_costs_match_torch(monkeypatch, tmp_path, hard, classes):
     # a real board a few rounds in (occupancy, history, footprints, wide power nets): every batch's cost maps equal
     from pathlib import Path
 
     from pcbroute.router import board as bmod
     from pcbroute.router.route import Router
-    b = bmod.load(Path(__file__).parent / "fixtures" / "pic_programmer" / "pic_programmer.kicad_pcb")
+    src = Path(__file__).parent / "fixtures" / "pic_programmer" / "pic_programmer.kicad_pcb"
+    if classes:  # a user class: a required track width, a larger clearance and a larger via
+        pro = json.loads(src.with_suffix(".kicad_pro").read_text())
+        ns = pro["net_settings"]
+        ns["classes"].append({"name": "Wide", "clearance": 0.3, "track_width": 0.8, "via_diameter": 2.0, "via_drill": 0.8})
+        ns["netclass_patterns"] = [{"netclass": "Wide", "pattern": x} for x in ("*VCC*", "*VPP*", "*PC-CLOCK*")]
+        (tmp_path / src.name).write_text(src.read_text())
+        src = tmp_path / src.name
+        src.with_suffix(".kicad_pro").write_text(json.dumps(pro))
+    b = bmod.load(src)
     r = Router(b, 0.1, "cuda")
     r.run(iters=3, budget_s=120, log=lambda *_: None)
     jobs = [j for j in r.jobs if j["path"] is not None]
     assert any(r.extra[j["net"]] for j in jobs), "the fixture should exercise a wider net"
+    if classes:
+        assert any(r.must[j["net"]] for j in jobs) and any(r.vgrow)
     for n in range(0, len(jobs), 7):
         batch = jobs[n:n + 7]
         monkeypatch.setenv("PCBROUTE_CORE", "0")

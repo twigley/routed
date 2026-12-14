@@ -45,7 +45,7 @@ from . import board as bmod
 from . import core as _core
 from . import grid as gridmod
 from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search
-from .quality import _pairs, _power, _pt_seg, pair_lengths
+from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
@@ -188,6 +188,14 @@ class Router:
         self._zone: dict = {}  # net -> (H, W): beside its own pads narrower than its width, where it may narrow
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
+        # a class's pair gap wider than the clearance: net -> (partner, cells: the partner's path is kept that far,
+        # before the `must` cells that _costs adds)
+        self.gap: dict = {}
+        for a, c in (x for n, m in self.follow.items() for x in ((n, m), (m, n))):
+            want = r.pair_gap.get(b.nets[a], 0.0)
+            if want > g.classes[g.net_cls[a]] + 1e-9:
+                self.gap[a] = (c, ((self.width[a] + self.width[c]) / 2 + want) / p - self.must[a] - 1e-3)
+        self._beside: dict = {}  # net -> (H, W): beside its pair's pads, where the gap cannot be held
         self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
@@ -350,6 +358,50 @@ class Router:
             lev = torch.where((lev == 1) & torch.as_tensor(wide[1], device=self.dev), 2, lev).to(torch.int8)
         return lev
 
+    def _foot_mask(self, k: int, win) -> torch.Tensor:
+        """Net k's track footprint as a (L, h, w) mask of the window."""
+        g, (i0, i1, j0, j1) = self.g, win
+        f = self.foot[k][0]
+        fl, fr = f // (g.H * g.W), f % (g.H * g.W)
+        fi, fj = fr // g.W - i0, fr % g.W - j0
+        q = (fi >= 0) & (fi < i1 - i0) & (fj >= 0) & (fj < j1 - j0)
+        m = torch.zeros((g.L, i1 - i0, j1 - j0), device=self.dev)
+        m[fl[q], fi[q], fj[q]] = 1.0
+        return m
+
+    def _near_partner(self, k: int, win) -> torch.Tensor:
+        """(L, h, w): cells nearer the partner's path than net k's pair gap allows."""
+        g, (i0, i1, j0, j1), (partner, R) = self.g, win, self.gap[k]
+        K = _disk(R, self.dev)
+        n = K.shape[-1] // 2  # (partner cells up to n outside the window still reach into it)
+        m = torch.zeros((g.L, i1 - i0 + 2 * n, j1 - j0 + 2 * n), device=self.dev)
+        for j in self.by_net.get(partner, []):
+            if (P := j["path"]) is not None:
+                P = P[(P[:, 1] >= i0 - n) & (P[:, 1] < i1 + n) & (P[:, 2] >= j0 - n) & (P[:, 2] < j1 + n)]
+                m[P[:, 0], P[:, 1] - i0 + n, P[:, 2] - j0 + n] = 1.0
+        return F.conv2d(m[:, None], K)[:, 0] > 0.5
+
+    def _held(self, k: int, other: int, win, foot: torch.Tensor) -> torch.Tensor:
+        """Where net k may not go beside `other`: its footprint mask, or the pair gap where k's class asks for one."""
+        if self.gap.get(k, (None,))[0] != other:
+            return foot
+        m = self.must[k]
+        return F.max_pool2d(self._near_partner(k, win).float(), 2 * m + 1, 1, m)
+
+    def _pair_pads(self, k: int) -> torch.Tensor:
+        """(H, W) cells near the pads of net k and its partner: the pair breaks out there, closer than its gap."""
+        z = self._beside.get(k)
+        if z is None:
+            g, partner = self.g, self.gap[k][0]
+            z = torch.zeros((g.H, g.W), device=self.dev)
+            for q, pad in enumerate(self.b.pads):
+                if pad.net in (self.b.nets[k], self.b.nets[partner]) and len(g.pad_cells[q]):
+                    c = torch.as_tensor(g.pad_cells[q], device=self.dev)
+                    z[c[:, 1], c[:, 2]] = 1.0
+            n = math.ceil((self.width[k] + self.b.rules.pair_gap[self.b.nets[k]]) / g.pitch)
+            z = self._beside[k] = F.max_pool2d(z[None], 2 * n + 1, 1, n)[0] > 0
+        return z
+
     def _others(self, k: int, win) -> tuple[torch.Tensor, torch.Tensor]:
         """How many other nets' footprints cover each window cell, for net k: (tracks (L, h, w), vias (h, w)). Its own
         footprint is taken out; theirs are grown where k's netclass clearance is larger than they assume."""
@@ -368,6 +420,9 @@ class Router:
             t = F.max_pool2d(t, 2 * d + 1, 1, d)
         if dv := d + self.vgrow[g.net_cls[k]]:
             v = F.max_pool2d(v[None], 2 * dv + 1, 1, dv)[0]
+        partner = self.gap.get(k, (None,))[0]
+        if partner is not None:  # its pair's class gap: the partner keeps farther than another net
+            t = t + (self._near_partner(k, win) & ~self._pair_pads(k)[i0:i1, j0:j1]).float()
         return t, v
 
     def _room(self, k: int, win) -> torch.Tensor:
@@ -626,8 +681,8 @@ class Router:
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
-        # shortcut: the core's kernel has no hard widths or mixed via sizes; port them to kernels.cu if this gets slow
-        if any(self.must[j["net"]] for j in jobs) or any(self.vgrow):
+        # shortcut: the core's kernel has no pair gap; port it to kernels.cu if pair batches get slow
+        if any(j["net"] in self.gap for j in jobs):
             pc = None
         if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
                 and not any(j.get("via_level") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
@@ -666,6 +721,7 @@ class Router:
                 q = (fi >= 0) & (fi < h) & (fj >= 0) & (fj < w)
                 fm = torch.zeros((g.L, h, w), device=self.dev)
                 fm[fl[q], fi[q], fj[q]] = 1.0
+                fm = self._held(k, pk, j["win"], fm)  # (beside the gap, not beside the clearance)
                 band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
                 ct = torch.where(band, ct * PAIR_BONUS, ct)
                 if self._pair_layer is not None:  # off the partner's main layer: dearer (_follow)
@@ -687,7 +743,8 @@ class Router:
         g, B, L = self.g, len(jobs), self.g.L
         _, _, Hb, Wb = C.shape
         rows = np.array([(j["win"][0], j["win"][2], j["win"][1] - j["win"][0], j["win"][3] - j["win"][2], j["net"],
-                          g.net_cls[j["net"]], self.seek[j["net"]], self.grow[g.net_cls[j["net"]]]) for j in jobs], np.int32)
+                          g.net_cls[j["net"]], self.seek[j["net"]], self.grow[g.net_cls[j["net"]]], self.must[j["net"]],
+                          self.grow[g.net_cls[j["net"]]] + self.vgrow[g.net_cls[j["net"]]]) for j in jobs], np.int32)
         jt = torch.as_tensor(rows, device=self.dev)
         own = [(b, self.foot[j["net"]]) for b, j in enumerate(jobs) if j["net"] in self.foot]
 
@@ -703,10 +760,15 @@ class Router:
         Mv = torch.zeros((B, Hb, Wb), dtype=torch.uint8, device=self.dev)
         O, Ov = torch.empty((B, L, Hb, Wb), device=self.dev), torch.empty((B, Hb, Wb), device=self.dev)
         lc = g.layer_cost.float().contiguous()
+        Z = torch.zeros((B, Hb, Wb), dtype=torch.uint8, device=self.dev)  # beside narrow pads (required widths only)
+        for b, j in enumerate(jobs):
+            if self.must[j["net"]]:
+                i0, i1, j0, j1 = j["win"]
+                Z[b, :i1 - i0, :j1 - j0] = self._escape(j["net"])[i0:i1, j0:j1]
         pc.costs(jt.data_ptr(), B, it.data_ptr(), wt.data_ptr(), len(it), iv.data_ptr(), wv.data_ptr(), len(iv),
                  Mt.data_ptr(), Mv.data_ptr(), self.occ_t.data_ptr(), self.occ_v.data_ptr(), O.data_ptr(), Ov.data_ptr(),
                  self.hist.data_ptr(), lc.data_ptr(), g.owner_t.data_ptr(), g.owner_n.data_ptr(), g.owner_v.data_ptr(),
-                 g.tht.data_ptr(), C.data_ptr(), CV.data_ptr(), L, g.H, g.W, Hb, Wb, float(pres), float(self.via_cost),
+                 g.tht.data_ptr(), Z.data_ptr(), C.data_ptr(), CV.data_ptr(), L, g.H, g.W, Hb, Wb, float(pres), float(self.via_cost),
                  bool(hard), g.owner_t.dtype == torch.int16, torch.cuda.current_stream().cuda_stream)
         for b, j in enumerate(jobs):
             near = self._same_net_holes(j)
@@ -1174,12 +1236,7 @@ class Router:
         g, P, m = self.g, np.concatenate(paths), PAIR_BAND + 1
         i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
         j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
-        f = self.foot[b][0]
-        fl, fr = f // (g.H * g.W), f % (g.H * g.W)
-        fi, fj = fr // g.W - i0, fr % g.W - j0
-        q = (fi >= 0) & (fi < i1 - i0) & (fj >= 0) & (fj < j1 - j0)
-        fm = torch.zeros((g.L, i1 - i0, j1 - j0), device=self.dev)
-        fm[fl[q], fi[q], fj[q]] = 1.0
+        fm = self._held(a, b, (i0, i1, j0, j1), self._foot_mask(b, (i0, i1, j0, j1)))
         band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
         return float(band[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].float().mean())
 
@@ -1572,7 +1629,23 @@ class Router:
         length = sum(math.dist(s[:2], s[2:4]) for s in segs)
         neck = sum(math.dist(s[:2], s[2:4]) for s in segs if s[6] < r.track)
         routed = {self.b.nets[j["net"]] for j in self.jobs if j["path"] is not None}
+        gaps = {}  # pairs whose class asks for a gap: the share of the length at it, and the length closer
+        for a, c in _pairs(self.b.nets):
+            want = r.pair_gap.get(a)
+            one, two = ([s for s in segs if s[5] == n] for n in (a, c))
+            if not want or not one or not two:
+                continue
+            P = _samples(one)
+            S = np.array([s[:4] for s in two], float)
+            k = P[:, 3].astype(int)
+            d = _pt_seg(P[:, :2], S) - (np.array([s[6] for s in one])[k][:, None] + np.array([s[6] for s in two])[None]) / 2
+            d[np.array([s[4] for s in one])[k][:, None] != np.array([s[4] for s in two])[None]] = np.inf
+            d, total = d.min(1), P[:, 2].sum()
+            gaps[f"{a}/{c}"] = {"gap_mm": want,
+                               "held": round(float(P[(d > want - 0.01) & (d < want + PAIR_BAND * g.pitch + 0.01), 2].sum() / total), 2),
+                               "closer_mm": round(float(P[d < want - 0.01, 2].sum()), 2)}
         return {"length_mm": round(length, 1), "vias": len(vias), "neck_share": round(neck / max(length, 1e-9), 3),
+                "pair_gap": gaps,
                 "netclass_wider": sorted(n for n, w in r.net_width.items() if n in routed and w > r.track + 1e-9),
                 "below_class_width": {n: mm for n in sorted(routed) if (mm := round(sum(
                     math.hypot(s[2] - s[0], s[3] - s[1]) for s in segs if s[5] == n and s[6] < min(
@@ -2142,6 +2215,12 @@ def _route_board(a, dst: Path) -> dict:
         warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm" for n, mm in narrow.items())
         rep["skipped_rules"] = [*rep["skipped_rules"], warn]
         print(f"warning: {warn}")
+    for pair, x in q.get("pair_gap", {}).items():
+        if x["held"] < 0.9 or x["closer_mm"]:
+            warn = (f"differential pair {pair}: the {x['gap_mm']:g} mm gap holds on {x['held']:.0%} of its length; "
+                    f"{x['closer_mm']} mm is closer")
+            rep["skipped_rules"] = [*rep["skipped_rules"], warn]
+            print(f"warning: {warn}")
     from ..verify.geometry import geometry  # acute corners, Y joins, slack; never fails the route
     for name, src in (("geometry", dst), ("geometry_designer", a.board if d0["length_mm"] else None)):
         if src is not None:

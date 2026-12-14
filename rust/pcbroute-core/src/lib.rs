@@ -221,15 +221,15 @@ fn relax(d: u64, c_: u64, ct: u64, dt: u64, cv: u64, tgt: u64, prev: u64, state:
     Ok(host[4] as i64)
 }
 
-/// route.Router._costs for a whole batch (kernels.cu own_mark / others / costs): jobs (B, 8) int32 rows (i0, j0, h, w,
-/// net, class, extra, d); own footprints as flat cells idx_t (L x H x W) / idx_v (H x W) with the job of each in who_t /
+/// route.Router._costs for a whole batch (kernels.cu own_mark / others / costs): jobs (B, 10) int32 rows (i0, j0, h, w,
+/// net, class, extra, d, m, dv); z (B, Hb, Wb) uint8 zone beside narrow pads (read where m > 0); own footprints as flat cells idx_t (L x H x W) / idx_v (H x W) with the job of each in who_t /
 /// who_v; mt (B, L, Hb, Wb) / mv (B, Hb, Wb) uint8 zeros and o / ov float32 scratch; c / cv the outputs, filled with inf.
 /// owner_t / owner_n (classes, L, H, W), owner_v (classes, H, W), tht (H, W): int16 (i16 = true) or int32.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn costs(jobs: u64, b: i64, idx_t: u64, who_t: u64, n_t: i64, idx_v: u64, who_v: u64, n_v: i64, mt: u64, mv: u64,
          occ_t: u64, occ_v: u64, o: u64, ov: u64, hist: u64, layer_cost: u64, owner_t: u64, owner_n: u64, owner_v: u64,
-         tht: u64, c_: u64, cv: u64, l: i32, h: i32, w: i32, hb: i32, wb: i32, pres: f32, via_cost: f32, hard: bool,
+         tht: u64, z: u64, c_: u64, cv: u64, l: i32, h: i32, w: i32, hb: i32, wb: i32, pres: f32, via_cost: f32, hard: bool,
          i16: bool, stream: u64) -> PyResult<()> {
     let c = core()?;
     for (idx, who, n, m, layered) in [(idx_t, who_t, n_t, mt, 1i32), (idx_v, who_v, n_v, mv, 0i32)] {
@@ -246,13 +246,21 @@ fn costs(jobs: u64, b: i64, idx_t: u64, who_t: u64, n_t: i64, idx_v: u64, who_v:
     launch(c, c.others, (cells, b as u32), 256, stream, args!(ot, ovv, mt_, mv_, jb, o_, ov_, bb, l_, h_, w_, hb_, wb_))?;
     let (mut jb, mut o_, mut ov_, mut hi, mut lc, mut otn, mut onn, mut ovw, mut th, mut cc, mut cvv) =
         (jobs, o, ov, hist, layer_cost, owner_t, owner_n, owner_v, tht, c_, cv);
+    let mut zz = z;
     let (mut l_, mut h_, mut w_, mut hb_, mut wb_, mut pr, mut vc, mut hd) = (l, h, w, hb, wb, pres, via_cost, hard as i32);
     launch(c, c.costs[if i16 { 0 } else { 1 }], (cells, b as u32), 256, stream,
-           args!(jb, o_, ov_, hi, lc, otn, onn, ovw, th, cc, cvv, l_, h_, w_, hb_, wb_, pr, vc, hd))
+           args!(jb, o_, ov_, hi, lc, otn, onn, ovw, th, zz, cc, cvv, l_, h_, w_, hb_, wb_, pr, vc, hd))
+}
+
+/// The version of these functions' arguments: router/core.py refuses a build that does not match.
+#[pyfunction]
+fn abi() -> u32 {
+    2
 }
 
 #[pymodule]
 fn pcbroute_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(abi, m)?)?;
     m.add_function(wrap_pyfunction!(arch, m)?)?;
     m.add_function(wrap_pyfunction!(scan, m)?)?;
     m.add_function(wrap_pyfunction!(via, m)?)?;

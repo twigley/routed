@@ -58,6 +58,7 @@ class Rules:
     via_drill: float = 0.3
     net_via: dict = field(default_factory=dict)  # net -> (diameter, drill) where its class differs from Default's
     via_min: tuple = (0.0, 0.0, 0.0)  # board / fab minimum (diameter, drill, annular ring)
+    pair_gap: dict = field(default_factory=dict)  # pair net -> the gap its class asks for (edge to edge)
     edge: float = 0.5       # copper to board edge; KiCad's default when the project sets none
     hole_clearance: float = 0.25
     hole_to_hole: float = 0.25
@@ -590,10 +591,6 @@ def load(path: Path, fab: str | None = None) -> Board:
     member = _net_classes(ns, {p.net for p in pads if p.net})
     rules.net_clr = _net_clearances(ns, member, rules.clearance)
     dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})
-    dp = [c.get("name") for c in ns.get("classes", []) if c.get("name") != "Default"  # (KiCad writes 0.2/0.25 on every class)
-          and any(c.get(k) and c.get(k) != dflt.get(k) for k in ("diff_pair_width", "diff_pair_gap"))]
-    if dp:
-        rules.skipped.append(f"net classes {', '.join(dp)} set a differential pair width/gap; not used")
     sizes = {}  # netclass -> (diameter, drill), raised to the minimums like Default's
     low_d, low_h, ring = rules.via_min
     for c in ns.get("classes", []):
@@ -609,6 +606,17 @@ def load(path: Path, fab: str | None = None) -> Board:
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
     widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
     rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs))}
+    # differential pairs: a class's own pair width / gap. KiCad writes 0.2 / 0.25 on every class, so only a value that
+    # differs from Default's counts
+    own = lambda key: {c.get("name"): c[key] for c in ns.get("classes", [])  # noqa: E731
+                       if c.get("name") != "Default" and c.get(key) and c.get(key) != dflt.get(key)}
+    pair_width, pair_gap = own("diff_pair_width"), own("diff_pair_gap")
+    from .quality import _pairs  # (quality imports this module)
+    for n in (n for pair in _pairs({p.net for p in pads if p.net}) for n in pair):
+        if w := max((pair_width.get(c, 0.0) for c in member.get(n, ())), default=0.0):
+            rules.net_width[n] = w
+        if gap := max((pair_gap.get(c, 0.0) for c in member.get(n, ())), default=0.0):
+            rules.pair_gap[n] = gap
     if rules.net_width:  # no user class is narrower than the base track; every wider one is then a hard limit
         rules.track = max(min(rules.track, *rules.net_width.values()), mins_track)
         rules.neck = min(rules.neck, rules.track)
@@ -621,6 +629,10 @@ def load(path: Path, fab: str | None = None) -> Board:
             for lay, w in (cls_prof.get(c) or {}).items():
                 rules.net_layer_max.setdefault(n, {})[lay] = min(w, rules.net_layer_max.get(n, {}).get(lay, math.inf))
     _dru(path.with_suffix(".kicad_dru"), member, rules)
+    for n, gap in rules.pair_gap.items():
+        if gap < rules.clr(n) - 1e-9:
+            rules.skipped.append(f"{n}: differential pair gap {gap:g} mm is smaller than the clearance "
+                                 f"{rules.clr(n):g} mm; the pair keeps the clearance")
     from .rule_audit import record
     record(rules, pj, project.exists(), member, fab, floors, holes, len(copper), _stackup(root))
     rules.skipped = list(dict.fromkeys(rules.skipped + sorted(ko_skipped)))

@@ -1516,3 +1516,44 @@ def test_each_netclass_gets_its_own_via(tmp_path):
     write(p, out, *r.items(), b.rules)
     text = out.read_text()
     assert "(size 1.2) (drill 0.6)" in text and "(size 0.6) (drill 0.3)" in text
+
+
+@pytest.mark.parametrize("name", ["Usb", "Default"])
+def test_a_netclass_pair_width_and_gap_are_followed(tmp_path, name):
+    pad = lambda ref, x, y, code, net: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "30 0"), ("30 0", "30 12"), ("30 12", "0 12"), ("0 12", "0 0")])
+    p = tmp_path / "d.kicad_pcb"  # the two nets' pads 4 mm apart: the routes must come together by themselves
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "USB_P") (net 2 "USB_N") '
+                 f'{pad("A", 3, 4, 1, "USB_P")} {pad("B", 27, 4, 1, "USB_P")} '
+                 f'{pad("C", 3, 8, 2, "USB_N")} {pad("D", 27, 8, 2, "USB_N")} {edge})')
+    classes = [{"name": "Default", "clearance": 0.2, "track_width": 0.25, "diff_pair_width": 0.2, "diff_pair_gap": 0.25}]
+    if name != "Default":
+        classes.append({"name": name, "clearance": 0.2, "track_width": 0.25, "diff_pair_width": 0.4, "diff_pair_gap": 0.6})
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": classes, "netclass_patterns": [{"netclass": "Usb", "pattern": "USB_*"}]}}))
+    b = bmod.load(p)
+    r = Router(b, 0.1, "cpu")
+    assert r.run(iters=20, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, vias = r.items()
+    q = r.quality(segs, vias)
+    if name == "Default":  # as before: no class limit
+        assert not b.rules.pair_gap and not r.gap and q["pair_gap"] == {} and {s[6] for s in segs} == {0.25}
+        return
+    assert {s[6] for s in segs} == {0.4} and q["below_class_width"] == {}
+    got = q["pair_gap"]["USB_P/USB_N"]
+    assert got["gap_mm"] == 0.6 and got["held"] > 0.5 and got["closer_mm"] == 0, got
+
+
+def test_a_pair_gap_under_the_clearance_is_reported(tmp_path):
+    p = tmp_path / "d.kicad_pcb"
+    pad = lambda x, n, net: (f'(footprint "R" (layer "F.Cu") (at {x} 1) (pad "1" smd rect (at 0 0) (size 1 1) '  # noqa: E731
+                             f'(layers "F.Cu") (net {n} "{net}")))')
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "USB_P") (net 2 "USB_N") '
+                 f'{pad(1, 1, "USB_P")} {pad(4, 2, "USB_N")})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2},
+                    {"name": "Usb", "clearance": 0.3, "diff_pair_gap": 0.15}],
+        "netclass_patterns": [{"netclass": "Usb", "pattern": "USB_*"}]}}))
+    assert any("pair gap 0.15 mm is smaller" in x for x in bmod.load(p).rules.skipped)
