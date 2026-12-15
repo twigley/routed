@@ -48,6 +48,7 @@ from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search
 from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
+NECK_REACH = 1.0  # mm from a pad within which a net class width may narrow
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
@@ -185,7 +186,7 @@ class Router:
         # cells a required width adds on each side: the search may not go where they do not fit
         self.must = [math.ceil((w - r.track) / 2 / p - 1e-9) if (w := r.net_width.get(n, 0.0)) > r.track + 1e-9 else 0
                      for n in b.nets]
-        self._zone: dict = {}  # net -> (H, W): beside its own pads narrower than its width, where it may narrow
+        self._zone: dict = {}  # net -> (H, W): beside its own pads, where it may narrow
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
         # a class's pair gap wider than the clearance: net -> (partner, cells: the partner's path is kept that far,
@@ -329,16 +330,17 @@ class Router:
         return F.max_pool2d(bad, 2 * e + 1, 1) <= 0
 
     def _escape(self, k: int) -> torch.Tensor:
-        """(H, W) cells within one track width of net k's pads that are narrower than its required width."""
+        """(H, W) cells near net k's pads where it may be narrower than its required width: a track necks down as it
+        enters a pad, within NECK_REACH (or one track width, when that is more)."""
         z = self._zone.get(k)
         if z is None:
             g, w = self.g, self.b.rules.net_width[self.b.nets[k]]
             z = torch.zeros((g.H, g.W), device=self.dev)
             for q, pad in enumerate(self.b.pads):
-                if pad.net == self.b.nets[k] and len(g.pad_cells[q]) and min(pad.w, pad.h) < w - 1e-9:
+                if pad.net == self.b.nets[k] and len(g.pad_cells[q]):
                     c = torch.as_tensor(g.pad_cells[q], device=self.dev)
                     z[c[:, 1], c[:, 2]] = 1.0
-            n = math.ceil(w / g.pitch)
+            n = math.ceil(max(w, NECK_REACH) / g.pitch)
             z = self._zone[k] = F.max_pool2d(z[None], 2 * n + 1, 1, n)[0] > 0
         return z
 
@@ -492,6 +494,9 @@ class Router:
                 lv = torch.where(mine(g.owner_t), 1, lv)
                 if self.extra[k]:
                     lv = torch.where(self._room(k, j["win"]), 2, lv)
+                if m := self.must[k]:  # a required width is written outside the zone: only where it fits, as in _costs
+                    fits = self._wide_ok(mine(g.owner_t), m) & (F.max_pool2d(others, 2 * m + 1, 1, m) <= 0)
+                    lv = torch.where(self._escape(k)[i0:i1, j0:j1], lv, torch.where(fits, 2, -1))
                 lv = torch.where(others > 0, -1, lv).cpu().numpy()
                 hold = {tuple(o["path"][i].tolist()) for o in jobs if o is not j and o["path"] is not None for i in (0, -1)}
                 met = hold | {c for o in jobs if o is not j and o["path"] is not None for c in map(tuple, o["path"].tolist())}
@@ -888,6 +893,8 @@ class Router:
         rows = torch.cat([jt % HW // g.W, jv // g.W, pt % HW // g.W, pv // g.W])
         cols = torch.cat([jt % g.W, jv % g.W, pt % g.W, pv % g.W])
         i0, i1, j0, j1 = (int(x) for x in torch.stack([rows.min(), rows.max() + 1, cols.min(), cols.max() + 1]).tolist())
+        d = self.vgrow[g.net_cls[j["net"]]]  # (a via larger than the footprints assume: see all_conflicts)
+        i0, i1, j0, j1 = i0 - d, i1 + d, j0 - d, j1 + d
         h, w = i1 - i0, j1 - j0  # everything of j's lies in this box: masks over it, not the board
 
         def local(idx, layered):  # flat board cells -> flat cells of the box (-1: outside it)
@@ -902,6 +909,8 @@ class Router:
             z[-1] = False
             return z
         Jt, Jv, Pt, Pv = mask(jt, True), mask(jv, False), mask(pt, True), mask(pv, False)
+        if d:
+            Pv[:-1] = F.max_pool2d(Pv[:-1].view(1, h, w).float(), 2 * d + 1, 1, d).view(-1) > 0
         parts = [(self._job_foot(v), self._flat(v)) for v in cand]
         n = torch.zeros(len(cand), device=self.dev)
         for M, pick, layered in ((Pt, lambda f: f[0][0], True), (Pv, lambda f: f[0][1], False),  # our path in its
@@ -954,7 +963,17 @@ class Router:
         Vc = np.concatenate(V)
         pt = torch.as_tensor(P, device=self.dev)
         bad = (self.occ_t[pt[:, 0] * g.H * g.W + pt[:, 1] * g.W + pt[:, 2]] >= 2).cpu().numpy()
-        vbad = (self.occ_v[torch.as_tensor(Vc[:, 1] * g.W + Vc[:, 2], device=self.dev)] >= 2).cpu().numpy() if len(Vc) else bad[:0]
+        # footprints assume the other via is the smallest: a larger one is checked with its extra radius (vgrow)
+        vbad = bad[:0]
+        if len(Vc):
+            grow = np.repeat([self.vgrow[g.net_cls[j["net"]]] for j in live], [len(v) for v in V])
+            taken = (self.occ_v.view(g.H, g.W) >= 2).float()
+            at = torch.as_tensor(Vc[:, 1] * g.W + Vc[:, 2], device=self.dev)
+            vbad = np.zeros(len(Vc), bool)
+            for d in np.unique(grow):
+                near = F.max_pool2d(taken[None], 2 * int(d) + 1, 1, int(d))[0] if d else taken
+                sel = grow == d
+                vbad[sel] = near.view(-1)[at[torch.as_tensor(sel, device=self.dev)]].bool().cpu().numpy()
         a = b = 0
         for j, v in zip(live, V):
             n = len(j["path"])
@@ -1533,6 +1552,8 @@ class Router:
                 V, own = self._net_vias(k)
                 d = np.hypot(*(V[:, 1:] - at).T) if len(V) else np.zeros(0)
                 ok = (own != next(n for n, o in enumerate(jobs) if o is j)) & (d <= near)
+                w = j["win"]  # (a target outside the search window indexes another cell, or crashes the GPU)
+                ok &= (V[:, 1] >= w[0]) & (V[:, 1] < w[1]) & (V[:, 2] >= w[2]) & (V[:, 2] < w[3])
                 if not ok.any():
                     continue
                 old = {x: j[x] for x in ("dst", "path", "via_end")}

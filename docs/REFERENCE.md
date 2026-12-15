@@ -196,7 +196,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
   `pair_gap` gives, for each pair whose net class sets a gap: the gap, the share of the length at that gap
   (`held`), and the length closer than it (`closer_mm`).
   `below_class_width` gives the length, per net, that is narrower than its net class width. This happens only
-  beside pads narrower than the track, or on short repair tracks. The router warns about each one.
+  close to the net's pads (within 1 mm, or one track width), or on short repair tracks. The router warns about each one.
 - `geometry`: acute corners, Y joins, and slack (routed length against the shortest possible) per net.
 - `device` and `total_s` cover the router through verification and scoring. `timing_s` separates setup,
   routing and repair, writing, and verification and scoring. Use benchmark process time for startup and publication.

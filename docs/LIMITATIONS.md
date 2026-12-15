@@ -21,14 +21,16 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   paths are handled in a rough way: a cost on an outer layer with a ground pour, and repair of plane islands after
   routing.
 - **Power.** The router does not know currents. It finds supply nets by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` and
-  similar). It gives them 2x the track width (0.5 to 1 mm), or the width of their net class. It narrows a net class
-  width only beside a pad that is narrower than the track. Give high-current nets a wide net class.
+  similar). It gives them 2x the track width (0.5 to 1 mm), or the width of their net class. A net class
+  width can narrow only within 1 mm of one of the net's pads (or one track width, if that is more), where a track
+  enters the pad. The router warns about each net that does. Give high-current nets a wide net class.
 - **Design rules.** The router reads clearance, hole and edge rules from `.kicad_dru`. Later global rules
   override earlier rules of the same type. It handles identical scopes and ignored rules, but only scans
   conditions for names and item types. Partially overlapping scopes can give different results in KiCad.
-  Check `rule_audit.custom_rules` for severity, order and approximation. A net in a net class that you define gets
-  the track width and via size of that class. The `Default` class is more flexible: the router can make a large
-  `Default` via smaller on tight boards. The router prints each skipped rule at the start of a run and lists it in `report.json` (`skipped_rules`). Details:
+  Check `rule_audit.custom_rules` for severity, order and approximation. Where a net class sets a track width or
+  via size that differs from `Default`, the router uses it for the nets of that class. `Default` is more flexible:
+  the router can make a large `Default` via smaller on tight boards. A class value that equals `Default`'s is
+  treated the same way, because KiCad copies it into each new class. The router prints each skipped rule at the start of a run and lists it in `report.json` (`skipped_rules`). Details:
   [DRU audit](design/DRU_AUDIT.md).
 - **Vias.** Through vias only. The router uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the
   via clean-up pass.

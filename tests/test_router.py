@@ -565,7 +565,7 @@ def test_same_net_vias_keep_the_hole_rule_while_routing():
     r.hole_off = np.stack(np.nonzero((xx * xx + yy * yy < hole * hole) & ((xx != 0) | (yy != 0))), 1) - n
     r.hole_r2, r.tht_np, r._nv = hole * hole, np.full((20, 20), -1), {}
     r.occ_t, r.occ_v = torch.zeros(2 * 20 * 20), torch.zeros(20 * 20)
-    r.g = type("G", (), {"H": 20, "W": 20})()
+    r.g, r.vgrow = type("G", (), {"H": 20, "W": 20, "net_cls": np.zeros(1, int)})(), [0]
     job = lambda i, j: {"net": 0, "win": (0, 20, 0, 20), "path": np.array([[0, i, j], [1, i, j]]), "via_end": False}  # noqa: E731
     a, d, c = job(5, 5), job(5, 5), job(5, 12)  # a and d share one via; c is far
     r.by_net, r.jobs = {0: [a, d, c]}, [a, d, c]
@@ -1557,3 +1557,58 @@ def test_a_pair_gap_under_the_clearance_is_reported(tmp_path):
                     {"name": "Usb", "clearance": 0.3, "diff_pair_gap": 0.15}],
         "netclass_patterns": [{"netclass": "Usb", "pattern": "USB_*"}]}}))
     assert any("pair gap 0.15 mm is smaller" in x for x in bmod.load(p).rules.skipped)
+
+
+def test_pulling_a_jog_straight_keeps_room_for_a_required_width(tmp_path):
+    pad = lambda ref, x, y, code, net: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "j.kicad_pcb"  # beside G, the straight line has room for 0.25 mm but not for 0.8 mm
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "G") '
+                 f'{pad("P1", 3, 5, 1, "A")} {pad("P2", 17, 5, 1, "A")} {pad("G1", 10, 5.9, 2, "G")} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25}, {"name": "Power", "clearance": 0.2, "track_width": 0.8}],
+        "netclass_patterns": [{"netclass": "Power", "pattern": "A"}]}}))
+    r = Router(bmod.load(p), 0.1, "cpu")
+    (i0, j0), (_, j1), (up, _) = r.g.cell(3, 5), r.g.cell(17, 5), r.g.cell(3, 4)
+    n = i0 - up  # up at 45 degrees, along, back down: a path with room for the wide track
+    rows = [i0 - t for t in range(n)] + [up] * (j1 - j0 - 2 * n) + [up + t for t in range(n + 1)]
+    path = np.array([[0, i, j0 + t] for t, i in enumerate(rows)])
+    job = next(j for j in r.jobs)
+    job["path"], job["win"] = path, (0, r.g.H, 0, r.g.W)
+    r._refresh({job["net"]})
+    r._room = lambda k, win: torch.zeros((1, r.g.H, r.g.W), dtype=torch.bool)  # (no help from the width preference)
+    r._pull(time.monotonic(), 30)
+    assert job["path"][:, 1].min() < i0 - 1 and r._cost(job["path"], job) > 0
+    beside = job["path"][job["path"][:, 2] == r.g.cell(10, 5)[1]]
+    assert all(r.g.xy(c[1], c[2])[1] <= 4.8 + 1e-6 for c in beside)  # 5.4 (pad edge) - 0.2 - 0.4
+
+
+def test_two_large_class_vias_too_close_are_a_conflict(tmp_path):
+    pad = lambda ref, y, code, net: (f'(footprint "R" (layer "F.Cu") (at 2 {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                     f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "vv.kicad_pcb"
+    p.write_text(f'(kicad_pcb (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "B") (net 3 "S") '
+                 f'{pad("P1", 2, 1, "A")} {pad("P2", 3, 1, "A")} {pad("P3", 7, 2, "B")} {pad("P4", 8, 2, "B")} '
+                 f'{pad("P5", 5, 3, "S")} {pad("P6", 6, 3, "S")} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": [{"name": "Default", "clearance": 0.2, "track_width": 0.25, "via_diameter": 0.4, "via_drill": 0.2},
+                    {"name": "Big", "clearance": 0.2, "via_diameter": 1.0, "via_drill": 0.5}],
+        "netclass_patterns": [{"netclass": "Big", "pattern": x} for x in ("A", "B")]}}))
+    r = Router(bmod.load(p), 0.1, "cpu")
+    g = r.g
+
+    def via_job(net, x):  # one via at (x, 5), nothing else
+        i, j = g.cell(x, 5)
+        return {"net": g.net_id[net], "path": np.array([[0, i, j], [1, i, j]]), "win": (0, g.H, 0, g.W),
+                "src": np.zeros((1, 3), int), "dst": np.zeros((1, 3), int)}
+    for apart, hit in ((1.05, True), (1.3, False)):  # two 1.0 mm vias need 1.2 mm between centres
+        r.jobs = [via_job("A", 8.0), via_job("B", 8.0 + apart)]
+        r.by_net = {o["net"]: [o] for o in r.jobs}
+        r.foot, r.occ_t, r.occ_v = {}, torch.zeros_like(r.occ_t), torch.zeros_like(r.occ_v)
+        r._refresh(set(r.by_net))
+        assert [bool(len(c)) for c in r.all_conflicts()] == [hit, hit]
+        assert bool(r._blockers(r.jobs[0])) == hit

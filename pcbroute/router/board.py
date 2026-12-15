@@ -593,9 +593,13 @@ def load(path: Path, fab: str | None = None) -> Board:
     dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})
     sizes = {}  # netclass -> (diameter, drill), raised to the minimums like Default's
     low_d, low_h, ring = rules.via_min
+    # KiCad copies Default's values into every new class: a class asks for something only where it differs
+    differs = lambda key: {c.get("name"): c[key] for c in ns.get("classes", [])  # noqa: E731
+                       if c.get("name") != "Default" and c.get(key) and c.get(key) != dflt.get(key)}
+    own_via = differs("via_diameter").keys() | differs("via_drill").keys()
     for c in ns.get("classes", []):
         vd, vh = c.get("via_diameter"), c.get("via_drill")
-        if c.get("name") != "Default" and (vd or vh):
+        if c.get("name") in own_via:
             h = max(vh or rules.via_drill, low_h)
             sizes[c.get("name")] = (max(vd or rules.via_d, low_d, h + 2 * ring), h)
     for n, cs in member.items():  # several classes: the largest
@@ -604,13 +608,10 @@ def load(path: Path, fab: str | None = None) -> Board:
             if size != (rules.via_d, rules.via_drill):
                 rules.net_via[n] = size
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
-    widths = {c.get("name"): c.get("track_width") or 0.0 for c in ns.get("classes", []) if c.get("name") != "Default"}
+    widths = differs("track_width")
     rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs))}
-    # differential pairs: a class's own pair width / gap. KiCad writes 0.2 / 0.25 on every class, so only a value that
-    # differs from Default's counts
-    own = lambda key: {c.get("name"): c[key] for c in ns.get("classes", [])  # noqa: E731
-                       if c.get("name") != "Default" and c.get(key) and c.get(key) != dflt.get(key)}
-    pair_width, pair_gap = own("diff_pair_width"), own("diff_pair_gap")
+    # differential pairs: a class's own pair width / gap
+    pair_width, pair_gap = differs("diff_pair_width"), differs("diff_pair_gap")
     from .quality import _pairs  # (quality imports this module)
     for n in (n for pair in _pairs({p.net for p in pads if p.net}) for n in pair):
         if w := max((pair_width.get(c, 0.0) for c in member.get(n, ())), default=0.0):
