@@ -1,14 +1,16 @@
 # Native Windows (no WSL)
 
-Status: implemented 2026-12-09. **Not tested on a real native Windows machine.** Nobody ran pcbroute itself under
-Windows Python. pcbroute is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
+Status: implemented 2026-12-09. **Run end to end on a native Windows machine on 2026-12-20** (see
+"Native Windows run, 2026-12-20" below). The run covered the command line only. The web page, the Desktop icon and a
+GPU were not tried. pcbroute is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
 unchanged.
 
 ## What was simulated and what was run
 
 The code was developed on WSL2.
 
-**Simulated.** `tests/test_native_windows.py` simulates these items:
+**Simulated.** `tests/test_native_windows.py` simulates these items (the 2026-12-20 run below also ran them for
+real):
 
 - detection (`PCBROUTE_FAKE_WINDOWS=1`)
 - the `kicad-cli` search, library folders and pasted paths
@@ -62,6 +64,64 @@ Windows side was deleted afterwards.
 - Any GPU, including Intel XPU.
 - Non-ASCII user names, OneDrive-redirected folders (only simulated), paths longer than 260 characters and
   antivirus interference.
+
+## Native Windows run, 2026-12-20
+
+This section records what was run for real with the Windows Python of the pcbroute environment. Nothing ran under WSL.
+The times are indicative only: other programs shared the laptop.
+
+**Machine and versions**
+
+- Windows 11 Home 10.0.26300, a laptop with 8 threads and 15 GB.
+- Python 3.12.16 (the conda environment in `.work\mamba\envs\pcbroute`), torch 2.15.0+xpu, numba 0.68.1.
+- KiCad 10.0.6 in `C:\Program Files\KiCad\10.0`. Claude Code 2.1.353.
+- GPU: Intel Arc 140V. torch reports `xpu_available=True`.
+- Device chosen by pcbroute (`--device` not given): **cpu** (numba scans, 8 threads). This matches
+  "Which device pcbroute uses" below: Intel without Triton scans runs on the CPU.
+
+**Commands.** Run from the folder with the copied files. `PYTHONPATH` pointed at the checkout.
+
+1. `python -m pcbroute.cli check-env`: every row OK, overall OK. torch 8.0 s, askiff round trip 1.7 s,
+   `kicad-cli.exe` 10.0.6 found at the Program Files path and the DRC of `ecc83-pp.kicad_pcb` gave 17 violations
+   (169 s while the laptop was busy). The engine rows are SKIP ("not possible on native Windows"). The Claude CLI was
+   found.
+2. Placed board, route only: copy of `tests/fixtures/pic_programmer/pic_programmer.kicad_pcb`.
+   `python -m pcbroute.cli auto pic_programmer.kicad_pcb --rip-existing -o out --budget 5m`.
+   Result: 125 of 125 connections routed, 470 segments, 3 vias, device cpu, KiCad DRC 0 errors and 0 unconnected.
+   Route time 123 s, whole run 145 s (153 s wall). The last line was `BOARD CLEAN`.
+3. `python -m pcbroute.cli report out`: `BOARD CLEAN`, "kicad-cli passed, fab passed". 0.2 s.
+4. `python -m pcbroute.cli verify --strict out\best\pic_programmer.kicad_pcb`: exit code 0, `"ok": true`, 10 s.
+5. Schematic with a frame, `pic_programmer`: the KiCad 10 demo schematic, with the placed board above as the frame.
+   For a real placement test the frame had its tracks and vias removed and 41 resistors, capacitors and diodes moved
+   to a pile below the outline (y = 165 mm and more). The outline spans y = 40.6 to 139.7 mm.
+   `python -m pcbroute.cli auto pic_programmer.kicad_sch --frame frame.kicad_pcb -o <absolute path> --budget 8m --rules-only`.
+   Result: 63 parts, 0 unplaced, 0 missing footprints, 125 of 125 connections routed, no DRC errors
+   (`BOARD CLEAN`). Placement and checks 165 s, route 166 s, about 6.5 min wall time under load.
+   `report` and `verify --strict` on the result gave the same passes (`"ok": true`, 38 s).
+6. Schematic with a frame, `ecc83`: the KiCad demo `ecc83-pp.kicad_sch` with its own board as the frame (6 parts
+   moved out of the outline, tracks removed, KiCad 9 file format that pcbroute upgraded). 15 parts, 0 unplaced,
+   20 of 20 connections routed, `BOARD CLEAN`, 82 s wall. `report` and `verify --strict`: exit code 0, 17 s.
+
+The fixtures have no schematics, so the schematic runs used the demo projects of the KiCad install
+(`share\kicad\demos\pic_programmer` and `...\ecc83`).
+
+**What this proves.** The command line works on native Windows for a placed board and for a schematic with a frame,
+on the CPU, with the real `kicad-cli.exe` and `verify --strict`. Paths with backslashes, UTF-8 output and the
+`kicad-cli` search worked.
+
+**Still untested on native Windows**
+
+- Running on the Intel GPU (`--device xpu`) and CUDA. No Nvidia card on this machine.
+- The web page (`pcbroute ui`), the Stop button, the browser opening and the Desktop icon. Tests for them run with
+  fakes only.
+- `setup_env.ps1` without `-DryRun` on a clean machine. The environment used here was built earlier.
+- Folders with spaces or non-ASCII names, OneDrive-redirected folders, paths over 260 characters.
+- `--agent` (the Claude passes) and the `pcbroute plan` command.
+
+**Scripts need LF line endings.** A Windows checkout with `core.autocrlf=true` gives the `.sh` files CRLF endings.
+Then `bash scripts/setup_env.sh` and `bash -n` fail (`syntax error near unexpected token do\r`). The repository has
+no `.gitattributes`. This breaks `tests/test_macos.py::test_scripts_portable_to_bash32_and_bsd` on such a checkout.
+Suggested fix: add `*.sh text eol=lf` to a `.gitattributes` file.
 
 ## What differs from WSL2 and native Linux
 
@@ -267,12 +327,14 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 
 ## Known gaps
 
-- pcbroute never ran end to end on a real native Windows machine (see "Not verified at all" above).
+- The command line ran end to end on a real native Windows machine (see above). The web page, the Desktop icon and any
+  GPU did not (see "Not verified at all" above).
 - `--router portfolio` and `-c`/`--guides` (the older router) are not available. They need the Linux-only KiCad 9
   engine. The tool says so.
 - There is no `.lnk` shortcut, no installer and no PowerShell 7 test.
 - CUDA without Triton is slower (not measured). `triton-windows` is optional and untried.
-- The setup script sets up Intel XPU on Windows, but pcbroute never ran it there. AMD is not set up.
+- The setup script sets up Intel XPU on Windows, but pcbroute never routed on the Intel GPU there (torch sees it; the
+  router runs on the CPU). AMD is not set up.
 
 ## Which device pcbroute uses
 
