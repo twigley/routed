@@ -104,10 +104,15 @@ def test_doctor_torch_row_windows_xpu_has_no_level_zero_warning(win, monkeypatch
     assert "apt" not in fix and "level_zero" not in fix.lower() and "MSVC" in fix
 
 
-def test_doctor_torch_row_windows_cpu_points_to_xpu(win, monkeypatch):
+def test_doctor_torch_row_windows_cpu(win, monkeypatch):
     _fake_torch(monkeypatch, "cpu")
+    real = doctor.importlib.util.find_spec
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda n: None if n == "numba" else real(n))
     level, what, fix = doctor._torch()
-    assert level == "warn" and "-Xpu" in fix and "32.0.101.9175" in fix
+    assert level == "warn" and "numba" in fix and "-Gpu" in fix and "32.0.101.9175" in fix
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda n: object() if n == "numba" else real(n))
+    level, what, fix = doctor._torch()
+    assert level == "ok" and "normal choice on Windows" in what
 
 
 def test_pick_device_order_cuda_before_xpu(monkeypatch):

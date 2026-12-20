@@ -25,12 +25,13 @@ def _python():
 
 def _wsl():
     if is_macos():
-        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Tried on one Mac so far (check-env, doctor, GPU smoke test): see docs/platforms/MACOS.md."
+        return OK, f"macOS {mac.mac_version()} ({mac.arch()}); {mac.GPU_NOTE}", "Tried on one Apple Silicon Mac, without a full run: see docs/platforms/MACOS.md."
     if is_windows():
-        return platform_windows.platform_row()
+        level, what, _ = platform_windows.platform_row()
+        return level, what, "Tried on one Windows 11 laptop so far: see docs/platforms/NATIVE_WINDOWS.md."
     if not is_wsl():
         if not is_native_linux():
-            return FAIL, f"unsupported platform ({sys.platform})", "pcbroute runs on Linux (native or WSL2); Windows Python will not work."
+            return FAIL, f"unsupported platform ({sys.platform})", "pcbroute runs on Windows, Linux (native or WSL2) and macOS."
         return OK, "native Linux (not WSL2)", "Untested on a real native Linux machine so far: see docs/platforms/NATIVE_LINUX.md."
     cwd = str(Path.cwd())
     if cwd.startswith("/mnt/"):
@@ -49,7 +50,9 @@ def _torch():
             xpu_present = bool(hasattr(torch, "xpu") and torch.xpu.is_available())
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
-        return FAIL, f"PyTorch is not usable ({type(e).__name__})", f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
+        again = "Close pcbroute, then double-click Start-pcbroute.cmd (it repairs PyTorch)." if is_windows() else \
+            f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
+        return FAIL, f"PyTorch is not usable ({type(e).__name__})", again
     if dev == "cpu" and xpu_present:  # device.pick_device: Intel GPU without Triton scans < CPU with numba scans
         return OK, f"PyTorch {torch.__version__}: Intel GPU found, routing on the CPU with numba scans (faster here)", \
             "The GPU only wins with Triton scans (20-60x fewer rounds); setting those up on Windows is manual, see docs/platforms/INTEL_XPU.md."
@@ -61,9 +64,12 @@ def _torch():
             return OK, f"PyTorch {torch.__version__}, running on the CPU with numba scans (the normal choice on a Mac)", mps
         return WARN, f"PyTorch {torch.__version__}, running on the CPU (works; faster with numba)", mps + hint
     if dev == "cpu" and is_windows():
-        return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
-            ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the driver. Intel Arc / Core Ultra: update the Intel graphics "
-             "driver (32.0.101.9175 or newer), then run scripts\\setup_env.ps1 -Xpu (it prints the command that replaces a CPU torch); see docs/platforms/NATIVE_WINDOWS.md." + hint)
+        if fast:
+            return OK, f"PyTorch {torch.__version__}, running on the CPU with numba scans (the normal choice on Windows)", \
+                "A GPU is optional: see docs/INSTALL.md, section GPU support."
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU without numba (slow)", \
+            ("Install numba first." + hint + " For a GPU: update its driver (Intel: 32.0.101.9175 or newer), then run Start-pcbroute.cmd -Gpu; "
+             "see docs/platforms/NATIVE_WINDOWS.md.")
     if dev == "cpu":
         return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
             ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/platforms/INTEL_XPU.md." + hint)
@@ -90,7 +96,7 @@ def _kicad_cli():
     ver = kicad_cli_version(cli) or "version unknown"
     kind = "the Windows one (fine)" if cli.lower().endswith(".exe") and is_wsl() else "native"
     if not ver.startswith("10"):
-        return WARN, f"kicad-cli {ver} ({kind})", "KiCad 10 is expected: reading schematics and the final check use it."
+        return WARN, f"kicad-cli {ver} ({kind})", "pcbroute needs KiCad 10 to read schematics and to check the board. " + kicad_install_hint()
     return OK, f"kicad-cli {ver}, {kind}", ""
 
 
@@ -113,7 +119,7 @@ def _claude():
     from ..agent.planner_agent import claude_exe
     exe = claude_exe()
     return (OK, "claude CLI found (optional AI help for placement and routing)", "") if exe else \
-        (WARN, "claude CLI not found", "Optional. Only used with --agent (AI placement hints); the default is rules only.")
+        (OK, "claude CLI: not installed (optional)", "Only used with --agent (AI placement hints); the default is rules only.")
 
 
 CHECKS = [("Python", _python), ("Platform", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),

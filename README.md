@@ -14,21 +14,32 @@ New to PCB design? Start with the [user guide](docs/USER_GUIDE.md).
 
 ## Install
 
-You need WSL2 with Ubuntu 24.04, `git`, `curl`, and KiCad 10 installed on Windows in its default folder.
+These steps are for Windows 10 or 11. You do not need WSL, git, a GPU or administrator rights.
 
-```bash
-bash scripts/setup_env.sh                                  # once; safe to run again
-.work/mamba/envs/pcbroute/bin/pcbroute check-env           # one line per check
-```
+1. Install [KiCad 10 for Windows](https://www.kicad.org/download/windows/). Keep the folder that the installer suggests.
+2. Download [pcbroute as a ZIP file](https://github.com/twigley/routed/archive/refs/heads/main.zip).
+3. Right-click the ZIP file and select **Extract All**. Open the new folder until you see `Start-pcbroute`.
+4. Double-click `Start-pcbroute`. If Windows shows a warning, read the
+   [install guide](docs/INSTALL.md#if-windows-shows-a-warning).
+5. Press Enter to start the setup. It downloads about 0.4 GB, once.
 
-Native Linux, macOS and native Windows are implemented but not tested on a real machine. See the
-[install guide](docs/INSTALL.md) for all platforms, GPU support and the optional KiCad 9 engine.
+Your browser then opens the pcbroute page. A **pcbroute** icon on your Desktop opens it the next time.
+
+**Status:** pcbroute has routed boards on one Windows 11 laptop. This new start file was tested with stand-ins for the
+downloads, not yet with a full install on a clean PC.
+
+Do you use WSL2, Linux or macOS, or do you want to use a GPU? Read the [install guide](docs/INSTALL.md).
 
 ## Quick start
 
 1. In KiCad, assign footprints, run *Tools > Update PCB from Schematic*, and draw the board outline on `Edge.Cuts`.
 2. Move your connectors and key chips inside the outline. Leave all other parts in the pile outside it. Save.
-3. Run pcbroute in a WSL terminal:
+3. On the pcbroute page, press **Choose KiCad file** and select your project. Then press **Route my board**.
+   The first run needs some extra time to prepare the router.
+4. When the run ends, press **Open board in KiCad**. The result is in a new `pcbroute-out` folder in your project folder.
+   Your input files are not changed.
+
+If you prefer a terminal, use the command line. This example is for WSL2 or Linux:
 
 ```bash
 export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
@@ -37,9 +48,7 @@ pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_sch" \
 pcbroute report ~/out/board                                # the result in words
 ```
 
-4. Open `~/out/board/best/board.kicad_pcb` in KiCad. Your input files are not changed.
-
-You can also run `pcbroute ui`. It opens a local web page where you pick a board, press Route and download the result.
+The [install guide](docs/INSTALL.md#the-command-line-on-windows) shows the same command for Windows.
 
 ## Main options
 
