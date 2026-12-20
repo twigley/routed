@@ -163,7 +163,9 @@ if ($TorchIndex) {
     $suffix = if ($kind -eq 'cuda') { $CudaIndex } else { $kind }
     $indexUrl = $indexBase + $suffix
 }
-$pipArgs = @('-m', 'pip', 'install', 'torch', '--index-url', $indexUrl)
+# Pinned: torch 2.16.0+cpu failed to load on Windows 11 (DLL procedure not found, 2026-12-20). Raise it after a test.
+$TorchSpec = 'torch==2.15.*'
+$pipArgs = @('-m', 'pip', 'install', $TorchSpec, '--index-url', $indexUrl)
 
 Step 'PyTorch'
 switch ($kind) {

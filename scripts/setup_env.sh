@@ -41,6 +41,7 @@ MM="$WORK/mm/bin/micromamba"
 ENV_DIR="$MAMBA_ROOT_PREFIX/envs/pcbroute"
 PY="$ENV_DIR/bin/python"
 ENG="$WORK/engine"
+TORCH_SPEC="torch==2.15.*"   # pinned: 2.16.0 failed to load on Windows (2026-12-20). Raise it after a test.
 ENGINE_COMMIT=eb7d598c5da6ca569466d07b3ad784d0cdbc44e5          # PCBWorld-Engine (GPLv3), KiCad 9.0.8
 CREATING="$WORK/env-creating.txt"                              # exists only while the environment is being made
 
@@ -94,12 +95,12 @@ elif [ "$OS" = Darwin ] && [ -x "$PY" ] && "$PY" -m pip show torch >/dev/null 2>
 elif [ "$OS" = Darwin ]; then
     # macOS: the PyPI wheel (arm64: CPU + Apple MPS; no CUDA). Recent PyTorch has no Intel-Mac wheels: this may fail there.
     if [ "$MM_PLAT" = osx-64 ]; then echo "    WARNING: Intel Mac: PyTorch may have no wheel for it; this step can fail" >&2; fi
-    do_ "$PY" -m pip install -q torch
+    do_ "$PY" -m pip install -q "$TORCH_SPEC"
 elif [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then
     # NVIDIA (native Linux or WSL2 with the Windows NVIDIA driver): CUDA torch + CuPy (exact GPU EDT, PBA+)
-    do_ "$PY" -m pip install -q torch cupy-cuda12x
+    do_ "$PY" -m pip install -q "$TORCH_SPEC" cupy-cuda12x
 else
-    do_ "$PY" -m pip install -q torch --index-url https://download.pytorch.org/whl/xpu   # Intel Arc / CPU fallback
+    do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url https://download.pytorch.org/whl/xpu   # Intel Arc / CPU fallback
 fi
 
 if [ "$OS" = Darwin ]; then
