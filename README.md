@@ -73,6 +73,15 @@ This requires clean whole-board KiCad DRC and a passing fab check. See [strict v
 
 ## Licence
 
-pcbroute is free software under the GNU General Public License, version 3 or later. The full text is in
-[LICENSE](LICENSE). Code, test boards and data from other projects, with their licences, are in
-[THIRD_PARTY.md](THIRD_PARTY.md). Read it before you redistribute the test boards or the benchmark results.
+pcbroute is source-available under the [PolyForm Shield License 1.0.0](LICENSE). It is not open source. This is a
+summary. The licence text decides.
+
+- You can use pcbroute free of charge, also at work, to design boards that you sell.
+- You can change it for your own use.
+- You cannot provide a product or a service that competes with pcbroute. This includes a hosted routing service, a paid
+  copy and a competing fork, also when it is free.
+
+Versions published before this change stay under the GNU General Public License, version 3 or later.
+
+Some files come from other projects and keep their own licences. [THIRD_PARTY.md](THIRD_PARTY.md) lists them. Read it
+before you redistribute the test boards or the benchmark results.

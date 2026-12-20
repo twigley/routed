@@ -1,8 +1,9 @@
 # Third-party material
 
-Status: draft, 2026-12-11. The owner must check the rows marked "unknown" before the repository goes public.
+Status: draft, 2026-12-20. The owner must still settle the rows marked "unknown".
 
-pcbroute is GPL-3.0-or-later (see [LICENSE](LICENSE)). This file lists everything in the repository that comes from
+pcbroute is under the [PolyForm Shield License 1.0.0](LICENSE). That licence covers only our own work. It does not
+cover the material below that has another licence. This file lists everything in the repository that comes from
 someone else, and everything that the tools download at run time.
 
 ## In the repository
@@ -13,18 +14,18 @@ someone else, and everything that the tools download at run time.
 | Same board, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Same as above, re-saved with KiCad 10.0.6 | Same as above | Test fixture | Unknown |
 | KiCad demo "pic_programmer" | `tests/fixtures/pic_programmer/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/pic_programmer) | Same as ecc83 | Test fixture, benchmark board | Unknown |
 | KiCad demo "multichannel" (unrouted PCB) | `tests/fixtures/multichannel/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/multichannel) | Same as ecc83 | Test fixture | Unknown |
-| SI test board | `tests/fixtures/si/` | Made for this project (`make_si_board.py`) | GPL-3.0-or-later | Test fixture | Yes |
-| Clearance test board | `tests/fixtures/clearance/` | Made for this project (generator "pcbroute") | GPL-3.0-or-later | Test fixture | Yes |
-| Patch for the PCBWorld engine | `third_party/patches/pcbworld-engine-0001-router-rules.patch` | Our change to `kicad-patches/rl/pns_rl_router.cpp` of [PCBWorld-Engine](https://github.com/LGAI-Research/PCBWorld-Engine) | The patch is a derivative of GPL-3.0 code, so it is GPL-3.0 | Applied to the engine at set-up | Yes, under GPL-3.0 |
+| SI test board | `tests/fixtures/si/` | Made for this project (`make_si_board.py`) | As pcbroute | Test fixture | As pcbroute |
+| Clearance test board | `tests/fixtures/clearance/` | Made for this project (generator "pcbroute") | As pcbroute | Test fixture | As pcbroute |
+| Patch for the PCBWorld engine | `third_party/patches/pcbworld-engine-0001-router-rules.patch` | Our change to `kicad-patches/rl/pns_rl_router.cpp` of [PCBWorld-Engine](https://github.com/LGAI-Research/PCBWorld-Engine) | The patch is a derivative of GPL-3.0 code, so it is GPL-3.0. The [GPL text](third_party/patches/LICENSE-GPL-3.0) is beside it | Applied to the engine at set-up | Yes, under GPL-3.0 |
 | SES to kicad_pcb converter | `pcbroute/bench/ses_to_kicadpcb.py` | Vendored from [PCBWorld](https://github.com/LGAI-Research/PCBWorld) (`methods/baselines/rule_based/_converters/`) | BSD-3-Clause, Copyright (c) 2026 LG Management Development Institute Co., Ltd. (LG AI Research); full text below | Benchmark helper | Yes, keep the notice and the text below |
 | Benchmark split lists | `pcbroute/bench/splits/d2a.json`, `d3.json` | [PCBWorld](https://github.com/LGAI-Research/PCBWorld) | BSD-3-Clause (as above) | Board ids for the benchmark | Yes, keep the notice and the text below |
-| Impedance formulas | `pcbroute/constraints/impedance.py` | Ported from KiCad `pcb_calculator/transline` | GPL-3.0-or-later (KiCad) | Cross-check of the trace impedance | Yes, same licence |
-| Line-sweep shortest paths | `sweep_reference.py` | Own code (no source named in the file) | GPL-3.0-or-later | Reference and exactness test | Yes |
+| Impedance formulas | `pcbroute/constraints/impedance.py` | Own code, written from published formulas without the KiCad source. See the [source list](docs/design/IMPEDANCE_SOURCES.md) | As pcbroute | Impedance estimates | As pcbroute |
+| Line-sweep shortest paths | `sweep_reference.py` | Own code (no source named in the file) | As pcbroute | Reference and exactness test | As pcbroute |
 | Held-out board list | `pcbroute/bench/heldout.txt` | Names only, see the table "Benchmark corpus" | n/a (names) | Benchmark selection | Yes |
-| UI screenshots | `docs/images/*.png` | Made for this project. They show the pcbroute UI and a placeholder board area. They show a KiCad demo file name (`ecc83-pp`) | GPL-3.0-or-later | Documentation | Yes |
-| OpenESC dual_smd example scripts | `examples/openesc_dual_smd/` | Own scripts. They read the board from the OpenESC repository, which is not included | Scripts: GPL-3.0-or-later. The OpenESC board: unknown | Developer example | Scripts yes. Board: do not add it |
-| Benchmark suite files | `examples/bench/*.yaml` | Own files. They name KiCad demo boards through `${KICAD_DEMOS}` and do not contain board data | GPL-3.0-or-later | Benchmark | Yes |
-| Rust crate `pcbroute-core` | `rust/pcbroute-core/` | Own code. Its `Cargo.toml` says `license = "MIT"` | MIT in Cargo.toml (does not match the project: see the open points) | Compiled core | Yes, once the licence is settled |
+| UI screenshots | `docs/images/*.png` | Made for this project. They show the pcbroute UI and a placeholder board area. They show a KiCad demo file name (`ecc83-pp`) | As pcbroute | Documentation | As pcbroute |
+| OpenESC dual_smd example scripts | `examples/openesc_dual_smd/` | Own scripts. They read the board from the OpenESC repository, which is not included | Scripts: As pcbroute. The OpenESC board: unknown | Developer example | Scripts as pcbroute. Board: do not add it |
+| Benchmark suite files | `examples/bench/*.yaml` | Own files. They name KiCad demo boards through `${KICAD_DEMOS}` and do not contain board data | As pcbroute | Benchmark | As pcbroute |
+| Rust crate `pcbroute-core` | `rust/pcbroute-core/` | Own code | As pcbroute | Compiled core | As pcbroute |
 
 ## Downloaded at set-up or run time (not in the repository)
 
@@ -35,13 +36,13 @@ someone else, and everything that the tools download at run time.
 | PCBWorld scripts | `scripts/prepare_data.sh` | [LGAI-Research/PCBWorld](https://github.com/LGAI-Research/PCBWorld) | BSD-3-Clause | Pinned commit |
 | PCBench boards | `scripts/prepare_data.sh` | [PCBench/PCBench](https://github.com/PCBench/PCBench) | Repository licence MIT. Each board has its own source: unknown | Not redistributed. Do not publish board files from it |
 | Freerouting 2.1.0 | `scripts/prepare_data.sh`, `pcbroute/bench/freerouting_runner.py` | [freerouting/freerouting](https://github.com/freerouting/freerouting) | GPL-3.0 | Run as a separate program (baseline only) |
-| askiff | `pyproject.toml`, setup scripts | [antmicro/askiff](https://github.com/antmicro/askiff) | Apache-2.0 | Compatible with GPL-3.0 |
-| numpy, scipy, torch | `pyproject.toml`, setup scripts | PyPI | BSD-3-Clause | Compatible |
-| pyyaml, jsonschema | `pyproject.toml` | PyPI | MIT | Compatible |
-| matplotlib | Setup scripts, plots | PyPI | Matplotlib licence (PSF-style) | Compatible |
-| numba (optional) | `pyproject.toml` extra `fast` | PyPI | BSD-2-Clause | Compatible |
-| cupy (optional) | `scripts/setup_env.sh` | PyPI | MIT | Compatible. The CUDA runtime is NVIDIA's own licence and is not redistributed here |
-| pyo3, cudarc | `rust/pcbroute-core/Cargo.toml` | crates.io | MIT or Apache-2.0 | Compatible |
+| askiff | `pyproject.toml`, setup scripts | [antmicro/askiff](https://github.com/antmicro/askiff) | Apache-2.0 | Permissive. Keep the notice |
+| numpy, scipy, torch | `pyproject.toml`, setup scripts | PyPI | BSD-3-Clause | Permissive |
+| pyyaml, jsonschema | `pyproject.toml` | PyPI | MIT | Permissive |
+| matplotlib | Setup scripts, plots | PyPI | Matplotlib licence (PSF-style) | Permissive |
+| numba (optional) | `pyproject.toml` extra `fast` | PyPI | BSD-2-Clause | Permissive |
+| cupy (optional) | `scripts/setup_env.sh` | PyPI | MIT | Permissive. The CUDA runtime is NVIDIA's own licence and is not redistributed here |
+| pyo3, cudarc | `rust/pcbroute-core/Cargo.toml` | crates.io | MIT or Apache-2.0 | Permissive |
 
 Licences of the Python and Rust packages come from the maintainers' published licence fields as the author knew them
 on 2026-12-11. They were not re-checked package by package. Run `pip-licenses` and `cargo license` before a release.
@@ -90,14 +91,13 @@ recorded.
 
 - The KiCad demo boards (`ecc83`, `pic_programmer`, `multichannel`) carry no licence file. See the report of the
   licence check. Ask the KiCad project, or replace the boards with boards that have a stated licence.
-- `rust/pcbroute-core/Cargo.toml` says MIT. The project says GPL-3.0-or-later. Set `license = "GPL-3.0-or-later"`
-  unless the owner wants the crate to be MIT on purpose.
 - `ses_to_kicadpcb.py` carries only the BSD-3-Clause copyright line. The full text below must travel with it.
 
 ## Dependency licences
 
 Checked on 2026-12-11 with `pip-licenses` (Python, in the project's environment) and the crates.io record of each
-crate in `rust/pcbroute-core/Cargo.lock`. All are compatible with GPL-3.0-or-later.
+crate in `rust/pcbroute-core/Cargo.lock`. None is GPL. Their terms allow use in a program
+under another licence, if the notices stay.
 
 | Dependency | Licence | Use |
 |---|---|---|
