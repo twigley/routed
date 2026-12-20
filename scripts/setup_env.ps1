@@ -2,7 +2,7 @@
 .SYNOPSIS
   Sudo-free (no administrator) lite setup of pcbroute on native Windows 10/11. The equivalent of scripts/setup_env.sh.
 .DESCRIPTION
-  Untested on a real native Windows machine (see docs/platforms/NATIVE_WINDOWS.md). ASCII only on purpose: Windows PowerShell 5.1
+  Most users start Start-pcbroute.cmd, which checks the PC, calls this script and opens the page. ASCII only on purpose: Windows PowerShell 5.1
   reads a BOM-less file in the ANSI code page.
 
     .\scripts\setup_env.ps1            LITE: micromamba env, PyTorch (CUDA build if nvidia-smi works, else the Intel XPU build
@@ -23,6 +23,8 @@
   Use the Intel XPU PyTorch build (https://download.pytorch.org/whl/xpu) even if no Intel GPU or an NVIDIA GPU is seen.
 .PARAMETER NoXpu
   Never use the XPU build: an Intel GPU then gets the CPU build.
+.PARAMETER ReplaceTorch
+  If a different PyTorch build is installed, uninstall it and install the chosen one. Without it the script only tells you how.
 .PARAMETER TorchIndex
   Full PyTorch wheel index URL, or a suffix such as xpu, cpu, cu126. Wins over the automatic choice.
 .PARAMETER AdaptersJson
@@ -35,6 +37,7 @@ param(
     [switch]$WithEngine,
     [switch]$Xpu,
     [switch]$NoXpu,
+    [switch]$ReplaceTorch,
     [string]$TorchIndex = '',
     [string]$AdaptersJson = '',
     [string]$CudaIndex = 'cu128'
@@ -50,7 +53,12 @@ if ($WithEngine) {
 if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Error 'PowerShell 5.1 or newer is needed.'; exit 2 }
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Work = if ($env:PCBROUTE_WORK) { $env:PCBROUTE_WORK } else { Join-Path $Root '.work' }
+$Work = Join-Path $Root '.work'
+if ($env:PCBROUTE_WORK) { $Work = $env:PCBROUTE_WORK }
+elseif (-not (Test-Path (Join-Path $Work 'mamba\envs\pcbroute\python.exe')) -and $env:USERPROFILE) {
+    $userWork = Join-Path $env:USERPROFILE 'pcbroute'      # the install of Start-pcbroute.cmd: use it, do not make a second one
+    if (Test-Path (Join-Path $userWork 'mamba\envs\pcbroute\python.exe')) { $Work = $userWork }
+}
 $env:MAMBA_ROOT_PREFIX = Join-Path $Work 'mamba'
 $MM = Join-Path $Work 'mm\micromamba.exe'
 $EnvDir = Join-Path $env:MAMBA_ROOT_PREFIX 'envs\pcbroute'
@@ -92,17 +100,26 @@ if (Test-Path $MM) {
     Invoke-WebRequest -Uri 'https://micro.mamba.pm/api/micromamba/win-64/latest' -OutFile $tmp -UseBasicParsing
     $x = Join-Path $Work 'mm-unpack'
     New-Item -ItemType Directory -Force -Path $x | Out-Null
-    Run-It 'tar.exe' @('-xf', $tmp, '-C', $x)            # bsdtar ships with Windows 10 1803+ and reads .tar.bz2
+    # the full path: a GNU tar from Git can come first on PATH, and it does not accept C:\ paths
+    Run-It (Join-Path $env:SystemRoot 'System32\tar.exe') @('-xf', $tmp, '-C', $x)            # bsdtar ships with Windows 10 1803+ and reads .tar.bz2
     Move-Item -Force (Join-Path $x 'Library\bin\micromamba.exe') $MM
     Remove-Item -Recurse -Force $x
     Remove-Item -Force $tmp
 }
 
 Step "environment 'pcbroute' (Python 3.12)"
+$Creating = Join-Path $Work 'env-creating.txt'              # exists only while the environment is being made
+if ((Test-Path $Creating) -and (Test-Path $EnvDir) -and -not $DryRun) {
+    Write-Host '    the last setup stopped halfway: making the environment again (downloaded packages are kept)'
+    Remove-Item -Recurse -Force $EnvDir
+}
 if (Test-Path $Py) {
     Skip "already at $EnvDir"
 } else {
+    if (-not $env:CONDA_PKGS_DIRS) { $env:CONDA_PKGS_DIRS = Join-Path $Work 'p' }   # short: package file names have up to 217 characters
+    if (-not $DryRun) { Set-Content -Path $Creating -Value 'setup in progress' -Encoding Ascii }
     Run-It $MM @('create', '-y', '-f', (Join-Path $Root 'scripts\env-lite.yml'))
+    if (-not $DryRun) { Remove-Item -Force $Creating }
 }
 
 # Get-Out exe args...: the command's output as one string (stderr dropped), '' on failure.
@@ -146,7 +163,7 @@ if ($TorchIndex) {
     $suffix = if ($kind -eq 'cuda') { $CudaIndex } else { $kind }
     $indexUrl = $indexBase + $suffix
 }
-$pipArgs = @('-m', 'pip', 'install', '-q', 'torch', '--index-url', $indexUrl)
+$pipArgs = @('-m', 'pip', 'install', 'torch', '--index-url', $indexUrl)
 
 Step 'PyTorch'
 switch ($kind) {
@@ -159,8 +176,8 @@ switch ($kind) {
         }
     }
     default {
-        $why = if ($NoXpu -and $gpuKind -eq 'xpu') { "-NoXpu given although '$gpuName' was found" } elseif ($TorchIndex) { '-TorchIndex' } else { 'no NVIDIA (nvidia-smi) or Intel GPU found' }
-        Write-Host "    decision: $why -> CPU wheels ($indexUrl; works, slower)"
+        $why = if ($NoXpu -and $gpuKind -eq 'xpu') { "-NoXpu given although '$gpuName' was found" } elseif ($TorchIndex) { 'CPU build requested' } else { 'no NVIDIA (nvidia-smi) or Intel GPU found' }
+        Write-Host "    decision: $why -> CPU wheels ($indexUrl)"
     }
 }
 Write-Host "    pip command: $Py $($pipArgs -join ' ')"
@@ -169,6 +186,17 @@ if (Test-Path $Py) {
     $torchInfo = Get-Out $Py @('-W', 'ignore', '-c', "import torch; print(torch.__version__); print(int(hasattr(torch, 'xpu') and torch.xpu.is_available())); print(int(torch.cuda.is_available()))")
 }
 $ti = @($torchInfo -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($ReplaceTorch -and $ti.Count -ge 3 -and $kind -ne 'cpu') {
+    $isKind = if ($kind -eq 'xpu') { $ti[0] -match '\+xpu' } else { $ti[0] -match '\+cu\d' }
+    if (-not $isKind) {
+        Write-Host "    replacing torch $($ti[0]) with the $kind build"
+        Run-It $Py @('-m', 'pip', 'uninstall', '-y', 'torch')
+        $ti = @()
+    }
+} elseif ($ti.Count -lt 3 -and (Test-Path $Py) -and (Test-Quiet $Py @('-m', 'pip', 'show', 'torch'))) {
+    Write-Host '    torch is installed but does not start: installing it again'
+    $pipArgs += '--force-reinstall'
+}
 if ($ti.Count -ge 3) {
     $tv = $ti[0]; $tXpu = ($ti[1] -eq '1'); $tCuda = ($ti[2] -eq '1')
     if ($kind -eq 'xpu' -and $tXpu) {
@@ -194,11 +222,9 @@ Step 'askiff, pytest, matplotlib'
 if ((Test-Path $Py) -and (Test-Quiet $Py @('-c', 'import askiff, pytest, matplotlib'))) {
     Skip 'already importable'
 } else {
-    if (-not $DryRun -and -not (Get-Command git -ErrorAction SilentlyContinue)) {
-        Write-Error 'git is needed to install askiff: winget install Git.Git (then open a new terminal)'
-        exit 1
-    }
-    Run-It $Py @('-m', 'pip', 'install', '-q', 'git+https://github.com/antmicro/askiff.git', 'pytest', 'matplotlib')
+    # A ZIP of one fixed commit: needs no git. Its build reads the version from git, so the variable gives it one.
+    $env:SETUPTOOLS_SCM_PRETEND_VERSION_FOR_ASKIFF = '0.0.0'
+    Run-It $Py @('-m', 'pip', 'install', '-q', 'askiff @ https://github.com/antmicro/askiff/archive/11f1820fa90761f1106159b62a0001d6d979ef99.zip', 'pytest', 'matplotlib')
 }
 
 Step "pcbroute (editable install from $Root)"

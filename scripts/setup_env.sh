@@ -42,6 +42,7 @@ ENV_DIR="$MAMBA_ROOT_PREFIX/envs/pcbroute"
 PY="$ENV_DIR/bin/python"
 ENG="$WORK/engine"
 ENGINE_COMMIT=eb7d598c5da6ca569466d07b3ad784d0cdbc44e5          # PCBWorld-Engine (GPLv3), KiCad 9.0.8
+CREATING="$WORK/env-creating.txt"                              # exists only while the environment is being made
 
 # step: announce a step. do_ cmd...: run it, or with --dry-run only print it. skip: a step that is already done.
 step() { echo "==> $*"; }
@@ -60,14 +61,20 @@ elif [ "$DRY" = 1 ]; then
     echo "    would download micromamba ($MM_PLAT) from https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest into $WORK/mm"
 elif command -v bzip2 >/dev/null 2>&1; then
     mkdir -p "$WORK/mm"
-    curl -sSL "https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest" | tar -xj -C "$WORK/mm" bin/micromamba
+    curl -fsSL "https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest" | tar -xj -C "$WORK/mm" bin/micromamba
 else  # minimal images (Ubuntu 26.04 WSL) have no bzip2: unpack with Python
-    curl -sSL "https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest" -o "$WORK/mm.tar.bz2"
+    curl -fsSL "https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest" -o "$WORK/mm.tar.bz2"
     python3 -c "import tarfile,sys; tarfile.open(sys.argv[1]).extract('bin/micromamba', sys.argv[2])" "$WORK/mm.tar.bz2" "$WORK/mm"
     rm -f "$WORK/mm.tar.bz2"
 fi
 
 step "environment 'pcbroute' (Python 3.12)"
+if [ "$DRY" != 1 ] && [ -f "$CREATING" ] && [ -d "$ENV_DIR" ]; then
+    echo "    the last setup stopped halfway: making the environment again (downloaded packages are kept)"
+    rm -rf "$ENV_DIR"
+fi
+MAKE_ENV=0
+if [ ! -d "$ENV_DIR" ] && [ "$DRY" != 1 ]; then MAKE_ENV=1; echo "setup in progress" > "$CREATING"; fi
 if [ -d "$ENV_DIR" ]; then
     skip "already at $ENV_DIR"
 elif [ "$WITH_ENGINE" = 1 ]; then
@@ -75,6 +82,7 @@ elif [ "$WITH_ENGINE" = 1 ]; then
 else
     do_ "$MM" create -y -f "$ROOT/scripts/env-lite.yml"         # Python + libraries only
 fi
+if [ "$MAKE_ENV" = 1 ]; then rm -f "$CREATING"; fi
 
 step "PyTorch"
 NVSMI=""
@@ -114,11 +122,9 @@ step "askiff, pytest, matplotlib"
 if [ -x "$PY" ] && "$PY" -c "import askiff, pytest, matplotlib" >/dev/null 2>&1; then
     skip "already importable"
 else
-    if [ "$DRY" != 1 ] && ! command -v git >/dev/null 2>&1; then
-        echo "git is needed to install askiff: sudo apt install git (macOS: xcode-select --install)" >&2
-        exit 1
-    fi
-    do_ "$PY" -m pip install -q 'git+https://github.com/antmicro/askiff.git' pytest matplotlib
+    # A ZIP of one fixed commit: needs no git. Its build reads the version from git, so the variable gives it one.
+    export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_ASKIFF=0.0.0
+    do_ "$PY" -m pip install -q 'askiff @ https://github.com/antmicro/askiff/archive/11f1820fa90761f1106159b62a0001d6d979ef99.zip' pytest matplotlib
 fi
 
 step "pcbroute (editable install from $ROOT)"

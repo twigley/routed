@@ -1,0 +1,212 @@
+<#
+.SYNOPSIS
+  Sets up pcbroute on Windows the first time, then opens the pcbroute page. Start-pcbroute.cmd calls this script.
+.DESCRIPTION
+  ASCII only: Windows PowerShell 5.1 reads a file without a BOM in the ANSI code page.
+  The script checks the PC before it downloads anything. It needs no administrator rights, no git and no WSL.
+  It installs into one folder: PCBROUTE_WORK if you set it, else .work in this folder if pcbroute is already
+  installed there, else %USERPROFILE%\pcbroute.
+.PARAMETER CheckOnly
+  Run the checks, then stop. Nothing is downloaded or changed.
+.PARAMETER DryRun
+  Run the checks and print the setup steps. Nothing is downloaded or changed.
+.PARAMETER Gpu
+  Install the PyTorch build for your GPU instead of the CPU build. This is a much larger download.
+.PARAMETER Yes
+  Do not wait for Enter before the download.
+.PARAMETER NoShortcut
+  Do not put the pcbroute icon on the Desktop.
+.PARAMETER ShortcutFolder
+  Put the icon in this folder instead of the Desktop.
+.PARAMETER NoStart
+  Set up, but do not open the page.
+.PARAMETER FreeGB
+  For tests: the free disk space to assume.
+#>
+[CmdletBinding()]
+param(
+    [switch]$CheckOnly,
+    [switch]$DryRun,
+    [switch]$Gpu,
+    [switch]$Yes,
+    [switch]$NoShortcut,
+    [string]$ShortcutFolder = '',
+    [switch]$NoStart,
+    [double]$FreeGB = -1
+)
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $PSScriptRoot
+$Setup = Join-Path $PSScriptRoot 'setup_env.ps1'
+$PowerShellExe = Join-Path $PSHOME 'powershell.exe'
+
+function Say($t) { Write-Host $t }
+function Good($t) { Write-Host "  [ok]   $t" }
+function Note($t) { Write-Host "  [note] $t" }
+# Stop-Plain: print the problem and the next step, without a PowerShell stack trace.
+function Stop-Plain([string]$Problem, [string[]]$Next) {
+    Write-Host ''
+    Write-Host "PROBLEM: $Problem" -ForegroundColor Red
+    foreach ($n in $Next) { Write-Host "  $n" }
+    exit 1
+}
+# Invoke-Native exe args...: run a program on this console and put its exit code in $script:Code. It returns nothing:
+# PowerShell gives a program a pipe instead of the console if the output is captured, and pip then hides its progress bar.
+$script:Code = 0
+function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & $Exe @Arguments; $script:Code = $LASTEXITCODE } catch { Write-Host $_; $script:Code = 1 } finally { $ErrorActionPreference = $old }
+}
+function Read-Native([string]$Exe, [string[]]$Arguments) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $o = (& $Exe @Arguments 2>$null) -join "`n"
+        if ($LASTEXITCODE -eq 0) { return $o }
+        return ''
+    } catch { return '' } finally { $ErrorActionPreference = $old }
+}
+
+# --- where things are -------------------------------------------------------------------------------------------------
+$Local = Join-Path $Root '.work'
+if ($env:PCBROUTE_WORK) { $Work = $env:PCBROUTE_WORK }
+elseif (Test-Path (Join-Path $Local 'mamba\envs\pcbroute\python.exe')) { $Work = $Local }
+else { $Work = Join-Path $env:USERPROFILE 'pcbroute' }
+$env:PCBROUTE_WORK = $Work                       # setup_env.ps1 uses the same folder
+$Py = Join-Path $Work 'mamba\envs\pcbroute\python.exe'
+$DoneFile = Join-Path $Work 'setup-complete.txt'
+
+# The install is complete for this folder and these setup files. A new or moved pcbroute folder runs the setup again.
+# The setup skips the parts that are already there.
+$files = foreach ($f in 'scripts\setup_env.ps1', 'scripts\env-lite.yml', 'pyproject.toml') { (Get-FileHash (Join-Path $Root $f)).Hash }
+$stamp = "$Root|$($files -join '|')"
+$done = @(); if (Test-Path $DoneFile) { $done = @(Get-Content $DoneFile -Encoding UTF8) }
+$hadGpu = $done -contains 'gpu'
+$wantGpu = [bool]($Gpu -or $hadGpu)
+
+function Find-KiCad {
+    $c = @()
+    if ($env:PCBROUTE_KICAD_CLI) { $c += $env:PCBROUTE_KICAD_CLI }
+    $onPath = Get-Command 'kicad-cli.exe' -ErrorAction SilentlyContinue
+    if ($onPath) { $c += $onPath.Source }
+    $dirs = @()
+    foreach ($b in $env:ProgramFiles, $env:ProgramW6432, ${env:ProgramFiles(x86)}, $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs' })) {
+        if ($b -and (Test-Path (Join-Path $b 'KiCad'))) {
+            $dirs += @(Get-ChildItem (Join-Path $b 'KiCad') -Directory | Where-Object { $_.Name -match '^\d+(\.\d+)+$' })
+        }
+    }
+    foreach ($d in ($dirs | Sort-Object { [version]$_.Name } -Descending)) { $c += (Join-Path $d.FullName 'bin\kicad-cli.exe') }
+    foreach ($x in $c) { if (Test-Path -LiteralPath $x -PathType Leaf) { return $x } }
+    return ''
+}
+
+function Test-ThisPC {
+    Say 'Checking this PC:'
+    if (-not [Environment]::Is64BitOperatingSystem) { Stop-Plain 'This is 32-bit Windows. pcbroute needs 64-bit Windows 10 or 11.' @() }
+    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Note 'This PC has an ARM processor. Nobody has tried pcbroute on one.' }
+
+    $cli = Find-KiCad
+    $kicadNext = @('1. Install KiCad 10 from https://www.kicad.org/download/windows/ and keep the folder that it suggests.',
+        '2. Start Start-pcbroute.cmd again.',
+        'Is KiCad 10 in a different folder? Press the Windows key, type cmd, press Enter. Then run this line with your folder:',
+        '  setx PCBROUTE_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"')
+    if (-not $cli) { Stop-Plain 'KiCad 10 was not found. pcbroute uses it to read the schematic and to check the board.' $kicadNext }
+    $v = [regex]::Match((Read-Native $cli @('--version')), '\d+(\.\d+)+').Value
+    if (-not $v) { Stop-Plain "KiCad does not start: $cli" @('Open KiCad once by hand. If it does not open, install KiCad 10 again.') }
+    if ([int]($v -split '\.')[0] -lt 10) { Stop-Plain "KiCad $v was found, but pcbroute needs KiCad 10." $kicadNext }
+    Good "KiCad $v"
+
+    $haveEnv = Test-Path $Py
+    $needGB = if ($haveEnv -and -not ($Gpu -and -not $hadGpu)) { 1 } elseif ($wantGpu) { 15 } else { 4 }
+    $free = $FreeGB
+    if ($free -lt 0) {
+        try { $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Work)))).AvailableFreeSpace / 1GB } catch { $free = -1 }
+    }
+    if ($free -lt 0) { Note "The free space for $Work could not be read. The setup needs $needGB GB." }
+    elseif ($free -lt $needGB) {
+        Stop-Plain ("Only {0:n1} GB is free on the drive of {1}. The setup needs {2} GB." -f $free, $Work, $needGB) @(
+            'Free some space, then start Start-pcbroute.cmd again.',
+            'To use a different drive, press the Windows key, type cmd, press Enter, and run this line:',
+            '  setx PCBROUTE_WORK "D:\pcbroute"')
+    } else { Good ("{0:n0} GB of free disk space ({1} GB needed)" -f $free, $needGB) }
+
+    # The longest file name inside the package folder is 217 characters (measured 2026-12-20). Windows allows 259 by default.
+    $long = 0
+    try { $long = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction Stop).LongPathsEnabled } catch { }
+    if (-not $haveEnv -and $long -ne 1 -and ($Work.Length + 2 + 217) -gt 259) {
+        Stop-Plain "The folder name $Work is too long for Windows." @(
+            'Press the Windows key, type cmd, press Enter, and run this line. Then start Start-pcbroute.cmd again:',
+            '  setx PCBROUTE_WORK "C:\pcbroute"')
+    }
+    if ($env:OneDrive -and $Work.StartsWith($env:OneDrive, [StringComparison]::OrdinalIgnoreCase)) {
+        Note "$Work is in OneDrive. OneDrive will upload the whole install. Use a different folder if you can."
+    }
+}
+
+# --- 1. already installed: open the page ------------------------------------------------------------------------------
+$ready = $false
+if (($done -contains $stamp) -and (-not $Gpu -or $hadGpu) -and (Test-Path $Py)) {
+    Push-Location $Root
+    $ready = (Read-Native $Py @('-W', 'ignore', '-c', 'import torch, askiff, pcbroute; print(1)')).Trim() -eq '1'
+    Pop-Location
+    if (-not $ready) { Say 'A part of pcbroute is damaged or missing. The setup repairs it now.' }
+}
+
+if ($CheckOnly -or $DryRun -or -not $ready) {
+    # --- 2. checks, before any download -------------------------------------------------------------------------------
+    Test-ThisPC
+    if ($CheckOnly) { Say ''; Say "Checks passed. Install folder: $Work"; exit 0 }
+
+    $setupArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Setup)
+    if ($wantGpu) { $setupArgs += '-ReplaceTorch' } else { $setupArgs += @('-TorchIndex', 'cpu') }
+    if ($DryRun) {
+        Invoke-Native $PowerShellExe ($setupArgs + '-DryRun')
+        exit $script:Code
+    }
+    Say ''
+    Say 'The first start sets up pcbroute. You do this only once.'
+    if ($wantGpu) { Say '  Download: up to 3 GB (with GPU support).' } else { Say '  Download: about 0.4 GB.' }
+    Say "  Install folder: $Work"
+    Say '  It changes no Windows settings. To remove pcbroute later, delete that folder.'
+    if (-not $Yes) { [void](Read-Host 'Press Enter to start, or close this window to cancel') }
+
+    # --- 3. setup -----------------------------------------------------------------------------------------------------
+    # The old mark goes away first, so that a setup that stops halfway is never taken for a complete one.
+    if (Test-Path $DoneFile) { Remove-Item -LiteralPath $DoneFile -Force }
+    Invoke-Native $PowerShellExe $setupArgs
+    if ($script:Code -ne 0) {
+        Stop-Plain 'The setup did not finish. The lines above show the step that failed.' @(
+            '1. Check your internet connection.',
+            '2. Start Start-pcbroute.cmd again. It keeps the finished steps.',
+            'If it fails at the same step again: a company network or an antivirus program can block the download.',
+            'Copy the text of this window into a bug report.')
+    }
+
+    # --- 4. check the result ------------------------------------------------------------------------------------------
+    Push-Location $Root
+    Say ''
+    Invoke-Native $Py @('-W', 'ignore', '-m', 'pcbroute.ui.doctor')
+    $numba = (Read-Native $Py @('-c', 'import numba; print(1)')).Trim() -eq '1'
+    Pop-Location
+    if ($script:Code -ne 0) { Stop-Plain 'pcbroute is installed, but a check failed.' @('Do the step after "->" in each line marked FAIL. Then start Start-pcbroute.cmd again.') }
+    if (-not $numba) { Note 'The package numba is missing. pcbroute works, but routing on the CPU is many times slower.' }
+    $mark = @($stamp); if ($wantGpu) { $mark += 'gpu' }
+    $mark | Out-File -LiteralPath $DoneFile -Encoding utf8
+
+    if (-not $NoShortcut) {
+        $a = @('-m', 'pcbroute.cli', 'ui', '--make-shortcut')
+        if ($ShortcutFolder) { $a += @('--dest', $ShortcutFolder) }
+        Push-Location $Root
+        Invoke-Native $Py $a
+        if ($script:Code -ne 0) { Note 'The Desktop icon could not be made. Use Start-pcbroute.cmd instead.' }
+        Pop-Location
+    }
+}
+
+# --- 5. open the page -------------------------------------------------------------------------------------------------
+if ($NoStart) { Say 'pcbroute is ready.'; exit 0 }
+Say ''
+Say 'pcbroute opens in your browser. Keep this window open while you use it. Close it to stop pcbroute.'
+$env:PYTHONUTF8 = '1'
+Push-Location $Root
+Invoke-Native $Py @('-m', 'pcbroute.cli', 'ui')
+Pop-Location
+exit $script:Code

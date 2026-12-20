@@ -1,6 +1,7 @@
 """Native Linux support, simulated: PCBROUTE_NO_WSL=1 / monkeypatched detection. No GPU, no kicad."""
 import re
 import shlex
+import sys
 
 import pytest
 
@@ -150,6 +151,7 @@ def test_desktop_rejects_newline():
         launcher.desktop_text("/r", "/a\nb")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="on real Windows this would write to the real Desktop")
 def test_shortcut_write_remove(native):
     p = launcher.make_shortcut()
     assert p == native / ".local/share/applications/pcbroute.desktop" and "Exec=" in p.read_text()
