@@ -163,7 +163,7 @@ at two class clearances. A blocked net stays open and does not move kept copper.
 | 5. Remove | Delete the legacy modules, commands, setup, patch, skill and tests | Step 4, or the owner accepts the known losses. A git tag for the last version with the engine | About -4,400, and -11,100 of lists |
 | 6. Continue | Slice 2, and the rules file in part B | Nothing from the legacy router | +600 to 1,000 |
 
-**If the licence is urgent,** steps 3 and 4 can follow step 5. The cost is clear: until step 3, no pcbroute router keeps
+**If the licence is urgent,** step 3 can follow step 5. Step 4 then uses the tagged version. The cost is clear: until step 3, no pcbroute router keeps
 hand-routed tracks, and the report must say so. The licence goal is a reason for this order. It is not evidence that the
 GPU router replaces the feature. `-c` must give an error, not a silent result, until part B exists.
 
@@ -180,7 +180,8 @@ Step 5 removes these lines:
 | `bench/splits/` | 11,096 |
 
 Keep `verify/si_rules.py` until its pair, length and impedance checks read a board file. `verify/critical.py` can take
-them over. Keep the net class writer of `writeback.py`.
+them over. `si_rules.py` also imports `impedance.py`, so remove its impedance check before you delete that file. Keep the
+net class writer of `writeback.py`.
 
 ### Risks
 
