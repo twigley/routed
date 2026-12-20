@@ -114,13 +114,40 @@ What happens during the run:
 
 1. pcbroute reads the schematic through `kicad-cli`. It places the parts of the pile around your parts and prints
    `placed: <file> (W x H mm)`.
-2. The router runs on the GPU, or on the CPU if there is no GPU. It prints one line for each negotiation round.
+2. The router runs on the GPU, or on the CPU if there is no GPU. It prints what it does: see
+   [Read the progress lines](#read-the-progress-lines).
 3. The router stops in one of three cases: all nets are routed, the result stops improving, or the time limit
    (`--budget`, default 30 minutes for the whole run) is reached. Easy boards finish much sooner.
 4. KiCad's DRC checks the result. The run ends with a line such as
    `BOARD CLEAN: <folder> (W x H mm, unrouted 0, DRV 0); report: <file>`.
 5. If the first attempt is not clean and time is left, pcbroute places the parts again with more spacing and routes
    again. It keeps the best attempt.
+
+### Read the progress lines
+
+Each line starts with the elapsed time and the time limit. Then it gives the stage, the state and the next step. The web
+page shows the same text. For example:
+
+```
+[2:10 of 10:00] Resolving conflicts: 112 of 125 connections settled, 13 still competing for space.
+```
+
+| Stage | What happens |
+|---|---|
+| Reading the board | pcbroute loads the board and its design rules |
+| Placing the parts | Only for a schematic: pcbroute puts the parts on the board |
+| Routing | The router finds a first path for each connection. Tracks of different nets can still overlap |
+| Resolving conflicts | The router moves tracks that need the same space until no two nets overlap |
+| Finishing | The router straightens tracks and removes vias that are not needed |
+| Checking | KiCad runs its DRC on the new board |
+
+- A connection is **settled** when it has a path that no other net needs. A connection that competes for space has a
+  path, but it is not finished.
+- The number of settled connections can go down for a time. One moved track can get in the way of another. For this
+  reason pcbroute does not show a percentage or the time left.
+- Placement and the final checks can finish after the time limit.
+- The router counts the connections that it plans. The final `unrouted` number comes from KiCad, which also counts
+  connections through the pours. The two numbers can differ.
 
 Options for this run:
 

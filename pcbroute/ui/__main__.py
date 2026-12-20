@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import secrets
 import shutil
@@ -22,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .. import progress
 from ..platform_env import is_wsl, job_popen_kwargs, open_path, open_url, terminate_job
 from . import to_wsl_path
 from .page import PAGE
@@ -31,7 +33,7 @@ from .projects import has_tracks, listing, resolve, win_path, windows_users
 TOKEN = secrets.token_urlsafe(16)  # a web page you visit cannot start jobs on your machine without it
 LOCK = threading.Lock()
 IDLE = {"state": "idle", "proc": None, "log": [], "warnings": [], "project": None, "out": None, "started": 0.0,
-        "ended": 0.0, "phase": "", "result": None, "image": None, "stopped": False, "gen": 0}
+        "ended": 0.0, "phase": "", "progress": None, "result": None, "image": None, "stopped": False, "gen": 0}
 JOB: dict = dict(IDLE)
 
 
@@ -40,16 +42,6 @@ def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget:
     cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
            "--budget", budget, "--router", router, "--fab", fab]
     return cmd + (["--frame", frame] if frame else []) + (["--agent"] if agent else []) + (["--rip-existing"] if rip_existing else [])
-
-
-def _phase(line: str, cur: str) -> str:
-    """Map `pcbroute auto` output lines to a phase word; unknown lines leave it as is."""
-    low = line.lower()
-    if line.startswith("placed:") or " pads, " in line:
-        return "routing"
-    if "drc" in low or "checking" in low or line.startswith("  routed:"):
-        return "checking"
-    return cur or "working"
 
 
 def start_job(d: dict) -> dict:
@@ -88,14 +80,14 @@ def start_job(d: dict) -> dict:
     with LOCK:
         if JOB["state"] == "running":
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}
-        gen = JOB["gen"] + 1
+        gen, kwargs = JOB["gen"] + 1, job_popen_kwargs()
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
-                                    **job_popen_kwargs())
+                                    **{**kwargs, "env": {**(kwargs.get("env") or os.environ), progress.ENV: "json"}})
         except OSError as e:
             return {"ok": False, "error": f"Could not start pcbroute: {e}"}
         JOB.update(IDLE, state="running", proc=proc, log=[], warnings=warnings, project=proj, out=str(out), gen=gen,
-                   started=time.time(), phase="placing" if sch else "routing")
+                   started=time.time(), phase="placing" if sch else "reading")
     threading.Thread(target=_pump, args=(proc, gen), daemon=True).start()
     return {"ok": True, "warnings": warnings, "out": str(out), "out_win": win_path(out)}
 
@@ -105,9 +97,11 @@ def _pump(proc, gen: int) -> None:
         with LOCK:
             if JOB["gen"] != gen:
                 return
+            if event := progress.parse(line):
+                JOB.update(progress=event, phase=event["stage"])
+                continue
             JOB["log"].append(line.rstrip())
             del JOB["log"][:-2000]
-            JOB["phase"] = _phase(line.rstrip(), JOB["phase"])
     proc.wait()
     with LOCK:
         if JOB["gen"] != gen:
@@ -215,6 +209,7 @@ def status() -> dict:
     end = j["ended"] if j["state"] != "running" else time.time()
     out = j["out"]
     return {"state": j["state"], "phase": j["phase"] if j["state"] == "running" else "",
+            "progress": j["progress"] if j["state"] == "running" else None,
             "elapsed_s": round(end - j["started"], 1) if j["started"] else 0.0, "log": log, "warnings": j["warnings"],
             "project": j["project"], "out": out, "out_win": win_path(out) if out else None, "result": j["result"],
             "image": "/api/image" if j["image"] else None}

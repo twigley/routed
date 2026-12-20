@@ -120,6 +120,7 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
 .hint p:last-child{margin-bottom:0}.hint{color:var(--mute)}.hint ol{margin:8px 0 0;padding-left:20px;color:var(--ink)}.hint b,.hint p{color:var(--ink)}.hint p.det{color:var(--mute)}
 .lost{background:var(--bad-bg);color:var(--bad);padding:12px var(--edge);font-weight:600;text-align:center;border-bottom:1px solid var(--bad)}
 .foot{display:flex;gap:12px;flex-wrap:wrap}
+.now{margin:0 0 24px;text-align:center;min-height:72px}.now b{font-size:18px}
 .opens{margin:0;padding-left:20px;font-size:14px;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 @media(max-width:820px){.pick{grid-template-columns:1fr}.side{position:static}}
@@ -168,8 +169,9 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
 
 <div id="v-run" hidden>
  <section class="panel">
-  <div class="bar"><div><div class="runproj" id="runproj"></div><div class="timer" id="timer" role="timer">0:00</div></div><button class="btn" id="stop">Stop</button></div>
+  <div class="bar"><div><div class="runproj" id="runproj"></div><div class="timer" id="timer" role="timer">0:00</div><div class="runproj" id="limit"></div></div><button class="btn" id="stop">Stop</button></div>
   <ol class="steps" id="steps" aria-label="Progress"></ol>
+  <div class="now"><b id="nowtitle" role="status"></b><div id="nowmsg"></div><div class="det" id="nownext"></div></div>
   <div id="runwarn"></div>
   <details class="log" id="logbox" open><summary>Live log</summary><pre class="log" id="log" tabindex="0" aria-live="off"></pre></details>
  </section>
@@ -283,14 +285,17 @@ $("stop").onclick=async()=>{$("stop").disabled=true;try{await api("/api/stop",{}
 $("again").onclick=()=>{ignoreDone=true;show("pick")};
 let pendingWarn=[],ignoreDone=false,t0=0,tick=null;
 function show(v){for(const k of["pick","run","res"])$("v-"+k).hidden=k!==v}
-const PH=["placing","routing","checking"],PHT={placing:"Placing parts",routing:"Routing",checking:"Checking"};
-function renderSteps(phase){const i=PH.indexOf(phase);put($("steps"),PH.map((p,k)=>h("li",{class:i<0?"":k<i?"done":k===i?"now":"","aria-current":k===i?"step":null},PHT[p])))}
+const PHT={reading:"Reading",placing:"Placing parts",routing:"Routing",resolving:"Resolving conflicts",finishing:"Finishing",checking:"Checking"};
+function renderNow(p){p=p||{};$("nowtitle").textContent=str(p.title)||"Starting";
+ const m=str(p.message);$("nowmsg").textContent=m?m[0].toUpperCase()+m.slice(1)+".":"";
+ $("nownext").textContent=p.next?"Next: "+str(p.next)+".":"";$("limit").textContent=p.budget_s?"of a "+fmt(p.budget_s)+" limit. Final checks can finish after it.":""}
+function renderSteps(phase,sch){const PH=Object.keys(PHT).filter(p=>p!==(sch?"reading":"placing")),i=PH.indexOf(phase);put($("steps"),PH.map((p,k)=>h("li",{class:i<0?"":k<i?"done":k===i?"now":"","aria-current":k===i?"step":null},PHT[p])))}
 function setLog(pre,lines){const near=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-24;pre.textContent=lines.join("\n");if(near)pre.scrollTop=pre.scrollHeight}
 function render(s){
  const st=str(s.state||"idle");
  if(st==="running"){ignoreDone=false;show("run");
   $("runproj").textContent=str((s.project||{}).name);t0=Date.now()-(+s.elapsed_s||0)*1000;$("stop").disabled=false;
-  renderSteps(str(s.phase));warnBox($("runwarn"),arr(s.warnings).length?s.warnings:pendingWarn);setLog($("log"),arr(s.log).map(str));
+  renderSteps(str(s.phase),!!(s.project||{}).sch);renderNow(s.progress);warnBox($("runwarn"),arr(s.warnings).length?s.warnings:pendingWarn);setLog($("log"),arr(s.log).map(str));
   if(!tick)tick=setInterval(()=>{$("timer").textContent=fmt((Date.now()-t0)/1000)},500);$("timer").textContent=fmt((Date.now()-t0)/1000);return}
  if(tick){clearInterval(tick);tick=null}
  if(st==="idle"||ignoreDone){if(st==="idle")ignoreDone=false;show("pick");$("go").disabled=!(cur&&cur.project);return}

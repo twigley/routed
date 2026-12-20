@@ -210,6 +210,10 @@ A `pcbroute route` report, and other runs of the legacy router, list `failures` 
 
 `out/best/report.json` adds:
 
+- `rounds`: one row for each negotiation round of the router. `iter` is the round, `of` is the number of connections that
+  it routed again, and `routed` is how many of them got a path. `conflicted` connections share space with another net.
+  `failed` connections have no path. `s` is the time in seconds. `iter` starts again at 0 when the router tries the
+  last open connections again.
 - `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
 - `rule_audit` records GPU search settings, project minima, net classes, net overrides and the fab profile
   with its content hash. The values describe the project supplied to the router, which may be a placement copy.

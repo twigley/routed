@@ -21,7 +21,7 @@ at `GET /` and a JSON API under `/api`.
 | `GET /api/doctor` | `{rows:[{name,status ok/warn/fail,detail,fix}], ready}`. `ready` is true when no row has the status fail. |
 | `GET /api/ls?path=` | `{path,display,parent,entries:[{name,kind dir/sch/pcb/pro,path}],project}`. An empty `path` means the start folder (on Windows, `Documents/KiCad`, else the home folder). Windows paths are accepted. HTTP 400 if the path is not a folder. |
 | `POST /api/run` `{path,router,budget,agent,out}` | `{ok:true,warnings,out,out_win}` or `{ok:false,error,warnings?}` (HTTP 400). |
-| `GET /api/status` | `{state idle/running/done/failed/stopped, phase, elapsed_s, log (last 200 lines), warnings, project, out, out_win, result, image}`. |
+| `GET /api/status` | `{state idle/running/done/failed/stopped, phase, progress, elapsed_s, log (last 200 lines), warnings, project, out, out_win, result, image}`. |
 | `POST /api/stop` | `{ok:true}`. |
 | `GET /api/image` | A PNG of the top view (`kicad-cli pcb render`) when it exists. Otherwise HTTP 404. |
 | `POST /api/open` `{what: folder/board}` | `{ok}`. Opens the output folder or the board in the file manager or the default app. |
@@ -37,7 +37,18 @@ at `GET /` and a JSON API under `/api`.
   outline, draw your own in KiCad.
 - The default output folder is `<project>/pcbroute-out/<name>-<YYYYmmdd-HHMMSS>`. The server refuses an explicit `out`
   that already has files or lies inside `.git`.
-- `phase` while a job runs is `placing` (schematic jobs at the start), `routing`, `checking` or `working`.
+- `phase` while a job runs is `reading` (board jobs at the start), `placing` (schematic jobs at the start), `routing`,
+  `resolving`, `finishing` or `checking`. A schematic job can return to `placing` for another attempt.
+- `progress` is the last progress event of the job, or null before the first event and when no job runs:
+  `{stage, title, message, next, settled, total, competing, no_path, elapsed_s, budget_s, attempt, attempts}`.
+  - `stage` is the same word as `phase`. `title`, `message` and `next` are plain text for the user.
+  - The four counts are connections. `settled` + `competing` + `no_path` = `total`. They are null before the first round.
+
+### Progress events
+
+The server starts the job with the environment variable `PCBROUTE_PROGRESS=json`. The job then writes each event to
+stdout (to stderr with `--json`) as one line: `@pcbroute-progress ` and a JSON object. The server reads these lines and
+keeps them out of `log`. Other programs can use the same variable. There are at most about two events in a second.
 - `result` has these fields: `{verdict, tone, headline, unrouted, drv, vias, size_mm, seconds, board, board_win, report,
   open_connections, open_hidden}`.
   `size_mm` is null for a run on a board only. `open_connections` holds up to 20 lines of text, one for each connection
