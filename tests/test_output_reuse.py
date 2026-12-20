@@ -224,7 +224,7 @@ def test_schematic_reuse(tmp_path, monkeypatch):
     args = ["auto", str(sch), "-o", str(out)]
     assert cli.main(args) == 0
     attempts[0].with_suffix(".kicad_dru").write_text("stale")
-    if sys.platform != "linux":
+    if sys.platform not in ("linux", "win32"):  # Windows swaps folders through a rename fallback, like WSL2
         with pytest.raises(SystemExit, match="another output folder"):
             cli.main(args)
         assert attempts[0] != attempts[1]

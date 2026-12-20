@@ -8,6 +8,17 @@ from pcbroute.executor import engine_client
 INSTALL = "bash scripts/setup_env.sh --with-engine"
 
 
+@pytest.fixture(autouse=True)
+def _linux_host(monkeypatch):
+    """These tests check the Linux and WSL2 install line. On a Windows host the product gives a different, correct
+    text ("not possible on native Windows"; see test_native_windows.py), so the tests act as Linux."""
+    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")
+    # engine_client picks its text with sys.platform when it loads; check_env keeps its own copy of the name
+    monkeypatch.setattr(engine_client, "ENGINE_INSTALL", INSTALL)
+    from pcbroute import check_env
+    monkeypatch.setattr(check_env, "ENGINE_INSTALL", INSTALL)
+
+
 @pytest.fixture()
 def no_engine(tmp_path, monkeypatch):
     monkeypatch.setenv("PCBROUTE_ENGINE_DIR", str(tmp_path / "no-engine"))

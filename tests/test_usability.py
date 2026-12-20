@@ -1,4 +1,5 @@
 """Friendly-front-end pieces: the schematic hint in `route`, Windows path handling, the UI's input check."""
+import sys
 import pytest
 
 from pcbroute import cli
@@ -15,7 +16,8 @@ def test_route_on_schematic_points_to_auto(tmp_path, capsys):
     ('"C:\\Users\\me\\My Boards\\a.kicad_pcb"', "/mnt/c/Users/me/My Boards/a.kicad_pcb"),
     ("d:/x/y.kicad_sch", "/mnt/d/x/y.kicad_sch"),
     ("\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\a.kicad_pcb", "/home/me/a.kicad_pcb"),
-    ("/home/me/a.kicad_pcb", "/home/me/a.kicad_pcb"),
+    pytest.param("/home/me/a.kicad_pcb", "/home/me/a.kicad_pcb", marks=pytest.mark.skipif(
+        sys.platform == "win32", reason="pathlib turns POSIX paths into backslash paths on a Windows host")),
 ])
 def test_windows_paths(wsl, given, want):
     assert to_wsl_path(given) == want
