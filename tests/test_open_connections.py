@@ -86,3 +86,17 @@ def test_legacy_failures_still_print(tmp_path, capsys):
     assert cli.main(["report", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "unrouted: SDA [1, 2] -> [3, 4] (blocked)" in out and "open:" not in out
+
+
+def test_report_prints_vias_from_best(tmp_path, capsys):
+    (tmp_path / "best").mkdir()
+    (tmp_path / "report.json").write_text(json.dumps({"output": "x", "unrouted": 0, "drv": 0}))
+    (tmp_path / "best" / "report.json").write_text(json.dumps({"vias": 7}))
+    assert cli.main(["report", str(tmp_path)]) == 0
+    assert "vias 7" in capsys.readouterr().out
+
+
+def test_report_omits_unknown_vias(tmp_path, capsys):
+    (tmp_path / "report.json").write_text(json.dumps({"output": "x", "unrouted": 0, "drv": 0}))
+    assert cli.main(["report", str(tmp_path)]) == 0
+    assert "vias" not in capsys.readouterr().out

@@ -610,6 +610,19 @@ def _verify_snapshot(args, board, res, have_cli):
     return rc
 
 
+def _via_count(rep: dict, folder: Path):
+    """The via count of a report: top level, under best, in quality, or in best/report.json. None if unknown."""
+    inner = {}
+    try:
+        inner = json.loads((folder / "best" / "report.json").read_text())
+    except (OSError, ValueError):
+        pass
+    for src in (rep, rep.get("best") or {}, rep.get("quality") or {}, inner, inner.get("quality") or {}):
+        if isinstance(src, dict) and src.get("vias") is not None:
+            return src["vias"]
+    return None
+
+
 def _cmd_report(args) -> int:
     rep = json.loads((Path(args.out) / "report.json").read_text())
     if args.json:
@@ -621,8 +634,9 @@ def _cmd_report(args) -> int:
     print(f"output:  {rep.get('output')}")
     checks = rep.get("checks") or _checks(rep)
     lab = {**labels(rep), "checks": checks}
-    print(f"result:  {_status(lab)}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}  "
-          f"vias {rep.get('vias') or rep.get('best', {}).get('vias')}")
+    vias = _via_count(rep, Path(args.out))
+    print(f"result:  {_status(lab)}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}"
+          + (f"  vias {vias}" if vias is not None else ""))
     print(f"checks:  kicad-cli {checks['kicad_cli']}, fab {checks['fab']}")
     if version := (rep.get("kicad_cli") or {}).get("version"):
         print(f"kicad-cli version: {version}")
