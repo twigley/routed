@@ -3,6 +3,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def mac(monkeypatch, tmp_path):
     monkeypatch.setenv("PCBROUTE_FAKE_MACOS", "1")
+    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")
     monkeypatch.delenv("PCBROUTE_KICAD_CLI", raising=False)
     monkeypatch.delenv("PCBROUTE_NO_WSL", raising=False)
     monkeypatch.setattr(pe.Path, "home", classmethod(lambda c: tmp_path))
@@ -81,7 +83,9 @@ def test_command_text_and_shortcut(mac):
     with pytest.raises(ValueError):
         pm.command_text("/x\ny", "/py")
     p = launcher.make_shortcut()
-    assert p == mac / "Desktop" / "pcbroute.command" and p.stat().st_mode & stat.S_IXUSR
+    assert p == mac / "Desktop" / "pcbroute.command"
+    if sys.platform != "win32":  # NTFS has no execute bit
+        assert p.stat().st_mode & stat.S_IXUSR
     assert launcher.remove_shortcut() == p and not p.exists()
     assert launcher.remove_shortcut() is None
     d = mac / "elsewhere"
@@ -108,6 +112,11 @@ def _setup(env, *args):
     return subprocess.run(["bash", str(ROOT / "scripts/setup_env.sh"), "--dry-run", *args], capture_output=True, text=True, env=env)
 
 
+needs_posix_shell = pytest.mark.skipif(
+    sys.platform == "win32", reason="runs setup_env.sh with a fake `uname` first on a POSIX PATH; bash on Windows is WSL")
+
+
+@needs_posix_shell
 @pytest.mark.parametrize("s,m,plat", [("Darwin", "arm64", "osx-arm64"), ("Darwin", "x86_64", "osx-64"),
                                       ("Linux", "x86_64", "linux-64"), ("Linux", "aarch64", "linux-aarch64")])
 def test_setup_dry_run_platform(tmp_path, s, m, plat):
@@ -121,6 +130,7 @@ def test_setup_dry_run_platform(tmp_path, s, m, plat):
         assert "OpenMP runtimes" not in r.stdout
 
 
+@needs_posix_shell
 def test_setup_refuses_engine_and_unknown_platform(tmp_path):
     r = _setup(_fake_uname(tmp_path, "Darwin", "arm64"), "--with-engine")
     assert r.returncode == 2 and "Linux-only" in r.stderr
@@ -139,4 +149,4 @@ def test_scripts_portable_to_bash32_and_bsd(script):
     code = "\n".join(re.sub(r"^\s*#.*", "", ln) for ln in text.splitlines())
     for pat in GNU_ONLY:
         assert not re.search(pat, code), f"{script}: GNU/bash4-only construct {pat}"
-    assert subprocess.run(["bash", "-n", str(ROOT / script)]).returncode == 0
+    assert subprocess.run(["bash", "-n", script], cwd=ROOT).returncode == 0

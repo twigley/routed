@@ -22,8 +22,12 @@ def is_macos() -> bool:
 
 
 def is_windows() -> bool:
-    """Native Windows (no WSL). PCBROUTE_FAKE_WINDOWS=1 pretends, for tests."""
-    return sys.platform == "win32" or os.environ.get("PCBROUTE_FAKE_WINDOWS") == "1"
+    """Native Windows (no WSL). PCBROUTE_FAKE_WINDOWS=1 pretends, for tests. =0 pretends not (Linux simulations on a
+    Windows host)."""
+    fake = os.environ.get("PCBROUTE_FAKE_WINDOWS")
+    if fake in ("0", "1"):
+        return fake == "1"
+    return sys.platform == "win32"
 
 
 def is_wsl() -> bool:

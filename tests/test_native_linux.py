@@ -1,6 +1,7 @@
 """Native Linux support, simulated: PCBROUTE_NO_WSL=1 / monkeypatched detection. No GPU, no kicad."""
 import re
 import shlex
+import sys
 
 import pytest
 
@@ -10,9 +11,14 @@ from pcbroute.ui import doctor, projects, to_wsl_path
 from pcbroute.verify import drc_kicad
 
 
+needs_posix = pytest.mark.skipif(
+    sys.platform == "win32", reason="simulates POSIX paths or sys.platform == 'linux', which a Windows host cannot fake")
+
+
 @pytest.fixture
 def native(monkeypatch, tmp_path):
     monkeypatch.setenv("PCBROUTE_NO_WSL", "1")
+    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as Linux
     monkeypatch.delenv("PCBROUTE_KICAD_CLI", raising=False)
     monkeypatch.setattr(pe.Path, "home", classmethod(lambda c: tmp_path))
     return tmp_path
@@ -24,6 +30,7 @@ def test_detection(native):
 
 
 def test_wsl_detected(monkeypatch):
+    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
     monkeypatch.delenv("PCBROUTE_NO_WSL", raising=False)
     monkeypatch.setattr(pe.platform, "release", lambda: "6.1.0-microsoft-standard-WSL2")
     assert pe.is_wsl()
@@ -46,6 +53,7 @@ def test_cli_missing(native, monkeypatch):
 
 
 def test_wsl_windows_install_sorted(monkeypatch):
+    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
     monkeypatch.delenv("PCBROUTE_NO_WSL", raising=False)
     monkeypatch.delenv("PCBROUTE_KICAD_CLI", raising=False)
     monkeypatch.setattr(pe, "is_wsl", lambda: True)
@@ -55,6 +63,7 @@ def test_wsl_windows_install_sorted(monkeypatch):
     assert pe.kicad_cli_candidates()[0].endswith("10.0/bin/kicad-cli.exe")
 
 
+@needs_posix
 def test_paths_passthrough(native):
     assert to_wsl_path(' "C:\\Users\\a\\b" ') == "C:\\Users\\a\\b"  # meaningless natively: untouched
     assert to_wsl_path("/home/u/x y/b.kicad_pcb") == "/home/u/x y/b.kicad_pcb"
@@ -63,6 +72,7 @@ def test_paths_passthrough(native):
     assert footprints._host_path("C:/lib/x.pretty") == "C:/lib/x.pretty"
 
 
+@needs_posix
 def test_arg_path_plain_for_native_cli(native):
     from pathlib import Path
     assert drc_kicad._arg_path("/usr/bin/kicad-cli", Path("/a b/c.kicad_pcb")) == "/a b/c.kicad_pcb"
@@ -125,6 +135,7 @@ def test_open_path_native_ignores_windows_path(native, monkeypatch):
 
 
 def test_open_wsl_uses_windows_tools(monkeypatch):
+    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
     rec = _Rec()
     monkeypatch.setattr(pe, "is_wsl", lambda: True)
     monkeypatch.setattr(pe.subprocess, "Popen", rec)
@@ -157,6 +168,7 @@ def test_shortcut_write_remove(native):
     assert launcher.remove_shortcut() is None
 
 
+@needs_posix
 def test_check_env_platform_native(native):
     r = check_env.check_platform()
     assert r["wsl2"] is False and "native Linux" in r.get("note", "")
@@ -167,6 +179,7 @@ def test_kicad_hint_native(native):
     assert "ppa:kicad/kicad-10.0-releases" in h and "PCBROUTE_KICAD_CLI" in h
 
 
+@needs_posix
 def test_doctor_rows_native(native, monkeypatch):
     lvl, what, _ = doctor._wsl()
     assert lvl == doctor.OK and "native Linux" in what

@@ -137,7 +137,7 @@ def test_windows_paths(wsl):
 def test_run_status_result(server, tmp_path):
     make_project(tmp_path / "a")
     code, r = server("POST", "/api/run", {"path": str(tmp_path / "a")})
-    assert code == 200 and r["ok"] and "pcbroute-out/p-" in r["out"]
+    assert code == 200 and r["ok"] and "pcbroute-out/p-" in r["out"].replace("\\", "/")
     assert server("GET", "/api/status")[1]["project"]["name"] == "p"
     st = wait_state(server, {"done", "failed"})
     assert st["state"] == "done" and st["phase"] == ""
