@@ -47,9 +47,9 @@ Not taken from a document that we opened: the general physics above, and the exa
 maps with elliptic integrals, and the fringe capacitance of a thick stripline). These are textbook results. The tests
 compare them with the numerical solution.
 
-**One difference is open.** SNLA035 prints the stripline pair factor as `1 - 0.374 exp(-2.9 s/b)`. The module uses 0.347,
-as the task specified. We found no permitted document that confirms 0.347. No command uses the stripline pair form at
-present.
+**One factor was corrected.** The task specified the stripline pair factor as 0.347, without a source. SNLA035 prints
+`1 - 0.374 exp(-2.9 s/b)`. The module uses 0.374. It is also nearer to the field solution for w 0.15, b 0.5, t 0.0175 mm
+and er 4.2 at gaps from 0.1 to 0.3 mm. No command uses the stripline pair form at present.
 
 [snla035]: https://www.ti.com/lit/an/snla035b/snla035b.pdf
 

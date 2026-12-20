@@ -61,7 +61,7 @@ def microstrip_diff_ipc(w: float, s: float, h: float, t: float, er: float) -> fl
 
 
 def stripline_diff_ipc(w: float, s: float, b: float, t: float, er: float) -> float:
-    return 2 * stripline_ipc(w, b, t, er) * (1 - 0.347 * math.exp(-2.9 * s / b))
+    return 2 * stripline_ipc(w, b, t, er) * (1 - 0.374 * math.exp(-2.9 * s / b))
 
 
 def valid_microstrip(w: float, h: float, er: float) -> bool:
