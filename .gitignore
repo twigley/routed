@@ -8,3 +8,5 @@ __pycache__/
 fp-info-cache
 *.lck
 .history/
+# kicad-cli writes its settings here when tests point USERPROFILE at a temp folder (tests/conftest.py)
+/KiCad/
