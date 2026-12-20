@@ -128,9 +128,10 @@ def _copper_warning(pcb: str) -> str | None:
 
 def compute_result(out: Path, seconds: float) -> dict:
     from ..cli import _status, labels
+    from ..verify.opens import listing
     bad = {"verdict": "FAILED", "tone": "bad", "headline": "Routing did not finish: see the log for why.", "unrouted": None,
            "drv": None, "vias": None, "size_mm": None, "seconds": round(seconds, 1), "board": None, "board_win": None,
-           "report": None}
+           "report": None, "open_connections": [], "open_hidden": 0}
     rp = out / "report.json"
     try:
         rep = json.loads(rp.read_text(encoding="utf-8"))
@@ -155,7 +156,8 @@ def compute_result(out: Path, seconds: float) -> dict:
                                  "Try a bigger outline, more time, or move parts apart in KiCad.")}[verdict]
     if not lab["fab_ok"]:
         say = ("bad", (rep.get("result") or {}).get("message") or "NOT READY TO ORDER: below the fab's minimums (see the report).")
-    return {"verdict": verdict, "routed": verdict != "INCOMPLETE", "fab_ok": bool(lab["fab_ok"]), "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
+    shown, hidden = listing(rep.get("open_connections") or best.get("open_connections"))
+    return {"verdict": verdict, "open_connections": shown, "open_hidden": hidden, "routed": verdict != "INCOMPLETE", "fab_ok": bool(lab["fab_ok"]), "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
             "vias": rep.get("vias") if rep.get("vias") is not None else _count_vias(board),
             "size_mm": best.get("outline_mm"), "seconds": round(seconds, 1), "board": str(board) if board else None,
             "board_win": win_path(board) if board else None, "report": str(rp)}

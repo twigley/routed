@@ -120,6 +120,7 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
 .hint p:last-child{margin-bottom:0}.hint{color:var(--mute)}.hint ol{margin:8px 0 0;padding-left:20px;color:var(--ink)}.hint b,.hint p{color:var(--ink)}.hint p.det{color:var(--mute)}
 .lost{background:var(--bad-bg);color:var(--bad);padding:12px var(--edge);font-weight:600;text-align:center;border-bottom:1px solid var(--bad)}
 .foot{display:flex;gap:12px;flex-wrap:wrap}
+.opens{margin:0;padding-left:20px;font-size:14px;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 @media(max-width:820px){.pick{grid-template-columns:1fr}.side{position:static}}
 @media(max-width:600px){:root{--edge:16px}.chip{margin-left:auto}.tag{order:3;flex-basis:100%}.panel{padding:16px}.banner{padding:16px}.timer{font-size:32px}.row{flex-wrap:wrap}.tile{border-right:0;border-bottom:1px solid var(--line)}.tile:last-child{border-bottom:0}.btns .btn,.foot .btn{flex:1 1 100%}}
@@ -180,6 +181,7 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
  <div class="tiles" id="tiles"></div>
  <div class="pic" id="pic" hidden></div>
  <div class="btns" id="btns"></div>
+ <details class="panel" id="openbox" open hidden><summary id="opensum"></summary><ul class="opens" id="opens"></ul></details>
  <section class="panel hint" id="next"></section>
  <details class="panel" id="reslogbox"><summary>Log</summary><pre class="log" id="reslog" tabindex="0"></pre></details>
  <div class="foot"><button class="btn pri" id="again">Route another</button></div>
@@ -308,6 +310,9 @@ function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
   if(Array.isArray(r.size_mm)&&r.size_mm.length===2)n(r.size_mm.map(x=>Math.round(+x*10)/10).join(" \u00d7 "),"board size (mm)");
   if(r.seconds!=null)n(fmt(r.seconds),"time taken")}
  put($("tiles"),tiles);$("tiles").hidden=!tiles.length;
+ const open_=arr(r&&r.open_connections),hid=+(r&&r.open_hidden)||0;$("openbox").hidden=!open_.length;
+ $("opensum").textContent="Open connections ("+(open_.length+hid)+")";
+ put($("opens"),open_.map(x=>h("li",{},str(x))),hid?h("li",{},hid+" more not shown. See open_connections in "+str(r.report)):null);
  const pic=$("pic"),key=str(s.image)+"|"+str(s.out);
  if(s.image&&st==="done"){if(pic.dataset.src!==key){pic.dataset.src=key;pic.hidden=false;put(pic,h("span",{},"Rendering the picture\u2026"));
    const img=new Image();img.alt="The routed board";img.onload=()=>put(pic,img);img.onerror=()=>put(pic,h("span",{},"No picture available."));

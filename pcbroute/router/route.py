@@ -2189,6 +2189,7 @@ def _route_board(a, dst: Path) -> dict:
     if not a.no_drc:
         import os
         from ..verify import drc_kicad
+        from ..verify.opens import open_connections
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         d = drc_kicad.run_drc(dst, save=True)
         # a kept stitching via our tracks cut off from its pour connects nothing: take it out and check again
@@ -2221,6 +2222,7 @@ def _route_board(a, dst: Path) -> dict:
         rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
+        rep["open_connections"] = open_connections(d.unconnected)  # (no key with --no-drc: nobody looked)
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape

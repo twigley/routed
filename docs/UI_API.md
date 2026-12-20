@@ -38,5 +38,7 @@ at `GET /` and a JSON API under `/api`.
 - The default output folder is `<project>/pcbroute-out/<name>-<YYYYmmdd-HHMMSS>`. The server refuses an explicit `out`
   that already has files or lies inside `.git`.
 - `phase` while a job runs is `placing` (schematic jobs at the start), `routing`, `checking` or `working`.
-- `result` has these fields: `{verdict, tone, headline, unrouted, drv, vias, size_mm, seconds, board, board_win, report}`.
-  `size_mm` is null for a run on a board only.
+- `result` has these fields: `{verdict, tone, headline, unrouted, drv, vias, size_mm, seconds, board, board_win, report,
+  open_connections, open_hidden}`.
+  `size_mm` is null for a run on a board only. `open_connections` holds up to 20 lines of text, one for each connection
+  that KiCad reports as unconnected. `open_hidden` is the number of lines left out.

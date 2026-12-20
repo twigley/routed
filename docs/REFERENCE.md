@@ -148,8 +148,8 @@ Choose a fresh folder if `best` contains subfolders or links.
 For `pcbroute auto <sch> --frame <pcb> -o out`:
 
 ```
-out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, drc_detail.json)
-out/best/report.json          the router's report for that board (quality, skipped_rules, geometry, DRC)
+out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, .kicad_dru if you have one)
+out/best/report.json          the router's report for that board (open_connections, quality, skipped_rules, geometry, DRC)
 out/report.json               summary over all placement attempts (the file `pcbroute report` reads)
 out/framed_s1/placed/         the placed board of that attempt, placement.json, netlist, Claude answer
 out/framed_s1/best/           the routed board of that attempt
@@ -173,6 +173,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `board_clean` | The board is connected and KiCad finds no DRC error on the whole board. `null` if `kicad-cli` did not run |
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
+| `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections). The legacy router does not write it |
 | `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
 | `no_footprint` | Schematic references missing footprint assignments |
 | `placement_error` | Why a schematic attempt was rejected before routing |
@@ -181,6 +182,31 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 
 `pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
 `ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`.
+
+### Open connections
+
+`open_connections` is in `out/report.json` and in `out/best/report.json`. It has one row for each item in KiCad's list
+of unconnected items, sorted by net, so its length equals `unrouted`. An empty list means that KiCad found none.
+The field is missing or `null` if KiCad did not check the board.
+
+```json
+{"net": "VCC", "ends": [
+  {"kind": "pad", "part": "D4", "pad": "1", "layer": null, "x": 107.95, "y": 111.887, "description": "PTH pad 1 [VCC] of D4"},
+  {"kind": "track", "part": null, "pad": null, "layer": "F.Cu", "x": 110.418, "y": 78.824, "description": "Track [VCC] on F.Cu, length 10.8725 mm"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `net` | The net that is not complete |
+| `ends` | The two pieces of copper that are not joined |
+| `kind` | `pad`, `track`, `via`, `pour` or `other` (text that pcbroute does not recognise) |
+| `part`, `pad` | The part reference and the pad number. `null` if the end is not a pad |
+| `layer` | The layer name that KiCad gives. A via can name two layers. `null` for a through-hole pad, which is on every copper layer |
+| `x`, `y` | The position in mm, in the coordinates of the board file |
+| `description` | KiCad's own text |
+
+`pcbroute report` and the web page show the first 20 rows in plain words and the number of hidden rows.
+A `pcbroute route` report, and other runs of the legacy router, list `failures` instead.
 
 `out/best/report.json` adds:
 

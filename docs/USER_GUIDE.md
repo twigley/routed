@@ -151,7 +151,7 @@ Options for this run:
 | `BOARD CLEAN` | All connections are made and KiCad finds no DRC error. Look at the board anyway |
 | `ROUTER CLEAN (board DRC has errors)` | All connections are made and the tracks are correct, but something else is wrong. Placement is often the cause: see section 4 |
 | `CONNECTED, router DRC errors` | All connections are made, but some tracks break a rule. Open KiCad's DRC and fix them |
-| `INCOMPLETE` | Some connections are not made. `unrouted` gives the count. See section 5 |
+| `INCOMPLETE` | Some connections are not made. `unrouted` gives the count, and each `open:` line names one. See section 5 |
 
 `out/report.json` gives the same result as `connected`, `router_clean` and `board_clean`. `out/best/report.json`
 adds `skipped_rules`, `quality` and `geometry`. The [reference](REFERENCE.md#reportjson) explains each field.
@@ -201,11 +201,18 @@ clearance. Keep the matching `.kicad_pro` beside the schematic.
 
 Dense boards often end with a few open connections. To close them in KiCad:
 
-1. Open the board. Run *Inspect > Design Rules Checker* and press *Run DRC*. Look at the **Unconnected items** list.
+1. Run `pcbroute report ~/out/board`. Each `open:` line gives the net, the two ends and their positions in mm. The web
+   page shows the same list. For example:
+
+   ```
+   open:    VCC: D4 pad 1 at (107.95, 111.89) mm to D2 pad 1 at (107.95, 118.24) mm
+   ```
+
+2. Open the board. Run *Inspect > Design Rules Checker* and press *Run DRC*. Look at the **Unconnected items** list.
    Click an entry to jump to it. The ratsnest line shows which two pads are not joined.
-2. Select the interactive router (*Route > Route Single Track*, key **X**). Click the first pad, then the other pad.
+3. Select the interactive router (*Route > Route Single Track*, key **X**). Click the first pad, then the other pad.
    If a part or track blocks the way, move it first. Or finish on another layer with a via: press **V** while you route.
-3. Run the DRC again until it shows no errors and no unconnected items.
+4. Run the DRC again until it shows no errors and no unconnected items.
 
 If many connections are open, fix the placement instead of the tracks. Make the outline larger, move one or two big
 parts, and run pcbroute again into a new folder. A second run with `--hint` lets pcbroute rearrange more parts.
