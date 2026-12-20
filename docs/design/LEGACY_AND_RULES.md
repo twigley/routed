@@ -9,6 +9,10 @@ PCBWorld engine. Paths are relative to the repository. The short names `cli.py`,
 `route.py` mean `pcbroute/cli.py` and the files in `pcbroute/router/`. `engine.py`, `infer.py`, `writeback.py` and
 `impedance.py` are in `pcbroute/constraints/`. `critical.py` is in `pcbroute/verify/`.
 
+**Update, 2026-12-20, after this study.** The [impedance module](IMPEDANCE_SOURCES.md) was written again without KiCad
+code, and the project moved to the [PolyForm Shield License](../../LICENSE). The text below that calls the old
+`impedance.py` a licence problem describes the state before that change.
+
 ## Answers
 
 **A. Can we remove the legacy router now?** Decide to remove it now. Delete it when the GPU router can keep complete

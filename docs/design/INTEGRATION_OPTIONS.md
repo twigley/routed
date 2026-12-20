@@ -6,6 +6,10 @@ KiCad 10.0.6 on Windows with sample boards from KiCad's own test data.
 The question: pcbroute reads and writes KiCad files only. How can it accept designs from other tools, and can the
 result go back to them?
 
+**Update, 2026-12-20, after this study.** The [impedance module](IMPEDANCE_SOURCES.md) was written again without KiCad
+code, and the project moved to the [PolyForm Shield License](../../LICENSE). The text below that calls the old
+`impedance.py` a licence problem describes the state before that change.
+
 ## Recommendation
 
 1. **First step: import a foreign board through KiCad (input only).** `kicad-cli pcb import` already converts Altium,

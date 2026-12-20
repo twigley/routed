@@ -43,6 +43,10 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Benchmark protocol](design/BENCHMARK_PROTOCOL.md) | Reproduce paired placement and routing trials | current |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
+| [Legacy router and rules file](design/LEGACY_AND_RULES.md) | Can the legacy router go, where each design rule comes from, and a proposed external rules file | design note (plan) |
+| [Integration options](design/INTEGRATION_OPTIONS.md) | Input and output for other PCB tools: what works, what is lost, what to build first | design note (plan) |
+| [Setup review](design/SETUP_REVIEW.md) | The path of a new user from KiCad to the first routed board, and further options | design note |
+| [Licence review](design/LICENCE_REVIEW.md) | What the GPL meant for pcbroute, the options, and the decision | design note |
 | [Project assessment](ASSESSMENT.md) | Main gaps, a check of each claim in the first draft, and recommended work at commit `223a23a` | design note |
 
 ## Developer reference
