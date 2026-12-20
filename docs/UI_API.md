@@ -40,9 +40,11 @@ at `GET /` and a JSON API under `/api`.
 - `phase` while a job runs is `reading` (board jobs at the start), `placing` (schematic jobs at the start), `routing`,
   `resolving`, `finishing` or `checking`. A schematic job can return to `placing` for another attempt.
 - `progress` is the last progress event of the job, or null before the first event and when no job runs:
-  `{stage, title, message, next, settled, total, competing, no_path, elapsed_s, budget_s, attempt, attempts}`.
+  `{stage, title, message, next, settled, total, competing, no_path, tried, elapsed_s, budget_s, attempt, attempts}`.
   - `stage` is the same word as `phase`. `title`, `message` and `next` are plain text for the user.
-  - The four counts are connections. `settled` + `competing` + `no_path` = `total`. They are null before the first round.
+  - The four counts are connections. `settled` + `competing` + `no_path` = `total`. They are null before the first
+    round.
+  - `tried` is the number of connections that the first pass has tried, or null in other stages. Tried is not settled.
 
 ### Progress events
 

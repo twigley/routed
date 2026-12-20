@@ -461,6 +461,9 @@ def _auto_streams(args) -> int:
 
 def _run_auto(args, result_stream) -> int:
     import os
+    from .progress import current
+    if progress := current():  # the next import takes seconds
+        progress.stage("placing" if args.board.endswith(".kicad_sch") else "reading", "starting pcbroute")
     from .auto import run_auto
     _pick_router(args)
     if args.router == "portfolio":  # stop now, before placing or routing anything
@@ -494,8 +497,7 @@ def _run_auto(args, result_stream) -> int:
               f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
               file=result_stream)
         return 0 if _auto_ok(rep["clean_pass"], rep) else 2
-    from .progress import current
-    if progress := current():
+    if progress:
         progress.stage("routing", LEGACY_STEP, next="check the board")
     rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
                    budget_s=_seconds(args.budget), workers=args.workers or _default_workers(),

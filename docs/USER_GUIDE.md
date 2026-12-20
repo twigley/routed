@@ -143,6 +143,9 @@ page shows the same text. For example:
 
 - A connection is **settled** when it has a path that no other net needs. A connection that competes for space has a
   path, but it is not finished.
+- In the first pass, a connection that is **tried** has had its turn. It can still compete for space or have no path.
+- `Still working` means that pcbroute is busy and has no new count. Only the time is new.
+- A log file gets fewer lines than a terminal.
 - The number of settled connections can go down for a time. One moved track can get in the way of another. For this
   reason pcbroute does not show a percentage or the time left.
 - Placement and the final checks can finish after the time limit.

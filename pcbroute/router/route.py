@@ -199,6 +199,7 @@ class Router:
             if want > g.classes[g.net_cls[a]] + 1e-9:
                 self.gap[a] = (c, ((self.width[a] + self.width[c]) / 2 + want) / p - self.must[a] - 1e-3)
         self._beside: dict = {}  # net -> (H, W): beside its pair's pads, where the gap cannot be held
+        self.on_batch = None  # called with the size of each finished batch (first pass only: _run)
         self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
@@ -812,6 +813,8 @@ class Router:
                 out += j["path"] is not None
                 if apart:
                     self._refresh({j["net"]})
+                if self.on_batch:
+                    self.on_batch(1)
                 continue
             t0 = time.monotonic()
             C, CV = self._costs(batch, pres, hard, couple)
@@ -824,6 +827,8 @@ class Router:
                 out += p is not None
             if apart:
                 self._refresh({j["net"] for j in batch})
+            if self.on_batch:
+                self.on_batch(len(batch))
         return out
 
     def _corridor(self, j, pres: float, hard: bool, couple: bool):
@@ -999,7 +1004,7 @@ class Router:
         try:
             return self._run(iters, budget_s, log, progress)
         finally:
-            gridmod.DEADLINE = None
+            gridmod.DEADLINE = self.on_batch = None
 
     def _pairs_first(self, t0: float, budget_s: float) -> None:
         """Differential pairs on the empty board, side by side (_couple), then held while everything else routes
@@ -1022,6 +1027,13 @@ class Router:
         if progress:
             progress.stage("routing", f"finding a first path for each of {len(self.jobs)} connections" + (
                 f" (up to {clock(budget_s)} for this attempt)" if progress.attempts > 1 else ""))
+            tried = 0
+
+            def on_batch(n):
+                nonlocal tried
+                tried += n
+                progress.tried(min(tried, len(self.jobs)), len(self.jobs))
+            self.on_batch = on_batch
         self.locked = set()
         self._pairs_first(t0, budget_s)
         rounds, todo, kept, misses = [], [j for j in self.jobs if id(j) not in self.locked], None, 0
@@ -1034,6 +1046,7 @@ class Router:
             gridmod.TIE = 0.0
             for it in range(iters):
                 n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
+                self.on_batch = None  # later passes count settled connections
                 if it == 0:  # (later rounds: route_batch refreshed after each batch)
                     self._refresh({j["net"] for j in todo})
                 cs = self.all_conflicts()
@@ -2179,7 +2192,7 @@ def main(argv=None) -> int:
 
 def _route_board(a, dst: Path, progress) -> dict:
     t0 = time.monotonic()
-    if progress.now:  # `auto` placed this board: the run has passed its reading stage
+    if progress.now == "placing":  # `auto` placed this board: the run has passed its reading stage
         progress.stage("routing", "reading the placed board", next=progress_mod.NEXT["reading"])
     else:
         progress.stage("reading", f"loading {a.board.name} and its design rules")

@@ -71,6 +71,10 @@ class Spy:
     def stage(self, stage, message, counts=None, next=None):
         self.seen.append((stage, counts))
 
+    def tried(self, n, total):
+        self.seen.append(("tried", None))
+        self.n = n
+
     def counts(self, stage, get):
         self.seen.append((stage, get() if callable(get) else get))
 
@@ -84,6 +88,7 @@ def test_router_reports_stages_and_keeps_its_log(tmp_path):
     rep = r.run(iters=10, budget_s=60, log=log.append, progress=spy)
     stages = [s for s, _ in spy.seen]
     assert stages[0] == "routing" and stages[-1] == "finishing" and stages.index("finishing") == len(stages) - 1
+    assert spy.n == rep["connections"] and r.on_batch is None
     assert [x for x in log if "iter" in x] == rep["rounds"]
     assert set(rep["rounds"][0]) == {"iter", "routed", "of", "conflicted", "failed", "s"}
     for _, c in spy.seen:
@@ -107,3 +112,54 @@ def test_auto_output_is_words_and_json_stdout_is_clean(tmp_path, flags):
     if flags:
         assert json.loads(run.stdout)["router"] == "gpu"
     assert json.loads((tmp_path / "out" / "best" / "report.json").read_text())["rounds"]
+
+
+def test_first_pass_says_tried_not_settled(clock, capsys, monkeypatch):
+    monkeypatch.setenv(progress.ENV, "json")
+    p = progress.Progress(600)
+    p.stage("routing", "finding a first path")
+    clock["now"] += 20
+    p.tried(40, 125)
+    text, line = capsys.readouterr().out.splitlines()[2:]
+    assert text == "[0:20 of 10:00] Routing: first pass, 40 of 125 connections tried."
+    e = progress.parse(line)
+    assert e["tried"] == 40 and e["settled"] is None
+
+
+@pytest.mark.parametrize("tty,lines", [(True, 12), (False, 4)])
+def test_a_silent_step_shows_that_it_is_alive(clock, capsys, monkeypatch, tty, lines):
+    p = progress.Progress(60)
+    p.stage("checking", "running the DRC")
+    monkeypatch.setattr(progress, "_pace", lambda: progress.TTY_S if tty else progress.PIPE_S)
+    capsys.readouterr()
+    for _ in range(120):
+        clock["now"] += 1
+        p.beat()
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == lines and out[-1] == "[2:00 past the 1:00 limit] Checking: running the DRC. Still working."
+
+
+def test_the_heartbeat_stops_with_the_run(monkeypatch):
+    import threading
+    beats = threading.Event()
+    monkeypatch.setattr(progress.Progress, "beat", lambda self: beats.set())
+    with pytest.raises(RuntimeError), progress.run(5):
+        assert beats.wait(10)
+        raise RuntimeError
+    assert progress.current() is None
+    beats.clear()
+    assert not beats.wait(1.5)
+
+
+def test_routes_are_the_same_with_and_without_progress(tmp_path):
+    import numpy as np
+    from pcbroute.router import board as bmod
+    from pcbroute.router.route import Router
+    from test_router import _board
+    board, paths = _board(tmp_path), []
+    for on in (False, True):
+        r = Router(bmod.load(board), 0.1, "cpu")
+        with progress.run(60) as p:
+            r.run(iters=10, budget_s=60, log=lambda _: None, progress=p if on else None)
+        paths.append([j["path"] for j in r.jobs])
+    assert len(paths[0]) == len(paths[1]) and all(np.array_equal(a, b) for a, b in zip(*paths))
