@@ -134,6 +134,7 @@ def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | 
                            fab=(args.fab or "jlcpcb") if getattr(args, "router", None) == "gpu" else "none")
 
 
+LEGACY_STEP = "the legacy router is at work. It does not count connections during the run"
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
 FRAME_SPREADS = (1.0, 1.6)        # fixed outline: the retry spaces congested parts / fine-pitch ICs out more
 GROW_STEPS = (0.1, 0.2)           # explicit --allow-outline-growth only
@@ -192,6 +193,7 @@ def _auto_schematic(args, result_stream=None) -> int:
     import time
     from .auto import run_auto
     from .io.outputs import fresh_attempt, publish_auto, write_summary
+    from .progress import run as progress_run
     os.environ["PCBROUTE_REFILL_POURS"] = "1"  # our ground pour is refilled after routing (worker.copper_zones)
     out, total = Path(args.output), _seconds(args.budget)
     start = time.monotonic()
@@ -219,6 +221,9 @@ def _auto_schematic(args, result_stream=None) -> int:
         name = f"u{round(u * 100)}" if u else f"framed_s{spread:g}" + (f"_g{round(grow * 100)}" if grow else "")
         d = fresh_attempt(out / name)
         attempt_start = time.monotonic()
+        with progress_run(total) as progress:
+            progress.attempt, progress.attempts = k + 1, len(steps)
+            progress.stage("placing", f"attempt {k + 1} of up to {len(steps)}, reading the schematic and placing the parts")
         frame = delta = None
         if grow:
             from .place.run import grow_frame
@@ -269,6 +274,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         if gpu:
             rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab or "jlcpcb")
         else:
+            progress.stage("routing", LEGACY_STEP, next="check the board")
             rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
                            budget_s=allowance,
                            workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
@@ -291,6 +297,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         entry.update(clean=_auto_ok(rep["clean_pass"], lab), unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
                      router="gpu" if gpu else "portfolio", **lab,
+                     open_connections=rep.get("open_connections"),
                      fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
         print(f"  routed: {_status(lab)} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
@@ -321,9 +328,14 @@ def _auto_schematic(args, result_stream=None) -> int:
     b = summary["best"]
     print(json.dumps(summary, indent=2, default=str) if args.json else
           (f"{_status(b)}: {out / 'best'} ({b['outline_mm'][0]} x {b['outline_mm'][1]} mm, "
-           f"unrouted {b['unrouted']}, DRV {b['drv']}); report: {out / 'report.json'}" if b else summary["reason"]),
+           f"unrouted {b['unrouted']}, DRV {b['drv']}); report: {out / 'report.json'}" + _open_hint(b, out) if b else summary["reason"]),
           file=result_stream)
     return 1 if failure and not b else 0 if b and b["clean"] else 2
+
+
+def _open_hint(rep: dict, out: Path) -> str:
+    n = len(rep.get("open_connections") or [])
+    return f"\nTo list the {n} open connection(s), run: pcbroute report {out}" if n else ""
 
 
 def _checks(rep: dict, profile: str | None = None) -> dict:
@@ -401,12 +413,13 @@ def _gpu_unsupported(args, board: Path) -> list[str]:
 def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb") -> dict:
     """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape."""
     from .router import route as groute
-    groute.main([str(board), str(out), "--budget", str(budget_s), "--fab", fab])
+    groute.main([str(board), str(out), "--budget", str(budget_s), "--fab", fab, "--plain"])
     r = json.loads((out / "report.json").read_text())
     drc = r.get("kicad_drc", {})
     unrouted = drc.get("unconnected", r["unrouted"])
     return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
+            "open_connections": r.get("open_connections"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s")}
 
@@ -431,6 +444,12 @@ def _cmd_place(args) -> int:
 
 
 def _cmd_auto(args) -> int:
+    from .progress import run
+    with run(_seconds(args.budget)):
+        return _auto_streams(args)
+
+
+def _auto_streams(args) -> int:
     from contextlib import redirect_stdout
     if args.json:
         # Placement and the routers also print progress. Reserve stdout for the final result.
@@ -442,6 +461,9 @@ def _cmd_auto(args) -> int:
 
 def _run_auto(args, result_stream) -> int:
     import os
+    from .progress import current
+    if progress := current():  # the next import takes seconds
+        progress.stage("placing" if args.board.endswith(".kicad_sch") else "reading", "starting pcbroute")
     from .auto import run_auto
     _pick_router(args)
     if args.router == "portfolio":  # stop now, before placing or routing anything
@@ -472,9 +494,11 @@ def _run_auto(args, result_stream) -> int:
             publish_auto(Path(td) / "best" / board.name, out, rep)
         print(json.dumps(rep, indent=2, default=str) if args.json else
               f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
-              f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]),
+              f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
               file=result_stream)
         return 0 if _auto_ok(rep["clean_pass"], rep) else 2
+    if progress:
+        progress.stage("routing", LEGACY_STEP, next="check the board")
     rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
                    budget_s=_seconds(args.budget), workers=args.workers or _default_workers(),
                    k=args.k, seed=args.seed, agent=args.agent, agent_rounds=args.agent_rounds,
@@ -608,6 +632,12 @@ def _cmd_report(args) -> int:
         print("phase:  ", {k: v for k, v in ph.items() if k not in ("rounds", "warnings", "errors")})
     for f in rep.get("failures", [])[:20]:
         print(f"unrouted: {f.get('net_name', f['net'])} {f['from'][:2]} -> {f['to'][:2]} ({f['suggested_category']})")
+    from .verify.opens import listing
+    shown, hidden = listing(rep.get("open_connections"))
+    for line in shown:
+        print("open:   ", line)
+    if hidden:
+        print(f"open:    {hidden} more not shown. See open_connections in {Path(args.out) / 'report.json'}")
     for fl in rep.get("placement_flags", []):
         print("flag:   ", fl)
     return 0

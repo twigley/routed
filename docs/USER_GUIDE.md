@@ -114,13 +114,43 @@ What happens during the run:
 
 1. pcbroute reads the schematic through `kicad-cli`. It places the parts of the pile around your parts and prints
    `placed: <file> (W x H mm)`.
-2. The router runs on the GPU, or on the CPU if there is no GPU. It prints one line for each negotiation round.
+2. The router runs on the GPU, or on the CPU if there is no GPU. It prints what it does: see
+   [Read the progress lines](#read-the-progress-lines).
 3. The router stops in one of three cases: all nets are routed, the result stops improving, or the time limit
    (`--budget`, default 30 minutes for the whole run) is reached. Easy boards finish much sooner.
 4. KiCad's DRC checks the result. The run ends with a line such as
    `BOARD CLEAN: <folder> (W x H mm, unrouted 0, DRV 0); report: <file>`.
 5. If the first attempt is not clean and time is left, pcbroute places the parts again with more spacing and routes
    again. It keeps the best attempt.
+
+### Read the progress lines
+
+Each line starts with the elapsed time and the time limit. Then it gives the stage, the state and the next step. The web
+page shows the same text. For example:
+
+```
+[2:10 of 10:00] Resolving conflicts: 112 of 125 connections settled, 13 still competing for space.
+```
+
+| Stage | What happens |
+|---|---|
+| Reading the board | pcbroute loads the board and its design rules |
+| Placing the parts | Only for a schematic: pcbroute puts the parts on the board |
+| Routing | The router finds a first path for each connection. Tracks of different nets can still overlap |
+| Resolving conflicts | The router moves tracks that need the same space until no two nets overlap |
+| Finishing | The router straightens tracks and removes vias that are not needed |
+| Checking | KiCad runs its DRC on the new board |
+
+- A connection is **settled** when it has a path that no other net needs. A connection that competes for space has a
+  path, but it is not finished.
+- In the first pass, a connection that is **tried** has had its turn. It can still compete for space or have no path.
+- `Still working` means that pcbroute is busy and has no new count. Only the time is new.
+- A log file gets fewer lines than a terminal.
+- The number of settled connections can go down for a time. One moved track can get in the way of another. For this
+  reason pcbroute does not show a percentage or the time left.
+- Placement and the final checks can finish after the time limit.
+- The router counts the connections that it plans. The final `unrouted` number comes from KiCad, which also counts
+  connections through the pours. The two numbers can differ.
 
 Options for this run:
 
@@ -151,7 +181,7 @@ Options for this run:
 | `BOARD CLEAN` | All connections are made and KiCad finds no DRC error. Look at the board anyway |
 | `ROUTER CLEAN (board DRC has errors)` | All connections are made and the tracks are correct, but something else is wrong. Placement is often the cause: see section 4 |
 | `CONNECTED, router DRC errors` | All connections are made, but some tracks break a rule. Open KiCad's DRC and fix them |
-| `INCOMPLETE` | Some connections are not made. `unrouted` gives the count. See section 5 |
+| `INCOMPLETE` | Some connections are not made. `unrouted` gives the count, and each `open:` line names one. See section 5 |
 
 `out/report.json` gives the same result as `connected`, `router_clean` and `board_clean`. `out/best/report.json`
 adds `skipped_rules`, `quality` and `geometry`. The [reference](REFERENCE.md#reportjson) explains each field.
@@ -201,11 +231,18 @@ clearance. Keep the matching `.kicad_pro` beside the schematic.
 
 Dense boards often end with a few open connections. To close them in KiCad:
 
-1. Open the board. Run *Inspect > Design Rules Checker* and press *Run DRC*. Look at the **Unconnected items** list.
+1. Run `pcbroute report ~/out/board`. Each `open:` line gives the net, the two ends and their positions in mm. The web
+   page shows the same list. For example:
+
+   ```
+   open:    VCC: D4 pad 1 at (107.95, 111.89) mm to D2 pad 1 at (107.95, 118.24) mm
+   ```
+
+2. Open the board. Run *Inspect > Design Rules Checker* and press *Run DRC*. Look at the **Unconnected items** list.
    Click an entry to jump to it. The ratsnest line shows which two pads are not joined.
-2. Select the interactive router (*Route > Route Single Track*, key **X**). Click the first pad, then the other pad.
+3. Select the interactive router (*Route > Route Single Track*, key **X**). Click the first pad, then the other pad.
    If a part or track blocks the way, move it first. Or finish on another layer with a via: press **V** while you route.
-3. Run the DRC again until it shows no errors and no unconnected items.
+4. Run the DRC again until it shows no errors and no unconnected items.
 
 If many connections are open, fix the placement instead of the tracks. Make the outline larger, move one or two big
 parts, and run pcbroute again into a new folder. A second run with `--hint` lets pcbroute rearrange more parts.

@@ -33,7 +33,10 @@ import json, sys, time
 from pathlib import Path
 out, mode = Path(sys.argv[1]), sys.argv[2]
 print("placed: x.kicad_pcb (40 x 30 mm)", flush=True)
-print("x.kicad_pcb: 10 pads, 5 nets, 4 connections", flush=True)
+import os
+assert os.environ["PCBROUTE_PROGRESS"] == "json"
+print("KiCad DRC: a line of text must not change the stage", flush=True)
+print("@pcbroute-progress " + json.dumps({"stage": "resolving", "settled": 3, "total": 4, "message": "3 of 4"}), flush=True)
 if mode == "slow":
     time.sleep(60)
 (out / "best").mkdir(parents=True)
@@ -175,8 +178,13 @@ def test_stop_and_one_job_at_a_time(server, tmp_path):
     server.mode["m"] = "slow"
     assert server("POST", "/api/run", {"path": str(tmp_path / "a")})[1]["ok"]
     assert "already going" in server("POST", "/api/run", {"path": str(tmp_path / "a")})[1]["error"]
-    time.sleep(0.5)
-    assert server("GET", "/api/status")[1]["phase"] == "routing"
+    for _ in range(200):
+        st = server("GET", "/api/status")[1]
+        if st["progress"]:
+            break
+        time.sleep(0.05)
+    assert st["phase"] == "resolving" and st["progress"]["settled"] == 3
+    assert "KiCad DRC" in st["log"][-1] and not any("@pcbroute" in line for line in st["log"])
     assert server("POST", "/api/stop", {})[1] == {"ok": True}
     assert wait_state(server, {"stopped"})["result"] is None
 
