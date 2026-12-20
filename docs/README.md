@@ -47,7 +47,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Integration options](design/INTEGRATION_OPTIONS.md) | Input and output for other PCB tools: what works, what is lost, what to build first | design note (plan) |
 | [Setup review](design/SETUP_REVIEW.md) | The path of a new user from KiCad to the first routed board, and further options | design note |
 | [Licence review](design/LICENCE_REVIEW.md) | What the GPL meant for pcbroute, the options, and the decision | design note |
-| [Project assessment](ASSESSMENT.md) | Main gaps, a check of each claim in the first draft, and recommended work at commit `223a23a` | design note |
+| [Project assessment](ASSESSMENT.md) | Main gaps, a check of each claim in the first draft, and recommended work, with the Windows runs and the licence change of 2026-12-20 | design note |
 
 ## Developer reference
 
