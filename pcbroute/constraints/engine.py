@@ -163,7 +163,8 @@ def derive(intent: dict, facts: dict) -> tuple[dict[str, RouteSpec], list[dict],
                                                fab["outer_copper_mm"], fab["er"])
                     widths["IPC-2141 Z0"] = z["width_mm"]
                     if not z["valid_range"]:
-                        s.flags.append(f"Z0 width outside formula validity (KiCad HJ dev {z['kicad_deviation']:.0%})")
+                        s.flags.append("Z0 width outside formula validity "
+                                       f"(field solution differs {z['model_deviation']:.0%})")
             if widths:
                 if "IPC-2141 Z0" in widths:  # impedance fixes the width; current can only warn
                     how, w = "IPC-2141 Z0", widths["IPC-2141 Z0"]

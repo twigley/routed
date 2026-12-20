@@ -39,6 +39,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against pcbroute, three boards | design note (reference) |
 | [Known gaps](design/GAPS.md) | Living list of gaps in placement, routing and standards | design note (living list) |
 | [Supplier and electrical checks](design/SUPPLIER_ELECTRICAL.md) | Process limits, advisory checks and critical-net examples | current |
+| [Impedance sources](design/IMPEDANCE_SOURCES.md) | How `impedance.py` calculates impedance: derivation, sources, accuracy, limits and provenance | design note (2026-12-20) |
 | [Benchmark protocol](design/BENCHMARK_PROTOCOL.md) | Reproduce paired placement and routing trials | current |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |

@@ -4,6 +4,11 @@ Status: design note, 2026-12-20. This is an engineering reading of the licences,
 lawyer carry the mark **[uncertain]**. The links to the GNU texts were not re-fetched when this note was written:
 check the wording at the source before you act on it.
 
+**Decision after this review (2026-12-20).** The owner chose the [PolyForm Shield License 1.0.0](../../LICENSE): free use
+for your own boards, and no competing product or hosted service by others. The [impedance module](IMPEDANCE_SOURCES.md)
+was written again without KiCad code. Versions published before the change stay GPL-3.0-or-later. The text below describes
+the state before the decision. Its recommendation to stay on the GPL did not consider this aim.
+
 ## Answer
 
 GPLv3 is not an insufficiency. It does not stop anyone from running pcbroute or from selling the boards it routes. It
