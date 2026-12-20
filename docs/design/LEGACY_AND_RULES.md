@@ -1,0 +1,461 @@
+# The legacy router and an external rules file
+
+Status: design note, 2026-12-20, at commit `7f7de94`. Nothing here is implemented. We read the code and ran small
+probes: an import trace, the rule reader on one test board, and six KiCad 10.0.6 checks. We ran no routing trials.
+
+This page uses these terms. DRC is KiCad's design rule check. A net class is a named group of nets in KiCad with
+shared sizes. The legacy router is the `portfolio` router. It drives KiCad 9's push-and-shove router through the
+PCBWorld engine. Paths are relative to the repository. The short names `cli.py`, `board.py`, `grid.py`, `escape.py` and
+`route.py` mean `pcbroute/cli.py` and the files in `pcbroute/router/`. `engine.py`, `infer.py`, `writeback.py` and
+`impedance.py` are in `pcbroute/constraints/`. `critical.py` is in `pcbroute/verify/`.
+
+## Answers
+
+**A. Can we remove the legacy router now?** Decide to remove it now. Delete it when the GPU router can keep complete
+hand-routed nets.
+
+- The premise is right about routing from an empty board. The GPU router was as good or better on all 16 comparison
+  boards.
+- The premise is not right about features. Only the legacy router keeps hand-routed tracks and reads a rules file.
+- Keeping tracks has no workaround in the GPU router, so it comes first. KiCad net classes can hold widths and
+  clearances, so the rules file does not need to delay the removal. Do not port guides, `plan`, `revise` or the
+  candidate search.
+- The wanted licence (free to use, but nobody else may sell or host pcbroute) also needs the removal. The removal is not
+  enough. `impedance.py` and the KiCad demo boards stay, and need their own work ([GPL ties](#gpl-ties)).
+- The plan deletes about 4,900 lines of code, tests and setup files, and about 11,100 lines of benchmark lists.
+
+**B. Whose design rules are they?** Mostly the rules of your KiCad project. pcbroute adds the limits of the selected
+fab and some choices of its own, such as wider tracks for nets with supply names.
+
+- An external rules file is worth having, and most of the schema exists (`pcbroute/constraints/engine.py:3-11`).
+- The file must not be a second, hidden set of rules. pcbroute must write the result into the output project. Then
+  KiCad shows and checks the same rules where it can.
+- The smallest useful first step is one setting: a track width for each net.
+
+## Part A: the legacy router
+
+### What the code depends on
+
+We imported each entry point in a new process and listed the pcbroute modules that it loaded.
+
+- The GPU router, the placer and the fab checks load nothing from `executor/`, `planner/`, `revise/`, `select/`,
+  `grid/` or `agent/`.
+- The `auto` command loads the legacy code on each run, also for the GPU router. The cause is an import at
+  `pcbroute/cli.py:445` (and `cli.py:193`). The engine itself does not start.
+- The placer with `--agent` uses `agent/planner_agent.py` (`pcbroute/place/agent.py:8`). Thus `agent/` is not legacy
+  only.
+- The GPU router uses `constraints/`: name matching and stack-up (`pcbroute/router/board.py:18-20`), and supply net
+  names (`pcbroute/router/quality.py:27`).
+
+| Module | Class | Detail |
+|---|---|---|
+| `portfolio.py`, `auto.py` | Legacy only | 223 lines. The command is `auto`, but `auto.py` is only the legacy half of it |
+| `executor/` | Legacy only | 1,011 lines. `verify` and `check-env` also call it when the engine is installed |
+| `planner/`, `revise/`, `select/` | Legacy only | 566 lines. `bench/gpu_kernels.py` also uses `planner/` |
+| `agent/guides.py`, `render.py`, `schema_guides.json` | Legacy only | 297 lines. `planner_agent.py` imports `guides` at the top, so split that first |
+| `agent/planner_agent.py` | Shared | Keep `claude_exe`, `available` and `run_claude`. `ask` and `SKILL` are legacy |
+| `grid/waypoint_astar.py` | Legacy only | 225 lines |
+| `grid/edt.py`, `sweep_torch.py`, `sweep_reference.py` | Benchmark only | 302 lines. The GPU router has its own code in `router/`. The root `sweep_reference.py` is an identical copy |
+| `constraints/standards.py`, `engine.py`, `infer.py` | Used by the GPU path | Fab limits, matching, stack-up, supply names. `engine.derive` runs only on the legacy path |
+| `constraints/impedance.py` | Shared | Used by `verify --critical-nets` (`pcbroute/verify/critical.py:11`) |
+| `constraints/ipc2221.py` | Legacy only now | Keep it: part B needs it |
+| `constraints/prepare.py`, `writeback.py` | Legacy only | 155 lines. They write a KiCad 9 copy. Reuse the net class writer. `cli.py:44` loads `prepare` on each command |
+| `io/downconvert.py` | Legacy only | 126 lines. Converts KiCad 10 to KiCad 9 for the engine |
+| `io/splice.py` | Split | `refuse_overwrite` is shared (`router/route.py:42`). `splice_copper` is legacy |
+| `verify/si_rules.py` | Legacy only | 237 lines. The check functions are useful, but they read tracks from the engine (`si_rules.py:226-237`) |
+| `bench/pcbworld_bench.py`, `freerouting_runner.py`, `ses_to_kicadpcb.py`, `splits/` | Legacy only | 694 lines of code and 11,096 lines of lists |
+| `bench/suite.py`, `paired.py`, `corpus.py`, `trial_move.py`, `pool.py` | Shared | The current benchmark tools. They start pcbroute as a command |
+
+Other places that know about the legacy router:
+
+- **Strict verify.** If the engine is installed, `verify` also runs its DRC (`cli.py:542-558`). It can fail a board that
+  KiCad 10 passes. It cannot replace the KiCad 10 check. Removal loses a second opinion, not a required check.
+- **Web page.** It offers "Older router" (`pcbroute/ui/page.py:271`). Without that choice, a board with tracks gets
+  `--rip-existing` and a warning (`pcbroute/ui/__main__.py:76-78`). The page never falls back to the legacy router.
+- **Setup.** `scripts/setup_env.sh:150-185`, `scripts/env-engine.yml`, `scripts/prepare_data.sh` and the engine patch.
+  Windows refuses the engine (`scripts/setup_env.ps1:47`), and so does macOS (`setup_env.sh:35`).
+- **Skill.** `.claude/skills/pcbroute-plan` is legacy only. `pcbroute-place` stays.
+- **Example.** The recorded result in `examples/openesc_dual_smd` came from the legacy router, with a `via_necks` rule.
+
+### What only the legacy router gives
+
+| Capability | GPU router today | Recommendation |
+|---|---|---|
+| Keep existing tracks | No. It refuses them, or removes them with `--rip-existing` (`cli.py:395-397`). It stops on locked tracks (`route.py:2141-2143`) | Port first |
+| `-c`: track width, or width from current (IPC-2221) | Width only through a KiCad net class. No currents | Port |
+| `-c`: clearance from voltage (IPC-2221B) | None. The legacy path also reads the voltage from a name such as `+48V` with no file (`infer.py:57-58`) | Port, and warn until then |
+| `-c`: impedance width | KiCad 10 tuning profiles limit the width (`board.py:624-631`). `verify --critical-nets` checks targets | Port later |
+| `-c`: pair gap | Yes, from the net class (`board.py:613-620`) | Port the file key |
+| `-c`: length groups | Matches the two nets of a pair only (`route.py:1269-1278`) | Port the check first |
+| `-c`: keep two nets apart | No exact equivalent. See the probe below | Port later |
+| `-c`: `via_necks` | None | Drop, unless a user needs it |
+| `--guides`: order, corridors, via regions | None | Drop |
+| `plan`, `revise`, Claude routing rounds | None | Drop. 5 of 58 Claude rounds helped, by 1 or 2 connections (`docs/design/GAPS.md:106-108`) |
+| `bench`, engine DRC | `bench/suite.py` and KiCad 10 DRC | Drop |
+| Names of the open connections in the report | None now (see the [assessment](../ASSESSMENT.md)) | That fix must land before removal |
+
+**Probe: the GPU router cannot read the legacy rule files correctly.** We gave it the project that the legacy path
+writes for "keep A and B 1.5 mm apart". It kept 1.5 mm from A and from B to every net, because it only scans conditions
+for names (`board.py:392-408`). It skipped the length rule. So "run the legacy rule writer, then the GPU router" is not
+a safe shortcut. It also needs the KiCad 9 conversion.
+
+### Is the GPU router good enough?
+
+| Evidence | Result |
+|---|---|
+| 16 boards from designers, 2026-11-30 (`docs/history/M10_REPORT.md:113-115`, `208-216`) | As few or fewer open connections on every board, in half the time. Example: `hackrf-one` 5 against 826 |
+| The legacy pilot (`M10_REPORT.md:9-12`) | 17 of 18 boards that loaded were incomplete after 10 minutes |
+| Fairness (`docs/history/M10_REVIEW.md:254-256`) | KiCad's router is interactive, not an autorouter. The comparison shows that ours is better than this use of it. It does not show that ours is good in general |
+| Hand-routed tracks | No evidence. All comparisons removed the tracks first |
+| Current commit | No new run of either router after the net class changes of December |
+
+**Conclusion.** "The GPU router works fine" is true for the job that we measured. It is not evidence for the two jobs
+that send a run to the legacy router by default: tracks to keep, and a rules file (`cli.py:371-384`).
+
+The cost of removal is smaller than it looks. The default install has no engine. These users already get an error for
+both jobs, and Windows and macOS users cannot install the engine.
+
+### Keep hand-routed tracks in the GPU router
+
+Today, `_stitching_vias` (`board.py:660-694`) finds the vias that belong to a pour and not to a track. The router treats
+those in pads as fixed (`grid.py:313-325`). It can move or drop the others (`route.py:1831-1868`). The writer removes
+all other tracks and vias (`route.py:2003`). This is a useful pattern, but it is not support for hand-routed tracks.
+
+The GPU router needs these parts:
+
+1. **A board model of kept copper.** Read each track, arc and via with its net, width, layer and unique identifier.
+   Refuse a blind or buried via at first.
+2. **Fixed obstacles.** Draw kept copper into the obstacle maps (`grid.py:243-344`), not into the list of routes. The
+   router cannot remove what is in these maps. Use the larger clearance of the two nets. The code for kept vias uses
+   only the clearance of the net being routed (`grid.py:316`). That is not enough for a via away from its pad.
+3. **Pin escapes.** The escape planner checks pads and other escapes, not tracks (`escape.py:89-108`). It must also
+   check kept copper.
+4. **Connections.** The router joins all pads of a net with a spanning tree (`route.py:152-153`). It must first group
+   the pads that kept copper joins, then connect only the groups. A kept track that reaches a plane needs no new via.
+5. **Joints.** KiCad reports a track that ends on the middle of another track as dangling (`route.py:1745-1747`). Start
+   new tracks at the ends of kept tracks at first. Splitting a kept track would change the user's copper.
+6. **Writing.** Keep the selected items byte for byte. Keep tuning patterns with their tracks.
+7. **Blame.** Each DRC error on a track counts as a routing error, also an old one (`route.py:2095`). Old errors
+   between kept items must have their own count. The fab check needs the same split.
+8. **Pairs.** If one half of a pair is kept, the other half must follow it. Refuse this case at first.
+
+Deliver it in two slices:
+
+- **Slice 1: complete nets.** Keep nets whose pads are all joined by kept copper. Route the other nets around them.
+  Refuse a net that is only partly routed, and name it. This protects a hand-routed power stage or antenna.
+- **Slice 2: partly routed nets.** Add the grouping and joints (items 4 and 5). Now "finish my board" works.
+
+Offer `--keep-tracks all` and `--keep-tracks locked`. Make `all` the default for a board with tracks. Keep
+`--rip-existing` as the explicit way to remove them. Our estimate is 500 to 800 lines with tests. It is a guess from
+reading the code.
+
+**Accept slice 1 when** these tests pass: kept items are identical in the output. New copper keeps clearance from them
+at two class clearances. A blocked net stays open and does not move kept copper. The router works on CPU and CUDA.
+
+### Plan
+
+| Step | Work | Needs first | Lines |
+|---|---|---|---|
+| 1. Deprecate | Print a notice for `--router portfolio`, `route`, `plan`, `revise`, `bench` and `--guides`. Add no features. Load `auto.py` only when it is used | Nothing | About +30 |
+| 2. Remove spare parts | The root `sweep_reference.py`, `grid/edt.py`, `grid/sweep_torch.py`, `bench/gpu_kernels.py` and `tests/test_m8_kernels.py`. Correct `THIRD_PARTY.md` and the platform pages that name them. `grid/sweep_reference.py` stays until step 5, because `test_m2_astar.py` uses it | The owner agrees to lose this kernel benchmark | About -500 |
+| 3. Keep complete nets | Slice 1 above. Then stop the automatic switch for boards with tracks, and change the web page | Tests on a board with real hand routing | +300 to 500 |
+| 4. Compare once | Run both routers on boards with kept tracks, and on the dual_smd example. Record the result at one commit | Step 3, and the engine on one Linux machine | None |
+| 5. Remove | Delete the legacy modules, commands, setup, patch, skill and tests | Step 4, or the owner accepts the known losses. A git tag for the last version with the engine | About -4,400, and -11,100 of lists |
+| 6. Continue | Slice 2, and the rules file in part B | Nothing from the legacy router | +600 to 1,000 |
+
+**If the licence is urgent,** step 3 can follow step 5. Step 4 then uses the tagged version. The cost is clear: until
+step 3, no pcbroute router keeps hand-routed tracks, and the report must say so. The licence goal is a reason for this
+order. It is not evidence that the GPU router replaces the feature. `-c` must give an error, not a silent result, until
+part B exists.
+
+Step 5 removes these lines:
+
+| Group | Approximate lines |
+|---|---|
+| `portfolio`, `auto`, `executor`, `planner`, `revise`, `select`, guides, A*, `downconvert` | 2,450 |
+| `grid/sweep_reference.py` | 180 |
+| `bench/pcbworld_bench.py`, `freerouting_runner.py`, `ses_to_kicadpcb.py` | 690 |
+| Commands in `cli.py` and engine checks in `check_env.py` | 250 to 300 |
+| Whole test files that remain after step 2 (other tests need edits) | 580 |
+| Setup files, patch and skill, without the block in `setup_env.sh` | 170 |
+| `bench/splits/` | 11,096 |
+
+Keep `verify/si_rules.py` until its pair, length and impedance checks read a board file. `verify/critical.py` can take
+them over. `si_rules.py` also imports `impedance.py`, so remove its impedance check before you delete that file. Keep
+the net class writer of `writeback.py`.
+
+### Risks
+
+- **A user loses a working flow.** The notice and the git tag reduce this. The tag must include the setup script.
+- **The GPU port damages hand-routed copper.** Compare kept items in the output with the input on each run. Stop if one
+  differs.
+- **The JSON output changes.** `checks.engine` in `verify` and `router: portfolio` are visible to scripts. Report the
+  engine as `unavailable` for one release, then remove the key.
+- **The licence does not change by itself.** See [GPL ties](#gpl-ties).
+
+### GPL ties
+
+The owner wants a licence that lets anyone use pcbroute for their own boards, but lets nobody else sell or host it. The
+GPL permits sale and hosting, so GPL code from other people cannot be in that product. This section is an engineering
+inventory, not legal advice. We searched the repository for stated origins and read `THIRD_PARTY.md`. A copy with no
+note about its origin would not show in this search.
+
+**Removal of the legacy router clears these items:**
+
+| Item | Tie |
+|---|---|
+| The PCBWorld engine, which `setup_env.sh` downloads and builds | GPL-3.0, and it links KiCad. It is not in the repository. pcbroute starts it as a separate program (`pcbroute/executor/engine_client.py:1-7`) |
+| `third_party/patches/pcbworld-engine-0001-router-rules.patch` | In the repository. A change to GPL-3.0 code, so it is GPL-3.0 |
+| FreeRouting in `prepare_data.sh` and `bench/freerouting_runner.py` | GPL-3.0. Downloaded, and run as a separate program |
+| `bench/ses_to_kicadpcb.py` and `bench/splits/` | Not GPL. They are BSD-3-Clause and only need their notice. They leave with the benchmark |
+
+**These items stay after the removal:**
+
+| Item | What to do |
+|---|---|
+| `impedance.py` | The file says that a part is ported from KiCad's calculator. Replace the whole file from published sources. See the next section |
+| `tests/fixtures/ecc83`, `ecc83_k10`, `pic_programmer`, `multichannel` | KiCad demo boards with no stated licence. Tests and `check-env` use them (`pcbroute/check_env.py:22-25`). Replace them with our own boards, or get permission |
+| `kicad-cli` | pcbroute runs the user's installed KiCad as a separate program. It copies no KiCad code. The pod image contains KiCad, so a published image keeps KiCad's terms |
+| Licence notes in `pyproject.toml:10-11`, `rust/pcbroute-core/Cargo.toml:6` and `THIRD_PARTY.md` | Our own text. Change it with the licence decision. `THIRD_PARTY.md` still says that the Rust file states MIT, which is out of date |
+| Old versions | The git history keeps the patch and `impedance.py`. People who received a GPL version keep their rights to that version |
+
+The other listed dependencies have permissive licences. The owner must confirm the rights to all earlier contributions.
+The git history has two author names, `tom` and `Tom Wigley`.
+
+### Replacement of impedance.py: interface
+
+This section describes the interface only. The writer of the replacement must not read the current `impedance.py`. The
+writer of this note read it, so another person or agent must do the work.
+
+**The router itself calls nothing in this file.** The module loads in each GPU run only because `engine.py:23` imports
+it, for the legacy `derive`. The only current caller outside the legacy path is `verify --critical-nets`
+(`critical.py:78-120`). All dimensions are in mm and all results are in ohm.
+
+| Function | Caller after the removal | Input | Output |
+|---|---|---|---|
+| `valid_microstrip(w, h, er)` | `critical.py:105` | Track width, distance to the reference copper, relative permittivity | `True` if the estimate applies. Contract: `w / h` from 0.1 to 2 and `er` from 1 to 15, limits included |
+| `microstrip_hj(w, h, t, er)` | `critical.py:115` | As above, and `t`, the copper thickness | Impedance of one outer track over a plane |
+| `microstrip_diff_ipc(w, s, h, t, er)` | `critical.py:113` | As above, and `s`, the gap between the copper edges of the two tracks | Differential impedance of two equal tracks |
+
+- **Values from the caller.** Each is one `float`. `h`, `t` and `s` are above zero, and `er` is from 1 to 15. The caller
+  checks `valid_microstrip` first. It does not limit `s` or `t`. The result must be finite and above zero, because the
+  caller compares it with the target and writes it to JSON.
+- **What the caller does.** It takes the lowest and highest value over the tracks, rounds them to 0.001 ohm, and gives
+  the largest deviation from the target in percent. Above the user's tolerance the status is `review`.
+- **Method names.** The report names the methods: "Hammerstad-Jensen microstrip" and "IPC-2141 differential microstrip"
+  (`critical.py:117`). Change these texts if the new formulas differ.
+
+**These functions have only legacy callers.** Write them again only when the rules file supports impedance (part B,
+stage 6):
+
+| Function | Caller | Contract |
+|---|---|---|
+| `width_for_z0(z0, kind, h, t, er, gap=None)` | `engine.py:162`, `208` | `kind` is `microstrip`, `microstrip_diff`, `stripline` or `stripline_diff`. The `_diff` kinds need `gap`. For a stripline, `h` is the distance between the planes. Returns a dictionary with `width_mm` and `valid_range`, and raises `ValueError` if no width gives the target. `derive` also reads `kicad_deviation` for the `microstrip` kind |
+| `microstrip_ipc(w, h, t, er)` | `si_rules.py:65` | Impedance of one outer track |
+| `solve_width`, `stripline_ipc`, `stripline_diff_ipc`, `stripline_kicad`, `valid_stripline` | Tests, and the file itself | No product caller |
+
+**Accuracy.** The result is advice and does not change the exit code of `verify`. The code states no accuracy target.
+The example tolerance in our documents is 10 %. We propose at most 2 % deviation from the published equation for one
+track, and at most 5 % from an independent field solver where one is available. Record the source of each equation.
+
+**Tests that cover it:**
+
+| Test | What it checks |
+|---|---|
+| `tests/test_m1_formulas.py:32-35` | One track: 50 ohm, `er` 4.5, `h` 1.6, `t` 0.035 needs a width between 2.8 and 3.1 mm |
+| `tests/test_m1_formulas.py:24-29` | The two formulas for one track agree within 10 % at three sizes |
+| `tests/test_m1_formulas.py:38-56` | Striplines, width calculation and range warnings. Legacy functions only |
+| `tests/test_electrical.py:58-63` | The report gives an estimate above zero for a pair, and `review` for a wrong target |
+| `tests/test_electrical.py:46-55` | The report gives no impedance for an incomplete board or a pair of unequal length |
+| `tests/test_m1_constraints.py:62-73`, `tests/test_m7_si.py` | The legacy callers |
+
+No test checks the number for a differential pair against an independent value. Add at least three published or solver
+values for one track and for a pair before the replacement. Do not take the expected values from the old file.
+
+**Smallest change:** remove the import from `engine.py` together with `derive`, or move matching and stack-up to their
+own module. Put the three functions of the first table in a new file. Then delete `impedance.py`.
+
+## Part B: design rules
+
+### Where each rule comes from now
+
+This is the behavior of the GPU router. "Largest" means that the strictest value wins.
+
+| Rule | Sources | Which wins |
+|---|---|---|
+| Clearance | `Default` class, board minimum, fab limit, 0.05 mm floor (`board.py:472`). Other net classes (`302-306`). Local pad values. `.kicad_dru` | Largest, with a partial exception for `.kicad_dru` (see below) |
+| Normal track width | `Default` width, at most 0.25 mm, raised to the board minimum and fab limit (`board.py:475`) | The narrowest user class lowers this value for the whole board (`621-622`) |
+| Track width of a net class | A value that differs from `Default` (`board.py:597-612`) | It wins over the supply name rule. It can narrow within 1 mm of a pad, or one track width if that is more (`route.py:51`, `343`) |
+| Supply and ground width | Our own choice from the net name: 2 times the track width, 0.5 to 1 mm (`route.py:179-184`) | Only if no class sets a width. Applied where it fits |
+| `Default` width above 0.25 mm | KiCad project (`board.py:476`) | Applied where it fits. The router prints a warning |
+| Via size | `Default`, or a class that differs (`board.py:594-609`) | Raised to the board minimum and fab limit. A `Default` via above 0.6 mm can become smaller |
+| Pair width and gap | A class that differs (`board.py:613-620`) | The clearance wins over a smaller gap |
+| Edge and hole distances | Board minimum, fab limit (`board.py:496-503`), `.kicad_dru` | Largest. A rule with a condition applies to the whole board |
+| Cost of vias, layers and so on | Our own constants in `route.py:50-72` | Not design rules. No user setting |
+
+Notes on the table:
+
+- **Net classes.** KiCad copies the `Default` values into each new class. So pcbroute cannot see a class value that you
+  set to the same number as `Default`.
+- **Several classes on one net.** KiCad uses the class with the highest priority. The GPU router uses the largest value.
+  In our probe, KiCad's order gives 0.4 mm and the router used 1.0 mm.
+- **Custom rules.** The router uses four constraint types: clearance, hole clearance, hole to hole, and edge clearance
+  (`board.py:309`). It reports `track_width` and via rules as ignored. It drops an earlier rule only if a later rule
+  has the same scope or no condition (`board.py:324-351`).
+- **Fab limits.** `--fab` selects `jlcpcb` (default), `pcbway` or `none`. The limits are in
+  `constraints/standards.py:25-80`. They only raise values. The final fab check measures the written board
+  (`route.py:2252-2255`).
+- **Output project.** The router copies the project files without changes (`route.py:2175-2177`). The placer raises only
+  the edge distance (`place/run.py:628-640`). Thus KiCad does not know the other fab limits.
+
+The [DRU audit](DRU_AUDIT.md) is out of date on these points. Classes now set via size, pair width, pair gap and
+narrower tracks. A `Default` width above 0.25 mm is now a target. Later rules can replace earlier ones.
+
+### What KiCad checks
+
+We put one 0.25 mm track on a test board and ran KiCad 10.0.6 DRC.
+
+| Rule in the output project | DRC result |
+|---|---|
+| Net class width of 0.5 mm | No error. KiCad uses this value for interactive routing |
+| Custom rule: `track_width`, `min` 0.5 mm | Error: track width |
+| Custom rule: `track_width`, `min` 0.2 mm and `opt` 0.5 mm | No error |
+| Net class clearance of 1.2 mm, 0.875 mm present | Error: clearance |
+| Custom rule: clearance of 1.5 mm between nets A and B | Error: clearance |
+
+So a clean DRC does not prove that a power track has the width that you asked for. pcbroute must report that itself.
+It has this measurement for class widths now (`quality.below_class_width`, `route.py:1671-1673`).
+
+### Proposed rules file
+
+**Use.** Give the file with `-c rules.yaml` and the GPU router. Do not search for a file automatically. A forgotten file
+must not change a board. Keep the KiCad project as the main place for rules. Use the file for things that KiCad does not
+have (current, voltage, a custom fab), for scripts, and for designs from other tools.
+
+**Example: proposed and not implemented.**
+
+```yaml
+version: 2                    # required. A file without it is an old legacy file
+
+fab:
+  extends: pcbway             # start from a built-in profile
+  name: my-fab
+  min_track_width: 0.15       # mm. The names match KiCad's board setup
+  min_clearance: 0.15
+  outer_copper_mm: 0.035      # used if the board has no stack-up
+  inner_copper_mm: 0.035
+  temp_rise_c: 10
+
+classes:
+  motor: {width_mm: 1.5, clearance_mm: 0.3, via_mm: [0.8, 0.4]}   # via: [diameter, drill]
+
+nets:
+  "MOTOR_*": {class: motor}
+  "+12V": {current_a: 3}      # 1.37 mm on an outer layer, 0.035 mm copper, 10 C rise (IPC-2221)
+  "SENSE_A": {width_mm: 0.2}
+
+diff_pairs:
+  - {p: USB_D+, n: USB_D-, width_mm: 0.2, gap_mm: 0.15}
+```
+
+**Reuse from the existing schema:** `fab`, `nets`, `diff_pairs`, `length_groups`, `keepaway`, and the keys `width_mm`,
+`current_a`, `voltage_v`, `z0_ohm`, `zdiff_ohm`, `gap_mm`. **Add:** `version`, `classes`, `class`, `clearance_mm`,
+`via_mm`, `width_mm` on a pair, and `extends`.
+
+Change these points of the existing code before the GPU path uses it:
+
+- `load_intent` does not check the file (`engine.py:236-239`). A wrong key has no effect and no message. Add a JSON
+  schema. `guides.py` already does this for guides.
+- `derive` keeps a wider KiCad class even when you give `width_mm` (`engine.py:172-175`). In version 2, `width_mm` wins.
+- `derive` sizes a current for outer layers only (`engine.py:156`). An inner layer needs about 2.6 times the width. Size
+  for the layers that the net can use, or keep the net on outer layers.
+- A current with no known copper thickness gives only a flag (`engine.py:152-153`). Make it an error.
+
+**A width does not make a net safe for its current.** Necks at pads and vias also limit the current, and a pour can
+carry most of it. The report must say this for each net with `current_a`.
+
+### Precedence
+
+Highest first:
+
+1. **Limits of the fab and the board minimum.** They are floors. A lower value in the file is an error.
+2. **The rules file.** An exact net name wins over a pattern. A pattern wins over a class. Two patterns that give one
+   net different values are an error.
+3. **KiCad net classes.**
+4. **Our own choices,** such as the supply name width. Any width from the file switches this off for that net.
+
+**Clearance is different.** The largest value always wins, from all sources. If KiCad asks for more than the file, keep
+the KiCad value and print a message. The file cannot relax a clearance in the first versions.
+
+**Custom rules in `.kicad_dru` still judge the result.** If the project has a `track_width` or via rule, the router
+cannot test it against the file. Print a warning with the rule name. KiCad DRC then decides.
+
+### Messages
+
+Check the whole file before placement or routing starts, and list all problems together. Proposed texts:
+
+```text
+rules.yaml: nets."+12V".widht_mm: unknown key. Did you mean width_mm?
+rules.yaml: nets."MOTR_*": matches no net on this board.
+rules.yaml: nets."+12V".current_a: the copper thickness is unknown. Set fab.outer_copper_mm.
+rules.yaml: classes.motor.width_mm: 0.1 mm is below the my-fab minimum of 0.15 mm.
+rules.yaml: net "+12V": 1.37 mm replaces 0.5 mm from the KiCad net class "Power".
+rules.yaml: net "HV": KiCad net class "Mains" asks for 2.5 mm clearance. The file asks for 0.6 mm. Kept 2.5 mm.
+rules.yaml: keepaway: not supported by the GPU router yet. Remove it to continue.
+```
+
+The first four and the last one stop the run. The other two are notices. Never ignore a key silently. Put the source of
+each value, and a hash of the file, in `rule_audit`.
+
+### How the rules reach the router and KiCad
+
+1. **Read the KiCad rules first,** as now. Apply the file on top in `board.load` (`board.py:507`), as values for each
+   net. Do not write a KiCad project and read it back. The reader takes the largest class and cannot see a value that
+   equals `Default`.
+2. **Give the clearances to the placer** (`place/run.py:599-625`). Otherwise it can put pads closer than the file
+   allows. Follow renamed frame nets, as `translate_constraints` does (`place/run.py:412-426`).
+3. **Write the rules into the output copy only.** Never change the input project.
+   - In `.kicad_pro`: a class `pcbroute_*` for each set of values, with the highest priority. `writeback.py:27-46` and
+     `98-106` do this now. Add the custom fab limits to the board minimums.
+   - In `.kicad_dru`: for each width, a rule with `min` set to the neck width and `opt` set to the requested width. A
+     full-width `min` would report each planned neck at a pad. Put our rules in a marked block.
+4. **Check the input board with the same rules.** The router compares the result with a DRC of the input
+   (`route.py:2203-2207`). With stricter rules only on the output, old problems would count as routing errors. Copy the
+   input to a temporary folder and add the rules there.
+5. **Report the widths that KiCad does not check.** Extend `below_class_width` to each width from the file. A run is not
+   complete if a net with `current_a` is narrow away from its pads.
+
+Test these KiCad behaviors before step 3. We did not test them:
+
+- An extra class on a net can change a user rule such as `A.NetClass == 'HV'`. If it does, write only net name rules.
+- A later custom rule wins in KiCad. So our block must not contain a clearance that is smaller than a user rule.
+
+The user must also know where the rules are. If they copy only the `.kicad_pcb` file back into their project, KiCad uses
+the old rules. Print this next to the result.
+
+### Stages
+
+| Stage | Content | Accept when |
+|---|---|---|
+| 1. Smallest useful step | `version` and `nets.<pattern>.width_mm`. Strict checks, precedence over net classes, class and width rule in the output, `rule_audit` and the width report | A file width changes the copper. A wrong key or an unmatched net stops the run. The input files do not change. The result opens in KiCad with the same rules |
+| 2. Current | `current_a`, `fab.outer_copper_mm`, `inner_copper_mm`, `temp_rise_c` | The width matches `ipc2221.py` for outer and inner layers. Missing copper data is an error |
+| 3. Clearance | `clearance_mm`, `voltage_v`, the placer, the input check with the same rules | KiCad DRC gives the same answer as the router on a board with two clearances |
+| 4. Classes, vias, pairs | `classes`, `via_mm`, `diff_pairs` with width and gap | The same reports as for KiCad net classes |
+| 5. Custom fab | `fab.extends` and limits. Replace the direct lookups in the `FABS` table | The fab check and the router use the same numbers and the same hash |
+| 6. Later, if users ask | Impedance (with new formulas, see [the interface](#replacement-of-impedancepy-interface)), length groups, keeping two nets apart | Each needs router work, not only a file key |
+
+Stage 1 needs no change in the search, because the router has a width for each net (`rules.net_width`). One effect needs
+a message: a narrow width for one net lowers the normal width of the whole board (`board.py:621-622`). Other nets then
+get their usual width only where it fits. Our estimate is 150 to 250 lines with tests.
+
+The GPU router refuses an old file without `version` and lists the keys that need a change. While the legacy router
+exists, such a file still works with `--router portfolio`.
+
+## Decisions for the owner
+
+1. Is "complete nets only" useful enough as the first slice of keeping tracks? We recommend yes.
+2. Do we want a rules file when KiCad can hold most of these values? We recommend yes for current, voltage and custom
+   fabs. Stage 1 proves the path at a low cost.
+3. Is the licence change urgent enough to remove the legacy router before the GPU router keeps tracks? We recommend to
+   build slice 1 first. It is one bounded piece of work, and `impedance.py` and the demo boards need time anyway.
+4. Must `via_necks` survive? Only the dual_smd example uses it. We recommend no.
