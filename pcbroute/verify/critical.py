@@ -110,11 +110,11 @@ def _electrical(spec, b, net, tracks, vias, segments, stack, incomplete, continu
             if gap is None:
                 z["reason"] = "pair spacing or shared reference unverified"
                 return result
-            estimates.append(impedance.microstrip_diff_ipc(width, gap, h, t, er))
+            estimates.append(impedance.microstrip_zdiff(width, gap, h, t, er))
         else:
-            estimates.append(impedance.microstrip_hj(width, h, t, er))
+            estimates.append(impedance.microstrip_z0(width, h, t, er))
     error = max(abs(x - target) for x in estimates) / target * 100
-    z.update(method="IPC-2141 differential microstrip" if mate else "Hammerstad-Jensen microstrip",
+    z.update(method="odd-mode field solution, microstrip pair" if mate else "field solution, microstrip",
              range_ohm=[round(min(estimates), 3), round(max(estimates), 3)], max_deviation_pct=round(error, 3),
              status="review" if tolerance is not None and error > tolerance else "estimated")
     return result
