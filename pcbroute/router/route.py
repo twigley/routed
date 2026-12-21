@@ -1920,20 +1920,46 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
     ends with the old (x, y)), unless it stands on a pad of its net or another via of its net is within STITCH_GAP (it
     is not needed then); the others are dropped."""
     S = np.array([s[:4] for s in segs], float).reshape(-1, 4)
+    Sw = np.array([s[6] for s in segs], float)
+    Sn, Si = np.unique(np.array([s[5] for s in segs], str), return_inverse=True)  # net names, index per track
+    Slo, Shi = np.minimum(S[:, :2], S[:, 2:]), np.maximum(S[:, :2], S[:, 2:])  # each track's box, to skip far ones
+    seen: dict = {}  # the arrays of one `others` list (it stays the same over many calls of clear)
+
+    def gaps(n, nets, kind):  # per net of `nets`: the clearance between a via of net n and `kind` copper of it
+        return np.array([max(rules.clr(n), rules.clr(o), rules.pair(kind, "via")) for o in nets])
+
+    def arrays(others):
+        if seen.get("id") is not others:
+            on, oi = np.unique(np.array([o[4] for o in others], str), return_inverse=True)
+            seen.update(id=others, V=np.array([o[:2] for o in others], float).reshape(-1, 2),
+                        d=np.array([o[2] for o in others], float), dr=np.array([o[3] for o in others], float),
+                        on=on, oi=oi)
+        return seen
 
     def clear(P, v, others):  # which of the points P (n, 2) via v may stand on, beside our tracks and `others` vias
         size, drill, n = v[2:5]
-        gap = lambda o, kind: max(rules.clr(n), rules.clr(o), rules.pair(kind, "via"))  # noqa: E731
-        need_s = np.array([-np.inf if s[5] == n else max(size / 2 + gap(s[5], "track"), drill / 2 + rules.hole_clearance)
-                           + s[6] / 2 for s in segs])
-        V = np.array([o[:2] for o in others], float).reshape(-1, 2)
-        need_v = np.array([max(drill / 2 + dr / 2 + rules.hole_to_hole,
-                               -np.inf if o == n else max(size / 2 + d / 2 + gap(o, "via"),
-                                                          drill / 2 + rules.hole_clearance + d / 2,
-                                                          dr / 2 + rules.hole_clearance + size / 2))
-                           for _, _, d, dr, o in others])
-        dv = np.hypot(*np.moveaxis(P[:, None] - V[None], -1, 0))
-        return ~(_pt_seg(P, S) < need_s - 1e-4).any(1) & ~(dv < need_v - 1e-4).any(1)
+        ok = np.ones(len(P), bool)
+        lo, hi = P.min(0), P.max(0)
+        if len(S):
+            need_s = np.maximum(size / 2 + gaps(n, Sn, "track")[Si], drill / 2 + rules.hole_clearance) + Sw / 2
+            need_s = np.where(Sn[Si] == n, -np.inf, need_s)
+            reach = need_s.max() - 1e-4
+            near = np.nonzero(np.all((Shi >= lo - reach) & (Slo <= hi + reach), 1))[0]  # others cannot be that close
+            if len(near):
+                ok &= ~(_pt_seg(P, S[near]) < need_s[near] - 1e-4).any(1)
+        if others:
+            o = arrays(others)
+            d, dr = o["d"], o["dr"]
+            apart = np.maximum(np.maximum(size / 2 + d / 2 + gaps(n, o["on"], "via")[o["oi"]],
+                                          drill / 2 + rules.hole_clearance + d / 2),
+                               dr / 2 + rules.hole_clearance + size / 2)
+            need_v = np.maximum(drill / 2 + dr / 2 + rules.hole_to_hole, np.where(o["on"][o["oi"]] == n, -np.inf, apart))
+            reach = need_v.max() - 1e-4
+            near = np.nonzero(np.all((o["V"] >= lo - reach) & (o["V"] <= hi + reach), 1))[0]
+            if len(near):
+                dv = np.hypot(*np.moveaxis(P[:, None] - o["V"][near][None], -1, 0))
+                ok &= ~(dv < need_v[near] - 1e-4).any(1)
+        return ok
 
     ours = [(x, y, *rules.via(n), n) for x, y, n in vias]
     out, hit = [], []

@@ -81,6 +81,19 @@ def _samples(tracks):
     return np.concatenate(out) if out else np.zeros((0, 4))
 
 
+def _inside(path, P):
+    """path.contains_points(P) (P: (n, 2)), asked only for the points inside the path's box: a pour is small beside
+    the board, and the test costs time for each point and outline vertex."""
+    out = np.zeros(len(P), bool)
+    v = path.vertices
+    if len(P) and len(v):
+        lo, hi = v.min(0) - 1e-9, v.max(0) + 1e-9
+        near = np.flatnonzero(np.all((P >= lo) & (P <= hi), 1))
+        if len(near):
+            out[near] = path.contains_points(P[near])
+    return out
+
+
 def _pt_seg(P, S):
     """Distance from points P (n, 2) to segments S (m, 4): (n, m)."""
     a, v = S[None, :, :2], (S[:, 2:4] - S[:, :2])[None]
@@ -160,7 +173,7 @@ def score(path: Path, designer_width: dict | None = None) -> dict:
             for net, poly in fills.get(adj, []):
                 q = here & ~ref
                 if q.any():
-                    ref[q] = poly.contains_points(S[q, :2]) & (nets[sk[q]] != net)
+                    ref[q] = _inside(poly, S[q, :2]) & (nets[sk[q]] != net)
     w = S[:, 2]
     out["reference"] = {"covered": round(float((w * ref)[ms].sum() / max(w[ms].sum(), 1e-9)), 3),
                         "on_plane_layers": round(float(seglen[sig & np.isin(T[:, 5], list(planes))].sum() / max(seglen[sig].sum(), 1e-9)), 3)}
@@ -220,12 +233,20 @@ def _via_counts(b, T, nets, vias) -> dict:
     for p in b.pads:
         if not p.drill:
             smd[p.net].append(p)
-    in_pad = sum(any(float(pad_dist(p, np.array(x), np.array(y))) <= 0 for p in smd.get(net, [])) for x, y, _, net in vias)
-    lone = 0
+    by_net = defaultdict(list)  # the vias of each net: all the tests of a net's pads and track ends in one go
     for x, y, size, net in vias:
-        m = nets == net
-        ends = T[m][:, :4].reshape(-1, 2) if m.any() else np.zeros((0, 2))
-        lone += not (np.hypot(ends[:, 0] - x, ends[:, 1] - y) <= size / 2).any()
+        by_net[net].append((x, y, size))
+    in_pad = lone = 0
+    for net, vs in by_net.items():
+        X, Y, size = np.array(vs, float).T
+        hit = np.zeros(len(vs), bool)
+        for p in smd.get(net, []):
+            hit |= pad_dist(p, X, Y) <= 0
+        in_pad += int(hit.sum())
+        ends = T[nets == net][:, :4].reshape(-1, 2)
+        for a in range(0, len(vs), 256):  # (in chunks: a plane net has many vias and track ends)
+            d = np.hypot(ends[None, :, 0] - X[a:a + 256, None], ends[None, :, 1] - Y[a:a + 256, None])
+            lone += int((~(d <= size[a:a + 256, None] / 2).any(1)).sum())
     return {"vias_in_smd_pad": int(in_pad), "vias_without_track": int(lone)}
 
 
@@ -325,7 +346,7 @@ def _net_graph(b, net, tracks, vias, fills, centre: bool = False):
         for n, poly in polys:
             if n != net or not len(on):
                 continue
-            inside = on[poly.contains_points(X[on])]
+            inside = on[_inside(poly, X[on])]
             if len(inside) < 2:
                 continue
             D = np.hypot(*(X[inside][:, None] - X[inside][None]).transpose(2, 0, 1))

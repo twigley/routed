@@ -100,6 +100,12 @@ def _gaps(a, S):
     return np.minimum(ends, back)
 
 
+def _near(lo, hi, boxes, reach):
+    """Indices (ascending) of the boxes (lo, hi) of items that reach within `reach` of the box lo..hi: a cheap first
+    cut, so the exact distances are only worked out for items that can matter. Never drops one that is nearer."""
+    return np.flatnonzero(np.all((boxes[1] >= lo - reach) & (boxes[0] <= hi + reach), 1))
+
+
 def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: dict | None = None) -> list[dict]:
     """Violations of `fab`'s minimums on `board`, one worst value per rule, source and limit. input_board:
     the board before routing; vias it already had are the design's."""
@@ -146,10 +152,17 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
     tin = np.array([(*sorted([(round(t[0], 4), round(t[1], 4)), (round(t[2], 4), round(t[3], 4))]), b.copper[t[5]], t[6])
                     in t_had or ((round(t[0], 4), round(t[1], 4)) in arcs and input_board is not None) for t in tracks], bool)
 
-    def split(rule, values, limit, features, tol=TOL, also=None):
-        """bad() for per-track values, by the track's source (also: a second item's source makes it routing)."""
+    def split(rule, values, limit, features, tol=TOL, also=None, idx=None):
+        """bad() for per-track values, by the track's source (also: a second item's source makes it routing).
+        idx: the values are only for these tracks (ascending), the others are far enough."""
         v = np.asarray(values, float)
-        mine = ~tin if also is None else (~tin | also)
+        if idx is None:
+            mine = ~tin if also is None else (~tin | also)
+        else:
+            if not len(idx):
+                return
+            mine = ~tin[idx] if also is None else (~tin[idx] | also)
+            features = lambda j, f=features: f(idx[j])  # noqa: E731
         bad(rule, "routing", np.where(mine, v, np.inf), limit, features, tol)
         bad(rule, "input", np.where(mine, np.inf, v), limit, features, tol)
 
@@ -171,9 +184,15 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
 
     T = np.array([t[:4] for t in tracks], float).reshape(-1, 4)
     tw, tl = np.array([t[4] for t in tracks]), np.array([t[5] for t in tracks], int)
-    tn = np.array([t[6] for t in tracks], object)
+    code: dict = {}
+    nc = lambda n: code.setdefault(n, len(code))  # noqa: E731  (a number for each net name: fast to compare)
+    tc = np.array([nc(t[6]) for t in tracks], int)
+    Tbox = (np.minimum(T[:, :2], T[:, 2:]), np.maximum(T[:, :2], T[:, 2:]))
+    twmax = tw.max() if len(tw) else 0.0
     VS = np.array([(v[0], v[1], v[0], v[1]) for v in vias], float).reshape(-1, 4)
-    vr, vn = np.array([v[2] / 2 for v in vias]), np.array([v[4] for v in vias], object)
+    vr, vc = np.array([v[2] / 2 for v in vias]), np.array([nc(v[4]) for v in vias], int)
+    Vbox = (VS[:, :2], VS[:, :2])
+    vrmax = vr.max() if len(vr) else 0.0
     copper_pads = [p for p in b.pads if p.layers and not p.npth]
 
     # copper to board edge (a pad reaching the outline is meant to: castellations, edge connectors)
@@ -184,12 +203,20 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
         def outline(j):
             return _feature("edge", None, ["Edge.Cuts"], E[j], end_mm=list(E[j, 2:]))
 
+        Ebox = (np.minimum(E[:, :2], E[:, 2:]), np.maximum(E[:, :2], E[:, 2:]))
+
+        def edge_gaps(a, reach):  # to each edge; inf for those too far to matter
+            gaps = np.full(len(E), np.inf)
+            near = _near(np.minimum(a[:2], a[2:]), np.maximum(a[:2], a[2:]), Ebox, reach)
+            gaps[near] = _gaps(a, E[near])
+            return gaps
+
         for i, (t, w) in enumerate(zip(T, tw)):
-            gaps = _gaps(t, E)
+            gaps = edge_gaps(t, edge + w / 2 + TOL)
             bad("track to board edge", "input" if tin[i] else "routing", gaps.min() - w / 2, edge,
                 lambda _: [track(i), outline(gaps.argmin())])
         for i, (v, r, s) in enumerate(zip(VS, vr, vsrc)):
-            gaps = _gaps(v, E)
+            gaps = edge_gaps(v, edge + r + TOL)
             bad("via to board edge", s, gaps.min() - r, edge, lambda _: [via(i), outline(gaps.argmin())])
         EP, ek = _sample(E)
         for p in copper_pads:
@@ -200,26 +227,38 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
     # clearance between different nets
     clr = fl["min_clearance"]
     for i in range(len(T)):
-        o = (tl == tl[i]) & (tn != tn[i])
+        o = (tl == tl[i]) & (tc != tc[i])
         o[:i] = False
-        if o.any():
-            gap = np.full(len(T), np.inf)
-            gap[o] = _gaps(T[i], T[o]) - (tw[i] + tw[o]) / 2
-            split("track to track clearance", gap, clr, lambda j: [track(i), track(j)], also=np.full(len(T), not tin[i]))
-    for i, (v, r, n) in enumerate(zip(VS, vr, vn)):
-        o = tn != n
-        if o.any():
-            gap = np.full(len(T), np.inf)
-            gap[o] = _gaps(v, T[o]) - r - tw[o] / 2
-            split("via to track clearance", gap, clr, lambda j: [via(i), track(j)],
-                  also=np.full(len(T), vsrc[i] == "routing"))
+        near = np.flatnonzero(o)
+        if len(near):
+            near = near[_near(Tbox[0][i], Tbox[1][i], (Tbox[0][near], Tbox[1][near]), clr + (tw[i] + twmax) / 2 + TOL)]
+            split("track to track clearance", _gaps(T[i], T[near]) - (tw[i] + tw[near]) / 2, clr,
+                  lambda j: [track(i), track(j)], also=not tin[i], idx=near)
+    for i, (v, r, n) in enumerate(zip(VS, vr, vc)):
+        near = _near(Vbox[0][i], Vbox[1][i], Tbox, clr + r + twmax / 2 + TOL)
+        near = near[tc[near] != n]
+        split("via to track clearance", _gaps(v, T[near]) - r - tw[near] / 2, clr, lambda j: [via(i), track(j)],
+              also=vsrc[i] == "routing", idx=near)
     for i in range(len(VS)):
-        o = vn != vn[i]
-        o[:i] = False
-        if o.any():
-            bad("via to via clearance", "routing", _gaps(VS[i], VS[o]) - vr[i] - vr[o], clr,
-                lambda j: [via(i), via(np.flatnonzero(o)[j])])
+        near = _near(Vbox[0][i], Vbox[1][i], Vbox, clr + vr[i] + vrmax + TOL)
+        near = near[(near > i) & (vc[near] != vc[i])]
+        if len(near):
+            bad("via to via clearance", "routing", _gaps(VS[i], VS[near]) - vr[i] - vr[near], clr,
+                lambda j: [via(i), via(near[j])])
     P, pk = _sample(T) if len(T) else (np.zeros((0, 2)), np.zeros(0, int))
+    by_x: dict = {}
+
+    def layer_samples(li, lo, hi):
+        """Indices (ascending) into P of the samples on layer li inside the box lo..hi."""
+        if li not in by_x:
+            ids = np.flatnonzero(tl[pk] == li)
+            order = ids[np.argsort(P[ids, 0], kind="stable")]
+            by_x[li] = order, P[order, 0]
+        order, xs = by_x[li]
+        part = order[np.searchsorted(xs, lo[0], "left"):np.searchsorted(xs, hi[0], "right")]
+        part = part[(P[part, 1] >= lo[1]) & (P[part, 1] <= hi[1])]
+        return np.sort(part)
+
     for li, layer in enumerate(b.copper):
         on = tl[pk] == li
         Q, k = P[on], pk[on]
@@ -227,17 +266,20 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
             if layer not in p.layers:
                 continue
             reach = math.hypot(p.w, p.h) / 2 + 1.0
-            m = (np.abs(Q[:, 0] - p.x) < reach) & (np.abs(Q[:, 1] - p.y) < reach) & (tn[k] != p.net)
+            m = (np.abs(Q[:, 0] - p.x) < reach) & (np.abs(Q[:, 1] - p.y) < reach) & (tc[k] != code.get(p.net, -1))
             if m.any():
                 d = pad_dist(p, Q[m, 0], Q[m, 1]) - tw[k[m]] / 2
                 per = np.full(len(T), np.inf)
                 np.minimum.at(per, k[m], d)
                 split("track to pad clearance", per, clr, lambda j: [track(j), _pad(p)])
     for p in copper_pads:
-        m = vn != p.net
-        if m.any():
+        m = np.flatnonzero(vc != code.get(p.net, -1))
+        if len(m) and not p.prims:  # (a custom pad can reach past its size, so it keeps all vias)
+            centre = np.array([p.x, p.y])
+            m = m[_near(centre, centre, (VS[m, :2], VS[m, :2]), math.hypot(p.w, p.h) / 2 + vrmax + clr + TOL)]
+        if len(m):
             bad("via to pad clearance", "routing", pad_dist(p, VS[m, 0], VS[m, 1]) - vr[m], clr,
-                lambda j: [via(np.flatnonzero(m)[j]), _pad(p)])
+                lambda j: [via(m[j]), _pad(p)])
 
     # pours (KiCad fills them by the board's own rules)
     for li, polys in fills.items():
@@ -245,35 +287,48 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
             v = path.vertices
             S = np.hstack([v, np.roll(v, -1, 0)])
             F = _sample(S)[0]
+            lo, hi, nn = F.min(0), F.max(0), code.get(net, -1)  # (only copper within reach of this box can matter)
 
             def pour(k):
                 return _feature("pour", net, [b.copper[li]], F[k])
 
             if b.edges:
-                distances = _pt_seg(F, E)
-                row, col = np.unravel_index(distances.argmin(), distances.shape)
-                bad("pour to board edge", "input", distances[row, col], fl["min_copper_edge_clearance"],
-                    lambda _: [pour(row), outline(col)], FILL_TOL)
-                del distances
+                near = _near(lo, hi, Ebox, fl["min_copper_edge_clearance"] + FILL_TOL + TOL)
+                reach = fl["min_copper_edge_clearance"] + FILL_TOL + TOL
+                if len(near):  # the sample points that are near an edge: the others cannot be the worst
+                    sel = np.zeros(len(F), bool)
+                    for a, z in zip(Ebox[0][near], Ebox[1][near]):
+                        sel |= np.all((F >= a - reach) & (F <= z + reach), 1)
+                    sel = np.flatnonzero(sel)
+                if len(near) and len(sel):
+                    distances = _pt_seg(F[sel], E[near])
+                    row, col = np.unravel_index(distances.argmin(), distances.shape)
+                    bad("pour to board edge", "input", distances[row, col], fl["min_copper_edge_clearance"],
+                        lambda _: [pour(sel[row]), outline(near[col])], FILL_TOL)
+                    del distances
             tree = cKDTree(F)
-            o = (tl[pk] == li) & (tn[pk] != net)
-            if o.any():
+            reach = clr + twmax / 2 + FILL_TOL + TOL
+            o = layer_samples(li, lo - reach, hi + reach)
+            o = o[tc[pk[o]] != nn]
+            if len(o):
                 d, nearest = tree.query(P[o])
                 d -= tw[pk[o]] / 2
-                per = np.full(len(T), np.inf)
-                ids = pk[o]
-                np.minimum.at(per, ids, d)
+                ids, inv = np.unique(pk[o], return_inverse=True)
+                per = np.full(len(ids), np.inf)
+                np.minimum.at(per, inv, d)
 
                 def pour_track(j):
-                    samples = np.flatnonzero(ids == j)
+                    samples = np.flatnonzero(pk[o] == j)
                     closest = samples[d[samples].argmin()]
                     return [pour(nearest[closest]), track(j)]
 
-                split("pour to track clearance", per, clr, pour_track, FILL_TOL)
-            for i, (x, r, n) in enumerate(zip(VS, vr, vn)):
-                if n != net:
-                    gap, nearest = tree.query(x[:2])
-                    bad("pour to via clearance", "routing", gap - r, clr, lambda _: [pour(nearest), via(i)], FILL_TOL)
+                split("pour to track clearance", per, clr, pour_track, FILL_TOL, idx=ids)
+            m = np.flatnonzero(vc != nn)
+            m = m[_near(lo, hi, (VS[m, :2], VS[m, :2]), clr + vrmax + FILL_TOL + TOL)]
+            if len(m):
+                gap, nearest = tree.query(VS[m, :2])
+                bad("pour to via clearance", "routing", gap - vr[m], clr, lambda j: [pour(nearest[j]), via(m[j])],
+                    FILL_TOL)
 
     # holes: (axis segment, radius, kind, net)
     holes = [(np.array([x, y, x, y]), d / 2, "via", n, s) for (x, y, _, d, n), s in zip(vias, vsrc)]
@@ -297,8 +352,11 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
                 lambda _: [_pad(p), hole(len(holes) - 1)])
     if holes:
         H, hr = np.array([h[0] for h in holes]), np.array([h[1] for h in holes])
+        Hbox = (np.minimum(H[:, :2], H[:, 2:]), np.maximum(H[:, :2], H[:, 2:]))
         for i, (a, r, kind, n, s) in enumerate(holes):
-            d = _gaps(a, H) - r - hr
+            near = _near(Hbox[0][i], Hbox[1][i], Hbox, 1.0 + r + hr.max() + TOL)
+            d = np.full(len(H), np.inf)
+            d[near] = _gaps(a, H[near]) - r - hr[near]
             for j in np.nonzero(d[i + 1:] < 1.0)[0] + i + 1:
                 if "via" in (kind, holes[j][2]):
                     src = "routing" if "routing" in (s, holes[j][4]) else "input"
@@ -306,12 +364,13 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
                 elif n != holes[j][3]:
                     bad("pad hole to pad hole", "input", d[j], hl["pad_hole_to_hole"], lambda _: [hole(i), hole(j)])
             key = {"via": "via_hole_to_track", "pth": "pth_to_track", "npth": "npth_to_track"}[kind]
-            o = (tn != n) if n else np.ones(len(T), bool)
-            if key in hl and o.any():
-                gap = np.full(len(T), np.inf)
-                gap[o] = _gaps(a, T[o]) - r - tw[o] / 2
-                split(f"{ {'via': 'via', 'pth': 'plated', 'npth': 'unplated'}[kind]} hole to track", gap, hl[key],
-                      lambda j, i=i: [hole(i), track(j)], also=np.full(len(T), s == "routing"))
+            if key in hl and len(T):
+                near = _near(Hbox[0][i], Hbox[1][i], Tbox, hl[key] + r + twmax / 2 + TOL)
+                if n:
+                    near = near[tc[near] != code.get(n, -1)]
+                split(f"{ {'via': 'via', 'pth': 'plated', 'npth': 'unplated'}[kind]} hole to track",
+                      _gaps(a, T[near]) - r - tw[near] / 2, hl[key], lambda j, i=i: [hole(i), track(j)],
+                      also=s == "routing", idx=near)
 
     pads = copper_pads
     # Router pads preserve footprint and pad order. Use the actual pad type so a
