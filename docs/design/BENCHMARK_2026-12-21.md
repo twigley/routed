@@ -371,6 +371,27 @@ We looked at the seven runs without a result, on the laptop (CPU), with the stag
   `legalize` is 1.75 times faster on the synthetic boards (4.2 s to 2.4 s for 400 parts). We did not measure the gain
   on the real boards: a full run on the laptop takes 45 minutes or more. The next step is to avoid the repeated full
   scans of a part that cannot fit (cache the failure per pose, or bound the search by the free area).
+- **Legalisation speed, second step.** The search now does three things, and the result is the same. First, it tests
+  the nearest parts first and drops each ring point as soon as one courtyard hits it. Second, from a radius of 2 mm it
+  builds a grid of 0.5 mm cells over the allowed positions of the part. A cell is blocked when one courtyard of the
+  same side covers it whole. A ring with no cell that can hold a passing point is skipped, and a point inside a
+  blocked cell is dropped before the exact tests. A part that fits nowhere on a full board now ends at once. Third,
+  the skipped rings keep their exact radius. The margins are 1e-6 mm and the snap of 0.05 mm, so no passing point is
+  lost. `tests/test_legalize_pinned.py` pins the final positions of four synthetic boards (400 parts, parts that fit
+  nowhere, both sides, cut-outs). The hashes come from the code before the change. We also compared 18 more random
+  boards and the real captured state below: all results are identical. Times for `Problem.legalize` alone, on the laptop
+  (CPU), which another agent was using at the same time, so read them as rough:
+
+  | Board | Before | After |
+  | --- | --- | --- |
+  | 400 parts, 150 x 110 mm (synthetic) | 39 s | 1.2 s |
+  | 800 parts, 210 x 150 mm (synthetic) | 311 s | 7.5 s |
+  | `twistedfields-rp2040-base`, 321 parts (state at the start of the last `legalize`, 84 parts fit nowhere) | 295 s CPU (3270 s wall) | 37 s CPU (38 s wall) |
+
+  The wall time of the "before" run on the real board was long because the laptop was busy: the CPU time is the
+  better figure, and it may be too low for a loaded machine. The remaining time on that board goes to the exact tests
+  of the candidate spots (`_free`, about half) and to the screening of ring points that lie in open areas. We did not
+  run the whole placement again, so the effect on the total of a run is not measured.
 - **Budget rule for `auto` on a schematic.** Before: the optional placement iterations stopped when a third of the time
   left (up to 30 s) remained. With 300 s this allowed about 270 s of placement. Now: they stop at 40 % of the time left
   at the start of an attempt, at most 600 s, and still keep a third of the time left (up to 30 s) for a route.
