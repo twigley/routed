@@ -201,6 +201,8 @@ class Problem:
             for i in {pr[0], pr[2]}:
                 self.my_pairs[i].append(pr)
         self.relaxed: dict[str, tuple[float, bool]] = {}  # IC -> (escape margin, other side clear) it ended with
+        self._plain: dict[int, tuple] = {}   # item index -> (pose, courtyard box without margins), see _plain_box
+        self._floor_rows: tuple = (None, {})  # the floors matrix of _spacing_ok and its rows as lists
 
     # --- exact metrics
     def pin_xy(self, i: int, pin: str) -> tuple[float, float]:
@@ -904,9 +906,32 @@ class Problem:
         """Whether item i's current pose retains every pairwise gap in the floors matrix."""
         if floors is None:
             return True
-        a = self.items[i]
-        return all(_courtyard_gap(a, self.items[j]) + 1e-6 >= floors[i, j]
-                   for j in np.nonzero(floors[i])[0])
+        # The same test as _courtyard_gap(a, b) + 1e-6 >= floors[i, j] for each pair, with the box of each part
+        # kept until the part moves. refine() asks this for every spot it tries: on bitaxe-ultra the boxes alone
+        # were most of the placement time.
+        if self._floor_rows[0] is not floors:
+            self._floor_rows = (floors, {})
+        row = self._floor_rows[1].get(i)
+        if row is None:
+            row = self._floor_rows[1][i] = [(int(j), float(floors[i, j])) for j in np.nonzero(floors[i])[0]]
+        ab = self._plain_box(i)
+        for j, floor in row:
+            bb = self._plain_box(j)
+            dx = max(bb[0] - ab[2], ab[0] - bb[2], 0.0)
+            dy = max(bb[1] - ab[3], ab[1] - bb[3], 0.0)
+            if math.hypot(dx, dy) + 1e-6 < floor:
+                return False
+        return True
+
+    def _plain_box(self, i: int) -> tuple[float, float, float, float]:
+        """The courtyard box of item i without margins, at its pose now."""
+        it = self.items[i]
+        pose = (it.x, it.y, it.rot, it.bottom)
+        kept = self._plain.get(i)
+        if kept is None or kept[0] != pose:
+            cx, cy, hw, hh = rect(it, inflated=False)
+            kept = self._plain[i] = (pose, (it.x + cx - hw, it.y + cy - hh, it.x + cx + hw, it.y + cy + hh))
+        return kept[1]
 
     def refine(self, passes: int = 3, step: float = 0.25, assembly_gap: float = 0.0) -> float:
         """Detailed placement on a legal layout: each free part moves toward its optimal spot (weighted median of

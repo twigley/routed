@@ -110,3 +110,29 @@ def test_shape_test_asks_only_the_loops_near_a_box_and_gives_the_same_answer():
     assert (got == want).all() and 0 < got.sum() < len(got)
     across = pr._in_shape_exact(np.array([29.0]), np.array([10.0]), np.array([31.5]), np.array([12.0]))
     assert not across[0]  # the slot at x = 30 runs through this box, with no slot corner inside it
+
+
+def test_spacing_check_with_kept_boxes_matches_the_direct_gaps():
+    """_spacing_ok keeps the box of each part until the part moves. It must agree with _courtyard_gap for every
+    pair, also after moves, turns and a change of side."""
+    import numpy as np
+    rng = random.Random(3)
+    items = [part(f"P{i}", rng.choice([1.0, 2.0, 3.5]), rng.choice([0.8, 1.6]), off=(rng.choice([0, 0.3]), 0),
+                  x=rng.uniform(2, 28), y=rng.uniform(2, 18), rot=rng.choice([0, 90, 180, 270, 45])) for i in range(30)]
+    pr = placer.Problem(items, Netlist({}, {}), function.Roles(), (0, 0, 30, 20), both_sides=True)
+    floors = pr._spacing_floors(1.0)
+
+    def direct(i):
+        return all(placer._courtyard_gap(items[i], items[j]) + 1e-6 >= floors[i, j] for j in np.nonzero(floors[i])[0])
+    seen = set()
+    for _ in range(400):
+        it = rng.choice(items)
+        it.x, it.y = it.x + rng.uniform(-1.5, 1.5), it.y + rng.uniform(-1.5, 1.5)
+        if rng.random() < 0.3:
+            it.rot = rng.choice([0, 90, 180, 270])
+        if rng.random() < 0.1:
+            it.bottom = not it.bottom
+        for i in range(len(items)):
+            seen.add(direct(i))
+            assert pr._spacing_ok(i, floors) == direct(i)
+    assert seen == {True, False}
