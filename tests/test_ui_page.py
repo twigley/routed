@@ -23,3 +23,7 @@ def test_innerhtml_only_on_marked_static_lines():
     for line in PAGE.splitlines():
         if "innerHTML" in line:
             assert "// safe:" in line, line
+
+
+def test_page_has_keep_tracks_choice():
+    assert 'id="keepbox"' in PAGE and "keep_tracks" in PAGE and "Keep locked tracks only" in PAGE

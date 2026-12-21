@@ -20,7 +20,7 @@ at `GET /` and a JSON API under `/api`.
 |---|---|
 | `GET /api/doctor` | `{rows:[{name,status ok/warn/fail,detail,fix}], ready}`. `ready` is true when no row has the status fail. |
 | `GET /api/ls?path=` | `{path,display,parent,entries:[{name,kind dir/sch/pcb/pro,path}],project}`. An empty `path` means the start folder (on Windows, `Documents/KiCad`, else the home folder). Windows paths are accepted. HTTP 400 if the path is not a folder. |
-| `POST /api/run` `{path,router,budget,agent,out}` | `{ok:true,warnings,out,out_win}` or `{ok:false,error,warnings?}` (HTTP 400). |
+| `POST /api/run` `{path,router,budget,fab,keep_tracks,agent,out}` | `keep_tracks` is `all` (default) or `locked`. It applies to a board without a schematic that has tracks, and the job gets `--keep-tracks`. Result: `{ok:true,warnings,out,out_win}` or `{ok:false,error,warnings?}` (HTTP 400). |
 | `GET /api/status` | `{state idle/running/done/failed/stopped, phase, progress, elapsed_s, log (last 200 lines), warnings, project, out, out_win, result, image}`. |
 | `POST /api/stop` | `{ok:true}`. |
 | `GET /api/image` | A PNG of the top view (`kicad-cli pcb render`) when it exists. Otherwise HTTP 404. |

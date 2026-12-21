@@ -38,10 +38,10 @@ JOB: dict = dict(IDLE)
 
 
 def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget: str, agent: bool,
-              rip_existing: bool = False, fab: str = "jlcpcb") -> list[str]:
+              keep_tracks: str | None = None, fab: str = "jlcpcb") -> list[str]:
     cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
            "--budget", budget, "--router", router, "--fab", fab]
-    return cmd + (["--frame", frame] if frame else []) + (["--agent"] if agent else []) + (["--rip-existing"] if rip_existing else [])
+    return cmd + (["--frame", frame] if frame else []) + (["--agent"] if agent else []) + (["--keep-tracks", keep_tracks] if keep_tracks else [])
 
 
 def start_job(d: dict) -> dict:
@@ -65,9 +65,14 @@ def start_job(d: dict) -> dict:
     warnings = []
     if sch and pcb and router == "gpu" and (w := _copper_warning(pcb)):
         warnings.append(w)
-    rip = bool(not sch and router == "gpu" and pcb and has_tracks(Path(pcb)))
-    if rip:
-        warnings.append("This board already has tracks. The GPU router removes them and routes every connection itself.")
+    keep = str(d.get("keep_tracks") or "all")
+    if keep not in ("all", "locked"):
+        return {"ok": False, "error": "Keep tracks should be all or locked."}
+    keep_tracks = None
+    if not sch and router == "gpu" and pcb and has_tracks(Path(pcb)):
+        keep_tracks = keep
+        warnings.append("This board already has tracks. The GPU router keeps all of them and routes the rest." if keep == "all" else
+                        "This board already has tracks. The GPU router keeps the locked ones, removes all others and routes again.")
     if d.get("out"):
         out = Path(to_wsl_path(str(d["out"])))
         if out.exists() and any(out.iterdir() if out.is_dir() else [1]):
@@ -76,7 +81,7 @@ def start_job(d: dict) -> dict:
         out = Path(proj["dir"]) / "pcbroute-out" / f"{proj['name']}-{datetime.now():%Y%m%d-%H%M%S}"
     if ".git" in out.parts:
         return {"ok": False, "error": "I will not write results inside a .git folder. Choose another output folder."}
-    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, bool(d.get("agent")), rip, fab)
+    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, bool(d.get("agent")), keep_tracks, fab)
     with LOCK:
         if JOB["state"] == "running":
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}

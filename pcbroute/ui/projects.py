@@ -72,7 +72,7 @@ def has_tracks(pcb: Path) -> bool:
 
 def resolve(path: str) -> tuple[dict | None, str | None]:
     """A folder, .kicad_sch or .kicad_pcb -> (project, None) or (None, plain-words problem).
-    project = {name, dir, sch, pcb, pro, note}; sch+pcb means 'place on that floorplan'; pcb alone = route only."""
+    project = {name, dir, sch, pcb, pro, note, tracks}; sch+pcb means 'place on that floorplan'; pcb alone = route only."""
     p = Path(to_wsl_path(path or ""))
     if not p.exists():
         return None, f"I cannot find {path}. If it is on drive C: use a path like C:\\Users\\you\\KiCad\\board."
@@ -112,7 +112,8 @@ def resolve(path: str) -> tuple[dict | None, str | None]:
     else:
         return None, "No KiCad files found there."
     return {"name": stem, "dir": str(d), "sch": str(sch) if sch else None, "pcb": str(pcb) if pcb else None,
-            "pro": str(pro) if pro else None, "note": note}, None
+            "pro": str(pro) if pro else None, "note": note,
+            "tracks": bool(pcb and not sch and has_tracks(pcb))}, None
 
 
 def listing(path: str) -> tuple[dict, int]:

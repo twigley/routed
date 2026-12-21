@@ -146,6 +146,9 @@ router keeps the locked tracks and vias and replaces all others. `--rip-existing
 pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --keep-tracks locked -o ~/out/board
 ```
 
+The [web page](#option-a-the-web-page-and-one-icon) has the same choice. Pick a board file that has tracks. An option
+named "Tracks already on the board" appears. Choose **Keep all tracks** (the default) or **Keep locked tracks only**.
+
 ### Read the progress lines
 
 Each line starts with the elapsed time and the time limit. Then it gives the stage, the state and the next step. The web

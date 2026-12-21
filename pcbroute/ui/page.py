@@ -160,6 +160,8 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
     <div class="seg" id="fabs"></div></div>
    <div id="routerbox" role="group" aria-labelledby="l-router"><span class="lab" id="l-router">Router</span><small>The GPU router is the default. Use it.</small>
     <div class="seg" id="routers"></div></div>
+   <div id="keepbox" role="group" aria-labelledby="l-keep" hidden><span class="lab" id="l-keep">Tracks already on the board</span><small>Keep all of them, or keep only the ones you locked in KiCad. The router removes the others.</small>
+    <div class="seg" id="keeps"></div></div>
    <label class="chk"><input type="checkbox" id="agent"><span>Use Claude for placement hints (costs a few cents)<small>Claude reads the schematic and suggests which parts belong together. It needs the claude command, signed in.</small></span></label>
   </div>
   <button class="btn pri big" id="go" disabled>Route my board</button>
@@ -262,22 +264,24 @@ function renderProj(p){
  put($("proj"),h("div",{class:"proj"},h("b",{},str(p.name)),h("ul",{},row(!!p.sch,p.sch?"Schematic found":"No schematic found",p.sch?base(p.sch):""),
   row(!!p.pcb,p.pcb?"Floorplan board found":"No floorplan board found",p.pcb?base(p.pcb):"")),
   p.note?h("p",{class:"det",style:"margin:10px 0 0"},str(p.note)):null));
+ $("keepbox").hidden=!p.tracks;renderKeeps();
  warnBox($("prewarn"),p.note&&/track|replace/i.test(str(p.note))?[p.note]:[]);
 }
 $("pathform").onsubmit=e=>{e.preventDefault();ls($("path").value.trim())};
 
 /* ---- options ---- */
-let budget="10m",router="gpu",fab="jlcpcb";
+let budget="10m",router="gpu",fab="jlcpcb",keep_tracks="all";
 function renderPresets(){put($("presets"),["5m","10m","30m","1h"].map(b=>h("button",{type:"button","aria-pressed":String(budget===b),onclick:()=>{budget=b;renderPresets()}},b)),
  h("input",{type:"text",value:budget,"aria-label":"Time limit",size:"5",onchange:e=>{budget=e.target.value.trim()||"10m";renderPresets()}}))}
 function renderFabs(){put($("fabs"),[["jlcpcb","JLCPCB"],["pcbway","PCBWay"],["none","None"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(fab===v),onclick:()=>{fab=v;renderFabs()}},t)))}
+function renderKeeps(){put($("keeps"),[["all","Keep all tracks"],["locked","Keep locked tracks only"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(keep_tracks===v),onclick:()=>{keep_tracks=v;renderKeeps()}},t)))}
 function renderRouters(){if(!engine){router="gpu";put($("routers"),h("span",{class:"det"},"GPU router. The older router needs the KiCad engine (see the setup check)."));return}
  put($("routers"),[["gpu","GPU router"],["portfolio","Older router"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(router===v),onclick:()=>{router=v;renderRouters()}},t)))}
 function warnBox(el,ws){put(el,arr(ws).length?h("div",{class:"notice",role:"status"},ico("warn"),h("div",{},arr(ws).map(w=>h("div",{},str(w))))):null)}
 
 /* ---- run ---- */
 $("go").onclick=async()=>{$("runerr").textContent="";$("go").disabled=true;
- try{const r=await api("/api/run",{path:sel,router,budget,fab,agent:$("agent").checked});
+ try{const r=await api("/api/run",{path:sel,router,budget,fab,keep_tracks,agent:$("agent").checked});
   if(!r.ok){$("runerr").textContent=str(r.error)||"Could not start.";$("go").disabled=false;return}
   pendingWarn=arr(r.warnings);poll()}
  catch(e){$("runerr").textContent="Could not reach pcbroute.";$("go").disabled=false}};
