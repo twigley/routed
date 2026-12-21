@@ -26,6 +26,7 @@ from ..router.route import _pt_seg
 STEP = 0.02       # mm between samples along tracks, edges and pour outlines
 TOL = 1e-3
 FILL_TOL = 5e-3   # KiCad's polygon approximation of a pour
+CHUNK = 2_000_000  # point-segment distances in one block (_nearest_pair): about 100 MB of temporary arrays
 
 
 def coverage(fab: str | None = None, board: Path | None = None, *, root=None) -> dict:
@@ -91,6 +92,19 @@ def _sample(S):
     k = np.repeat(np.arange(len(S)), n)
     t = (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)) / np.repeat(n - 1, n)
     return S[k, :2] + t[:, None] * (S[k, 2:] - S[k, :2]), k
+
+
+def _nearest_pair(P, S, rows=CHUNK):
+    """(distance, i, j) of the closest point P[i] (n, 2) to segment S[j] (m, 4). The same result as the argmin of the
+    full _pt_seg(P, S) matrix, which can take gigabytes for a long pour outline against a detailed board edge."""
+    best = (math.inf, 0, 0)
+    step = max(1, rows // max(len(S), 1))
+    for lo in range(0, len(P), step):
+        d = _pt_seg(P[lo:lo + step], S)
+        i, j = np.unravel_index(d.argmin(), d.shape)
+        if d[i, j] < best[0]:  # (strict: the first minimum wins, as in one argmin over the full matrix)
+            best = (d[i, j], lo + i, j)
+    return best
 
 
 def _gaps(a, S):
@@ -301,11 +315,9 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
                         sel |= np.all((F >= a - reach) & (F <= z + reach), 1)
                     sel = np.flatnonzero(sel)
                 if len(near) and len(sel):
-                    distances = _pt_seg(F[sel], E[near])
-                    row, col = np.unravel_index(distances.argmin(), distances.shape)
-                    bad("pour to board edge", "input", distances[row, col], fl["min_copper_edge_clearance"],
+                    gap, row, col = _nearest_pair(F[sel], E[near])
+                    bad("pour to board edge", "input", gap, fl["min_copper_edge_clearance"],
                         lambda _: [pour(sel[row]), outline(near[col])], FILL_TOL)
-                    del distances
             tree = cKDTree(F)
             reach = clr + twmax / 2 + FILL_TOL + TOL
             o = layer_samples(li, lo - reach, hi + reach)

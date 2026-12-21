@@ -89,3 +89,18 @@ def test_practice_exposes_coverage_even_on_clean_board(tmp_path):
         assert not report["must"]
         assert "solder mask webs" in report["fab_coverage"]["not_checked"]
         assert "trace-to-pad drill and etch tolerances" in report["fab_coverage"]["not_checked"]
+
+
+def test_pour_to_edge_in_blocks_gives_the_full_matrix_result():
+    """The pour-to-edge minimum is taken block by block to bound the memory: the same value and pair, and the first
+    of equal minima, as one argmin over the full distance matrix."""
+    import numpy as np
+
+    from pcbroute.router.route import _pt_seg
+    rng = np.random.default_rng(1)
+    P, S = rng.uniform(0, 10, (997, 2)), rng.uniform(0, 10, (61, 4))
+    P[700] = P[3]  # an equal minimum in a later block: the earlier one wins
+    for rows in (1, 61, 500, 10 ** 9):
+        d = _pt_seg(P, S)
+        i, j = np.unravel_index(d.argmin(), d.shape)
+        assert fab._nearest_pair(P, S, rows) == (d[i, j], i, j)
