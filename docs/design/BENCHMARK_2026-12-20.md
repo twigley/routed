@@ -252,15 +252,30 @@ These are single runs. The `cm4-baseboard` gain and the `ukmarsbot-mainboard` lo
 
 `hw-pdnode-600-pro-pdnode-mini-100` ran on the new commit with a stack dump every 120 seconds. The dumps show:
 
-- 120 to 240 s: the search (`route_batch`, `grid.relax`).
-- 360 to 720 s: writing. `stitching_that_fits` calls `_stitch_spot`, then `clear`, then `quality._pt_seg` for each
-  kept stitching via against the tracks. This is a distance test in Python, one via and one track at a time.
-- 840 s: KiCad DRC.
-- 960 s: `quality.score`, in matplotlib `contains_points`.
-- 1080 to 1200 s: `fab.check`, again in `quality._pt_seg`.
+| Time | Stage | Innermost project frames (line numbers of `7f7de94`) |
+|---|---|---|
+| 120 s | Search | `route.py:631 _foot_group` <- `:627 _prefetch_foot` <- `:669 _refresh_nets` <- `:824 route_batch` |
+| 240 s | Search | `grid.py:457 relax` <- `:563 search` <- `route.py:868 _corridor` <- `:808 route_batch` |
+| 360 s | Search, last refresh | `route.py:662 _foot_group` in `torch.unique` |
+| 480 to 720 s | Writing | `quality.py:88-89 _pt_seg` <- `route.py:1850 clear` <- `:1865` (lambda) <- `:1921 _stitch_spot` <- `:1865 stitching_that_fits` |
+| 840 s | KiCad DRC | `verify/drc_kicad.py:124 run_drc`, waiting for `kicad-cli` |
+| 960 s | Scoring | `quality.py:163 score`, in matplotlib `Path.contains_points` |
+| 1080 to 1200 s | Fab check | `verify/fab.py:254 check`, and `fab.py:231` in `quality.py:88 _pt_seg` |
 
-The same kind of test runs again in the fab check, so one faster distance function shortens both stages. The
-`quiver-main` diagnostic run is not usable: the process crashed (signal 11) inside the stack dump, at 140 seconds.
+`stitching_that_fits` tests each kept stitching via against the tracks with `_pt_seg`, a distance test in Python
+that takes one via and one track at a time. This takes about 4 to 6 minutes of the writing stage.
+
+The fab check runs the same test again, so one faster distance function shortens both stages.
+
+The memory use is not located. `quiver-main` ran with a stack dump every 20 seconds and crashed (signal 11) at
+140 seconds, inside a dump in `torch/cuda/__init__.py`, while it was still in the search. Its 7 dumps cover only the
+search. In the main batch, both commits were stopped by the kernel at about 13.6 GB after the search: the new commit's
+log ends after the warning about narrow class widths, which `route.py` prints after `r.quality()`. So the memory peak
+comes in the DRC, scoring, geometry or fab stages. A run with `tracemalloc`, or a memory sample for each stage, is the
+next measurement.
+
+The stack dumps and run folders stay on the test machine in `~/bench_20261220/runs/diag_pdnode/` and
+`~/bench_20261220/runs/diag_quiver/`.
 
 ### Not run
 
