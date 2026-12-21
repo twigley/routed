@@ -45,7 +45,10 @@ high-current power stages. See the [limitations](LIMITATIONS.md).
 
 1. **Complete the schematic.** Give each part a footprint: in the schematic editor, use *Tools > Assign Footprints*.
    Use *Tools > Annotate Schematic* so that each part has a reference such as `R1`. pcbroute does not place a symbol
-   that has no footprint. It lists the symbol as `no_footprint` in `placement.json`.
+   that has no footprint. It lists the symbol as `no_footprint` in `placement.json`, and `pcbroute auto` stops with
+   "Missing footprints". One exception: with `--frame`, a symbol with an empty footprint field is not an error when the
+   frame board already holds a part with the same reference inside the outline (for example a mounting hole that
+   you drew on the board only). That part stays where you put it.
 2. **Set layers and rules.** In the PCB editor, open *File > Board Setup*.
    - Choose the number of copper layers. Two layers are the cheapest. Four layers are easier to route.
    - Under *Design Rules*, set the minimum clearance, track width and via size that your fab can make. Look at the
@@ -118,7 +121,10 @@ What happens during the run:
 2. The router runs on the GPU, or on the CPU if there is no GPU. It prints what it does: see
    [Read the progress lines](#read-the-progress-lines).
 3. The router stops in one of three cases: all nets are routed, the result stops improving, or the time limit
-   (`--budget`, default 30 minutes for the whole run) is reached. Easy boards finish much sooner.
+   (`--budget`, default 30 minutes for the whole run) is reached. Easy boards finish much sooner. Placement does not
+   use all of the budget: its optional iterations stop at 40 % of the time left, at most 10 minutes. On a large board
+   with a short budget (for example 5 minutes), the placement is then less refined and the router gets the time that
+   is left.
 4. KiCad's DRC checks the result. The run ends with a line such as
    `BOARD CLEAN: <folder> (W x H mm, unrouted 0, DRV 0); report: <file>`.
 5. If the first attempt is not clean and time is left, pcbroute places the parts again with more spacing and routes

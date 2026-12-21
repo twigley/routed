@@ -177,6 +177,18 @@ FRAME_MIN_ROUTE_S = 1200          # a frame retry only if each attempt still get
                                   # starve when split: dual_smd at 15 min/attempt left 191 unrouted vs 76 at 30 min)
 
 
+PLACE_SHARE = 0.4                 # placement may use this share of the time left at the start of an attempt ...
+PLACE_CAP_S = 600.0               # ... but never more than this many seconds of optional iterations
+
+
+def _placement_cutoff(start: float, deadline: float) -> float:
+    """When the optional placement iterations stop (a monotonic time). The limit is 40 % of the time left, at most
+    600 s, and always leaves a third of the time left (up to 30 s) for a route. A large board then gets a route
+    before the budget ends: placement alone took 140 to 415 s of 300 s on the 2026-12-21 baseline."""
+    left = deadline - start
+    return min(deadline - min(30.0, left / 3), start + min(PLACE_CAP_S, PLACE_SHARE * left))
+
+
 def _frame_copper_warning(frame: Path) -> str | None:
     """Tracks / vias drawn in the --frame board: the GPU router removes every old track and via and routes all
     connections itself, so say so instead of silently dropping the user's hand routing."""
@@ -202,7 +214,8 @@ def _placement_problem(log: dict) -> str | None:
     if log.get("unplaced"):
         problems.append("Some parts did not fit: " + ", ".join(log["unplaced"]))
     if log.get("no_footprint"):
-        problems.append("Missing footprints: " + ", ".join(log["no_footprint"]))
+        problems.append("Missing footprints: " + ", ".join(log["no_footprint"]) + ". Set the Footprint field of these "
+                        "symbols in the schematic. With --frame, you can also place the part in the frame board")
     counts = check.get("blocking_error_counts", {})
     if counts:
         details = ", ".join(f"{key}={n}" for key, n in sorted(counts.items()))
@@ -269,9 +282,9 @@ def _auto_schematic(args, result_stream=None) -> int:
             frame = d / "frame.kicad_pcb"
             delta = [round(sides.get(a, 0) + sides.get(b, 0), 6) for a, b in (("l", "r"), ("t", "b"))]
             print(f"trying outline growth: +{delta[0]} x +{delta[1]} mm")
-        # Leave at least a third of the remaining time (up to 30 s) for a route. Always finish
+        # Stop the optional placement iterations at the placement share of the remaining time. Always finish
         # legalisation, writing and DRC, even when they run past this soft limit.
-        cutoff = deadline - min(30.0, (deadline - attempt_start) / 3)
+        cutoff = _placement_cutoff(attempt_start, deadline)
         try:
             log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

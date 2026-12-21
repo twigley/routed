@@ -42,8 +42,11 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 
 The time budget is approximate. Placement in progress, router setup and final checks can finish after the deadline.
 If time runs out between attempts, `auto` keeps the best completed route.
-Schematic runs reserve a third of the remaining budget, up to 30 seconds, for routing by limiting optional
-placement iterations. Legalisation, writes and checks can still use this reserve. Inspect `placement_s`,
+Schematic runs limit the optional placement iterations of each attempt: they stop at 40 % of the time left at the start
+of the attempt, at most 600 seconds, and always keep a third of the time left (up to 30 seconds) for routing. For a
+300-second budget, the first attempt stops its iterations after 120 seconds. If the limit stops the iterations,
+`placement_limited` is `true` in `placement.json` and the router gets all the time that is left. Legalisation, writes
+and checks can still use this reserve. Inspect `placement_s`,
 `route_wall_s`, `budget_expired` and the unplaced list on each relevant attempt.
 
 For schematic input, `place` and `auto` check the written placement with KiCad before routing.
@@ -183,6 +186,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections). The legacy router does not write it |
 | `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
 | `no_footprint` | Schematic references missing footprint assignments |
+| `frame_kept` | Symbols with an empty footprint field whose part stays as drawn in the frame (a mounting hole). Not an error |
 | `placement_error` | Why a schematic attempt was rejected before routing |
 | `outline_mm` | Board size: width and height |
 | `kicad_cli` | `unconnected`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included) |
@@ -302,7 +306,7 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
 | `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
 | Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
 | `pcbroute auto --router gpu: not supported: ...` | The GPU router refuses `-c` and `--guides`. It does not ignore them silently |
-| `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first |
+| `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first. With `--frame`, a symbol with an empty footprint field is accepted when the frame holds a placed part with the same reference: that part stays fixed. `frame_kept` in `placement.json` lists these parts |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
 | `claude CLI not on PATH` in `placement.json` | Harmless. pcbroute skips the Claude pass and uses rule-based placement |

@@ -1,0 +1,74 @@
+"""A symbol with an empty Footprint field: kept from the frame when the frame holds it, else reported as missing."""
+from pathlib import Path
+
+from pcbroute import cli
+from pcbroute.place import run
+from pcbroute.place.netlist import Netlist, Part
+
+FRAME = """(kicad_pcb (version 20260206) (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+  (gr_rect (start 0 0) (end 40 30) (layer "Edge.Cuts"))
+  (footprint "MountingHole:MountingHole_2.2mm_M2" (layer "F.Cu") (at 5 5)
+    (property "Reference" "H1" (at 0 -3 0) (layer "F.SilkS"))
+    (pad "" np_thru_hole circle (at 0 0) (size 2.2 2.2) (drill 2.2) (layers "*.Cu" "*.Mask"))))
+"""
+
+
+def _place(tmp_path, monkeypatch, refs):
+    sch, frame, out = tmp_path / "t.kicad_sch", tmp_path / "frame.kicad_pcb", tmp_path / "placed"
+    frame.write_text(FRAME, encoding="utf-8")
+    parts = {ref: Part(ref, "MountingHole", "", f"/{ref}") for ref in refs}
+    monkeypatch.setattr(run.netlist, "from_schematic", lambda *_: Netlist(parts, {}))
+    monkeypatch.setattr(run.footprints, "lib_dirs", lambda *_: {})
+    monkeypatch.setattr(run, "upgrade_frame", lambda f, _out: f)
+    monkeypatch.setattr(run, "frame_parts", lambda _f: ({"H1": (5.0, 5.0, 0.0, False)}, (0, 0, 40, 30), 2, [], []))
+    monkeypatch.setattr(run.placer, "place", lambda *a, **kw: dict(
+        outline=(0, 0, 40, 30), hpwl_mm=0, refs_hidden=[], congestion_peak=0, assembly_gap_mm=0,
+        escape_room={}, dropped_to_fit=[], failed=[]))
+    monkeypatch.setattr(run.board, "write", lambda dst, *a, **kw: dst.write_text(FRAME, encoding="utf-8"))
+    monkeypatch.setattr(run, "_refill_and_check", lambda *a, **kw: {"status": "passed"})
+    monkeypatch.setattr(run, "check_frame", lambda *a, **kw: None)
+    return run.place_schematic(sch, out, frame=frame, agent=False)
+
+
+def test_symbol_without_footprint_is_kept_from_frame(tmp_path, monkeypatch):
+    log = _place(tmp_path, monkeypatch, ["H1"])
+    assert log["no_footprint"] == [] and log["frame_kept"] == ["H1"]
+    assert cli._placement_problem(log) is None
+
+
+def test_symbol_without_footprint_and_not_in_frame_is_missing(tmp_path, monkeypatch):
+    log = _place(tmp_path, monkeypatch, ["H1", "H9"])
+    assert log["no_footprint"] == ["H9"] and log["frame_kept"] == ["H1"]
+    problem = cli._placement_problem(log)
+    assert "Missing footprints: H9" in problem and "Footprint field" in problem
+
+
+def _poly(obstacles, x, y):
+    return [pts for kind, side, net, pts in obstacles
+            if kind == "keepout" and min(p[0] for p in pts) <= x <= max(p[0] for p in pts)
+            and min(p[1] for p in pts) <= y <= max(p[1] for p in pts)]
+
+
+def test_mirrored_copper_text_reserves_its_full_ink(tmp_path):
+    # Bitaxe: "204", 2 mm with 0.3 mm strokes, bottom-left justified and mirrored on B.Cu. The ink reaches 2.5 mm
+    # above the baseline, and C20 pad 2 (top edge y = 82.71) came within 0.134 mm of it.
+    from pcbroute.io import sexpr
+    root = sexpr.parse('(kicad_pcb (gr_text "204" (at 90.95 85.35) (layer "B.Cu") '
+                       '(effects (font (size 2 2) (thickness 0.3)) (justify left bottom mirror))))')
+    (kind, side, _net, pts), = run.frame_obstacles(root)
+    assert kind == "keepout" and side is True
+    assert min(y for _, y in pts) <= 82.85 - 0.1524  # the ink top (82.85) plus the clearance
+    assert max(y for _, y in pts) >= 85.35 and max(x for x, _ in pts) >= 90.95 and min(x for x, _ in pts) <= 85.0
+
+
+def test_hidden_mask_text_of_a_frame_footprint_is_a_keepout(tmp_path):
+    # Bitaxe: the logo footprint (180 degrees) has a hidden "LOGO" on B.Mask, 3.17 / 9.735 mm from its origin.
+    # KiCad counts it as a mask opening and reported a bridge to a pad of C21.
+    from pcbroute.io import sexpr
+    f = sexpr.parse('(footprint "bitaxe:logo" (layer "B.Cu") (at 105.131305 89.685804 180) '
+                    '(fp_text value "LOGO" (at -3.17 -9.735) (layer "B.Mask") hide '
+                    '(effects (font (size 1.5 1.5) (thickness 0.3)) (justify mirror))))')
+    boxes = run._foreign_texts(f)
+    assert len(boxes) == 1 and boxes[0][0] == "keepout" and boxes[0][1] is True
+    assert _poly(boxes, 108.30, 99.42) and _poly(boxes, 108.73, 98.85)
