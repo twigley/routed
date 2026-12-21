@@ -267,6 +267,30 @@ that takes one via and one track at a time. This takes about 4 to 6 minutes of t
 
 The fab check runs the same test again, so one faster distance function shortens both stages.
 
+#### Speed-up of the three stages
+
+The three stages now skip the items that are too far to matter before they run the exact distance test. They also
+use arrays in place of loops over one via, net or track at a time. The changes are in `stitching_that_fits` and
+`_stitch_spot` (`route.py`), `score` and `_via_counts` (`quality.py`) and `check` (`verify/fab.py`). The results do
+not change. `tests/test_post_search_pins.py` pins the stitching vias, the score and the fab findings on a generated
+board. On `hw-pdnode`, the stitching vias (621), the score and the fab findings are identical before and after.
+
+The times are for one CPU-only laptop (8 threads, shared with other work). The input is the `hw-pdnode` board and the
+routed board that the diagnostic run of `7f7de94` wrote. Each stage is called directly on these files, with no
+route. Stitching includes a router grid on the CPU (setup 11 s, not counted).
+
+| Stage | Before | After |
+|---|---|---|
+| Stitching vias (`stitching_that_fits`, 1735 kept vias, 51 moved) | 749 s | 12 s |
+| Score (`quality.score`, includes 8 s to load the board) | 18 s | 8 s |
+| Fab check (`fab.check`, includes 14 s to load the board) | 126 s | 38 s |
+
+The test machine took 441 s for the writing stage and 445 s for the checks in the earlier run. The laptop is slower,
+so the ratios are the better guide. The score took less time here than the stack dump suggests. The dump at 960 s
+may have caught a slow moment, or the score may take longer on the test machine. A run on the test machine gives the
+true gain. What is left in the fab check and in the score is mostly reading the board file (`sexpr.parse`,
+`board.load`) and the checks in `board._stitching_vias`.
+
 The memory use is not located. `quiver-main` ran with a stack dump every 20 seconds and crashed (signal 11) at
 140 seconds, inside a dump in `torch/cuda/__init__.py`, while it was still in the search. Its 7 dumps cover only the
 search. In the main batch, both commits were stopped by the kernel at about 13.6 GB after the search: the new commit's
