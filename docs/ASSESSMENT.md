@@ -208,6 +208,7 @@ an RTX 3070 Laptop GPU.
    43 benchmark boards give no result because their copper is locked.
 3. **Run the schematic baseline and the unseen set** with the [benchmark protocol](design/BENCHMARK_PROTOCOL.md). Then
    improve placement against that baseline. Keep an experiment off until it wins on unseen boards.
+   This and the dense boards that stop improving are [research targets](design/RESEARCH_TARGETS.md).
 4. **Reduce time on dense boards.**
 5. **Test the install with an outside user on a clean PC.** Tag releases. Consider signing the Windows files.
 6. **Start the board import** through `kicad-cli pcb import`, with the design rules carried over.
