@@ -169,7 +169,7 @@ def test_portfolio_without_engine_refused(server, tmp_path, monkeypatch):
 def test_frame_with_tracks_warns(server, tmp_path):
     make_project(tmp_path / "a", tracks=True)
     r = server("POST", "/api/run", {"path": str(tmp_path / "a")})[1]
-    assert r["ok"] and "removes all existing" in r["warnings"][0]
+    assert r["ok"] and "keeps the locked ones" in r["warnings"][0]
     wait_state(server, {"done", "failed"})
 
 

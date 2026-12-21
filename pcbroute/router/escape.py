@@ -78,8 +78,16 @@ def plan(g, built, forced: list[int]) -> dict:
         return {}
     PX, PY = np.array([p.x for p in b.pads]), np.array([p.y for p in b.pads])
     PEXT = np.array([math.hypot(p.w, p.h) / 2 + max(r.clr(p.net), p.clearance, r.hole_clearance) for p in b.pads]) + w
-    # accepted so far, as arrays: segments (start, end, layer, net, net clearance) and end points (the same)
-    S0, S1, SL, SN, SC = np.zeros((0, 2)), np.zeros((0, 2)), np.zeros(0, int), np.zeros(0, object), np.zeros(0)
+    # accepted so far, as arrays: segments (start, end, layer, net, net clearance, width) and end points (the same).
+    # Kept copper (board.kept) comes first: a track piece by piece, a via as a point on each of its layers
+    kept = []
+    for it in b.kept:
+        line = it.pts if it.kind == "track" else it.pts * 2  # (a "generated" tuning pattern has no points)
+        kept += [(a, e, b.copper.index(lay), it.net, r.clr(it.net), it.width)
+                 for a, e in zip(line, line[1:]) for lay in it.layers]
+    S0, S1 = np.array([x[0] for x in kept], float).reshape(-1, 2), np.array([x[1] for x in kept], float).reshape(-1, 2)
+    SL, SN = np.array([x[2] for x in kept], int), np.array([x[3] for x in kept] + [None], object)[:-1]
+    SC, SW = np.array([x[4] for x in kept], float), np.array([x[5] for x in kept], float)
     E, EL, EN, EC = np.zeros((0, 2)), np.zeros(0, int), np.zeros(0, object), np.zeros(0)
     tt = r.pair("track", "track")
 
@@ -105,7 +113,8 @@ def plan(g, built, forced: list[int]) -> dict:
             if float(pad_dist(p, X, Y).min()) < req + w / 2 - EPS:
                 return False
         m = (SL == l) & (SN != net)
-        return not m.any() or bool((_seg_segs(a, e, S0[m], S1[m]) >= np.maximum(SC[m], max(r.clr(net), tt)) + w - EPS).all())
+        return not m.any() or bool((_seg_segs(a, e, S0[m], S1[m]) >= np.maximum(SC[m], max(r.clr(net), tt)) + w / 2
+                                    + SW[m] / 2 - EPS).all())
 
     def attempt(q, u, sgn, later):
         p, k = b.pads[q], g.net_id[b.pads[q].net]
@@ -174,6 +183,7 @@ def plan(g, built, forced: list[int]) -> dict:
                 net, c = b.pads[q].net, r.clr(b.pads[q].net)
                 S0, S1 = np.concatenate([S0, pts[:-1]]), np.concatenate([S1, pts[1:]])
                 SL, SN, SC = np.append(SL, [l] * 3), np.append(SN, np.array([net] * 3, object)), np.append(SC, [c] * 3)
+                SW = np.append(SW, [w] * 3)
                 E, EL, EN, EC = np.concatenate([E, [pts[-1]]]), np.append(EL, l), np.append(EN, np.array([net], object)), np.append(EC, c)
                 out[q] = (l, pts, w, (i, j))
     for ci, cl in enumerate(g.classes):  # claim each escape like pad copper, for every clearance class

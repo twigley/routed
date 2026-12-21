@@ -1207,13 +1207,16 @@ def test_output_over_the_input_is_refused(tmp_path):
     '(segment (locked yes) (start 3 5) (end 4 5) (width 0.25) (layer "F.Cu") (net 1))',
     '(via locked (at 4 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))',
     '(segment (start 3 5) (end 4 5) (width 0.25) (layer "F.Cu") (net 1) (uuid "s1")) (group "" (locked yes) (members "s1"))'])
-def test_locked_copper_stops_before_routing(tmp_path, extra):
+def test_locked_copper_is_kept_not_refused(tmp_path, extra):
+    from pcbroute.io import sexpr
     from pcbroute.router import route
     p = _board(tmp_path)
     p.write_text(p.read_text().rstrip()[:-1] + extra + ")")
-    with pytest.raises(SystemExit, match="1 locked"):
-        route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--no-drc", "--budget", "60"])
-    assert not (tmp_path / "out").exists()
+    assert route.locked_copper(p) == 1
+    assert route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--no-drc", "--budget", "60"]) == 0
+    text = p.read_text()
+    item = next(text[a:b] for h, a, b in sexpr.top_level_spans(text) if h in ("segment", "via"))
+    assert item in (tmp_path / "out" / p.name).read_text()  # the locked item, unchanged
 
 
 def test_a_collided_stitching_via_moves_and_stays_in_its_pour(tmp_path):

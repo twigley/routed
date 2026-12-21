@@ -1,7 +1,8 @@
 """What the fab can make, measured on a written board. KiCad's DRC checks the board's own rules, which may be
 looser than the fab's minimums (constraints/standards.py).
 
-source "routing": a track or via we (or the router before) placed; "input": the design's pads, pours or kept vias.
+source "routing": a track or via we (or the router before) placed; "input": the design's pads, pours, and the tracks
+and vias that the input board has too (kept copper).
 Not measured: silk text size / clearance (cosmetic), crossing copper and overlaps (shorts: KiCad's DRC).
 """
 from __future__ import annotations
@@ -133,6 +134,24 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
         had = {(round(float(v.child("at")[1]), 3), round(float(v.child("at")[2]), 3)) for v in r0.children("via")}
         sizes = {(float(v.child("size")[1]), float(v.child("drill")[1])) for v in r0.children("via")}
     vsrc = ["input" if (round(x, 3), round(y, 3)) in had else "routing" for x, y, *_ in vias]
+    # tracks the input board has too (kept copper): the design's, not ours. Arcs are always the design's: we write none
+    t_had = set()
+    if input_board is not None:
+        c0 = {c[1]: sexpr.unquote(c[2]) for c in r0.children("net") if len(c) > 2}
+        for s in r0.children("segment"):
+            ends = sorted((round(float(s.child(k)[1]), 4), round(float(s.child(k)[2]), 4)) for k in ("start", "end"))
+            t_had.add((*ends, sexpr.unquote(s.child("layer")[1]), bmod._net(s, c0)))
+    arcs = {(round(float(a.child(k)[1]), 4), round(float(a.child(k)[2]), 4)) for a in root.children("arc")
+            for k in ("start", "mid")}  # (an arc is two chords: start-mid and mid-end)
+    tin = np.array([(*sorted([(round(t[0], 4), round(t[1], 4)), (round(t[2], 4), round(t[3], 4))]), b.copper[t[5]], t[6])
+                    in t_had or ((round(t[0], 4), round(t[1], 4)) in arcs and input_board is not None) for t in tracks], bool)
+
+    def split(rule, values, limit, features, tol=TOL, also=None):
+        """bad() for per-track values, by the track's source (also: a second item's source makes it routing)."""
+        v = np.asarray(values, float)
+        mine = ~tin if also is None else (~tin | also)
+        bad(rule, "routing", np.where(mine, v, np.inf), limit, features, tol)
+        bad(rule, "input", np.where(mine, np.inf, v), limit, features, tol)
 
     def track(i):
         t = tracks[i]
@@ -141,8 +160,8 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
     def via(i):
         return _feature("via", vias[i][4], b.copper, vias[i])
 
-    for i, t in enumerate(tracks):
-        bad("track width", "routing", t[4], fl["min_track_width"], lambda _: [track(i)])
+    if len(tracks):
+        split("track width", [t[4] for t in tracks], fl["min_track_width"], lambda j: [track(j)])
     for i, ((_, _, size, drill, _), s) in enumerate(zip(vias, vsrc)):
         if (size, drill) in sizes:  # a design via we moved keeps its size; ours are never below the fab
             s = "input"
@@ -167,7 +186,7 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
 
         for i, (t, w) in enumerate(zip(T, tw)):
             gaps = _gaps(t, E)
-            bad("track to board edge", "routing", gaps.min() - w / 2, edge,
+            bad("track to board edge", "input" if tin[i] else "routing", gaps.min() - w / 2, edge,
                 lambda _: [track(i), outline(gaps.argmin())])
         for i, (v, r, s) in enumerate(zip(VS, vr, vsrc)):
             gaps = _gaps(v, E)
@@ -184,13 +203,16 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
         o = (tl == tl[i]) & (tn != tn[i])
         o[:i] = False
         if o.any():
-            bad("track to track clearance", "routing", _gaps(T[i], T[o]) - (tw[i] + tw[o]) / 2, clr,
-                lambda j: [track(i), track(np.flatnonzero(o)[j])])
+            gap = np.full(len(T), np.inf)
+            gap[o] = _gaps(T[i], T[o]) - (tw[i] + tw[o]) / 2
+            split("track to track clearance", gap, clr, lambda j: [track(i), track(j)], also=np.full(len(T), not tin[i]))
     for i, (v, r, n) in enumerate(zip(VS, vr, vn)):
         o = tn != n
         if o.any():
-            bad("via to track clearance", "routing", _gaps(v, T[o]) - r - tw[o] / 2, clr,
-                lambda j: [via(i), track(np.flatnonzero(o)[j])])
+            gap = np.full(len(T), np.inf)
+            gap[o] = _gaps(v, T[o]) - r - tw[o] / 2
+            split("via to track clearance", gap, clr, lambda j: [via(i), track(j)],
+                  also=np.full(len(T), vsrc[i] == "routing"))
     for i in range(len(VS)):
         o = vn != vn[i]
         o[:i] = False
@@ -210,7 +232,7 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
                 d = pad_dist(p, Q[m, 0], Q[m, 1]) - tw[k[m]] / 2
                 per = np.full(len(T), np.inf)
                 np.minimum.at(per, k[m], d)
-                bad("track to pad clearance", "routing", per, clr, lambda j: [track(j), _pad(p)])
+                split("track to pad clearance", per, clr, lambda j: [track(j), _pad(p)])
     for p in copper_pads:
         m = vn != p.net
         if m.any():
@@ -247,7 +269,7 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
                     closest = samples[d[samples].argmin()]
                     return [pour(nearest[closest]), track(j)]
 
-                bad("pour to track clearance", "routing", per, clr, pour_track, FILL_TOL)
+                split("pour to track clearance", per, clr, pour_track, FILL_TOL)
             for i, (x, r, n) in enumerate(zip(VS, vr, vn)):
                 if n != net:
                     gap, nearest = tree.query(x[:2])
@@ -286,8 +308,10 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
             key = {"via": "via_hole_to_track", "pth": "pth_to_track", "npth": "npth_to_track"}[kind]
             o = (tn != n) if n else np.ones(len(T), bool)
             if key in hl and o.any():
-                bad(f"{ {'via': 'via', 'pth': 'plated', 'npth': 'unplated'}[kind]} hole to track", "routing",
-                    _gaps(a, T[o]) - r - tw[o] / 2, hl[key], lambda j: [hole(i), track(np.flatnonzero(o)[j])])
+                gap = np.full(len(T), np.inf)
+                gap[o] = _gaps(a, T[o]) - r - tw[o] / 2
+                split(f"{ {'via': 'via', 'pth': 'plated', 'npth': 'unplated'}[kind]} hole to track", gap, hl[key],
+                      lambda j, i=i: [hole(i), track(j)], also=np.full(len(T), s == "routing"))
 
     pads = copper_pads
     # Router pads preserve footprint and pad order. Use the actual pad type so a
