@@ -191,8 +191,9 @@ an RTX 3070 Laptop GPU.
 | No result (locked copper, out of memory, timeout) | 12 | 11 |
 | Wall time, all 43 boards | 6397 s | 6186 s |
 
-- **The net class changes cost no connected boards.** One board got better and two got worse. With one run for each
-  board, this difference can be noise.
+- **The net class changes cost no connected boards, but they change three boards.** Three repeat runs confirm each
+  change. `zynq-som-pinguz` gets worse (about 89 to 125 open connections) and `buspirate5-rev10` gets worse (0 to 1).
+  `antmicro-m2-pcie-adapter` gets better (about 8 to 0).
 - **Most strict failures come from faults in the designers' own boards.** Thus strict pass is a weak measure of the
   router on this set.
 - **The largest losses are not in the search.** 8 boards stop because their copper is locked. 2 boards run out of
@@ -201,7 +202,8 @@ an RTX 3070 Laptop GPU.
 
 ## Recommended work, in order
 
-1. **Fix the memory use and the stall after the search.** 3 of the 43 benchmark boards give no result for this reason.
+1. **Fix the memory use and the stall after the search, and find the cause of the `zynq-som` loss.** 3 of the 43
+   benchmark boards give no result because of memory or time after the search.
 2. **Let the GPU router keep locked and hand-routed tracks** as fixed copper, then remove the legacy router. 8 of the
    43 benchmark boards give no result because their copper is locked.
 3. **Run the schematic baseline and the unseen set** with the [benchmark protocol](design/BENCHMARK_PROTOCOL.md). Then
