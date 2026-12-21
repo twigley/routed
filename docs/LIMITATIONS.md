@@ -35,7 +35,7 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 - **Kept copper.** The GPU router keeps existing tracks, arcs and vias as fixed copper (`--keep-tracks`). It never
   moves them, so a kept track that blocks a connection leaves that connection open. A new track joins kept copper at
   a pad, or at a free end of a kept track, not in the middle of a track. Pours count as no connection: two pads that
-  only a pour joins still get a track. The router does not make a pair follow a kept half of that pair. We tested
+  only a pour joins still get a track. The free half of a pair follows a kept half, at the pair gap, as far as the kept tracks go. We tested
   kept copper on two small boards only (ecc83 and pic_programmer), not on the benchmark set.
 - **Vias.** Through vias only. A kept blind or buried via is an obstacle on its own layers, and no new via comes
   near its hole. The router uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the
