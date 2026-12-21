@@ -1980,6 +1980,19 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
     return out
 
 
+def loose_kept_vias(kept, drc, tol: float = 0.002) -> list:
+    """The kept stitching and thermal vias in `kept` that the DRC `drc` reports as open (cut off their pour) or dangling
+    (joined on one layer only: they join nothing, so taking them out cannot open a connection). Our own vias are not in
+    `kept`. A via on a pad of its net goes too when dangling, but stays when only reported open."""
+    def at(items):
+        return [(i["pos"]["x"], i["pos"]["y"]) for i in items if i.get("description", "").startswith("Via")]
+
+    opened = [p for u in drc.unconnected for p in at(u.get("items", []))]
+    dangling = [p for e in drc.errors if e.get("type") == "via_dangling" for p in at(e.get("items", []))]
+    near = lambda v, pts: any(abs(v[0] - x) <= tol and abs(v[1] - y) <= tol for x, y in pts)  # noqa: E731
+    return [v for v in kept if near(v, dangling) or not v[5] and near(v, opened)]
+
+
 def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
     """The nearest point to via v, within `reach` mm, where the router's via raster allows its net a via (pads, edge,
     keep-outs, holes), inside the net's pour on every layer v was in it, and `clear` of our copper. None: nowhere."""
@@ -2043,7 +2056,7 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
     board with its pours filled."""
     from .quality import _copper
     b, r = g.board, g.board.rules
-    todo = [(m[1], i["pos"]) for v in errors if v.get("type") == "starved_thermal"
+    todo = [(b.copper_layer(m[1]), i["pos"]) for v in errors if v.get("type") == "starved_thermal"
             and (m := re.search(r"layer ([^;)]+)", v.get("description", "")))
             for i in v.get("items", []) if not i.get("description", "").startswith("Zone")]
     if not todo:
@@ -2109,7 +2122,7 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
     stay = {}  # the input position of a kept stitching via -> where it goes
     for v in kept_vias:
         old = v[6] if len(v) > 6 else v[:2]
-        stay[round(old[0], 4), round(old[1], 4)] = v[:2], len(v) > 6
+        stay[round(old[0], 4), round(old[1], 4)] = v[:2], len(v) > 6, v[2], v[3]
     for head, a, b in sexpr.top_level_spans(text):
         keep.append(text[last:a])
         if head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
@@ -2118,11 +2131,17 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
             keep.append(text[a:b])
         elif head == "via" and stay:
             at = sexpr.parse(text[a:b]).child("at")
-            to, moved = stay.get((round(float(at[1]), 4), round(float(at[2]), 4)), (None, False))
-            if moved:
-                keep.append(re.sub(r"\(at\s[^)]*\)", f"(at {to[0]:.4f} {to[1]:.4f})", text[a:b], count=1))
-            elif to is not None:
-                keep.append(text[a:b])
+            to, moved, size, drill = stay.get((round(float(at[1]), 4), round(float(at[2]), 4)), (None, False, 0, 0))
+            if to is not None:
+                via = text[a:b]
+                if moved:
+                    via = re.sub(r"\(at\s[^)]*\)", f"(at {to[0]:.4f} {to[1]:.4f})", via, count=1)
+                old = sexpr.parse(via)  # at least the board's via minimums (bmod._stitching_vias)
+                if float(old.child("size")[1]) < size - 1e-9:
+                    via = re.sub(r"\(size\s[^)]*\)", f"(size {size:g})", via, count=1)
+                if float(old.child("drill")[1]) < drill - 1e-9:
+                    via = re.sub(r"\(drill\s[^)]*\)", f"(drill {drill:g})", via, count=1)
+                keep.append(via)
         last = b
     body = "".join(keep) + text[last:]
     end = body.rstrip().rfind(")")
@@ -2345,10 +2364,9 @@ def _route_board(a, dst: Path, progress) -> dict:
         from ..verify.opens import open_connections
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         d = drc_kicad.run_drc(dst, save=True)
-        # a kept stitching via our tracks cut off from its pour connects nothing: take it out and check again
-        loose = {(round(i["pos"]["x"], 3), round(i["pos"]["y"], 3)) for u in d.unconnected for i in u.get("items", [])
-                 if i.get("description", "").startswith("Via")}
-        drop = [v for v in kept if not v[5] and (round(v[0], 3), round(v[1], 3)) in loose]
+        # a kept stitching or thermal via that KiCad finds open or dangling (a track of the input that held it is gone,
+        # or our tracks cut it off its pour) connects nothing: take it out and check again
+        drop = loose_kept_vias(kept, d)
         if drop:
             kept = [v for v in kept if v not in drop]
             write(a.board, dst, segs, vias, b.rules, kept, b.kept)

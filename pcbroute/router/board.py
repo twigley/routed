@@ -132,6 +132,18 @@ class Board:
     kept_vias: list[tuple[float, float, float, float, str, bool]] = field(default_factory=list)
     # existing copper kept as it is (load(keep=...)): fixed obstacles, and joins between the pads it touches
     kept: list[Kept] = field(default_factory=list)
+    # a copper layer's user name (the optional 4th item of the board's (layers) entry, "PWR.Cu") -> its canonical name
+    # ("In2.Cu"). KiCad's reports use the user name; the router uses the canonical one.
+    layer_alias: dict[str, str] = field(default_factory=dict)
+
+    def copper_layer(self, name: str) -> str:
+        """The canonical copper layer name for `name`, a canonical or a user name. Raises ValueError if neither."""
+        name = name.strip()
+        if name in self.copper:
+            return name
+        if name in self.layer_alias:
+            return self.layer_alias[name]
+        raise ValueError(f"{name!r} is not a copper layer of the board")
 
 
 def _f(n, i=1, default=0.0):
@@ -537,6 +549,8 @@ def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
     root = sexpr.parse(text)
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
     copper = [copper[0]] + sorted(copper[1:-1], key=lambda s: int(s[2:-3])) + [copper[-1]] if len(copper) > 2 else copper
+    alias = {sexpr.unquote(c[3]): sexpr.unquote(c[1]) for c in root.child("layers").children()
+             if len(c) > 3 and sexpr.unquote(c[1]) in copper and sexpr.unquote(c[3]) not in copper}
     codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
     MASK = ("F.Mask", "B.Mask")
     setup = root.child("setup")
@@ -685,7 +699,8 @@ def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
     return Board(path, copper, pads, edges, keepouts, rules,
                  sorted(n for n, c in count.items() if c >= 2), zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
                  no_pour=no_pour, kept_vias=[v for v in _stitching_vias(root, codes, copper, pads, zones, rules)
-                                             if (round(v[0], 4), round(v[1], 4), v[4]) not in held], kept=kept)
+                                             if (round(v[0], 4), round(v[1], 4), v[4]) not in held], kept=kept,
+                 layer_alias=alias)
 
 
 def is_locked(n) -> bool:
@@ -856,6 +871,11 @@ def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
     for v in root.children("via"):
         x, y, net = float(v.child("at")[1]), float(v.child("at")[2]), _net(v, codes)
         size, drill = _f(v.child("size")), _f(v.child("drill"))
+        # a via below the board's own minimums (a design that breaks its own rules: sparkfun-hstx-dvi, 0.45 mm against a
+        # 0.5 mm minimum) is written at the minimum, as our own vias are: KiCad reports the old size as 2 errors each
+        min_d, min_h, ring = rules.via_min
+        drill = max(drill, min_h)
+        size = max(size, min_d, drill + 2 * ring)
         lays = [sexpr.unquote(c) for c in (v.child("layers") or [])[1:]]
         # a thermal pad is measured by its shape (its vias sit far from the centre of a long one)
         in_thermal = any(p.net == net and id(p) in thermal and pad_dist(p, np.array([x]), np.array([y]))[0] <= 0 for p in pads)

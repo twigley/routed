@@ -356,11 +356,37 @@ The data does not show:
 - A cause for the changes on `antmicro-m2-pcie-adapter`, `twistedfields-rp2040-base` and `pico-ice-rev3`. We think
   the pitch explains the first and the machine speed the other two.
 
+## Follow-up fixes
+
+We fixed three of the held-out problems after the runs. We checked each fix on the saved input board on a CPU, with a
+40-second search budget, KiCad 10.0.6 and `--keep-tracks locked`. These are not GPU runs and not the 300-second
+budget of the benchmark. The counts of the benchmark stay as measured.
+
+- **`stm32-quadcopter` crash.** The board names its inner layers: `In1.Cu` is "GND.Cu" and `In2.Cu` is "PWR.Cu". KiCad
+  writes these user names in its reports, and `thermal_spokes` looked them up in the list of canonical names. The board
+  loader now keeps the map (`Board.layer_alias`) and `Board.copper_layer` translates a name from a report. The
+  board now runs to the end and `thermal_spokes` adds 2 spokes. Test: `tests/test_layer_names.py`.
+- **`sparkfun-hstx-dvi` via errors.** The router did not make the faulty vias. The input board has 58 vias of 0.45 mm,
+  while its own minimum is 0.5 mm (ring minimum 0.1 mm). The router keeps the stitching vias of the input and wrote 24
+  of them unchanged, so KiCad gave 2 errors each (`via_diameter`, `annular_width`). The router now writes a kept via
+  at the board minimums (`_stitching_vias`, `write`), and treats it at that size in the grid. The run now gives 0
+  routing errors. The input board still breaks its own rule: we only avoid copying that fault.
+- **`via_dangling` on `opentendo-motherboard` and `twistedfields-driver-module`.** KiCad reported kept vias of the
+  input as dangling. In `twistedfields-driver-module` they stand in the exposed pad of a power part, and a track of the
+  input joined them to the other side. The router removes that track and kept the via. The DRC check after the write
+  only removed vias that were open, not dangling. It now also removes a kept via that is dangling (`loose_kept_vias`).
+  A dangling via joins nothing, so this cannot open a connection. Both boards now give 0 `via_dangling` and 0 routing
+  errors on the CPU run. (`opentendo-motherboard` has 307 open connections there, because 40 seconds are too short to
+  route it.)
+
+What we did not verify: the effect on the 300-second GPU runs. To confirm, run the four boards again on RAZER with the
+call of this note and compare the `routing_by_type` of the reports.
+
 ## Next steps that the data supports
 
-1. Fix the crash of `stm32-quadcopter` in `thermal_spokes` (a copper layer name that the board stack lacks, here
-   `PWR.Cu`). The crash exists on `d386716` as well.
-2. Look at the 48 `annular_width` and `via_diameter` errors on `sparkfun-hstx-dvi`, which was clean on 2026-11-30.
+1. Done: see [Follow-up fixes](#follow-up-fixes) for the crash of `stm32-quadcopter`, the 48 errors of
+   `sparkfun-hstx-dvi` and the `via_dangling` errors.
+2. Run the four boards again on RAZER to confirm the fixes with the 300-second search.
 3. Decide the budget rule for the baseline before more placement work: the 300 seconds of `auto` cover the placement.
    Check the `eurorack-pmod` footprint error (H1, H2) and the placement DRC stop of `bitaxe-ultra` at the same time.
 4. Repeat `antmicro-m2-pcie-adapter` and `cm4-baseboard` to separate the pitch effect from noise.
