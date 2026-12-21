@@ -3,7 +3,7 @@ name = "pcbroute-core"
 version = "0.1.0"
 edition = "2021"
 description = "Compiled core of pcbroute's GPU grid router: search kernels launched from Rust (no Python per step)"
-license-file = "../../LICENSE"
+license = "LicenseRef-PolyForm-Shield-1.0.0"  # the LICENSE file at the repository root; maturin refuses a license-file outside the crate
 publish = false
 
 [lib]
