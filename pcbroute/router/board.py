@@ -86,9 +86,16 @@ class Rules:
     net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
+    grid_track: float = 0.0  # `track` before a narrower net class lowered it: the grid pitch follows this (pitch)
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
     skipped: list = field(default_factory=list, repr=False)  # design rules we do not (fully) honour, one sentence each
     audit: dict = field(default_factory=dict, repr=False, compare=False)
+
+    def pitch(self) -> float:
+        """Grid cell size: about an eighth of a track and its clearance. A narrower net class lowers `track` for
+        its own nets, but not the grid of the whole board: a finer grid costs time and memory on every net
+        (zynq-som-pinguz: 0.026 -> 0.025 mm left about 40 more connections open, docs/design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md)."""
+        return min(0.1, max(0.025, round((max(self.grid_track, self.track) + self.clearance) / 8, 3)))
 
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
@@ -638,6 +645,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
             rules.net_width[n] = w
         if gap := max((pair_gap.get(c, 0.0) for c in member.get(n, ())), default=0.0):
             rules.pair_gap[n] = gap
+    rules.grid_track = rules.track
     if rules.net_width:  # no user class is narrower than the base track; every wider one is then a hard limit
         rules.track = max(min(rules.track, *rules.net_width.values()), mins_track)
         rules.neck = min(rules.neck, rules.track)

@@ -2304,7 +2304,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         if row["status"] != "enforced":
             print(f"rule review: {row['rule']} {row['constraint']} {row['status']} "
                   f"(scope: {row['scope'] or 'none'})")
-    pitch = a.pitch or min(0.1, max(0.025, round((b.rules.track + b.rules.clearance) / 8, 3)))
+    pitch = a.pitch or b.rules.pitch()
     r = Router(b, pitch, a.device)
     t_grid = time.monotonic() - t0
     size = f"{len(b.pads)} pads, {len(b.nets)} nets, {len(r.jobs)} connections"

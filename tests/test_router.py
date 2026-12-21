@@ -1615,3 +1615,19 @@ def test_two_large_class_vias_too_close_are_a_conflict(tmp_path):
         r._refresh(set(r.by_net))
         assert [bool(len(c)) for c in r.all_conflicts()] == [hit, hit]
         assert bool(r._blockers(r.jobs[0])) == hit
+
+
+def test_a_narrower_netclass_does_not_make_the_grid_finer(tmp_path):
+    """A class narrower than Default lowers the base track for its own nets, but the grid pitch keeps following
+    Default's width: a finer grid on every net cost zynq-som-pinguz about 40 connections."""
+    p = tmp_path / "n.kicad_pcb"
+    p.write_text('(kicad_pcb (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "A") '
+                 '(footprint "R" (layer "F.Cu") (at 3 5) (property "Reference" "P1") '
+                 '(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A"))))')
+    classes = [{"name": "Default", "clearance": 0.09, "track_width": 0.12},
+               {"name": "Fine", "clearance": 0.09, "track_width": 0.104}]
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {
+        "classes": classes, "netclass_patterns": [{"netclass": "Fine", "pattern": "A"}]}}))
+    r = bmod.load(p).rules
+    assert r.track == 0.104 and r.net_width == {"A": 0.104}  # (the class width is still the limit for its nets)
+    assert r.pitch() == 0.026  # (0.12 + 0.09) / 8, not (0.104 + 0.09) / 8 = 0.025

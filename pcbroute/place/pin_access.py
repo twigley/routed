@@ -59,7 +59,7 @@ def _probe(g: Grid, q: int) -> dict:
 def diagnose(path: Path, fab: str = "none") -> dict:
     b = board.load(path, fab)
     r = b.rules
-    pitch = min(0.1, max(0.025, round((r.track + r.clearance) / 8, 3)))
+    pitch = r.pitch()
     g = Grid(b, pitch) if b.nets else None
     pins = []
     for q, (p, (uid, shape, chamfer)) in enumerate(zip(b.pads, _pad_info(path), strict=True)):
