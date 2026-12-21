@@ -175,6 +175,7 @@ class Problem:
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
         self.rings = [MPath(list(lp) + [lp[0]]) for lp in shape] if shape else None  # closed, for edge crossings
         self.hole_box = np.array([[*np.min(lp, 0), *np.max(lp, 0)] for lp in shape[1:]]).reshape(-1, 4) if shape else None
+        self.ring_box = np.array([[*np.min(lp, 0), *np.max(lp, 0)] for lp in shape]).reshape(-1, 4) if shape else None
         self.safe = _safe_cells(self.shape, shape) if shape else None
         self.idx = {it.ref: i for i, it in enumerate(items)}
         self.nets = []  # (weight, [(item index, pin)])
@@ -639,9 +640,17 @@ class Problem:
             j = idx[c:c + 2048]
             ok[j] = ~((v[None, :, 0] > x0[j, None]) & (v[None, :, 0] < x1[j, None]) &
                       (v[None, :, 1] > y0[j, None]) & (v[None, :, 1] < y1[j, None])).any(1)
-        for j in np.nonzero(ok)[0]:  # an edge passing right through (a thin slot with both ends outside the box)
-            bb = Bbox([[x0[j], y0[j]], [x1[j], y1[j]]])
-            ok[j] = not any(r.intersects_bbox(bb, filled=False) for r in self.rings)
+        # An edge passing right through (a thin slot with both ends outside the box). Only a loop whose own box
+        # meets the box can do that. Before, every box asked every loop: on a board with many holes (am32: 24
+        # loops) that was a third of the placement time.
+        idx = np.nonzero(ok)[0]
+        if len(idx):
+            rb = self.ring_box
+            meets = (x0[idx, None] <= rb[None, :, 2]) & (rb[None, :, 0] <= x1[idx, None]) & \
+                    (y0[idx, None] <= rb[None, :, 3]) & (rb[None, :, 1] <= y1[idx, None])
+            for j, near in zip(idx, meets):
+                bb = Bbox([[x0[j], y0[j]], [x1[j], y1[j]]])
+                ok[j] = not any(self.rings[k].intersects_bbox(bb, filled=False) for k in np.flatnonzero(near))
         return ok
 
     def _find(self, it: Item, rmax: float, step: float, placed) -> tuple[float, float] | None:
