@@ -142,6 +142,10 @@ def net_weight(net: str, n: int, roles: Roles) -> float:
     return 1.0
 
 
+SCOUT_FROM = 2.0  # mm: from this radius the spiral search first looks for the nearest unblocked area
+SCOUT_CELL = 0.5  # mm: cell of that look-up grid
+
+
 class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
                  both_sides: bool = False, shape: list | None = None, obstacles: list | None = None, *,
@@ -706,16 +710,32 @@ class Problem:
             pad_neighbors.append(q)
             pad_bounds.append(geometry.moved(other.box, q[8], q[9], gap))
         pad_bounds = np.asarray(pad_bounds).reshape(-1, 4)
-        r = 0.0
+        Ph, Gh = P[hard], G[hard]
+        if len(Ph):  # (nearest to the start first: the order does not change which points pass)
+            near = np.argsort(np.hypot((Ph[:, 0] + Ph[:, 2]) / 2 - ox - cx, (Ph[:, 1] + Ph[:, 3]) / 2 - oy - cy),
+                              kind="stable")
+            Ph, Gh = Ph[near], Gh[near]
+        r, n, scouted, live, cells = 0.0, 0, False, None, None
         while True:
+            if not scouted and r >= SCOUT_FROM:  # no spot near: leave out the rings that no point can pass
+                scouted = True
+                live, cells = self._open_rings(it, ox, oy, Ph, Gh, hw, hh, cx, cy, step, rmax)
+                if not live.any():
+                    return
+            chunk = 16
             batch = []
-            for _ in range(rings):  # up to `rings` rings per batch
+            while len(batch) < rings:  # up to `rings` rings per batch
                 if r > rmax + 1e-9:
                     break
+                if live is not None and not (live[n] if n < len(live) else False):
+                    r += step
+                    n += 1
+                    continue
                 a = 2 * math.pi * np.arange(max(1, int(2 * math.pi * r / step))) / max(1, int(2 * math.pi * r / step))
                 batch.append(np.stack([np.round((ox + r * np.cos(a)) / 0.05) * 0.05,
                                        np.round((oy + r * np.sin(a)) / 0.05) * 0.05], 1))
                 r += step
+                n += 1
             if not batch:
                 return
             xy = np.concatenate(batch)
@@ -730,10 +750,20 @@ class Problem:
                 # board, and the tests below cost one row per point and one column per placed part. Narrow the
                 # rows step by step, and use only the parts that can collide (the same side).
                 k = np.flatnonzero(ok)
-                if hard.any():
-                    Ph, Gh = P[hard], G[hard]
-                    ov = (b0[k, None] < Ph[None, :, 2] + Gh) & (Ph[None, :, 0] < b2[k, None] + Gh) & \
-                         (b1[k, None] < Ph[None, :, 3] + Gh) & (Ph[None, :, 1] < b3[k, None] + Gh)
+                if cells is not None:  # points inside a cell that a courtyard covers whole: out at once
+                    blocked, lo_x, lo_y, g = cells
+                    i = np.floor((xy[k, 0] - lo_x) / g).astype(int)
+                    j = np.floor((xy[k, 1] - lo_y) / g).astype(int)
+                    inside = (i >= 0) & (j >= 0) & (i < blocked.shape[0]) & (j < blocked.shape[1])
+                    inside[inside] = blocked[i[inside], j[inside]]
+                    k = k[~inside]
+                lo = 0
+                while lo < len(Ph) and len(k):  # nearest parts first: most points die on the first few
+                    Pc, Gc = Ph[lo:lo + chunk], Gh[lo:lo + chunk]
+                    lo += chunk
+                    chunk *= 4
+                    ov = (b0[k, None] < Pc[None, :, 2] + Gc) & (Pc[None, :, 0] < b2[k, None] + Gc) & \
+                         (b1[k, None] < Pc[None, :, 3] + Gc) & (Pc[None, :, 1] < b3[k, None] + Gc)
                     k = k[~ov.any(1)]
                 if len(qpins) and len(k):  # other-side THT pads / fine-pitch pins must not meet my courtyard
                     k = k[~((qpins[None, :, 0] <= b2[k, None]) & (qpins[None, :, 2] >= b0[k, None]) &
@@ -761,6 +791,42 @@ class Problem:
                     neighbors = (pad_neighbors[j] for j in np.flatnonzero(near_i)) if len(near_i) else ()
                     if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors):
                         yield float(xy[i, 0]), float(xy[i, 1])
+
+    def _open_rings(self, it: Item, ox: float, oy: float, Ph, Gh, hw, hh, cx, cy, step: float, rmax: float):
+        """Which rings (by number, radius `n * step`) of the spiral around (ox, oy) can hold a point that passes the
+        bounds and courtyard screens of `_spots`: a boolean array, with the blocked cells. Cells of a coarse grid
+        over the allowed centre positions are marked blocked when one courtyard of the same side covers the whole
+        cell; a ring is left out when no other cell lies within reach of it. The test is cautious (margins of
+        1e-6 mm, the snap of 0.05 mm), so no passing point is left out."""
+        X0, Y0, X1, Y1 = self.outline
+        lo_x, hi_x = X0 + EDGE_MARGIN - 1e-6 - cx + hw - 0.1, X1 - EDGE_MARGIN + 1e-6 - cx - hw + 0.1
+        lo_y, hi_y = Y0 + EDGE_MARGIN - 1e-6 - cy + hh - 0.1, Y1 - EDGE_MARGIN + 1e-6 - cy - hh + 0.1
+        nr = int(rmax / step) + 4
+        if lo_x > hi_x or lo_y > hi_y:
+            return np.zeros(nr, bool), None
+        g = SCOUT_CELL
+        nx, ny = int(math.ceil((hi_x - lo_x) / g)) + 1, int(math.ceil((hi_y - lo_y) / g)) + 1
+        blocked = np.zeros((nx, ny), bool)
+        if len(Ph):
+            e = 1e-6  # a cell counts as covered only when inside the open box of overlap, with margin
+            ax0, ax1 = Ph[:, 0] - Gh - cx - hw + e, Ph[:, 2] + Gh - cx + hw - e
+            ay0, ay1 = Ph[:, 1] - Gh - cy - hh + e, Ph[:, 3] + Gh - cy + hh - e
+            i0 = np.maximum(np.ceil((ax0 - lo_x) / g), 0).astype(int)
+            i1 = np.minimum(np.floor((ax1 - lo_x) / g) - 1, nx - 1).astype(int)
+            j0 = np.maximum(np.ceil((ay0 - lo_y) / g), 0).astype(int)
+            j1 = np.minimum(np.floor((ay1 - lo_y) / g) - 1, ny - 1).astype(int)
+            for a, b, c, d in zip(i0.tolist(), i1.tolist(), j0.tolist(), j1.tolist()):
+                if a <= b and c <= d:
+                    blocked[a:b + 1, c:d + 1] = True
+        free = np.argwhere(~blocked)
+        dx = np.abs(lo_x + (free[:, 0] + 0.5) * g - ox)
+        dy = np.abs(lo_y + (free[:, 1] + 0.5) * g - oy)
+        near = np.hypot(np.maximum(dx - g / 2, 0.0), np.maximum(dy - g / 2, 0.0)) - 0.1
+        far = np.hypot(dx + g / 2, dy + g / 2) + 0.1
+        i0 = np.clip(np.floor(near / step).astype(int) - 1, 0, nr)
+        i1 = np.clip(np.ceil(far / step).astype(int) + 1, 0, nr)
+        span = np.bincount(i0, minlength=nr + 2)[:nr + 2] - np.bincount(i1 + 1, minlength=nr + 2)[:nr + 2]
+        return np.cumsum(span)[:nr] > 0, (blocked, lo_x, lo_y, g)
 
     def legalize(self, step: float = 0.25) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
