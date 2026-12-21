@@ -83,7 +83,7 @@ def _timeout_keeps_missing_parts(tmp_path):
     clock = [0.0]
 
     def place(*args, deadline, **kw):
-        assert deadline == 20
+        assert deadline == 12  # 40 % of 30 s, by cli._placement_cutoff
         clock[0] += 31
         return dict(board="b.kicad_pcb", outline_mm=[40, 20], unplaced=["J1"], kicad_check={"status": "passed"})
 
