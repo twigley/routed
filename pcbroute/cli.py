@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -321,8 +322,8 @@ def _auto_schematic(args, result_stream=None) -> int:
         route_start = time.monotonic()
         if gpu:
             try:
-                rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab, constraints=constraints,
-                                 guides=args.guides)
+                rep = _route_gpu_agent(args, Path(log["board"]), d / "best", allowance, args.fab,
+                                       constraints=constraints, guides=args.guides, work=d)
             except RouteStopped as exc:  # a rule that does not fit the placed board: the router printed why
                 failure = str(exc)
                 break
@@ -351,7 +352,8 @@ def _auto_schematic(args, result_stream=None) -> int:
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
                      router="gpu" if gpu else "portfolio", **lab,
                      open_connections=rep.get("open_connections"),
-                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
+                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []),
+                     **({"agent": rep["agent"]} if rep.get("agent") else {}))
         print(f"  routed: {_status(lab)} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
                log["outline_mm"][0] * log["outline_mm"][1])
@@ -375,7 +377,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         summary.update({k: v for k, v in best[1].items() if k not in ("util", "spread", "grow")},
                        output=str(out / "best" / Path(best[1]["output"]).name))
     if best:
-        publish_auto(best[2] / "best" / Path(best[1]["output"]).name, out, summary)
+        publish_auto(Path(best[1]["output"]), out, summary)  # (a Claude round's result is in its own folder)
     else:
         write_summary(out, summary)
     b = summary["best"]
@@ -497,7 +499,38 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
             "open_connections": r.get("open_connections"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
             "rules_file": r.get("rules_file"), "guides": r.get("guides"),
-            "timing_s": r.get("timing_s"), "total_s": r.get("total_s")}
+            "timing_s": r.get("timing_s"), "total_s": r.get("total_s"), "report": r}
+
+
+def _route_gpu_agent(args, board: Path, out: Path, budget_s: float, fab: str | None, keep: str = "locked",
+                     constraints: str | None = None, guides: str | None = None, work: Path | None = None) -> dict:
+    """_route_gpu, then, with --agent, the Claude routing rounds (router/rounds.py): the first route gets half the
+    budget, the rounds share the rest. Without the Claude CLI the rounds are skipped with a message."""
+    import time
+    from .router import guides as gmod
+    from .router import rounds
+    agent = getattr(args, "agent", False)
+    if not agent or not rounds.available():
+        if agent:
+            print(f"pcbroute: {rounds.NO_CLAUDE}.", file=sys.stderr)
+        rep = _route_gpu(board, out, budget_s, fab, keep, constraints=constraints, guides=guides)
+        if agent:
+            rep["agent"] = {"rounds": [{"skipped": rounds.NO_CLAUDE}], "cost_usd": 0.0}
+        return rep
+    t0 = time.monotonic()
+    first = _route_gpu(board, out, budget_s / 2, fab, keep, constraints=constraints, guides=guides)
+
+    def again(b, o, seconds, gfile):  # the last result again: its other copper is kept as it is
+        try:
+            return _route_gpu(b, o, seconds, fab, "all", constraints=constraints, guides=str(gfile))
+        except RouteStopped as exc:
+            return {"clean_pass": False, "unrouted": math.inf, "drv": math.inf, "error": str(exc)}
+    res = rounds.run_rounds(first, work or out.parent, again, budget_s - (time.monotonic() - t0),
+                            rounds=args.agent_rounds, budget_usd=args.agent_budget, model=args.agent_model,
+                            guides=gmod.load(Path(guides)) if guides else None)
+    best = res["best"]
+    best["agent"] = {"rounds": res["rounds"], "cost_usd": res["cost_usd"]}
+    return best
 
 
 def _cmd_place(args) -> int:
@@ -568,13 +601,15 @@ def _run_auto(args, result_stream) -> int:
         out.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
             try:
-                rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
-                                 constraints=args.constraints, guides=args.guides)
+                rep = _route_gpu_agent(args, board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
+                                       constraints=args.constraints, guides=args.guides, work=out)
             except RouteStopped:
                 return 1
+            src = Path(rep.pop("output"))
+            rep.pop("report", None)
             rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
                    "checks": _checks(rep, args.fab)}
-            publish_auto(Path(td) / "best" / board.name, out, rep)
+            publish_auto(src, out, rep)
         print(json.dumps(rep, indent=2, default=str) if args.json else
               f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
               f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
@@ -748,17 +783,57 @@ def _cmd_report(args) -> int:
     return 0
 
 
+def _gpu_revise(args, out: Path, rep: dict) -> int:
+    """Route a GPU run's result again with guides: the unlocked tracks and vias of the guided nets go, the other copper
+    stays (--keep-tracks all). Writes out/revise-N/ (best/ and report.json)."""
+    from .io.outputs import fresh_attempt
+    from .router import guides as gmod
+    from .router import rounds
+    src = Path((rep.get("best") or {}).get("output") or rep.get("output") or "")
+    if not src.is_file():
+        print(f"pcbroute revise: the routed board of {out} is missing ({src}); route it again with pcbroute auto",
+              file=sys.stderr)
+        return 1
+    try:
+        g = gmod.load(Path(args.guides))
+    except gmod.GuidesError as e:
+        print(f"pcbroute revise: {e}", file=sys.stderr)
+        return 1
+    rd = fresh_attempt(out / f"revise-{len(list(out.glob('revise-*')))}")
+    stripped = rd / "input" / src.name
+    removed = rounds.strip_nets(src, stripped, set(g.get("nets") or {}))
+    rf = args.constraints or ((rep.get("rules_file") or (rep.get("best") or {}).get("rules_file") or {}).get("file"))
+    if rf and rf != "none" and not Path(rf).is_file():
+        rf = None  # (the net-name rules: inferred again)
+    fab = args.fab or ((rep.get("fab") or (rep.get("best") or {}).get("fab") or {}).get("profile"))
+    try:
+        new = _route_gpu(stripped, rd / "best", _seconds(args.budget), fab, "all", constraints=rf, guides=args.guides)
+    except RouteStopped:
+        return 1
+    before = (rep.get("best") or rep).get("unrouted")
+    print(f"{_status({**labels(new), 'checks': _checks(new, fab)})}: {new['output']} (unconnected {new['unrouted']}, "
+          f"was {before}; removed {removed} track(s) / via(s) of {len(g.get('nets') or {})} guided net(s)); "
+          f"report: {rd / 'best' / 'report.json'}")
+    return 0 if new["clean_pass"] else 2
+
+
 def _cmd_revise(args) -> int:
-    """Apply a guides patch to a previous run's working copy and route again (out/revise-N/)."""
+    """Apply a guides patch to a previous run and route again (out/revise-N/). A GPU run: the GPU router, no engine.
+    A portfolio run: the older router."""
     import shutil
+    out = Path(args.out)
+    if not (out / "report.json").is_file():
+        print(f"pcbroute revise: {out / 'report.json'} not found. Give the output folder of pcbroute auto", file=sys.stderr)
+        return 1
+    rep = json.loads((out / "report.json").read_text())
+    if rep.get("router") == "gpu" or (rep.get("best") or {}).get("router") == "gpu":
+        return _gpu_revise(args, out, rep)
     from .executor.engine_client import require_engine
     require_engine("pcbroute revise")
     from . import portfolio
     from .agent import guides as gmod
     from .auto import board_json
     from .io.splice import splice_copper
-    out = Path(args.out)
-    rep = json.loads((out / "report.json").read_text())
     if "work_board" not in rep:
         print(f"pcbroute revise: {out} is not a portfolio (PNS) run of a placed board; revise needs one", file=sys.stderr)
         return 1
@@ -794,26 +869,23 @@ def _cmd_revise(args) -> int:
 
 
 def _cmd_plan(args) -> int:
-    """Interactive pre-run planning chat (§8): Claude turns plain-English intent into guides.yaml/constraints.yaml."""
+    """Interactive planning chat: Claude turns plain-English intent into guides.yaml and constraints.yaml for the GPU
+    router. Reads the board file itself (no engine). Without the Claude CLI it writes board.json and stops."""
     import subprocess
-    from .executor.engine_client import require_engine
-    require_engine("pcbroute plan (it reads the board through the engine)")
-    from .agent.planner_agent import SKILL
-    from .auto import board_json
-    from .io.downconvert import downconvert_file
+    from .agent.planner_agent import SKILL, claude_exe
+    from .router import rounds
     board = Path(args.board).resolve()
     d = Path(args.output).resolve()
     d.mkdir(parents=True, exist_ok=True)
-    k9 = d / board.name
-    downconvert_file(board, k9)
-    if board.with_suffix(".kicad_pro").exists():
-        k9.with_suffix(".kicad_pro").write_bytes(board.with_suffix(".kicad_pro").read_bytes())
-    (d / "board.json").write_text(json.dumps(board_json(k9)))
+    (d / "board.json").write_text(json.dumps(rounds.board_json(board)))
+    if not rounds.available():
+        print(f"pcbroute plan: wrote {d / 'board.json'}, but the Claude CLI (claude) was not found, so there is no "
+              "chat. Install Claude Code, or write guides.yaml yourself (docs/USER_GUIDE.md, Guides).", file=sys.stderr)
+        return 1
     prompt = (f"Board: {board.name}. Its nets and pad positions are in {d / 'board.json'}. Ask me how I want it routed "
               f"(priorities, layers, sensitive or high-current nets, keep-aways), then write {d / 'guides.yaml'} "
-              f"(guides schema in the pcbroute-plan skill) and {d / 'constraints.yaml'} (pcbroute constraints format). "
+              f"(guides schema in the pcbroute-plan skill) and {d / 'constraints.yaml'} (pcbroute rules file format). "
               "Afterwards I will run `pcbroute auto` with them.")
-    from .agent.planner_agent import claude_exe
     return subprocess.call([claude_exe() or "claude", "--append-system-prompt", SKILL.read_text(encoding="utf-8"),
                             "--add-dir", str(d), prompt], cwd=d)
 
@@ -951,7 +1023,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="with --frame --hint, also try enlarging free sides of a rectangular board by 10%% or 20%%")
     p.add_argument("-c", "--constraints", metavar="FILE",
                    help="a rules file (YAML): track widths, currents, voltages, impedances, pairs, length groups, "
-                        "keep-aways. Both routers read it. See docs/USER_GUIDE.md. Without it, both routers take rules "
+                        "keep-aways, via necks. Both routers read it. See docs/USER_GUIDE.md. Without it, both routers take rules "
                         "from net names (the GPU router only voltages: +48V); `-c none` takes none")
     p.add_argument("--guides", metavar="FILE",
                    help="a guides file (YAML): nets to route first or hold, corridors and via regions")
@@ -961,7 +1033,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int)
     p.add_argument("-k", type=int, help="candidates per round (default: workers)")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--agent", action="store_true", help="use Claude (placement hints, routing revision); default: rules only")
+    p.add_argument("--agent", action="store_true", help="use Claude: placement hints, and up to --agent-rounds routing "
+                   "rounds after the first route if it is incomplete (off by default; needs the claude CLI)")
     p.add_argument("--no-agent", dest="agent", action="store_false")
     p.add_argument("--agent-rounds", type=int, default=5)
     p.add_argument("--agent-budget", type=float, default=1.0, help="USD cap for agent calls (default 1.0)")
@@ -976,8 +1049,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-planner", dest="planner", action="store_false")
     p.add_argument("--router", choices=["portfolio", "gpu"], default=None,
                    help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine "
-                        "router. The GPU router refuses, by name, the keys of -c and --guides that only the older "
-                        "router reads (via_necks, mode_pref)")
+                        "router. The GPU router refuses, by name, the guides keys that it does not use (mode_pref, "
+                        "anchors, weights)")
     p.add_argument("--json", action="store_true", help="write one JSON result to stdout and progress to stderr")
     p.set_defaults(fn=_cmd_auto)
     p = sub.add_parser("place", help="schematic -> placed board (no routing)",
@@ -1003,15 +1076,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("out")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_report)
-    p = sub.add_parser("revise", help="apply a guides patch to a previous run and route again")
-    p.add_argument("out")
+    p = sub.add_parser("revise", help="route a previous run again with guides: the guided nets are routed again, "
+                                      "the other tracks stay (out/revise-N/)")
+    p.add_argument("out", help="the output folder of pcbroute auto")
     p.add_argument("--guides", required=True)
     p.add_argument("--budget", default="10m")
+    p.add_argument("-c", "--constraints", metavar="FILE", help="GPU run: a rules file (default: the run's)")
+    p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"], help="GPU run: the fab (default: the run's)")
     p.add_argument("--workers", type=int)
     p.add_argument("-k", type=int)
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(fn=_cmd_revise)
-    p = sub.add_parser("plan", help="interactive planning chat -> guides.yaml / constraints.yaml")
+    p = sub.add_parser("plan", help="interactive planning chat with Claude -> guides.yaml / constraints.yaml")
     p.add_argument("board")
     p.add_argument("-o", "--output", default="plan")
     p.set_defaults(fn=_cmd_plan)

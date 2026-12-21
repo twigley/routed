@@ -12,6 +12,8 @@ import pytest
 
 for v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(v, "1")
+if sys.platform == "win32":  # as pcbroute/__init__.py does, but before pytest_configure imports torch: else numpy's
+    os.environ.setdefault("MKL_THREADING_LAYER", "SEQUENTIAL")  # MKL loads a second libiomp5md.dll (OMP: Error #15)
 
 DEFAULT_TIMEOUT_S = 600
 

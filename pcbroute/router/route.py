@@ -127,6 +127,15 @@ class Router:
         self.b, self.g = b, Grid(b, pitch, device)
         g, r, dev = self.g, b.rules, device
         self.dev = dev
+        # via necks (a rules file's via_necks, router/necks.py): cells where a via of another net would cut a bus pour
+        # too thin. The kept vias count; the routed ones are checked after routing (_neck_repair)
+        self.necks, self.neck_ban, self._neck_fixed = None, [], []
+        if (nk := (r.rules_file or {}).get("via_necks")):
+            from .necks import ViaNecks
+            self.necks = ViaNecks(b.path, nk)
+            self._neck_fixed = [(x, y, d, net) for x, y, d, _, net, _ in b.kept_vias] + \
+                [(*it.pts[0], it.width, it.net) for it in b.kept if it.kind == "via"]
+            self._set_ban([])
         # kept copper (bmod.kept_joins): pads it joins form one group, connected once; its free ends and lone vias
         # are terminals, appended to g.pad_cells after the pads, so that new tracks join it there
         P = len(b.pads)
@@ -334,6 +343,9 @@ class Router:
             if level == 2 or cand.any():
                 break
             level += 1
+        for bus, per in self.neck_ban:  # (a fan-out's via is its last cell: no via cost decides it)
+            if bus != k:
+                cand = cand & ~per[ci][i0:i1, j0:j1]
         ii, jj = torch.nonzero(cand, as_tuple=True)
         dst = np.stack([np.full(len(ii), l), (ii + i0).cpu().numpy(), (jj + j0).cpu().numpy()], 1)
         return {"net": k, "src": src, "dst": dst, "win": (int(i0), int(i1), int(j0), int(j1)), "pads": (q, q),
@@ -854,7 +866,66 @@ class Router:
             near = self._same_net_holes(j)
             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
                 CV[b, near[:, 0], near[:, 1]] = INF
+        self._ban_vias(jobs, CV)
         return C, CV
+
+    def _set_ban(self, extra) -> None:
+        """The via-neck bans for every net class's via, with the kept vias and `extra` ((x, y, diameter, net)) counted."""
+        g, out = self.g, []
+        for rule in self.necks.rules:
+            masks = {}
+            for d, _ in g.vias:
+                if d not in masks:
+                    masks[d] = torch.as_tensor(self.necks.ban(rule, g.x0, g.y0, g.pitch, g.H, g.W,
+                                                              self._neck_fixed + list(extra), d), device=self.dev)
+            out.append((g.net_id.get(rule["net"], -1), [masks[d] for d, _ in g.vias]))
+        self.neck_ban = out
+
+    def _ban_vias(self, jobs, CV) -> None:
+        """No via of another net where a via neck rule forbids it (an own THT pad is a hole already: allowed)."""
+        for bus, per in self.neck_ban:
+            for b, j in enumerate(jobs):
+                k = j["net"]
+                if k == bus:
+                    continue
+                i0, i1, j0, j1 = j["win"]
+                m = per[self.g.net_cls[k]][i0:i1, j0:j1] & (self.g.tht[i0:i1, j0:j1] != k)
+                CV[b, :i1 - i0, :j1 - j0] = torch.where(m, INF, CV[b, :i1 - i0, :j1 - j0])
+
+    def _routed_vias(self) -> list:
+        """Every routed via as (x, y, diameter, net, connection)."""
+        g, out = self.g, []
+        for j in self.jobs:
+            k = j["net"]
+            d = g.vias[g.net_cls[k]][0]
+            for _, i, c in self._vias(j):
+                out.append((*g.xy(int(i), int(c)), d, self.b.nets[k], j))
+        return out
+
+    def _neck_repair(self, t0: float, budget_s: float, rounds: int = 4) -> dict:
+        """Routed vias that break a via neck rule together (each one alone is allowed by the ban): their connections
+        route again, one by one, with every other via counted in the ban. What still breaks a rule stays unrouted."""
+        fixed = len(self._neck_fixed)
+        rerouted, left = 0, 0
+        for n in range(rounds + 1):
+            vias = self._routed_vias()
+            bad = [i - fixed for i, _, _ in self.necks.bad(self._neck_fixed + [v[:4] for v in vias]) if i >= fixed]
+            guilty = list({id(vias[i][4]): vias[i][4] for i in bad}.values())
+            if not guilty:
+                break
+            for j in guilty:
+                j["path"] = None
+            self._refresh({j["net"] for j in guilty})
+            if n == rounds or time.monotonic() - t0 > budget_s:
+                left = len(guilty)
+                break
+            for j in guilty:
+                self._set_ban([v[:4] for v in self._routed_vias()])
+                self.route_batch([j], 0.0, hard=True)
+                self._refresh({j["net"]})
+                rerouted += j["path"] is not None
+        self._set_ban([v[:4] for v in self._routed_vias()])
+        return {"rerouted": rerouted, "left_open": left}
 
     def _costs_core(self, pc, jobs, C, CV, pres: float, hard: bool):
         """_costs for the whole batch in the Rust core (kernels.cu own_mark / others / costs): same values."""
@@ -892,6 +963,7 @@ class Router:
             near = self._same_net_holes(j)
             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
                 CV[b, near[:, 0], near[:, 1]] = INF
+        self._ban_vias(jobs, CV)
         return C, CV
 
     def route_batch(self, jobs, pres: float, hard: bool = False, max_cells: int = 24_000_000, apart: bool = False,
@@ -1278,6 +1350,7 @@ class Router:
             self._tighten(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
+            necks = self._neck_repair(t0, budget_s) if self.necks else None  # (before the bumps: no new vias there)
             grouped = self._tune_groups(t0, budget_s)  # (after every pass that can shorten a path)
             widened = self._widen()
         finally:
@@ -1285,6 +1358,7 @@ class Router:
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
+                **({"via_necks": necks} if necks is not None else {}),
                 "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "length_groups_tuned": grouped, "widened": widened, "profile": prof}
 
     # --- after routing: straight runs
@@ -2535,7 +2609,7 @@ def main(argv=None) -> int:
                     help="the fab whose minimums our tracks / vias keep and the written board is checked against "
                          "(default: fab.profile of the rules file, else jlcpcb)")
     ap.add_argument("-c", "--constraints", type=Path,
-                    help="a rules file (YAML): widths, currents, voltages, impedances, pairs, length groups, keep-aways "
+                    help="a rules file (YAML): widths, currents, voltages, impedances, pairs, length groups, keep-aways, via necks "
                          "(docs/USER_GUIDE.md). Applied on top of the KiCad rules and written into the output project. "
                          "Without -c, a net whose name states a voltage (+48V) gets its IPC-2221B clearance, and the "
                          "router names each one. `-c none`: nothing from net names")

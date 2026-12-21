@@ -18,7 +18,9 @@ checks the routed board. Each key is used, mapped to a router mechanism, or refu
                               shorter nets of a group get bumps after routing; checked, and written as a KiCad skew rule
   keepaway (a, b, min_mm)     the clearance of the side with fewer nets is raised to min_mm against every net
                               (stricter than asked), and a KiCad rule checks the exact pair
-  via_necks                   refused: only the older router has it
+  via_necks (net, min_mm, across, weights, probe_mm, window)
+                              a via of another net may hole the net's pour only where min_mm of it is left across
+                              the bus (router/necks.py); checked after routing. KiCad has no such rule
   confidence, source          entries of an inferred file: recorded only
 """
 from __future__ import annotations
@@ -38,8 +40,8 @@ NET_KEYS = {"current_a", "voltage_v", "z0_ohm", "role", "width_mm"} | META
 PAIR_KEYS = {"p", "n", "zdiff_ohm", "gap_mm"} | META
 GROUP_KEYS = {"name", "nets", "max_skew_mm"} | META
 KEEPAWAY_KEYS = {"a", "b", "min_mm"} | META
-TOP_KEYS = {"fab", "nets", "diff_pairs", "length_groups", "keepaway"}
-ONLY_OLDER = {"via_necks": "via necks"}
+NECK_KEYS = {"net", "min_mm", "across", "weights", "probe_mm", "window"} | META
+TOP_KEYS = {"fab", "nets", "diff_pairs", "length_groups", "keepaway", "via_necks"}
 ROLES = {"power", "aggressor", "sensitive"}
 FABS = {"jlcpcb", "pcbway", "none"}
 
@@ -61,12 +63,10 @@ def problems(intent, name: str = "rules file") -> list[str]:
     """Problems that the file has without a board: unknown keys, keys that only the older router reads, wrong
     types. An empty list means that the GPU router can use the file."""
     if not isinstance(intent, dict):
-        return [f"{name}: expected a mapping of keys (fab, nets, diff_pairs, length_groups, keepaway)"]
+        return [f"{name}: expected a mapping of keys (fab, nets, diff_pairs, length_groups, keepaway, via_necks)"]
     out = []
     for k in intent:
-        if k in ONLY_OLDER:
-            out.append(f"{name}: {k}: the GPU router has no {ONLY_OLDER[k]}. Remove the key, or use --router portfolio.")
-        elif k not in TOP_KEYS:
+        if k not in TOP_KEYS:
             out.append(f"{name}: {k}: unknown key. Known keys: {', '.join(sorted(TOP_KEYS))}.")
 
     def keys(where, d, known):
@@ -124,6 +124,29 @@ def problems(intent, name: str = "rules file") -> list[str]:
                     num(f"{where}.{k}", it[k])
             if list_key == "length_groups" and "nets" in it and not (isinstance(it["nets"], list) and it["nets"]):
                 out.append(f"{name}: {where}.nets: expected a list of net names or patterns")
+    necks = intent.get("via_necks")
+    if necks is not None and not isinstance(necks, list):
+        out.append(f"{name}: via_necks: expected a list")
+    for i, it in enumerate(necks if isinstance(necks, list) else []):
+        where = f"via_necks[{i}]"
+        if not keys(where, it, NECK_KEYS):
+            continue
+        out.extend(f"{name}: {where}.{k}: required key is missing" for k in ("net", "min_mm") if k not in it)
+        if "net" in it and not isinstance(it["net"], str):
+            out.append(f"{name}: {where}.net: expected a net name")
+        for k in ("min_mm", "probe_mm"):
+            if k in it:
+                num(f"{where}.{k}", it[k])
+        if "across" in it and it["across"] not in ("x", "y"):
+            out.append(f"{name}: {where}.across: expected x or y, not {it['across']!r}")
+        w = it.get("weights")
+        if w is not None and not (isinstance(w, dict) and w and all(
+                isinstance(l, str) and l.endswith(".Cu") and _number(v) for l, v in w.items())):
+            out.append(f"{name}: {where}.weights: expected a mapping of copper layers to numbers above 0")
+        win = it.get("window")
+        if win is not None and not (isinstance(win, list) and len(win) == 4 and all(_number(v, False) for v in win)
+                                    and win[0] < win[2] and win[1] < win[3]):
+            out.append(f"{name}: {where}.window: expected [x0, y0, x1, y1] in mm, with x0 < x1 and y0 < y1")
     return out
 
 
@@ -192,6 +215,10 @@ def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
         for side in ("a", "b"):
             if not any(engine.matches(ka[side], n) for n in facts["nets"]):
                 errors.append(f"{name}: keepaway {ka['a']} <-> {ka['b']}: {side} {ka[side]!r} matches no net")
+    for i, nk in enumerate(intent.get("via_necks") or []):
+        e, w = neck_problems(nk, Path(board), f"{name}: via_necks[{i}] ({nk['net']})")
+        errors += e
+        warnings += w
     # one width serves every layer in our router: a current on a board with inner layers is sized for an inner layer
     fab = {**facts.get("stackup", {}), **(intent.get("fab") or {})}
     if facts["copper_layers"] > 2:
@@ -260,9 +287,14 @@ def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: s
         rows.append({"net": ", ".join(lg["nets"]), "rule": "length_group", "name": lg["name"], "mm": lg["max_mm"],
                      "status": "enforced", "note": "after routing, shorter nets get bumps; checked after "
                      "routing and by a KiCad skew rule in the output"})
+    for nk in intent.get("via_necks") or []:
+        rows.append({"net": nk["net"], "rule": "via_necks", "mm": nk["min_mm"], "status": "enforced",
+                     "note": "the router puts no via of another net where less copper is left across the bus; "
+                     "checked after routing. KiCad does not check it"})
     if errors:
         raise RulesFileError(errors)
-    return {"specs": d["specs"], "rules": d["rules"], "stackup": {**d["facts"].get("stackup", {}), **(intent.get("fab") or {})},
+    return {"via_necks": list(intent.get("via_necks") or []), "board": str(board),
+            "specs": d["specs"], "rules": d["rules"], "stackup": {**d["facts"].get("stackup", {}), **(intent.get("fab") or {})},
             "copper_layers": d["facts"]["copper_layers"], "applied": rows, "warnings": d["warnings"]}
 
 
@@ -340,4 +372,35 @@ def check_routed(board: Path, applied: dict) -> dict:
     from ..verify import si_rules
     specs = engine.specs_json(applied["specs"])
     tracks, vias, layers = si_rules.board_copper(Path(board))
-    return si_rules.run_checks(tracks, vias, Path(board), specs, applied["rules"], applied["stackup"], layers)
+    out = si_rules.run_checks(tracks, vias, Path(board), specs, applied["rules"], applied["stackup"], layers)
+    if applied.get("via_necks"):
+        out["via_necks"] = check_necks(board, applied)
+    return out
+
+
+def neck_problems(rule: dict, board: Path, where: str) -> tuple[list[str], list[str]]:
+    """(errors, warnings) of one via_necks entry against the board: the net needs a pour on the rule's layers."""
+    from ..router import necks
+    fills, outlines, _ = necks.zone_fills(board, rule["net"])
+    if not fills and not outlines:
+        return [f"{where}: the board has no pour of this net"], []
+    layers = list(rule.get("weights") or [next(iter(fills or outlines))])
+    errors = [f"{where}: weights: the net has no pour on {l}" for l in layers if l not in fills and l not in outlines]
+    if errors:
+        return errors, []
+    warnings = [f"{where}: the pour on {l} is not filled; the rule measures its outline. Fill the pours in KiCad "
+                "(B) first for an exact measure" for l in layers if l not in fills]
+    return [], warnings
+
+
+def check_necks(board: Path, applied: dict) -> dict:
+    """The via_necks rules on the routed board, measured on the input board's pours. Vias that the input already
+    had are not counted (their problems are the input's)."""
+    from ..router import necks
+    from ..verify import si_rules
+    rule = necks.ViaNecks(Path(applied["board"]), applied["via_necks"])
+    _, old, _ = si_rules.board_copper(Path(applied["board"]))
+    _, vias, _ = si_rules.board_copper(Path(board))
+    bad = [{"bus": net, "via_net": vn, "x": x, "y": y, "left_mm": left} for net, vn, x, y, left in rule.violations(vias)]
+    bad = [b for b in bad if not any(abs(b["x"] - v.x_mm) < 0.01 and abs(b["y"] - v.y_mm) < 0.01 for v in old)]
+    return {"ok": not bad, "violations": bad, "rules": len(applied["via_necks"])}

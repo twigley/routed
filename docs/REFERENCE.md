@@ -18,8 +18,9 @@ pcbroute ui                                                     # local web page
 `pcbroute auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
 The GPU router is the default. `auto` uses the legacy router only with `--router portfolio`. The GPU router also takes a
 rules file (`-c rules.yaml`) and a guides file (`--guides guides.yaml`). See
-[Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It refuses, by
-name, a key that only the legacy router reads (`via_necks`, `mode_pref`). It never switches to the legacy router.
+[Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It reads
+`via_necks` in a rules file ([Via necks](USER_GUIDE.md#via-necks)). It refuses, by name, the guides keys that it does
+not use (`mode_pref`, `anchors`, `weights`). It never switches to the legacy router.
 Without `-c`, the GPU router takes one kind of rule from net names: a net whose name states a voltage (`+48V`, `-12V`)
 gets the IPC-2221B clearance for it, where that is more than its KiCad net class gives. The router prints each such
 rule and lists it in `rule_audit.rules_file`. `-c none` turns this off.
@@ -40,7 +41,7 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--json` | For `auto`, write one JSON result to stdout and progress to stderr |
 | `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
 | `--fab` | See "Fab minimums" below |
-| `--agent` | Add the Claude pass (placement hints, routing revision). Off by default. `--rules-only` and `--no-agent` are the explicit off switches |
+| `--agent` | Add the Claude pass: placement hints, and up to `--agent-rounds` (default 5) routing rounds after an incomplete first route, within `--agent-budget` USD (default 1.0). Off by default. Without the Claude CLI, `auto` says so and routes once. `--rules-only` and `--no-agent` are the explicit off switches. See [Claude routing rounds](USER_GUIDE.md#claude-routing-rounds-revise-and-plan) |
 | `--keep-tracks all\|locked` | Placed board, GPU router: the existing tracks, arcs and vias to keep. `all` (the default) keeps every one. `locked` keeps only the items that are locked in KiCad, and replaces the others. See "Kept copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The GPU router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 | `--router gpu\|portfolio` | `gpu` is the default |
@@ -297,11 +298,11 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
 - `pcbroute route board.kicad_pcb -c constraints.yaml -o out/`, and `auto --router portfolio`, use the legacy
   portfolio router. It is KiCad's push-and-shove router, driven through the PCBWorld engine.
 - It keeps existing copper locked unless you pass `--rip-existing`. It accepts `-c` rules and `--guides`. Only this
-  router reads `via_necks` in a rules file and `mode_pref` in guides.
+  router reads `mode_pref` in guides.
 - It can call a Claude planner (`claude -p`, Haiku) when routing stalls. Cap the cost with `--agent-budget`
   (USD, default 1.0).
-- `infer-constraints`, `constraints`, `plan` (a chat with Claude that writes `guides.yaml` or `constraints.yaml`),
-  `revise` (route guided nets of a portfolio run again) and `bench` (PCBWorld benchmark splits) belong to this path.
+- `revise` on the output of a portfolio run routes its guided nets again with this router. `bench` (PCBWorld benchmark
+  splits) belongs to this path. `plan`, and `revise` on the output of a GPU run, need no engine.
 - KiCad 10 boards are converted down to KiCad 9 for the engine. The router splices the routed copper back into your
   original file ([M0 report](history/M0_REPORT.md), R1).
 - Fab profiles and IPC-2221B voltage clearance (`pcbroute/constraints/standards.py`) apply on this path through
@@ -319,11 +320,12 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
 | `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save |
 | `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
 | Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
-| `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a key that only the legacy router reads. The line names the key. Correct the file, or use `--router portfolio` for `via_necks` and `mode_pref` |
+| `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a guides key that the GPU router does not use. The line names the key. Correct the file, or use `--router portfolio` for `mode_pref` |
 | `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first. With `--frame`, a symbol with an empty footprint field is accepted when the frame holds a placed part with the same reference: that part stays fixed. `frame_kept` in `placement.json` lists these parts |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
 | `claude CLI not on PATH` in `placement.json` | Harmless. pcbroute skips the Claude pass and uses rule-based placement |
+| `the Claude CLI (claude) was not found, so the Claude routing rounds are skipped` | Harmless. `auto --agent` routes once, with the whole budget. Install Claude Code for the rounds |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
-| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `route`, `plan`, `revise` or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
+| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `route`, `revise` of a portfolio run, or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
 | `ok: False` for `engine_route` in `check-env` | The engine build failed or did not finish. Run `bash scripts/setup_env.sh --with-engine` again |
