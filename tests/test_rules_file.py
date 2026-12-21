@@ -188,5 +188,57 @@ def test_route_with_the_rules_file(si_board, monkeypatch):
     assert rep["kicad_drc"]["unconnected"] == 0 and rep["kicad_drc"]["routing_errors"] == 0
     assert rep["length_groups_tuned"] == 1 and rep["rules_file"]["checks"]["length_groups"]["ok"]
     assert rep["rules_file"]["checks"]["keepaway"]["ok"] and rep["rules_file"]["custom_rules"] == 2
+    # the USB pair goes round the obstacle on one side, together (it split round it before: coupled 0.77)
+    pair = rep["rules_file"]["checks"]["diff_pairs"]["pairs"][0]
+    assert pair["coupled_fraction"] >= 0.8 and rep["rules_file"]["checks"]["ok"], pair
     assert "prt_skew_SPI" in (out / "si.kicad_dru").read_text()
     assert {f.name: f.read_bytes() for f in si_board.parent.glob("si.kicad_*")} == before
+
+
+# --- rules from net names, when no -c is given
+def _hv_board(tmp_path):
+    """Two pads of +48V and two of +5V on a 20 x 10 mm board, KiCad Default clearance 0.2 mm."""
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
+    p = tmp_path / "hv.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "+48V") '
+                 f'(net 2 "+5V") {pad("A1", 3, 3, "+48V", 1)} {pad("A2", 17, 3, "+48V", 1)} {pad("B1", 3, 7, "+5V", 2)} '
+                 f'{pad("B2", 17, 7, "+5V", 2)} {edge})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2,
+                                           "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}]}}))
+    return p
+
+
+def test_a_voltage_in_a_net_name_raises_its_clearance(tmp_path):
+    p = _hv_board(tmp_path)
+    got = rf.inferred(p)
+    assert got == {"nets": {"+48V": {"voltage_v": 48.0, "source": "the net name"}}}  # +5V: 0.1 mm, below the class
+    b = bmod.load(p, rules_file=got, rules_name=rf.INFERRED)
+    assert b.rules.clr("+48V") == standards.ipc2221b_b2(48) == 0.6 and b.rules.clr("+5V") == 0.2
+    assert b.rules.audit["rules_file"]["name"] == rf.INFERRED
+    assert rf.inferred(_board_without_volts(tmp_path)) is None
+
+
+def _board_without_volts(tmp_path):
+    p = _hv_board(tmp_path)
+    q = tmp_path / "plain.kicad_pcb"
+    q.write_text(p.read_text().replace("+48V", "MOTOR").replace("+5V", "SENSE"))
+    shutil.copy(p.with_suffix(".kicad_pro"), q.with_suffix(".kicad_pro"))
+    return q
+
+
+def test_the_router_names_each_rule_from_a_net_name_and_c_none_turns_them_off(tmp_path, capsys):
+    from pcbroute.router import route
+    p = _hv_board(tmp_path)
+    assert route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--budget", "60", "--plain", "--no-drc"]) == 0
+    assert "rule from the net name: +48V gets 0.6 mm clearance" in capsys.readouterr().out
+    rep = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert rep["rules_file"]["file"] == rf.INFERRED and rep["rule_audit"]["rules_file"]["rules"][0]["net"] == "+48V"
+    assert any(c.get("clearance") == 0.6 for c in json.loads((tmp_path / "out" / "hv.kicad_pro").read_text())
+               ["net_settings"]["classes"])  # KiCad sees the rule too
+    assert route.main([str(p), str(tmp_path / "none"), "--device", "cpu", "--budget", "60", "--plain", "--no-drc",
+                       "-c", "none"]) == 0
+    assert "rule from the net name" not in capsys.readouterr().out
+    assert "rules_file" not in json.loads((tmp_path / "none" / "report.json").read_text())

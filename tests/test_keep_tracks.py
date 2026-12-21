@@ -109,6 +109,44 @@ def test_a_blocked_net_stays_open_and_kept_copper_does_not_move(tmp_path, dev):
     assert not [s for s in segs if s[5] == "A" and min(s[0], s[2]) < 10 < max(s[0], s[2])]  # nothing of A crosses
 
 
+def _pair_board(tmp_path: Path, kept_pts) -> Path:
+    """A pair CLK_P / CLK_N, 24 mm apart end to end, with the kept CLK_P tracks along kept_pts (a detour up to y 2)."""
+    pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
+                                        f'(pad "1" smd rect (at 0 0) (size 0.4 0.3) (layers "F.Cu") (net {code} "{net}")))')
+    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
+                    for a, b in [("0 0", "30 0"), ("30 0", "30 10"), ("30 10", "0 10"), ("0 10", "0 0")])
+    kept = " ".join(f'(segment (start {a[0]} {a[1]}) (end {c[0]} {c[1]}) (width 0.25) (layer "F.Cu") (net 1) (uuid "k{i}"))'
+                    for i, (a, c) in enumerate(zip(kept_pts, kept_pts[1:])))
+    p = tmp_path / "pair.kicad_pcb"
+    p.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 0 "") (net 1 "CLK_P") '
+                 f'(net 2 "CLK_N") {pad("P1", 3, 5, "CLK_P", 1)} {pad("P2", 27, 5, "CLK_P", 1)} '
+                 f'{pad("N1", 3, 5.6, "CLK_N", 2)} {pad("N2", 27, 5.6, "CLK_N", 2)} {edge} {kept})')
+    p.with_suffix(".kicad_pro").write_text(json.dumps({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2,
+                                           "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3}]}}))
+    return p
+
+
+DETOUR = [(3, 5), (8, 5), (11, 2), (19, 2), (22, 5), (27, 5)]
+
+
+@pytest.mark.parametrize("kept", [6, 4], ids=["whole", "part"])
+def test_the_free_half_of_a_pair_follows_the_kept_half(tmp_path, kept):
+    """Whole: CLK_P is kept from pad to pad. Part: it is kept up to (19, 2) and routed from there. CLK_N follows the
+    kept copper on its own side at the pair's gap; without that it runs straight (coupled 0.0 and 0.45)."""
+    from pcbroute.verify.si_rules import Track, check_diff_pairs
+    b = bmod.load(_pair_board(tmp_path, DETOUR[:kept]), keep="all")
+    r = Router(b, 0.05, "cpu")
+    assert set(r.kept_tracks) == {r.g.net_id["CLK_P"]}
+    assert r.run(iters=10, budget_s=60, log=lambda *_: None)["unrouted"] == 0
+    segs, _ = r.items()
+    tracks = [Track(*s[:4], s[6], 0 if s[4] == "F.Cu" else 2, s[5]) for s in segs]
+    tracks += [Track(*a, *c, 0.25, 0, "CLK_P") for a, c in zip(DETOUR[:kept], DETOUR[1:kept])]
+    pair = check_diff_pairs(tracks, [("CLK_P", "CLK_N", 0.2)])["pairs"][0]
+    assert pair["coupled_fraction"] >= 0.9 and pair["mismatch_mm"] <= 0.1, pair
+    n = [s for s in segs if s[5] == "CLK_N"]
+    assert min(min(s[1], s[3]) for s in n) > 2.0 + 0.4  # below the kept detour: never across it
+
+
 def test_write_keeps_the_items_byte_for_byte_and_drops_the_rest(tmp_path):
     p = _add(_board(tmp_path), A_STUB + B_FREE)
     b = bmod.load(p, keep="locked")

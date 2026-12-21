@@ -163,6 +163,8 @@ pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" -o ~/out/
   or from the open ends of the kept tracks.
 - If kept copper blocks a connection, that connection stays open. Move or delete the blocking track in KiCad, then run
   again.
+- If you routed one net of a differential pair (for example `USB_D+`) and not the other, the router routes the other
+  net beside your tracks, on its own side, at the pair's gap. Then it connects the rest as usual.
 
 To keep only some tracks, lock them in KiCad (select them and press **L**), then run with `--keep-tracks locked`. The
 router keeps the locked tracks and vias and replaces all others. `--rip-existing` does the same.
@@ -219,6 +221,13 @@ The router writes the file's rules into the project of the output: a net class `
 keep-aways and length groups as custom rules in the `.kicad_dru`. So KiCad shows the rules and its DRC checks them.
 Your input files do not change. Copy the `.kicad_pro` and `.kicad_dru` back with the board, or KiCad uses the old
 rules. The report has the details in `rule_audit.rules_file` and `rules_file`.
+
+Without `-c`, the router reads one rule from your net names: a voltage. A net named `+48V` gets the clearance that
+IPC-2221B table B2 gives for 48 V (0.6 mm), if its KiCad net class gives less. The router prints a line for each such
+net, for example `rule from the net name: +48V gets 0.6 mm clearance`, and writes the rule into the output project as
+above. Give `-c none` to use only the KiCad rules. The legacy router guesses more from names (power widths, pairs,
+keep-aways). To see all of its guesses, run `pcbroute infer-constraints board.kicad_pcb`. Check the file that it writes,
+then give it with `-c`.
 
 `--guides guides.yaml` steers single nets: `order` routes a net first, `lock_on_success` also holds it once it is
 routed, `corridors` (a polygon on one copper layer) and `via_regions` (a circle) make the net cheaper inside them.

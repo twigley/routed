@@ -472,7 +472,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
     from .router import route as groute
     argv = [str(board), str(out), "--budget", str(budget_s), "--plain", "--keep-tracks", keep]
     argv += ["--fab", fab] if fab else []
-    argv += ["--constraints", str(constraints)] if constraints not in (None, "none") else []
+    argv += ["--constraints", str(constraints)] if constraints is not None else []  # ("none": nothing inferred)
     argv += ["--guides", str(guides)] if guides else []
     if groute.main(argv) == 1 and not (out / "report.json").exists():
         raise RouteStopped("The router stopped before routing. See the message above.")
@@ -938,7 +938,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="with --frame --hint, also try enlarging free sides of a rectangular board by 10%% or 20%%")
     p.add_argument("-c", "--constraints", metavar="FILE",
                    help="a rules file (YAML): track widths, currents, voltages, impedances, pairs, length groups, "
-                        "keep-aways. Both routers read it. See docs/USER_GUIDE.md")
+                        "keep-aways. Both routers read it. See docs/USER_GUIDE.md. Without it, both routers take rules "
+                        "from net names (the GPU router only voltages: +48V); `-c none` takes none")
     p.add_argument("--guides", metavar="FILE",
                    help="a guides file (YAML): nets to route first or hold, corridors and via regions")
     p.add_argument("-o", "--output", default="out")
