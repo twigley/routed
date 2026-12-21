@@ -143,10 +143,12 @@ pcbroute import board.PcbDoc -o out/    # import and check only
 
 Read the warnings that pcbroute prints after the import. Do this before you trust the result:
 
-- **Design rules.** KiCad usually writes no net classes and no board minimums. pcbroute does not invent rules: it uses
-  its own defaults (0.2 mm clearance, 0.25 mm track, 0.6 mm via with a 0.3 mm hole) and says so. A board drawn at
-  0.127 mm then gets a clearance that is too large. Put a `.kicad_pro` file with the right rules next to the imported
-  board before you route.
+- **Design rules.** KiCad usually writes no net classes and no board minimums. If the imported board has tracks and
+  vias, pcbroute takes the track width, via size and clearance from them and prints one line that says so (see
+  [Where the design rules come from](#where-the-design-rules-come-from)). On a board with no copper, it uses its own
+  defaults (0.2 mm clearance, 0.25 mm track, 0.6 mm via with a 0.3 mm hole) and says so. A board drawn at 0.127 mm
+  then gets a clearance that is too large. Put a `.kicad_pro` file with the right rules next to the imported board
+  before you route.
 - **Outline and nets.** pcbroute warns when the board has no outline on `Edge.Cuts` or no nets.
 - **Layers.** It warns about items on an undefined layer. KiCad cannot run DRC on these.
 - **Formats.** Allegro, EasyEDA and gEDA work through KiCad's automatic format detection, which the KiCad help does
@@ -181,6 +183,21 @@ pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --keep-tr
 
 The [web page](#option-a-the-web-page-and-one-icon) has the same choice. Pick a board file that has tracks. An option
 named "Tracks already on the board" appears. Choose **Keep all tracks** (the default) or **Keep locked tracks only**.
+
+### Where the design rules come from
+
+The GPU router takes its rules from the first of these that applies:
+
+1. A rules file that you give with `-c`.
+2. The project: the `.kicad_pro` file (net classes and board minimums) and the `.kicad_dru` file next to the board.
+3. The tracks and vias that the board already has. This applies only if the board has no project rules: no
+   `.kicad_pro`, or one that holds only KiCad's default values. The router takes the narrowest common track width, the
+   via size and the smallest gap that the designer used, and prints one line that says so.
+4. The router's own defaults: 0.2 mm clearance, 0.25 mm track, 0.6 mm via with a 0.3 mm hole.
+
+The fab minimums (`--fab`) are a floor for every value. Give `--rules-from-copper off` to skip step 3. The values are
+in `rules_from_copper` of `report.json`. The details are in
+[Rules from the existing copper](REFERENCE.md#rules-from-the-existing-copper).
 
 ### Give rules that KiCad does not hold (rules file)
 

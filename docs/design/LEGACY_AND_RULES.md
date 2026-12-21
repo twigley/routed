@@ -471,6 +471,7 @@ This is the behavior of the GPU router. "Largest" means that the strictest value
 | Via size | `Default`, or a class that differs (`board.py:594-609`) | Raised to the board minimum and fab limit. A `Default` via above 0.6 mm can become smaller |
 | Pair width and gap | A class that differs (`board.py:613-620`) | The clearance wins over a smaller gap |
 | Edge and hole distances | Board minimum, fab limit (`board.py:496-503`), `.kicad_dru` | Largest. A rule with a condition applies to the whole board |
+| Track width, via size and clearance of a board with no project rules | The tracks and vias of the board file, at a low percentile (`router/copper_rules.py`) | Only where there is no `.kicad_pro` (or it holds only KiCad's defaults), no `.kicad_dru` and no `-c` file. Raised to the board minimum and fab limit. `--rules-from-copper off` skips it |
 | Cost of vias, layers and so on | Our own constants in `route.py:50-72` | Not design rules. No user setting |
 
 Notes on the table:

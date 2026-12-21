@@ -42,6 +42,7 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
 | `--fab` | See "Fab minimums" below |
 | `--keep-tracks all\|locked` | Placed board, GPU router: the existing tracks, arcs and vias to keep. `all` (the default) keeps every one. `locked` keeps only the items that are locked in KiCad, and replaces the others. See "Kept copper" below |
+| `--rules-from-copper auto\|off` | GPU router: where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The GPU router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 | `--router gpu\|portfolio` | `gpu` is the default |
 
@@ -235,6 +236,10 @@ A `pcbroute route` report, and other runs of the legacy router, list `failures` 
   `failed` connections have no path. `s` is the time in seconds. `iter` starts again at 0 when the router tries the
   last open connections again.
 - `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
+- `rules_from_copper` is `null`, or the rules that the router took from the existing copper (see "Rules from the
+  existing copper" below): `applied_mm` (track, via_diameter, via_drill, clearance), `defaults_mm` (what the router
+  would have used), `samples` (how many tracks, vias and gaps it measured) and `notes` (a floor that raised a value,
+  or a value above the default).
 - `rule_audit` records GPU search settings, project minima, net classes, net overrides and the fab profile
   with its content hash. The values describe the project supplied to the router, which may be a placement copy.
   Each custom constraint includes its source expression, scope, status and effective minimum where available.
@@ -262,6 +267,27 @@ a suggested correction. See `fab.coverage` for measurement tolerances and unchec
 When the GPU router places a schematic, KiCad uses the output project's rules to fill pours.
 If the input project's copper-to-edge minimum is below the selected fab minimum, the tool raises it in the output copy.
 Stricter rules stay in place. Use `--fab none` to keep the original rule.
+
+### Rules from the existing copper
+
+A board can come with no project rules: it has no `.kicad_pro` file, or the file holds only the values that KiCad
+writes into a new project, and there is no `.kicad_dru` and no `-c` file. The router then reads the tracks and vias
+that the board already has and uses their sizes. It reads all of them, also those that it will replace.
+
+| Value | Taken from | Limits |
+|---|---|---|
+| Track width | The 10th percentile of all track widths (the narrowest common width, not the odd stub) | Not below the fab or board minimum |
+| Via diameter and drill | The via at the 10th percentile of the diameters, with its most common drill | Not below the fab or board minimum, and the ring stays |
+| Clearance | The 5th percentile of the smallest gap that each track or via has to copper of another net | Only below the default 0.2 mm. Not below the fab minimum or 0.05 mm |
+
+A track width or via size above the router's default stays, because the designer used it. The `notes` in the report
+say so. The inference needs at least 20 tracks (or 5 vias, or 30 gaps) and gives nothing from less. It sets one value
+for the whole board: it makes no net classes. A finer track also gives a finer grid (the cell is about an eighth of
+the track plus the clearance), which costs time and memory.
+
+The router prints one line, for example `rules from the existing copper: track 0.1 mm, clearance 0.125 mm, via 0.4 /
+0.2 mm (5472 tracks, 928 vias)`. The same values are in `rules_from_copper` of `report.json`. Give
+`--rules-from-copper off` to use the router's defaults.
 
 ### Kept copper
 

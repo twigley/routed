@@ -47,6 +47,7 @@ from ..io.splice import refuse_overwrite
 from ..place.footprints import _arc
 from ..constraints import rules_file
 from . import board as bmod
+from . import copper_rules
 from . import core as _core
 from . import guides as guides_mod
 from . import grid as gridmod
@@ -2662,6 +2663,10 @@ def main(argv=None) -> int:
     ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default="locked",
                     help="existing copper to keep as it is: all tracks, arcs and vias, or only the locked ones (the "
                          "default). The router routes around kept copper and replaces the rest")
+    ap.add_argument("--rules-from-copper", choices=("auto", "off"), default="auto",
+                    help="auto (the default): a board with no project rules (no .kicad_pro, or only KiCad's defaults, "
+                         "and no -c file) gets its track width, via size and clearance from the tracks and vias it "
+                         "already has. off: use the router's defaults then (0.25 mm track, 0.6 / 0.3 mm via)")
     a = ap.parse_args(argv)
     try:
         if a.constraints is not None and str(a.constraints) == "none":  # the KiCad rules only, nothing inferred
@@ -2718,7 +2723,10 @@ def _route_board(a, dst: Path, progress) -> dict:
     rules = getattr(a, "rules", None)
     guide = getattr(a, "guide", None)
     name = getattr(a, "rules_name", None) or (a.constraints.name if a.constraints else "rules file")
-    b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules, rules_name=name)
+    b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules, rules_name=name,
+                  copper_rules=getattr(a, "rules_from_copper", "off"))
+    if b.rules.copper:
+        print(copper_rules.describe(b.rules.copper))
     if rules is not None and name == rules_file.INFERRED:
         for row in b.rules.audit["rules_file"]["rules"]:
             print(f"rule from the net name: {row['net']} gets {row['mm']:g} mm clearance ({row['source']}). "
@@ -2764,7 +2772,7 @@ def _route_board(a, dst: Path, progress) -> dict:
                          "via_regions": sorted(b.nets[k] for k in r.g_via)}
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
                device=a.device, skipped_rules=b.rules.skipped,
-               rule_audit=b.rules.audit)
+               rule_audit=b.rules.audit, rules_from_copper=b.rules.copper)
     verify_start = time.monotonic()
     progress.stage("checking", "measuring the new board" if a.no_drc else "running KiCad's design rule check (DRC) on the new board")
     q, d0 = r.quality(segs, vias), design_stats(a.board)

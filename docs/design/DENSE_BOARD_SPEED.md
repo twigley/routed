@@ -255,7 +255,8 @@ Both are within the spread of BASE's own runs: noise. `eurorack-pmod` skipped 21
 
 ## A second change: rules for a board without a project file
 
-We did not start this change.
+We made this change (see [Result of the second change](#result-of-the-second-change)). The text below is the plan
+that came first.
 
 Measured:
 
@@ -271,6 +272,27 @@ count of this board would fall by far more than any change to the search speed c
 track width, the via size and the clearance from the designer's copper when the board has no project file, with the
 fab minimums as the floor. It changes rules, not speed, so it needs its own checks: the KiCad DRC of the input board
 and the fab check must agree with the derived values. We did not test this.
+
+### Result of the second change
+
+`pcbroute/router/copper_rules.py` reads the tracks and vias of the board file when the board has no project rules (no
+`.kicad_pro` or only KiCad's defaults, no `.kicad_dru`, no `-c` file). It takes:
+
+- the track width at the 10th percentile of all widths (the narrowest common width, not the odd stub);
+- the via at the 10th percentile of the diameters, with its most common drill;
+- the clearance at the 5th percentile of the nearest gap of each track or via to another net. It only lowers the
+  clearance: a wide gap shows a roomy layout, not a rule.
+
+The fab and board minimums are a floor. A width or via above the default stays, with a note in the report. The option
+`--rules-from-copper off` turns it off. The router prints one line and writes `rules_from_copper` to `report.json`.
+
+On `zynq-sdr-dongle` (5472 tracks, 928 vias read, jlcpcb floors): the router takes 0.1 mm track, 0.4 / 0.2 mm via
+and 0.125 mm clearance, in place of 0.25, 0.6 / 0.3 and 0.2 mm. The grid cell halves (0.056 to 0.028 mm), so the grid
+has about 4 times the cells. This costs memory and search time. The effect on the number of connections with no way is
+in the CPU check below, or on RAZER with the commands in the report of this change.
+
+The input DRC of the board and the fab check still judge the result. The inference does not make net classes, so a
+power net gets no wider track than the others.
 
 Other options that the profile supports, with less gain for the effort:
 

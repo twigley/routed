@@ -92,6 +92,7 @@ class Rules:
     rules_file: dict | None = field(default=None, repr=False, compare=False)  # rules_file.apply's result, if a file is given
     skipped: list = field(default_factory=list, repr=False)  # design rules we do not (fully) honour, one sentence each
     audit: dict = field(default_factory=dict, repr=False, compare=False)
+    copper: dict | None = field(default=None, repr=False, compare=False)  # rules taken from the board's copper (copper_rules.py)
 
     def pitch(self) -> float:
         """Grid cell size: about an eighth of a track and its clearance. A narrower net class lowers `track` for
@@ -543,11 +544,13 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
 
 
 def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file: dict | None = None,
-         rules_name: str = "rules file") -> Board:
+         rules_name: str = "rules file", copper_rules: str = "off") -> Board:
     """fab: raise the rules for the copper we make to that fab's minimums (None / "none": the board's own only).
     keep: existing copper to keep as fixed copper: "all" tracks, arcs and vias, or only the "locked" ones (None:
     none; the router then replaces it all). rules_file: a checked rules file (constraints/rules_file.py), applied on
-    top of the KiCad rules; raises rules_file.RulesFileError if a rule does not fit the board."""
+    top of the KiCad rules; raises rules_file.RulesFileError if a rule does not fit the board.
+    copper_rules: "auto" takes the track width, via size and clearance from the board's own copper where it has no
+    project rules (router/copper_rules.py); "off" (here the default, `pcbroute route` gives "auto") does not."""
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     root = sexpr.parse(text)
@@ -634,6 +637,15 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
                      (floors or {}).get("min_track_width", 0))
     ns = pj.get("net_settings", {})
     member = _net_classes(ns, {p.net for p in pads if p.net})
+    if copper_rules == "auto":
+        from ..constraints import rules_file as rf
+        from . import copper_rules as cr
+        explicit = rules_file is not None and rules_name != rf.INFERRED  # a rules file given with -c wins
+        if not explicit and cr.rules_are_default(pj, path.with_suffix(".kicad_dru").exists()):
+            mins = {k: max((pj.get("board", {}).get("design_settings", {}).get("rules", {}).get(k) or 0),
+                           (floors or {}).get(k, 0)) for k in ("min_track_width", "min_clearance", "min_via_diameter",
+                                                               "min_via_annular_width", "min_through_hole_diameter")}
+            rules.copper = cr.infer(root, codes, copper, lambda n: _net(n, codes), rules, mins)
     rules.net_clr = _net_clearances(ns, member, rules.clearance)
     dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})
     sizes = {}  # netclass -> (diameter, drill), raised to the minimums like Default's

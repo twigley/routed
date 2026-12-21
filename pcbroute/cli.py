@@ -478,7 +478,7 @@ def _keep_mode(args) -> str:
 
 
 def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpcb", keep: str = "locked",
-               constraints: str | None = None, guides: str | None = None) -> dict:
+               constraints: str | None = None, guides: str | None = None, copper_rules: str = "auto") -> dict:
     """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape. fab None: the rules
     file's fab.profile, else jlcpcb. Raises RouteStopped if the router stopped before routing."""
     from .router import route as groute
@@ -486,6 +486,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
     argv += ["--fab", fab] if fab else []
     argv += ["--constraints", str(constraints)] if constraints is not None else []  # ("none": nothing inferred)
     argv += ["--guides", str(guides)] if guides else []
+    argv += ["--rules-from-copper", copper_rules]
     if groute.main(argv) == 1 and not (out / "report.json").exists():
         raise RouteStopped("The router stopped before routing. See the message above.")
     r = json.loads((out / "report.json").read_text())
@@ -496,6 +497,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
             "open_connections": r.get("open_connections"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
             "rules_file": r.get("rules_file"), "guides": r.get("guides"),
+            "rules_from_copper": r.get("rules_from_copper"),
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s"), "report": r}
 
 
@@ -568,7 +570,8 @@ def _run_auto(args, result_stream) -> int:
         with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
             try:
                 rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
-                                 constraints=args.constraints, guides=args.guides)
+                                 constraints=args.constraints, guides=args.guides,
+                                 copper_rules=getattr(args, "rules_from_copper", "auto"))
             except RouteStopped:
                 return 1
             src = Path(rep.pop("output"))
@@ -978,6 +981,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="GPU router: the existing tracks and vias to keep as they are. all (the default): every one. "
                         "locked: only those locked in KiCad; the router replaces the others. The router routes "
                         "around kept copper and counts the pads it joins as connected")
+    p.add_argument("--rules-from-copper", choices=["auto", "off"], default="auto",
+                   help="GPU router: auto (the default): a board with no project rules (no .kicad_pro or only KiCad's "
+                        "defaults, and no -c file) gets its track width, via size and clearance from the tracks and "
+                        "vias it already has. off: use the router's defaults (0.25 mm track, 0.6 / 0.3 mm via)")
     p.add_argument("--rip-existing", action="store_true",
                    help="remove the existing tracks and vias first. The GPU router still keeps the locked ones "
                         "(the same as --keep-tracks locked)")
