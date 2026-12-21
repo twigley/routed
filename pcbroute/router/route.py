@@ -1029,7 +1029,7 @@ class Router:
         """A soft search proved that j has no way with these terminals, window, via raster and nearby vias of its net.
         Any search with the same key fails too: the soft search passes the most cells (hard=True only adds blocked
         ones, and the pair and wide-track terms are finite), so skip it. zynq-sdr-dongle: 467 of about 640
-        connections per negotiation round had no way, and their searches took 80 % of the search time."""
+        connections per negotiation round had no way, and repeating those searches took 76 % of the search time."""
         k = j.get("blocked")
         if k is None:
             return False
