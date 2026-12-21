@@ -102,7 +102,7 @@ def compare(board: Path, ref: str, dx=0.5, dy=0.0, budget=15, frame=None, fab="j
         for arm, path in inputs.items():
             out = path.parent / "trial"
             out.mkdir()
-            spec = dict(input=str(path), args=["--router", "gpu", "--fab", fab, "--no-agent"], seed=0,
+            spec = dict(input=str(path), args=["--router", "gpu", "--fab", fab], seed=0,
                         budget=f"{budget}s", strict=True, fab=fab, timeout=budget + 90, verify_timeout=90, parity=False)
             row = suite._run(out, spec, os.environ.copy())
             if row.get("error") or not row.get("output") or row.get("verify_exit") not in (0, 2):

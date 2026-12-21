@@ -196,16 +196,6 @@ def check_engine_k10() -> dict:
             "k10_downconverted_loads": all(r["downconverted"]["loaded"] for r in k10), "boards": results}
 
 
-@_guard
-def check_claude() -> dict:
-    from .agent.planner_agent import claude_exe
-    exe = claude_exe()
-    if not exe:
-        return {"ok": False, "error": "claude CLI not found on PATH or in ~/.local/bin (agent escalation disabled)"}
-    v = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
-    return {"ok": True, "path": exe, "version": v}
-
-
 CHECKS = {
     "platform": check_platform,
     "torch": check_torch,
@@ -213,7 +203,6 @@ CHECKS = {
     "kicad_cli_drc": check_kicad_cli,
     "engine_route": check_engine_route,
     "engine_kicad10_load": check_engine_k10,
-    "claude_cli": check_claude,
 }
 
 

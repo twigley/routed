@@ -240,11 +240,10 @@ def run_revise(split: str, out_dir: Path, workers: int = 1, seed: int = 0, limit
 
 
 def run_auto_bench(split: str, out_dir: Path, workers: int = 6, seed: int = 0, limit: int | None = None,
-                   part: str = "test", budget_s: float = 900, k: int = 3, agent: bool = True,
-                   agent_rounds: int = 3, agent_budget_usd: float = 0.05) -> dict:
+                   part: str = "test", budget_s: float = 900, k: int = 3) -> dict:
     """M6: `pcbroute auto` end to end per board (boards one at a time, candidates in parallel). Board rules only."""
     from ..auto import run_auto
-    out_dir = Path(out_dir) / ((split if part == "test" else f"{split}-{part}") + ("-auto" if agent else "-auto-noagent"))
+    out_dir = Path(out_dir) / ((split if part == "test" else f"{split}-{part}") + "-auto")
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
     t0 = time.monotonic()
@@ -253,12 +252,9 @@ def run_auto_bench(split: str, out_dir: Path, workers: int = 6, seed: int = 0, l
             tb = time.monotonic()
             try:
                 rep = run_auto(p, out_dir / bid, constraints="none", budget_s=budget_s, workers=workers, k=k,
-                               seed=seed, agent=agent, agent_rounds=agent_rounds, agent_budget_usd=agent_budget_usd,
-                               rip_existing=True, verify=False)
-                agent_phases = [x for x in rep["phases"] if x["phase"] == "agent" and "round" in x]
+                               seed=seed, rip_existing=True, verify=False)
                 row = {"board_id": bid, "clean_pass": rep["clean_pass"], "unrouted": rep["unrouted"], "drv": rep["drv"],
-                       "scripted_clean": rep["phases"][0]["clean"], "agent_rounds": len(agent_phases),
-                       "agent_ok": sum(x["ok"] for x in agent_phases), "agent_cost_usd": rep["agent_cost_usd"],
+                       "scripted_clean": rep["phases"][0]["clean"],
                        "seconds": round(time.monotonic() - tb, 1), "human_interaction": 0}
             except Exception as e:  # noqa: BLE001
                 row = {"board_id": bid, "clean_pass": False, "error": f"{type(e).__name__}: {e}",
@@ -267,11 +263,9 @@ def run_auto_bench(split: str, out_dir: Path, workers: int = 6, seed: int = 0, l
             f.write(json.dumps(row) + "\n")
             f.flush()
     n = len(rows)
-    summ = {"split": split, "boards": n, "agent": agent,
+    summ = {"split": split, "boards": n,
             "cp": sum(r["clean_pass"] for r in rows) / n if n else 0.0,
             "scripted_cp": sum(r.get("scripted_clean", False) for r in rows) / n if n else 0.0,
-            "agent_cost_usd_total": round(sum(r.get("agent_cost_usd", 0) for r in rows), 4),
-            "agent_cost_usd_per_board": round(sum(r.get("agent_cost_usd", 0) for r in rows) / n, 5) if n else 0.0,
             "seconds_per_board": round(sum(r["seconds"] for r in rows) / n, 1) if n else 0.0,
             "errors": [r["board_id"] for r in rows if "error" in r], "wall_seconds": round(time.monotonic() - t0, 1)}
     (out_dir / "summary.json").write_text(json.dumps(summ, indent=2))

@@ -53,8 +53,6 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   - `via_necks` treats each via as a through via, and measures on the input board's pour fills. Two vias that break
     the rule together are found only after routing: one connection then routes again, and stays open if it still
     breaks the rule.
-  - The Claude routing rounds (`--agent`) helped little with the legacy router (5 of 58 rounds, by 1 or 2
-    connections). We have not measured them with the GPU router.
   - We tested the rules file on the SI test board and the guides on one net of it, on CPU only.
 - **Big boards.** Dense boards take longer (`--budget` is the limit). Large FPGA, SoC and BGA boards are not
   qualified.

@@ -34,7 +34,7 @@ def screen(case):
               patch.object(placer, "place", once),
               patch.object(netlist, "from_schematic", return_value=copy.deepcopy(nl))):
             log = run.place_schematic(
-                sch, root / arm, frame=frame, agent=False, seed=0, iters=400,
+                sch, root / arm, frame=frame, seed=0, iters=400,
                 fp_board=fp, fab="jlcpcb", both_sides="--both-sides" in case["args"],
             )
         board = Path(log["board"])

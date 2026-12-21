@@ -128,8 +128,7 @@ Native Windows is no longer "untested". See the runs above.
 |---|---|
 | Only basic DRC is done | KiCad DRC checks the whole board and the fab limits. `verify --strict` can add schematic parity |
 | No support for multi-layer boards | The benchmark has 4-layer boards, and the [real-board example](../examples/openesc_dual_smd/README.md) has 6 layers. Size and density are the limit |
-| Full automation needs Claude | Claude is off by default. Placement and the GPU router work without it |
-| The behavior without Claude is unclear | pcbroute skips the Claude step, records the reason and uses rules ([reference](REFERENCE.md#troubleshooting)) |
+| Full automation needs Claude | pcbroute has no Claude or AI step. Placement and the GPU router use rules only |
 | KiCad 9 engine against KiCad 10 boards is an open risk | The default router does not use the engine |
 | Worker start-up cost is a problem | Only the legacy router starts engine workers |
 | The build uses `setup.py` | There is no `setup.py`. The project uses `pyproject.toml` |
@@ -217,9 +216,9 @@ an RTX 3070 Laptop GPU.
 
 ## Work we do not recommend now
 
-- **More AI-driven optimisation.** Placement hints showed no clear gain in completion
+- **AI-driven optimisation.** We removed it on 2026-12-21. Placement hints showed no clear gain in completion
   ([model review](history/MODEL_REVIEW.md)). In the legacy router, 5 of 58 Claude rounds beat the scripted result, by
-  one or two connections ([known gaps](design/GAPS.md)).
+  one or two connections ([known gaps](design/GAPS.md)). Do not add it again without new evidence.
 - **A writer for each tool's native format.** See [Integration](#integration).
 - **A signed installer or a KiCad plugin now.** Do the clean-PC test first ([setup review](design/SETUP_REVIEW.md)).
 - **Tutorials for rules and guides files.** The default router does not accept these files.

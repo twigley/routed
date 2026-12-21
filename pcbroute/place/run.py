@@ -703,7 +703,7 @@ def _placement_rules(sch: Path, frame: Path | None, out_dir: Path) -> Path | Non
 
 
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
-                    agent: bool = True, seed: int = 0, iters: int = 1500, agent_budget_usd: float = 0.1,
+                    seed: int = 0, iters: int = 1500,
                     util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
                     fab: str = "none", deadline: float | None = None) -> dict:
     t0 = time.monotonic()
@@ -746,14 +746,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         obstacles += [o for f in froot.children("footprint") if (o := _foreign(f, nl.parts))]
         obstacles += [o for f in froot.children("footprint") if _foreign(f, nl.parts) for o in _foreign_texts(f)]
         obstacles.extend(_drawn_copper(froot))
-    if agent:  # after the frame: Claude must know the board size to keep its distances sensible
-        from . import agent as pagent
-        size = [round(outline[2] - outline[0], 1), round(outline[3] - outline[1], 1)] if outline else "auto-sized, compact"
-        a = pagent.refine(nl, roles, out_dir / "agent", budget_usd=agent_budget_usd,
-                          board={"size_mm": size, "copper_layers": copper, "both_sides": both_sides,
-                                 "pinned_by_designer": sorted(pinned)})
-        log["agent"] = {k: a[k] for k in ("ok", "cost_usd", "error") if k in a}
-    if not roles.blocks:  # no blocks from Claude: the schematic's sheets are the designer's functional blocks
+    if not roles.blocks:  # the schematic's sheets are the designer's functional blocks
         roles.blocks = function.sheet_blocks(nl)
     items, skipped, kept = [], [], []
     for ref, p in sorted(nl.parts.items()):

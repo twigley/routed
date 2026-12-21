@@ -106,7 +106,7 @@ def test_gpu_path_never_loads_the_engine_client(no_engine):
 
 
 def test_revise_of_a_portfolio_run_stops_with_the_install_line(no_engine, tmp_path, capsys):
-    """`revise` of a GPU run needs no engine (tests/test_gpu_rounds.py); of a portfolio run it does."""
+    """`revise` of a GPU run needs no engine (tests/test_gpu_revise.py); of a portfolio run it does."""
     (tmp_path / "report.json").write_text('{"router": "portfolio", "work_board": "w.kicad_pcb"}')
     assert cli.main(["revise", str(tmp_path), "--guides", "g.yaml"]) == 1
     assert INSTALL in capsys.readouterr().err

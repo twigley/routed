@@ -115,15 +115,8 @@ def _engine():
         "Only needed for --router portfolio (rules files, guides, keeping existing tracks). The GPU router, the default, does not need it. Add it later: bash scripts/setup_env.sh --with-engine (the hour-long build)."
 
 
-def _claude():
-    from ..agent.planner_agent import claude_exe
-    exe = claude_exe()
-    return (OK, "claude CLI found (optional AI help for placement and routing)", "") if exe else \
-        (OK, "claude CLI: not installed (optional)", "Only used with --agent (AI placement hints); the default is rules only.")
-
-
 CHECKS = [("Python", _python), ("Platform", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),
-          ("Routing engine", _engine), ("claude CLI", _claude)]
+          ("Routing engine", _engine)]
 
 
 def run() -> list[dict]:

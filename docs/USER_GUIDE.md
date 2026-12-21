@@ -264,22 +264,10 @@ such rule, so its DRC does not check it. The report gives the result in `rules_f
 routed, `corridors` (a polygon on one copper layer) and `via_regions` (a circle) make the net cheaper inside them.
 `mode_pref`, `anchors` and `weights` are refused: the GPU router has no shove mode, and no router used the other two.
 
-#### Claude routing rounds, `revise` and `plan`
+#### Route again with `revise`
 
-These three use Claude to write guides. They are optional, and each needs the Claude CLI (`claude`). Without it,
-pcbroute says so and goes on without Claude.
-
-- `pcbroute auto board.kicad_pcb --agent` (off by default): if the first route is incomplete, Claude reads the open
-  connections and a picture of each copper layer, and returns guides. The router then routes the guided nets again and
-  keeps the other tracks. It keeps the new result only if it has fewer open connections. The first route gets half of
-  `--budget`, the rounds share the rest. `--agent-rounds` (default 5) and `--agent-budget` (USD, default 1.0) set the
-  limits. Each round has a folder `agent<N>/` in the output with what Claude read and its patch. Expect a small
-  effect: with the legacy router, 5 of 58 rounds helped, by 1 or 2 connections.
-- `pcbroute revise ~/out/board --guides guides.yaml` routes the result of an earlier run again with your guides. The
-  tracks of the guided nets go, the other tracks stay. The result is in `~/out/board/revise-<N>/best/`.
-- `pcbroute plan board.kicad_pcb -o plan` starts a chat with Claude. It writes `plan/board.json` (the nets and pads),
-  asks you how to route the board, and writes `plan/guides.yaml` and `plan/constraints.yaml`. Give them to
-  `pcbroute auto` with `--guides` and `-c`.
+`pcbroute revise ~/out/board --guides guides.yaml` routes the result of an earlier run again with your guides. The
+tracks of the guided nets go, the other tracks stay. The result is in `~/out/board/revise-<N>/best/`.
 
 ### Read the progress lines
 
@@ -320,9 +308,6 @@ Options for this run:
 - Only add `--allow-outline-growth` with `auto --frame --hint` if a larger rectangular board will fit.
   Review `outline_delta_mm` and the final Edge.Cuts shape in KiCad.
 - `--fab jlcpcb|pcbway|none` selects the fab whose minimum sizes the router keeps (default `jlcpcb`).
-- `--agent` adds Claude placement hints, and the Claude routing rounds (see
-  [Claude routing rounds](#claude-routing-rounds-revise-and-plan)). It needs the Claude CLI. By default, placement uses
-  rules only.
 
 ## 3. Open the result
 

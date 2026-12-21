@@ -116,7 +116,7 @@ on the CPU, with the real `kicad-cli.exe` and `verify --strict`. Paths with back
   fakes only.
 - `setup_env.ps1` without `-DryRun` on a clean machine. The environment used here was built earlier.
 - Folders with spaces or non-ASCII names, OneDrive-redirected folders, paths over 260 characters.
-- `--agent` (the Claude passes) and the `pcbroute plan` command.
+- The Claude passes (`--agent`) and the `pcbroute plan` command were not tested. We removed them on 2026-12-21.
 
 **Scripts need LF line endings.** A Windows checkout with `core.autocrlf=true` gives the `.sh` files CRLF endings.
 Then `bash scripts/setup_env.sh` and `bash -n` fail (`syntax error near unexpected token do\r`). The repository has
@@ -310,9 +310,6 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 | `cli.py:32,109,220,278,315,372,400,426,450,1537`, `auto.py:92-147`, `bench/*` `read_text()`/`write_text()` without encoding | cp1252 | none needed: the content is `json.dumps` (ASCII) or the stdlib decides; the bench is Linux-side. `setup_console()` plus child `PYTHONUTF8=1` cover prints and pipes |
 | `cli.py` start of `main` | stdout/stderr are cp1252 when redirected (verified: `print("\u03a9")` fails) | `platform_windows.setup_console()` reconfigures to UTF-8 |
 | `cli.py:62` `_default_workers` | `/sys/devices/system/cpu` | already falls back to `os.cpu_count()` (threads, not cores: a bit more parallelism than ideal; only the engine/bench use it) |
-| `cli.py:455` `subprocess.call(["claude", ...])` | bare `claude` | `claude_exe()` (resolves `.exe` through PATH) |
-| `agent/planner_agent.py:35` | `~/.local/bin/claude` | also `claude.exe` there |
-| `agent/planner_agent.py:70` | long argv (schema + SKILL text, about 6 KB) | fine under the 32767-character CreateProcess limit; a `claude.cmd` shim would mangle quotes and newlines: use the native `claude.exe` (open point) |
 | `cli.py:512-537`, `launcher.py` | shortcut is WSL `.cmd` or Linux `.desktop` | Windows `.cmd` (`platform_windows.cmd_text`, pure and tested); `pcbroute.cmd` run for real with a stub |
 | `launcher.py:70-90` | `cmd.exe`, `wslpath` | `platform_windows.desktop_dirs()` (registry, `%USERPROFILE%\Desktop`, OneDrive) |
 | `executor/engine_client.py:77-100` | `AF_UNIX` socket, `python3`, KiCad 9 `.so` | the engine is Linux-only, not ported; `ENGINE_INSTALL` says so on Windows; `engine_installed()` is False so GPU-only paths never load it |

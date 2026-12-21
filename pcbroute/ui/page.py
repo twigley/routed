@@ -78,8 +78,6 @@ summary{transition:color .15s}summary:hover{color:var(--ink)}
 .seg input{width:68px;min-height:36px;padding:4px 8px;margin-left:8px;text-align:center}
 #presets{flex-wrap:nowrap}#presets button{padding:4px 12px}
 .seg .det{margin-left:12px}#routers .det{margin:0}
-.chk{display:flex;gap:12px;align-items:flex-start;font-weight:600;font-size:14px;cursor:pointer}
-.chk input{margin-top:3px;width:18px;height:18px;accent-color:var(--acc);flex:none}
 .err{color:var(--bad);margin:12px 0 0;font-weight:600}.err:empty{display:none}
 table{width:100%;border-collapse:collapse}
 td{padding:8px 8px 8px 0;border-top:1px solid var(--line);vertical-align:top}
@@ -162,7 +160,6 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
     <div class="seg" id="routers"></div></div>
    <div id="keepbox" role="group" aria-labelledby="l-keep" hidden><span class="lab" id="l-keep">Tracks already on the board</span><small>Keep all of them, or keep only the ones you locked in KiCad. The router removes the others.</small>
     <div class="seg" id="keeps"></div></div>
-   <label class="chk"><input type="checkbox" id="agent"><span>Use Claude for placement hints (costs a few cents)<small>Claude reads the schematic and suggests which parts belong together. It needs the claude command, signed in.</small></span></label>
   </div>
   <button class="btn pri big" id="go" disabled>Route my board</button>
   <p class="err" id="runerr" role="alert"></p>
@@ -281,7 +278,7 @@ function warnBox(el,ws){put(el,arr(ws).length?h("div",{class:"notice",role:"stat
 
 /* ---- run ---- */
 $("go").onclick=async()=>{$("runerr").textContent="";$("go").disabled=true;
- try{const r=await api("/api/run",{path:sel,router,budget,fab,keep_tracks,agent:$("agent").checked});
+ try{const r=await api("/api/run",{path:sel,router,budget,fab,keep_tracks});
   if(!r.ok){$("runerr").textContent=str(r.error)||"Could not start.";$("go").disabled=false;return}
   pendingWarn=arr(r.warnings);poll()}
  catch(e){$("runerr").textContent="Could not reach pcbroute.";$("go").disabled=false}};

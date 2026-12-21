@@ -63,7 +63,7 @@ run.placer.place = one
 d = a.out / a.slug
 info = make_frame(board, a.out / "frame.kicad_pcb", ics=True)
 log = place_schematic(board.with_suffix(".kicad_sch"), d, frame=a.out / "frame.kicad_pcb", both_sides=info["both_sides"],
-                      agent=False, seed=int(os.environ.get("PLACE_SEED", 0)), fp_board=board)
+                      seed=int(os.environ.get("PLACE_SEED", 0)), fp_board=board)
 placed = Path(log["board"])
 root = sexpr.parse(placed.read_text())
 outline = [[list(p) for p in lp] for lp in edge_loops(root)]

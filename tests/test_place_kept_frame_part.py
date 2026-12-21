@@ -28,7 +28,7 @@ def _place(tmp_path, monkeypatch, refs):
     monkeypatch.setattr(run.board, "write", lambda dst, *a, **kw: dst.write_text(FRAME, encoding="utf-8"))
     monkeypatch.setattr(run, "_refill_and_check", lambda *a, **kw: {"status": "passed"})
     monkeypatch.setattr(run, "check_frame", lambda *a, **kw: None)
-    return run.place_schematic(sch, out, frame=frame, agent=False)
+    return run.place_schematic(sch, out, frame=frame)
 
 
 def test_symbol_without_footprint_is_kept_from_frame(tmp_path, monkeypatch):

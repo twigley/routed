@@ -183,10 +183,3 @@ bash scripts/setup_env.sh --dry-run       # prints what each step does (add --wi
 
 Without the engine, `check-env` shows `SKIP` or `WARN` for the askiff and engine lines. The overall result can still be
 OK.
-
-## Optional: Claude placement hints
-
-Placement uses rules by default. With `--agent` and the `claude` command (Claude Code) on `PATH` or in
-`~/.local/bin`, the placement step also reads the netlist for functional blocks. It cost about $0.002 in the one run
-we checked. A benchmark showed no clear gain ([model review](history/MODEL_REVIEW.md), section 5). If `claude` is
-missing, pcbroute skips this step and writes `claude CLI not on PATH` in `placement.json`.

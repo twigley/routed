@@ -29,7 +29,7 @@ def route(board, out, *a, **kw):
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("(kicad_pcb)")
     rep = dict(clean_pass=True, unrouted=0, drv=0, output=str(dest), vias=0, seconds=1,
-               agent_cost_usd=0, kicad_cli=dict(unconnected=0, errors=0, clean=True))
+               kicad_cli=dict(unconnected=0, errors=0, clean=True))
     if case == "fab":
         rep.update(fab=dict(violations=[dict(source="input", rule="drill", mm=0.1, limit=0.2)]),
                    result=dict(ok=False, message="NOT READY TO ORDER"))

@@ -331,14 +331,9 @@ def test_pinned_frame_footprint_kept_as_drawn(tmp_path):
     assert [sexpr.unquote(f[1]) for f in sexpr.parse(out.read_text()).children("footprint")] == ["My:Custom"]  # was dropped
 
 
-def test_agent_escape_room_overrides_rule():
-    from pcbroute.place import agent
-    nl = nl_small()
-    roles = function.derive(nl)
-    warn = agent.merge({"blocks": [], "escape_room": ["U1", "R1", "X9"]}, nl, roles)
-    assert roles.escape == {"U1"} and len(warn) == 2
+def test_set_escape_only_listed_ics():
     u, q = placer.Item("U1", fp(), "ic"), placer.Item("U2", _qfn(), "ic")  # U2 is fine-pitch but not chosen
-    assert placer.set_escape([u, q], 0.5, True, roles.escape) == ["U1"] and u.clear_other and not q.clear_other
+    assert placer.set_escape([u, q], 0.5, True, {"U1"}) == ["U1"] and u.clear_other and not q.clear_other
 
 
 def test_power_stage_driver_found_through_gate_resistors():

@@ -53,7 +53,7 @@ def server(tmp_path, monkeypatch):
     fake = tmp_path / "fake.py"
     fake.write_text(FAKE)
     mode = {"m": "fast"}
-    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, agent, keep=None, fab="jlcpcb":
+    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, keep=None, fab="jlcpcb":
                         [sys.executable, str(fake), out, mode["m"]])
     monkeypatch.setattr(ui, "_render", lambda *a: None)
     ui.JOB.clear()
@@ -185,9 +185,9 @@ def test_board_with_tracks_passes_keep_tracks(server, tmp_path, monkeypatch):
 
 def test_build_cmd_uses_keep_tracks():
     cmd = ui.__dict__["build_cmd"]
-    args = cmd("b.kicad_pcb", None, "o", "gpu", "1m", False, "locked")
+    args = cmd("b.kicad_pcb", None, "o", "gpu", "1m", "locked")
     assert args[args.index("--keep-tracks") + 1] == "locked" and "--rip-existing" not in args
-    assert "--keep-tracks" not in cmd("b.kicad_pcb", None, "o", "gpu", "1m", False)
+    assert "--keep-tracks" not in cmd("b.kicad_pcb", None, "o", "gpu", "1m")
 
 
 def test_keep_tracks_warning_and_errors(server, tmp_path):

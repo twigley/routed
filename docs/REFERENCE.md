@@ -41,7 +41,6 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--json` | For `auto`, write one JSON result to stdout and progress to stderr |
 | `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
 | `--fab` | See "Fab minimums" below |
-| `--agent` | Add the Claude pass: placement hints, and up to `--agent-rounds` (default 5) routing rounds after an incomplete first route, within `--agent-budget` USD (default 1.0). Off by default. Without the Claude CLI, `auto` says so and routes once. `--rules-only` and `--no-agent` are the explicit off switches. See [Claude routing rounds](USER_GUIDE.md#claude-routing-rounds-revise-and-plan) |
 | `--keep-tracks all\|locked` | Placed board, GPU router: the existing tracks, arcs and vias to keep. `all` (the default) keeps every one. `locked` keeps only the items that are locked in KiCad, and replaces the others. See "Kept copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The GPU router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 | `--router gpu\|portfolio` | `gpu` is the default |
@@ -170,7 +169,7 @@ For `pcbroute auto <sch> --frame <pcb> -o out`:
 out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, .kicad_dru if you have one)
 out/best/report.json          the router's report for that board (open_connections, quality, skipped_rules, geometry, DRC)
 out/report.json               summary over all placement attempts (the file `pcbroute report` reads)
-out/framed_s1/placed/         the placed board of that attempt, placement.json, netlist, Claude answer
+out/framed_s1/placed/         the placed board of that attempt, placement.json, netlist
 out/framed_s1/best/           the routed board of that attempt
 out/framed_s1.6/...           a second attempt (more spacing), only if the first was not clean
 ```
@@ -299,10 +298,8 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
   portfolio router. It is KiCad's push-and-shove router, driven through the PCBWorld engine.
 - It keeps existing copper locked unless you pass `--rip-existing`. It accepts `-c` rules and `--guides`. Only this
   router reads `mode_pref` in guides.
-- It can call a Claude planner (`claude -p`, Haiku) when routing stalls. Cap the cost with `--agent-budget`
-  (USD, default 1.0).
 - `revise` on the output of a portfolio run routes its guided nets again with this router. `bench` (PCBWorld benchmark
-  splits) belongs to this path. `plan`, and `revise` on the output of a GPU run, need no engine.
+  splits) belongs to this path. `revise` on the output of a GPU run needs no engine.
 - KiCad 10 boards are converted down to KiCad 9 for the engine. The router splices the routed copper back into your
   original file ([M0 report](history/M0_REPORT.md), R1).
 - Fab profiles and IPC-2221B voltage clearance (`pcbroute/constraints/standards.py`) apply on this path through
@@ -324,8 +321,6 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
 | `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first. With `--frame`, a symbol with an empty footprint field is accepted when the frame holds a placed part with the same reference: that part stays fixed. `frame_kept` in `placement.json` lists these parts |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
-| `claude CLI not on PATH` in `placement.json` | Harmless. pcbroute skips the Claude pass and uses rule-based placement |
-| `the Claude CLI (claude) was not found, so the Claude routing rounds are skipped` | Harmless. `auto --agent` routes once, with the whole budget. Install Claude Code for the rounds |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
 | `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `route`, `revise` of a portfolio run, or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
 | `ok: False` for `engine_route` in `check-env` | The engine build failed or did not finish. Run `bash scripts/setup_env.sh --with-engine` again |

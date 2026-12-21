@@ -75,7 +75,7 @@ For each row of routes.csv, set CASE and ARM to the first two fields. Use a fres
 
 ```bash
 python -m pcbroute.cli auto screen/"$CASE"/"$ARM"/*.kicad_pcb --seed 0 --budget 20s \
-  --router gpu --fab jlcpcb --no-agent --rip-existing -o "routed/$CASE/$ARM"
+  --router gpu --fab jlcpcb --rip-existing -o "routed/$CASE/$ARM"
 python -m pcbroute.cli verify routed/"$CASE"/"$ARM"/best/*.kicad_pcb --strict --fab jlcpcb
 ```
 

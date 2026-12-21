@@ -63,7 +63,7 @@ done. The other text still describes the code at `7f7de94`. What changed:
   router" and the owner decisions below; step 4 of the [plan](#plan) (one comparison on boards with kept tracks); and
   the legacy-only parts that the GPU router does not replace: inferred rules when no `-c` is given
   (`infer-constraints`), the SI router of the executor (coupled pairs at 0.8 or more on the SI board: the GPU router
-  reached 0.77), `via_necks`, and `plan`, `revise` and the Claude rounds.
+  reached 0.77), `via_necks`, and `revise`. The Claude rounds and `plan` were removed on 2026-12-21.
 
 **Update, 2026-12-21: pairs, inferred rules and the comparison.** This closes item 8 of the kept-copper list, the SI
 pair gap and step 4 of the [plan](#plan). The other text still describes the code at `7f7de94`. All runs were on CPU.
@@ -112,11 +112,11 @@ pair gap and step 4 of the [plan](#plan). The other text still describes the cod
   hardware: the GPU router is meant for a GPU, and the legacy run had five times the wall time. A run of the GPU router
   on CUDA with 30 minutes is needed before we can say that it replaces the legacy router on this board.
 - **What still blocks the removal:** (d) the web page choice "Older router" and the owner decisions below; `via_necks`
-  (decision 4); `plan`, `revise` and the Claude rounds (we recommend to drop them); and evidence on dual_smd: a GPU run
+  (decision 4); `plan`, `revise` and the Claude rounds (removed or ported later, see the update of 2026-12-21 on Claude); and evidence on dual_smd: a GPU run
   on CUDA at a budget like the legacy one. Pair following, the SI pair coupling and the inferred voltage rules are not
   blockers now. We did not run the new pair code on CUDA.
 
-**Update, 2026-12-21: `via_necks` and the Claude rounds in the GPU router.** The owner decided to remove the legacy
+**Update, 2026-12-21: `via_necks` and the Claude rounds in the GPU router (the Claude part was removed later the same day, see the next update).** The owner decided to remove the legacy
 router and to port the legacy-only features that have value first. Decision 4 is now "yes, keep `via_necks`". The
 other text still describes the code at `7f7de94`. All runs were on CPU. What changed:
 
@@ -133,7 +133,7 @@ other text still describes the code at `7f7de94`. All runs were on CPU. What cha
   it read a KiCad 9 copy.
 - **dual_smd.** `prep.py` needs no engine now: without one, KiCad 10's DRC finds the dangling vias (95 vias kept, as
   before). The example runs with the GPU router again. One CPU run with `rules.yaml` and 5 min (7 min 22 s wall time) left 172 of 293 connections open, as `-c none` did above, with 0 routing DRC errors and 0 via neck violations. The rule rerouted nothing on that run: few vias reached the buses.
-- **Claude rounds, `revise` and `plan`** (`pcbroute/router/rounds.py`). They drive the GPU router through guides:
+- **Claude rounds, `revise` and `plan`** (`pcbroute/router/rounds.py`, since removed except `revise`). They drive the GPU router through guides:
   - `auto --agent` (off by default): if the first route is incomplete, each round writes `failures.json` (from the
     report's `open_connections`, with a corridor and the nets with the most track in it), `board.json`, the current
     guides and one PNG for each layer. These come from the board file, not from the engine. Claude returns a patch.
@@ -150,6 +150,23 @@ other text still describes the code at `7f7de94`. All runs were on CPU. What cha
   - Tests mock the Claude call (`tests/test_gpu_rounds.py`). We did not call Claude, and we have no measure of the
     rounds with the GPU router.
 
+**Update, 2026-12-21: Claude and AI removed.** The owner decided to remove all Claude integration, because the
+measurements showed no gain: 5 of 58 Claude routing rounds beat the scripted result, by 1 or 2 connections, and the
+placement hints showed no clear gain ([model review](../history/MODEL_REVIEW.md), [known gaps](GAPS.md)). The text
+above describes the code before this change. What changed:
+
+- **Removed:** `auto --agent`, `--no-agent`, `--agent-rounds`, `--agent-budget`, `--agent-model`, `place --agent`,
+  `--rules-only`, the `pcbroute plan` command, `agent/planner_agent.py`, `agent/render.py`, `place/agent.py`, the two
+  skills (`pcbroute-plan`, `pcbroute-place`), the Claude check in `check-env` and in the web page doctor, and the
+  "Use Claude" box of the web page. The legacy `auto` phase of Claude escalation is gone, and `agent_cost_usd` is no
+  longer in its report.
+- **Kept:** `pcbroute revise` with your own guides file, on a GPU run and on a portfolio run, and the guides code
+  (`router/guides.py`, `agent/guides.py`, `agent/schema_guides.json`). The strip of the guided nets moved from
+  `router/rounds.py` to `router/reroute.py`.
+- **Not done:** `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer were filled only by the Claude pass. The
+  placer still reads them (`place/placer.py`), but they are always empty or `None` now. Remove them in a later
+  change, to keep conflicts with other placer work small.
+
 Legacy-only capabilities after this change:
 
 | Capability | State | Reason |
@@ -161,7 +178,8 @@ Legacy-only capabilities after this change:
 | `--guides` `order`, `lock_on_success`, `corridors`, `via_regions` | Ported | Soft costs, not waypoints |
 | `--guides` `mode_pref` | Dropped on purpose | The GPU router has no shove or walk-around mode |
 | `--guides` `anchors`, `weights` | Dropped on purpose | The legacy router read them but never used them |
-| `plan`, `revise`, Claude rounds | Ported | This update. Off by default: the old evidence is weak |
+| `revise` | Ported | The earlier update. It needs no Claude |
+| `plan`, Claude rounds | Dropped on purpose | Removed on 2026-12-21: the evidence was weak |
 | Inferred rules other than voltages | Dropped on purpose | See the earlier update: power widths and pairs exist already, the others are guesses that cost room |
 | SI router for coupled pairs | Ported | The GPU router couples pairs (0.89 on the SI board) |
 | Scripted revision rounds, the candidate portfolio (k candidates, seeds, workers), the differentiable planner (`--planner`) | Dropped on purpose | They search over runs of KiCad's push-and-shove router. Negotiated congestion does this search inside one run |
@@ -204,8 +222,8 @@ We imported each entry point in a new process and listed the pcbroute modules th
   `grid/` or `agent/`.
 - The `auto` command loads the legacy code on each run, also for the GPU router. The cause is an import at
   `pcbroute/cli.py:445` (and `cli.py:193`). The engine itself does not start.
-- The placer with `--agent` uses `agent/planner_agent.py` (`pcbroute/place/agent.py:8`). Thus `agent/` is not legacy
-  only.
+- Before 2026-12-21 the placer with `--agent` used `agent/planner_agent.py`. Both are removed, so `agent/` holds
+  legacy code only.
 - The GPU router uses `constraints/`: name matching and stack-up (`pcbroute/router/board.py:18-20`), and supply net
   names (`pcbroute/router/quality.py:27`).
 
@@ -214,8 +232,7 @@ We imported each entry point in a new process and listed the pcbroute modules th
 | `portfolio.py`, `auto.py` | Legacy only | 223 lines. The command is `auto`, but `auto.py` is only the legacy half of it |
 | `executor/` | Legacy only | 1,011 lines. `verify` and `check-env` also call it when the engine is installed |
 | `planner/`, `revise/`, `select/` | Legacy only | 566 lines. `bench/gpu_kernels.py` also uses `planner/` |
-| `agent/guides.py`, `render.py`, `schema_guides.json` | Legacy only | 297 lines. `planner_agent.py` imports `guides` at the top, so split that first |
-| `agent/planner_agent.py` | Shared | Keep `claude_exe`, `available` and `run_claude`. `ask` and `SKILL` are legacy |
+| `agent/guides.py`, `schema_guides.json` | Legacy only | `planner_agent.py` and `render.py` are removed (2026-12-21) |
 | `grid/waypoint_astar.py` | Legacy only | 225 lines |
 | `grid/edt.py`, `sweep_torch.py`, `sweep_reference.py` | Benchmark only | 302 lines. The GPU router has its own code in `router/`. The root `sweep_reference.py` is an identical copy |
 | `constraints/standards.py`, `engine.py`, `infer.py` | Used by the GPU path | Fab limits, matching, stack-up, supply names. `engine.derive` runs only on the legacy path |
@@ -236,7 +253,7 @@ Other places that know about the legacy router:
   `--rip-existing` and a warning (`pcbroute/ui/__main__.py:76-78`). The page never falls back to the legacy router.
 - **Setup.** `scripts/setup_env.sh:150-185`, `scripts/env-engine.yml`, `scripts/prepare_data.sh` and the engine patch.
   Windows refuses the engine (`scripts/setup_env.ps1:47`), and so does macOS (`setup_env.sh:35`).
-- **Skill.** `.claude/skills/pcbroute-plan` is legacy only. `pcbroute-place` stays.
+- **Skills.** Both Claude skills are removed (2026-12-21).
 - **Example.** The recorded result in `examples/openesc_dual_smd` came from the legacy router, with a `via_necks` rule.
 
 ### What only the legacy router gives
@@ -252,7 +269,8 @@ Other places that know about the legacy router:
 | `-c`: keep two nets apart | No exact equivalent. See the probe below | Port later |
 | `-c`: `via_necks` | None | Drop, unless a user needs it |
 | `--guides`: order, corridors, via regions | None | Drop |
-| `plan`, `revise`, Claude routing rounds | None | Drop. 5 of 58 Claude rounds helped, by 1 or 2 connections (`docs/design/GAPS.md:106-108`) |
+| `plan`, Claude routing rounds | None | Dropped (removed 2026-12-21). 5 of 58 Claude rounds helped, by 1 or 2 connections (`docs/design/GAPS.md:106-108`) |
+| `revise` | Yes since 2026-12-21, without Claude | Done |
 | `bench`, engine DRC | `bench/suite.py` and KiCad 10 DRC | Drop |
 | Names of the open connections in the report | None now (see the [assessment](../ASSESSMENT.md)) | That fix must land before removal |
 

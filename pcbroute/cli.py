@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import subprocess
 import sys
 from pathlib import Path
@@ -164,7 +163,7 @@ def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | 
     from .place.run import place_schematic
     frame = frame or (Path(args.frame) if args.frame else None)
     return place_schematic(Path(args.board), out, frame=frame, copper=args.layers,
-                           both_sides=args.both_sides, agent=args.agent and not args.rules_only,
+                           both_sides=args.both_sides,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint,
                            fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline,
                            fab=(_fab_of(args) or "jlcpcb") if getattr(args, "router", None) == "gpu" else "none")
@@ -322,8 +321,8 @@ def _auto_schematic(args, result_stream=None) -> int:
         route_start = time.monotonic()
         if gpu:
             try:
-                rep = _route_gpu_agent(args, Path(log["board"]), d / "best", allowance, args.fab,
-                                       constraints=constraints, guides=args.guides, work=d)
+                rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab, "locked",
+                                 constraints=constraints, guides=args.guides)
             except RouteStopped as exc:  # a rule that does not fit the placed board: the router printed why
                 failure = str(exc)
                 break
@@ -332,8 +331,7 @@ def _auto_schematic(args, result_stream=None) -> int:
             rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
                            budget_s=allowance,
                            workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
-                           agent=args.agent, agent_rounds=args.agent_rounds, agent_budget_usd=args.agent_budget,
-                           model=args.agent_model, planner=args.planner, fab=args.fab)
+                           planner=args.planner, fab=args.fab)
         entry["route_wall_s"] = round(time.monotonic() - route_start, 3)
         if rep.get("timing_s"):
             entry["timing_s"] = rep["timing_s"]
@@ -352,8 +350,7 @@ def _auto_schematic(args, result_stream=None) -> int:
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
                      router="gpu" if gpu else "portfolio", **lab,
                      open_connections=rep.get("open_connections"),
-                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []),
-                     **({"agent": rep["agent"]} if rep.get("agent") else {}))
+                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
         print(f"  routed: {_status(lab)} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
                log["outline_mm"][0] * log["outline_mm"][1])
@@ -377,7 +374,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         summary.update({k: v for k, v in best[1].items() if k not in ("util", "spread", "grow")},
                        output=str(out / "best" / Path(best[1]["output"]).name))
     if best:
-        publish_auto(Path(best[1]["output"]), out, summary)  # (a Claude round's result is in its own folder)
+        publish_auto(Path(best[1]["output"]), out, summary)
     else:
         write_summary(out, summary)
     b = summary["best"]
@@ -502,37 +499,6 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s"), "report": r}
 
 
-def _route_gpu_agent(args, board: Path, out: Path, budget_s: float, fab: str | None, keep: str = "locked",
-                     constraints: str | None = None, guides: str | None = None, work: Path | None = None) -> dict:
-    """_route_gpu, then, with --agent, the Claude routing rounds (router/rounds.py): the first route gets half the
-    budget, the rounds share the rest. Without the Claude CLI the rounds are skipped with a message."""
-    import time
-    from .router import guides as gmod
-    from .router import rounds
-    agent = getattr(args, "agent", False)
-    if not agent or not rounds.available():
-        if agent:
-            print(f"pcbroute: {rounds.NO_CLAUDE}.", file=sys.stderr)
-        rep = _route_gpu(board, out, budget_s, fab, keep, constraints=constraints, guides=guides)
-        if agent:
-            rep["agent"] = {"rounds": [{"skipped": rounds.NO_CLAUDE}], "cost_usd": 0.0}
-        return rep
-    t0 = time.monotonic()
-    first = _route_gpu(board, out, budget_s / 2, fab, keep, constraints=constraints, guides=guides)
-
-    def again(b, o, seconds, gfile):  # the last result again: its other copper is kept as it is
-        try:
-            return _route_gpu(b, o, seconds, fab, "all", constraints=constraints, guides=str(gfile))
-        except RouteStopped as exc:
-            return {"clean_pass": False, "unrouted": math.inf, "drv": math.inf, "error": str(exc)}
-    res = rounds.run_rounds(first, work or out.parent, again, budget_s - (time.monotonic() - t0),
-                            rounds=args.agent_rounds, budget_usd=args.agent_budget, model=args.agent_model,
-                            guides=gmod.load(Path(guides)) if guides else None)
-    best = res["best"]
-    best["agent"] = {"rounds": res["rounds"], "cost_usd": res["cost_usd"]}
-    return best
-
-
 def _cmd_place(args) -> int:
     try:
         log = _place(args, Path(args.output))
@@ -601,8 +567,8 @@ def _run_auto(args, result_stream) -> int:
         out.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
             try:
-                rep = _route_gpu_agent(args, board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
-                                       constraints=args.constraints, guides=args.guides, work=out)
+                rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
+                                 constraints=args.constraints, guides=args.guides)
             except RouteStopped:
                 return 1
             src = Path(rep.pop("output"))
@@ -619,16 +585,15 @@ def _run_auto(args, result_stream) -> int:
         progress.stage("routing", LEGACY_STEP, next="check the board")
     rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
                    budget_s=_seconds(args.budget), workers=args.workers or _default_workers(),
-                   k=args.k, seed=args.seed, agent=args.agent, agent_rounds=args.agent_rounds,
-                   agent_budget_usd=args.agent_budget, model=args.agent_model, rip_existing=args.rip_existing,
+                   k=args.k, seed=args.seed, rip_existing=args.rip_existing,
                    planner=args.planner, fab=args.fab)
     lab = {**labels(rep), "checks": _checks(rep, args.fab)}
-    short = {k: rep.get(k) for k in ("output", "clean_pass", "unrouted", "drv", "vias", "agent_cost_usd", "seconds")}
+    short = {k: rep.get(k) for k in ("output", "clean_pass", "unrouted", "drv", "vias", "seconds")}
     short.update(router="portfolio", **lab)
     short["kicad_cli_clean"] = rep.get("kicad_cli", {}).get("clean")
     print(json.dumps(short, indent=2) if args.json else
           f"{_status(lab)}: {rep['output']} (unrouted {rep['unrouted']}, "
-          f"DRV {rep['drv']}, agent ${rep['agent_cost_usd']}, {rep['seconds']}s); report: {Path(args.output) / 'report.json'}"
+          f"DRV {rep['drv']}, {rep['seconds']}s); report: {Path(args.output) / 'report.json'}"
           + ("" if lab["fab_ok"] else "\n" + "; ".join(f"{v['source']}: {v['rule']} {v['mm']} < {v['limit']} mm"
                                                        for v in rep["fab"]["violations"])), file=result_stream)
     return 0 if _auto_ok(rep["clean_pass"], lab) else 2
@@ -788,7 +753,7 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
     stays (--keep-tracks all). Writes out/revise-N/ (best/ and report.json)."""
     from .io.outputs import fresh_attempt
     from .router import guides as gmod
-    from .router import rounds
+    from .router import reroute
     src = Path((rep.get("best") or {}).get("output") or rep.get("output") or "")
     if not src.is_file():
         print(f"pcbroute revise: the routed board of {out} is missing ({src}); route it again with pcbroute auto",
@@ -801,7 +766,7 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
         return 1
     rd = fresh_attempt(out / f"revise-{len(list(out.glob('revise-*')))}")
     stripped = rd / "input" / src.name
-    removed = rounds.strip_nets(src, stripped, set(g.get("nets") or {}))
+    removed = reroute.strip_nets(src, stripped, set(g.get("nets") or {}))
     rf = args.constraints or ((rep.get("rules_file") or (rep.get("best") or {}).get("rules_file") or {}).get("file"))
     if rf and rf != "none" and not Path(rf).is_file():
         rf = None  # (the net-name rules: inferred again)
@@ -868,28 +833,6 @@ def _cmd_revise(args) -> int:
     return 0 if best["clean_pass"] else 2
 
 
-def _cmd_plan(args) -> int:
-    """Interactive planning chat: Claude turns plain-English intent into guides.yaml and constraints.yaml for the GPU
-    router. Reads the board file itself (no engine). Without the Claude CLI it writes board.json and stops."""
-    import subprocess
-    from .agent.planner_agent import SKILL, claude_exe
-    from .router import rounds
-    board = Path(args.board).resolve()
-    d = Path(args.output).resolve()
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "board.json").write_text(json.dumps(rounds.board_json(board)))
-    if not rounds.available():
-        print(f"pcbroute plan: wrote {d / 'board.json'}, but the Claude CLI (claude) was not found, so there is no "
-              "chat. Install Claude Code, or write guides.yaml yourself (docs/USER_GUIDE.md, Guides).", file=sys.stderr)
-        return 1
-    prompt = (f"Board: {board.name}. Its nets and pad positions are in {d / 'board.json'}. Ask me how I want it routed "
-              f"(priorities, layers, sensitive or high-current nets, keep-aways), then write {d / 'guides.yaml'} "
-              f"(guides schema in the pcbroute-plan skill) and {d / 'constraints.yaml'} (pcbroute rules file format). "
-              "Afterwards I will run `pcbroute auto` with them.")
-    return subprocess.call([claude_exe() or "claude", "--append-system-prompt", SKILL.read_text(encoding="utf-8"),
-                            "--add-dir", str(d), prompt], cwd=d)
-
-
 def _cmd_bench(args) -> int:
     import os
     from .executor.engine_client import require_engine
@@ -907,8 +850,7 @@ def _cmd_bench(args) -> int:
     if args.auto:
         s = pcbworld_bench.run_auto_bench(args.split, Path(args.output), workers=args.workers or _default_workers(),
                                           seed=args.seed, limit=args.limit, part=args.part, budget_s=args.board_seconds,
-                                          k=int(args.k.split(",")[-1]), agent=not args.no_agent,
-                                          agent_budget_usd=args.agent_budget)
+                                          k=int(args.k.split(",")[-1]))
         print(json.dumps(s, indent=2))
         return 0
     if args.revise:
@@ -938,7 +880,6 @@ def _place_opts(p) -> None:
     p.add_argument("--fp-board", help="(schematic input) use footprints from this board before library lookup")
     p.add_argument("--layers", type=int, default=2, help="(schematic input, no frame) copper layers")
     p.add_argument("--both-sides", action="store_true", help="(schematic input) allow parts on the bottom")
-    p.add_argument("--rules-only", action="store_true", help="(schematic input) place without the Claude pass")
     p.add_argument("--hint", action="store_true", help="(with --frame) the frame's layout is a starting point, not "
                    "fixed: locked parts and the outline stay fixed, other parts may move")
 
@@ -1011,7 +952,7 @@ def main(argv: list[str] | None = None) -> int:
                       "a part can resolve block the attempt. Other DRC errors are reported in kicad_check and "
                       "do not block routing. A missing or invalid KiCad check stops placement. "
                       "Pad spacing uses the largest applicable net class clearance from the schematic project.")
-    p = sub.add_parser("auto", description=placement_help, help="unattended: constraints, revision, agent escalation, verify (THE default); "
+    p = sub.add_parser("auto", description=placement_help, help="unattended: constraints, revision, verify (THE default); "
                                     "a .kicad_sch is placed first")
     p.add_argument("board", help=".kicad_pcb, a .kicad_sch to place and route, or a board of another tool "
                                  "(Altium, Eagle, PADS, Allegro, EasyEDA, gEDA), imported with kicad-cli first")
@@ -1033,12 +974,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int)
     p.add_argument("-k", type=int, help="candidates per round (default: workers)")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--agent", action="store_true", help="use Claude: placement hints, and up to --agent-rounds routing "
-                   "rounds after the first route if it is incomplete (off by default; needs the claude CLI)")
-    p.add_argument("--no-agent", dest="agent", action="store_false")
-    p.add_argument("--agent-rounds", type=int, default=5)
-    p.add_argument("--agent-budget", type=float, default=1.0, help="USD cap for agent calls (default 1.0)")
-    p.add_argument("--agent-model", default="haiku")
     p.add_argument("--keep-tracks", choices=["all", "locked"], default=None,
                    help="GPU router: the existing tracks and vias to keep as they are. all (the default): every one. "
                         "locked: only those locked in KiCad; the router replaces the others. The router routes "
@@ -1059,8 +994,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("board", metavar="schematic")
     p.add_argument("-o", "--output", default="placed")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--agent", action="store_true", help="use Claude (placement hints, routing revision); default: rules only")
-    p.add_argument("--no-agent", dest="agent", action="store_false")
     p.add_argument("--json", action="store_true")
     _place_opts(p)
     p.set_defaults(fn=_cmd_place)
@@ -1087,10 +1020,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-k", type=int)
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(fn=_cmd_revise)
-    p = sub.add_parser("plan", help="interactive planning chat with Claude -> guides.yaml / constraints.yaml")
-    p.add_argument("board")
-    p.add_argument("-o", "--output", default="plan")
-    p.set_defaults(fn=_cmd_plan)
     p = sub.add_parser("bench", help="run PCBWorld-Bench splits (D2-A, D3-A/B/C)")
     p.add_argument("--split", required=True, choices=["D2-A", "D3-A", "D3-B", "D3-C"])
     p.add_argument("-o", "--output", default="out/bench")
@@ -1104,8 +1033,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--k", default="1", help="best-of-k values, e.g. 1,3,5 (runs max(k) candidates per board)")
     p.add_argument("--board-list", help="file of board ids (one per line) to restrict the split to")
     p.add_argument("--auto", action="store_true", help="M6: run `pcbroute auto` per board (board rules only)")
-    p.add_argument("--no-agent", action="store_true", help="with --auto: scripted revision only")
-    p.add_argument("--agent-budget", type=float, default=0.05, help="with --auto: USD cap per board")
     p.add_argument("--revise", type=int, metavar="R",
                    help="scripted revision (M5): up to R rounds of k candidates per board (k = last --k value)")
     p.add_argument("--early-stop", action="store_true",

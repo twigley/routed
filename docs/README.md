@@ -91,5 +91,3 @@ All documents in this table have the status **history**. They are records of dec
 - [Demo recording](../scripts/demo/README.md): how the demo animation is recorded and rendered (developer tool).
 - [Real-board example](../examples/openesc_dual_smd/README.md): a finished 6-layer board, stripped and routed from scratch (design note: commands current, results from 2026-11-24).
 - `examples/bench/m9_suite.yaml`: the placement A/B suite (run it with `python -m pcbroute.bench.suite`).
-- `.claude/skills/pcbroute-place/SKILL.md` and `.claude/skills/pcbroute-plan/SKILL.md`: prompts that the `claude`
-  CLI reads. They are not user documentation.

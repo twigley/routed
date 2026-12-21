@@ -31,7 +31,7 @@ def run_auto(request, tmp_path, monkeypatch):
             dst.write_text(f"attempt {len(calls)}")
             bad = len(calls) <= failures and fab != "none"
             rep = dict(output=str(dst), clean_pass=True, unrouted=0, drv=0, vias=0,
-                       seconds=1, agent_cost_usd=0, kicad_cli={"unconnected": 0, "errors": 1, "clean": False})
+                       seconds=1, kicad_cli={"unconnected": 0, "errors": 1, "clean": False})
             if bad:
                 rep["fab"] = {"profile": fab, "violations": [
                     {"source": "input", "rule": "drill", "mm": 0.1, "limit": 0.2, "count": 1}]}

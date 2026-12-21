@@ -37,11 +37,11 @@ IDLE = {"state": "idle", "proc": None, "log": [], "warnings": [], "project": Non
 JOB: dict = dict(IDLE)
 
 
-def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget: str, agent: bool,
+def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget: str,
               keep_tracks: str | None = None, fab: str = "jlcpcb") -> list[str]:
     cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
            "--budget", budget, "--router", router, "--fab", fab]
-    return cmd + (["--frame", frame] if frame else []) + (["--agent"] if agent else []) + (["--keep-tracks", keep_tracks] if keep_tracks else [])
+    return cmd + (["--frame", frame] if frame else []) + (["--keep-tracks", keep_tracks] if keep_tracks else [])
 
 
 def start_job(d: dict) -> dict:
@@ -81,7 +81,7 @@ def start_job(d: dict) -> dict:
         out = Path(proj["dir"]) / "pcbroute-out" / f"{proj['name']}-{datetime.now():%Y%m%d-%H%M%S}"
     if ".git" in out.parts:
         return {"ok": False, "error": "I will not write results inside a .git folder. Choose another output folder."}
-    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, bool(d.get("agent")), keep_tracks, fab)
+    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, keep_tracks, fab)
     with LOCK:
         if JOB["state"] == "running":
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}

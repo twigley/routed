@@ -1,4 +1,4 @@
-"""What each part is for, from the netlist alone (rules; the optional Claude pass adds blocks and keep-aparts).
+"""What each part is for, from the netlist alone (rules).
 
 Roles drive placement: decoupling caps sit at the IC power pin they serve, pull-ups / series parts at their IC
 pin, crystals (and their load caps) at the MCU's oscillator pins, connectors on the board edge, mounting holes in
@@ -29,8 +29,8 @@ class Roles:
     edge: set[str] = field(default_factory=set)
     corner: set[str] = field(default_factory=set)
     apart: list[tuple[str, str, float]] = field(default_factory=list)   # (a, b, min centre distance mm)
-    blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (Claude)
-    escape: set[str] | None = None  # ICs needing fan-out room + clear pins (Claude); None = fine-pitch rule
+    blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (schematic sheets)
+    escape: set[str] | None = None  # ICs needing fan-out room + clear pins; None = fine-pitch rule
     stack: dict[str, list[str]] = field(default_factory=dict)  # driver IC -> the switches it drives
     ground: set[str] = field(default_factory=set)
     power: set[str] = field(default_factory=set)
