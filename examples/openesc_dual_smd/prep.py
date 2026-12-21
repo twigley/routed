@@ -3,9 +3,9 @@
     python examples/openesc_dual_smd/prep.py <OpenESC>/hardware/dual_smd/kicad/dual_esc.kicad_pcb <out_dir>
 
 Keeps parts, zones (power copper) and vias of zone nets (power fanout); removes every track and every other via;
-adds track keep-outs over the power-shape fills (PNS ignores copper fills); then, with the engine, drops the kept
-vias the removed tracks left dangling, and refills the pours with kicad-cli (KiCad 10) so the bus rule sees whole
-buses. The source board is only read.
+adds track keep-outs over the power-shape fills (the routers do not treat copper fills as obstacles); then drops
+the kept vias the removed tracks left dangling (with the KiCad engine if it is installed, else with KiCad 10's DRC),
+and refills the pours with kicad-cli (KiCad 10) so the bus rule sees whole buses. The source board is only read.
 """
 import shutil
 import subprocess
@@ -14,10 +14,8 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from pcbroute.executor.engine_client import EngineClient
 from pcbroute.io import sexpr
-from pcbroute.io.downconvert import downconvert_file
-from pcbroute.verify.drc_kicad import _arg_path, find_kicad_cli
+from pcbroute.verify.drc_kicad import _arg_path, find_kicad_cli, run_drc
 
 
 def kid(n, h):
@@ -31,6 +29,29 @@ def drop_spans(text: str, drop) -> str:
             out.append(text[last:a])
             last = b
     return "".join(out) + text[last:]
+
+
+def dangling_vias(board: Path, out_dir: Path) -> set:
+    """The uuids of the vias that join nothing: the engine's DRC if it is installed, else KiCad 10's (via_dangling)."""
+    try:
+        from pcbroute.executor.engine_client import EngineClient
+        from pcbroute.io.downconvert import downconvert_file
+    except ImportError:
+        EngineClient = None
+    if EngineClient is not None:
+        try:
+            with tempfile.TemporaryDirectory(dir=out_dir) as td:
+                k9 = Path(td) / "k9.kicad_pcb"
+                downconvert_file(board, k9)
+                shutil.copy(board.with_suffix(".kicad_pro"), k9.with_suffix(".kicad_pro"))
+                with EngineClient(python=sys.executable) as c:
+                    c.construct(k9)
+                    return {v.item_a for v in c.r.run_drc() if v.error_code == 12}
+        except Exception as e:  # noqa: BLE001: no engine on this machine (Windows, macOS, a lite install)
+            print(f"no KiCad engine ({type(e).__name__}): dangling vias from KiCad 10's DRC")
+    d = run_drc(board, refill=False)
+    return {i["uuid"] for v in d.violations if v.get("type") == "via_dangling" for i in v.get("items", [])
+            if i.get("uuid") and i.get("description", "").startswith("Via")}
 
 
 def main(src: Path, out_dir: Path) -> Path:
@@ -55,13 +76,7 @@ def main(src: Path, out_dir: Path) -> Path:
     end = body.rstrip().rfind(")")
     dst.write_text(body[:end] + "".join(ko) + body[end:])
 
-    with tempfile.TemporaryDirectory(dir=out_dir) as td:  # kept vias left dangling by the removed tracks
-        k9 = Path(td) / "k9.kicad_pcb"
-        downconvert_file(dst, k9)
-        shutil.copy(dst.with_suffix(".kicad_pro"), k9.with_suffix(".kicad_pro"))
-        with EngineClient(python=sys.executable) as c:
-            c.construct(k9)
-            dead = {v.item_a for v in c.r.run_drc() if v.error_code == 12}
+    dead = dangling_vias(dst, out_dir)  # kept vias left dangling by the removed tracks
     dst.write_text(drop_spans(dst.read_text(), lambda h, n: h == "via" and sexpr.unquote(kid(n, "uuid")[1]) in dead))
 
     cli = find_kicad_cli()

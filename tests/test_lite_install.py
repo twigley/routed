@@ -72,17 +72,16 @@ def test_auto_portfolio_stops_at_once(no_engine, tmp_path, capsys):
 
 @pytest.mark.parametrize("name", ["b.kicad_pcb", "s.kicad_sch"])
 def test_auto_rules_file_never_needs_the_engine(no_engine, tmp_path, capsys, name):
-    """A rules file goes to the GPU router. A key that only the older router reads stops the run with its name,
-    before placement, and asks for no engine."""
+    """A rules file goes to the GPU router. A wrong entry stops the run with its name, before placement, and asks for
+    no engine."""
     path = _board(tmp_path) if name.endswith("pcb") else str(tmp_path / name)  # a schematic is never read here
-    (tmp_path / "rules.yaml").write_text("via_necks: [{net: A, min_mm: 1.4}]\n")
+    (tmp_path / "rules.yaml").write_text("via_necks: [{net: A}]\n")
     assert cli.main(["auto", path, "-c", str(tmp_path / "rules.yaml"), "-o", str(tmp_path / "o")]) == 1
     err = capsys.readouterr().err
-    assert "via_necks" in err and "--router portfolio" in err and INSTALL not in err and "older (KiCad engine)" not in err
+    assert "via_necks[0].min_mm" in err and INSTALL not in err and "older (KiCad engine)" not in err
 
 
-@pytest.mark.parametrize("argv", [["route", "{b}"], ["revise", "{t}", "--guides", "g.yaml"], ["plan", "{b}"],
-                                  ["bench", "--split", "D2-A"]])
+@pytest.mark.parametrize("argv", [["route", "{b}"], ["bench", "--split", "D2-A"]])
 def test_engine_commands_stop_with_the_install_line(no_engine, tmp_path, capsys, argv):
     argv = [a.format(b=_board(tmp_path), t=tmp_path) for a in argv]
     assert cli.main(argv) == 1
@@ -104,3 +103,10 @@ def test_gpu_path_never_loads_the_engine_client(no_engine):
             "print([m for m in sys.modules if m.startswith('pcbroute.executor')])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+def test_revise_of_a_portfolio_run_stops_with_the_install_line(no_engine, tmp_path, capsys):
+    """`revise` of a GPU run needs no engine (tests/test_gpu_rounds.py); of a portfolio run it does."""
+    (tmp_path / "report.json").write_text('{"router": "portfolio", "work_board": "w.kicad_pcb"}')
+    assert cli.main(["revise", str(tmp_path), "--guides", "g.yaml"]) == 1
+    assert INSTALL in capsys.readouterr().err

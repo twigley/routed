@@ -205,6 +205,8 @@ length_groups:
   - {name: SPI, nets: [SPI_SCK, SPI_MOSI, SPI_MISO], max_skew_mm: 1.0}
 keepaway:
   - {a: SW_NODE, b: AUDIO_IN, min_mm: 2.0}
+via_necks:
+  - {net: M1_LS, min_mm: 1.4, across: y, weights: {F.Cu: 1.0, In4.Cu: 0.434}, window: [105.6, 107.3, 120.3, 109.8]}
 ```
 
 What the router does with each key:
@@ -218,7 +220,7 @@ What the router does with each key:
 | `length_groups` | After routing, the shorter nets of the group get bumps until the group is within `max_skew_mm` |
 | `keepaway` | The clearance of the side with fewer nets goes up to `min_mm` against all nets. This is stricter than you asked |
 | `fab` | `profile` selects the fab when you do not give `--fab`. The other values feed the widths and clearances above |
-| `via_necks` | Refused. Only the legacy router (`--router portfolio`) has it |
+| `via_necks` | A via of another net may cut a hole in the net's pour (a bus) only where at least `min_mm` of copper stays across the bus. See [Via necks](#via-necks) |
 
 The run stops before it routes if the file has a problem. It names each problem, for example
 `rules.yaml: nets."+12V".widht_mm: unknown key` or `rules.yaml: net_pattern MOTR_*: matches no net`.
@@ -235,9 +237,49 @@ above. Give `-c none` to use only the KiCad rules. The legacy router guesses mor
 keep-aways). To see all of its guesses, run `pcbroute infer-constraints board.kicad_pcb`. Check the file that it writes,
 then give it with `-c`.
 
+#### Via necks
+
+A bus is a wide pour that carries a large current, for example a motor supply. Each via of another net that goes
+through the bus cuts a hole in it: the via and its clearance. Two vias side by side can leave too little copper. A
+`via_necks` entry sets the copper that must stay across the bus.
+
+| Field | Meaning |
+|---|---|
+| `net` | The net of the bus pour. The board must have a pour of this net. Required |
+| `min_mm` | The copper that must stay across the bus at each via, in mm. Required |
+| `across` | `y` (the default): the bus runs along x, and the router measures along y. `x`: the other way |
+| `weights` | Copper layers and their weights, for example `{F.Cu: 1.0, In4.Cu: 0.434}` for thinner inner copper. The first layer sets where the bus is. Default: the first layer of the pour, weight 1 |
+| `probe_mm` | The router also measures this far to each side of the via. Default 0.3 |
+| `window` | `[x0, y0, x1, y1]` in mm: only the bus inside this box counts, and only vias inside it are checked |
+
+The router keeps vias of other nets out of the places where one via alone leaves too little copper. After routing, it
+checks all vias. If two vias together leave too little, it routes one of their connections again. A connection that
+still breaks the rule stays open. The measure uses the pour fills of the input board, so fill the pours in KiCad
+(press B) before you route. An unfilled pour gives a warning, and the router then measures its outline. KiCad has no
+such rule, so its DRC does not check it. The report gives the result in `rules_file.checks.via_necks`.
+
+#### Guides
+
 `--guides guides.yaml` steers single nets: `order` routes a net first, `lock_on_success` also holds it once it is
 routed, `corridors` (a polygon on one copper layer) and `via_regions` (a circle) make the net cheaper inside them.
 `mode_pref`, `anchors` and `weights` are refused: the GPU router has no shove mode, and no router used the other two.
+
+#### Claude routing rounds, `revise` and `plan`
+
+These three use Claude to write guides. They are optional, and each needs the Claude CLI (`claude`). Without it,
+pcbroute says so and goes on without Claude.
+
+- `pcbroute auto board.kicad_pcb --agent` (off by default): if the first route is incomplete, Claude reads the open
+  connections and a picture of each copper layer, and returns guides. The router then routes the guided nets again and
+  keeps the other tracks. It keeps the new result only if it has fewer open connections. The first route gets half of
+  `--budget`, the rounds share the rest. `--agent-rounds` (default 5) and `--agent-budget` (USD, default 1.0) set the
+  limits. Each round has a folder `agent<N>/` in the output with what Claude read and its patch. Expect a small
+  effect: with the legacy router, 5 of 58 rounds helped, by 1 or 2 connections.
+- `pcbroute revise ~/out/board --guides guides.yaml` routes the result of an earlier run again with your guides. The
+  tracks of the guided nets go, the other tracks stay. The result is in `~/out/board/revise-<N>/best/`.
+- `pcbroute plan board.kicad_pcb -o plan` starts a chat with Claude. It writes `plan/board.json` (the nets and pads),
+  asks you how to route the board, and writes `plan/guides.yaml` and `plan/constraints.yaml`. Give them to
+  `pcbroute auto` with `--guides` and `-c`.
 
 ### Read the progress lines
 
@@ -278,7 +320,9 @@ Options for this run:
 - Only add `--allow-outline-growth` with `auto --frame --hint` if a larger rectangular board will fit.
   Review `outline_delta_mm` and the final Edge.Cuts shape in KiCad.
 - `--fab jlcpcb|pcbway|none` selects the fab whose minimum sizes the router keeps (default `jlcpcb`).
-- `--agent` adds Claude placement hints. It needs the Claude CLI. By default, placement uses rules only.
+- `--agent` adds Claude placement hints, and the Claude routing rounds (see
+  [Claude routing rounds](#claude-routing-rounds-revise-and-plan)). It needs the Claude CLI. By default, placement uses
+  rules only.
 
 ## 3. Open the result
 

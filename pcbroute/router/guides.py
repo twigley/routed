@@ -33,6 +33,36 @@ REFUSED = {"mode_pref": "the GPU router has no shove or walk-around mode",
            "anchors": "neither router uses anchors", "weights": "neither router uses weights"}
 
 
+_POINT = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+# what the planner (Claude, skill pcbroute-plan) may return: the keys above, without the refused ones, so that a
+# patch never needs a key the GPU router refuses (`claude --json-schema`; `problems` checks it again)
+SCHEMA = {
+    "title": "pcbroute guides patch for the GPU router",
+    "type": "object", "additionalProperties": False, "required": ["version"],
+    "properties": {
+        "version": {"const": 1},
+        "notes": {"type": "string", "description": "one or two sentences of reasons, never used"},
+        "nets": {"type": "object", "description": "keyed by exact KiCad net name", "additionalProperties": {
+            "type": "object", "additionalProperties": False, "properties": {
+                "order": {"type": "integer", "description": "routes first, lower numbers earlier"},
+                "corridors": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": False, "required": ["layer", "polygon"],
+                    "properties": {"layer": {"type": "string", "pattern": "^(F|B|In[0-9]+)\\.Cu$"},
+                                   "polygon": {"type": "array", "minItems": 3, "items": _POINT}}}},
+                "via_regions": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": False, "required": ["center", "radius"],
+                    "properties": {"center": _POINT, "radius": {"type": "number", "exclusiveMinimum": 0}}}},
+                "lock_on_success": {"type": "boolean"}}}}}}
+
+
+def merge(base: dict | None, patch: dict) -> dict:
+    """A patch on top of guides: its fields replace the base's, net by net."""
+    out = {"version": 1, "nets": {k: dict(v) for k, v in ((base or {}).get("nets") or {}).items()}}
+    for net, fields in (patch.get("nets") or {}).items():
+        out["nets"].setdefault(net, {}).update(fields)
+    return out
+
+
 class GuidesError(ValueError):
     def __init__(self, problems: list[str]):
         self.problems = problems

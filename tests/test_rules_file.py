@@ -32,7 +32,7 @@ def _rules(path, text):
 
 # --- the file alone
 @pytest.mark.parametrize("text, want", [
-    ("via_necks: [{net: A, min_mm: 1.4}]", "via_necks: the GPU router has no via necks. Remove the key, or use --router portfolio."),
+    ("via_necks: [{net: A, min_mm: 1.4, across: z}]", "via_necks[0].across: expected x or y"),
     ("nets: {A: {widht_mm: 0.3}}", 'nets."A".widht_mm: unknown key'),
     ("nets: {A: {width_mm: -1}}", 'nets."A".width_mm: expected a number above 0'),
     ("nets: {A: {role: loud}}", 'nets."A".role'),

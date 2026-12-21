@@ -34,7 +34,7 @@ def stubs(monkeypatch):
         calls["rules"].append((fab, constraints, guides))
         out.mkdir(parents=True, exist_ok=True)
         (out / b.name).write_bytes(b.read_bytes())
-        return _gpu_rep(errors=3)
+        return {**_gpu_rep(errors=3), "output": str(out / b.name)}
 
     def portfolio(b, out, **kw):
         calls["portfolio"].append(b)
@@ -73,14 +73,14 @@ def test_rules_file_and_guides_go_to_the_gpu_router(board, stubs, tmp_path, rout
 @pytest.mark.parametrize("extra, copper, why", [
     (["--rip-existing"], TRACK, None),
     ([], TRACK, None),  # the GPU router keeps the tracks
-    (["-c", "rules.yaml", "--rip-existing"], "", "via_necks: the GPU router has no via necks"),
-    (["-c", "rules.yaml"], "", "via_necks: the GPU router has no via necks"),  # also without --router: no fall-back
+    (["-c", "rules.yaml", "--rip-existing"], "", "via_necks[0].min_mm: required key is missing"),
+    (["-c", "rules.yaml"], "", "via_necks[0].min_mm: required key is missing"),  # also without --router: no fall-back
     (["--guides", "g.yaml", "--rip-existing"], "", "mode_pref: the GPU router has no shove"),
     (["-c", "typo.yaml"], "", "nets.\"N1\".widht_mm: unknown key"),
 ])
 def test_gpu_refuses_what_it_cannot_honour(board, stubs, tmp_path, capsys, monkeypatch, extra, copper, why):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "rules.yaml").write_text("via_necks: [{net: A, min_mm: 1.4}]\n")
+    (tmp_path / "rules.yaml").write_text("via_necks: [{net: A}]\n")
     (tmp_path / "typo.yaml").write_text("nets: {N1: {widht_mm: 0.4}}\n")
     (tmp_path / "g.yaml").write_text("version: 1\nnets: {N1: {mode_pref: shove}}\n")
     router = ["--router", "gpu"] if extra[-1:] == ["--rip-existing"] else []
@@ -100,9 +100,13 @@ def test_result_words():
 
 
 def test_revise_refuses_a_run_it_cannot_use(tmp_path, capsys):
+    """A GPU run revises with the GPU router (tests/test_gpu_rounds.py), but only if its routed board is there."""
     (tmp_path / "report.json").write_text(json.dumps({"router": "gpu", "output": "x"}))
     assert cli.main(["revise", str(tmp_path), "--guides", "g.yaml"]) == 1
-    assert "revise needs" in capsys.readouterr().err
+    assert "the routed board of" in capsys.readouterr().err
+    (tmp_path / "report.json").unlink()
+    assert cli.main(["revise", str(tmp_path), "--guides", "g.yaml"]) == 1
+    assert "report.json not found" in capsys.readouterr().err
 
 
 def test_report_reads_every_backend_the_same_way(tmp_path, capsys):

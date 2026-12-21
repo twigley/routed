@@ -116,6 +116,61 @@ pair gap and step 4 of the [plan](#plan). The other text still describes the cod
   on CUDA at a budget like the legacy one. Pair following, the SI pair coupling and the inferred voltage rules are not
   blockers now. We did not run the new pair code on CUDA.
 
+**Update, 2026-12-21: `via_necks` and the Claude rounds in the GPU router.** The owner decided to remove the legacy
+router and to port the legacy-only features that have value first. Decision 4 is now "yes, keep `via_necks`". The
+other text still describes the code at `7f7de94`. All runs were on CPU. What changed:
+
+- **`via_necks`.** The rule is not a neck-down of a track at a via. It limits where a via of another net may cut a
+  bus pour: at least `min_mm` of weighted copper must stay across the bus. The measure moved to
+  `pcbroute/router/necks.py`, and `executor/via_neck.py` imports it from there, so both routers use one measure. The
+  GPU router keeps a via of another net out of each grid cell where one more via would leave too little copper
+  (`ViaNecks.ban`, with the kept vias counted). Two new vias can break the rule together, so after routing
+  `Router._neck_repair` finds them (`ViaNecks.bad`), routes their connections again with every other via counted, and
+  leaves open what still breaks the rule (at most 4 rounds). `rules_file.check_necks` measures the written board, and
+  the report has `rules_file.checks.via_necks` and `via_necks` (`rerouted`, `left_open`). The rules file now accepts and
+  checks the key. A pour that the board does not have stops the run. An unfilled pour gives a warning, and the rule
+  then measures the outline. The measure reads KiCad 10 zones (`(net "X")`), which the legacy code never saw, because
+  it read a KiCad 9 copy.
+- **dual_smd.** `prep.py` needs no engine now: without one, KiCad 10's DRC finds the dangling vias (95 vias kept, as
+  before). The example runs with the GPU router again. One CPU run with `rules.yaml` and 5 min (7 min 22 s wall time) left 172 of 293 connections open, as `-c none` did above, with 0 routing DRC errors and 0 via neck violations. The rule rerouted nothing on that run: few vias reached the buses.
+- **Claude rounds, `revise` and `plan`** (`pcbroute/router/rounds.py`). They drive the GPU router through guides:
+  - `auto --agent` (off by default): if the first route is incomplete, each round writes `failures.json` (from the
+    report's `open_connections`, with a corridor and the nets with the most track in it), `board.json`, the current
+    guides and one PNG for each layer. These come from the board file, not from the engine. Claude returns a patch.
+    The router removes the unlocked tracks and vias of the guided nets from the best result, routes that board with
+    the merged guides and `--keep-tracks all`, and keeps the result only if it has fewer open connections. The first
+    route gets half of the budget. Without the Claude CLI, `auto` prints why and routes once with the whole budget.
+  - `revise` on a GPU run does the same with your guides file, without Claude and without the engine. On a portfolio
+    run it still uses the legacy router.
+  - `plan` writes `board.json` from the board file (no engine) and starts the chat. Without the Claude CLI it writes
+    `board.json` and stops with a message.
+  - The patch schema (`router/guides.SCHEMA`) has only `order`, `corridors`, `via_regions` and `lock_on_success`, so
+    Claude cannot return `mode_pref`, `anchors` or `weights`. The skill (`.claude/skills/pcbroute-plan`) describes this
+    output and the new `failures.json`.
+  - Tests mock the Claude call (`tests/test_gpu_rounds.py`). We did not call Claude, and we have no measure of the
+    rounds with the GPU router.
+
+Legacy-only capabilities after this change:
+
+| Capability | State | Reason |
+|---|---|---|
+| Keep existing tracks, pair following of a kept half | Ported | Earlier updates |
+| `-c` widths, currents, voltages, impedances, pairs, length groups | Ported | Earlier updates |
+| `-c` keep-away | Ported, stricter than asked | The clearance of one side goes up against all nets. A KiCad rule checks the exact pair |
+| `-c` `via_necks` | Ported | This update |
+| `--guides` `order`, `lock_on_success`, `corridors`, `via_regions` | Ported | Soft costs, not waypoints |
+| `--guides` `mode_pref` | Dropped on purpose | The GPU router has no shove or walk-around mode |
+| `--guides` `anchors`, `weights` | Dropped on purpose | The legacy router read them but never used them |
+| `plan`, `revise`, Claude rounds | Ported | This update. Off by default: the old evidence is weak |
+| Inferred rules other than voltages | Dropped on purpose | See the earlier update: power widths and pairs exist already, the others are guesses that cost room |
+| SI router for coupled pairs | Ported | The GPU router couples pairs (0.89 on the SI board) |
+| Scripted revision rounds, the candidate portfolio (k candidates, seeds, workers), the differentiable planner (`--planner`) | Dropped on purpose | They search over runs of KiCad's push-and-shove router. Negotiated congestion does this search inside one run |
+| Failure reasons per connection (`tried`, `last_reason`, `category` in `failures.json`) | Missing | The GPU router does not record why a connection failed. The rounds give the corridor and the nets in it instead |
+| Engine DRC (second opinion in `verify`) | Dropped on purpose | KiCad 10 DRC is the referee. The engine DRC can fail a board that KiCad passes |
+| `bench` (PCBWorld splits), FreeRouting comparison | Dropped on purpose | `bench/suite.py` and KiCad 10 DRC replace them |
+| Web page choice "Older router" | Still there | Remove it with the router (decision d) |
+| Evidence on dual_smd at a legacy-like budget on CUDA | Missing | Needs a run on the Nvidia machine (commands in the task report) |
+
 ## Answers
 
 **A. Can we remove the legacy router now?** Decide to remove it now. Delete it when the GPU router can keep complete
