@@ -10,6 +10,15 @@ result go back to them?
 code, and the project moved to the [PolyForm Shield License](../../LICENSE). The text below that calls the old
 `impedance.py` a licence problem describes the state before that change.
 
+**Update, 2026-12-21: first step started.** `pcbroute import`, and `pcbroute auto` or `route` with a foreign board, now
+run `kicad-cli pcb import` (code: `pcbroute/io/foreign.py`). The source is copied to a temporary folder first. The
+result goes to `<output>/import/`, with the KiCad import report and any rule files that KiCad wrote. pcbroute then warns
+about missing rules (and names its defaults), a missing outline, no nets and undefined layers, and stops with a clear
+message when `kicad-cli` is missing or has no `pcb import`. Not done yet: moving items from undefined layers, a refill
+and DRC before routing, a stop on a broken outline, and a rules file from the user. The only test sample is a small gEDA
+board that we wrote (`tests/samples/mini_geda.pcb`); the other formats have mock tests only. KiCad's gEDA reader drops the
+`Net()` list, so that sample imports with no nets.
+
 ## Recommendation
 
 1. **First step: import a foreign board through KiCad (input only).** `kicad-cli pcb import` already converts Altium,

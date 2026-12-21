@@ -1,0 +1,30 @@
+FileVersion[20070407]
+PCB["mini" 400000 300000]
+Grid[1000.0 0 0 1]
+Cursor[0 0 0.000000]
+Flags("nameonpcb,uniquename,clearnew,snappin")
+Groups("1,c:2,s:3:4:5:6:7:8")
+Styles["Signal,1000,3600,2000,1000:Power,2500,6000,3500,1000"]
+Attribute("PCB::grid::unit" "mil")
+Layer(1 "component")
+(
+	Line[100000 100000 200000 100000 1000 3000 "clearline"]
+)
+Layer(2 "solder")
+(
+)
+Element["" "R0805" "R1" "10k" 100000 100000 0 0 0 100 ""]
+(
+	Pad[-3000 0 3000 0 6000 3000 6600 "1" "1" "square"]
+	Pad[-3000 0 3000 0 6000 3000 6600 "2" "2" "square"]
+)
+Element["" "R0805" "R2" "10k" 200000 100000 0 0 0 100 ""]
+(
+	Pad[-3000 0 3000 0 6000 3000 6600 "1" "1" "square"]
+	Pad[-3000 0 3000 0 6000 3000 6600 "2" "2" "square"]
+)
+Net("N1" "")
+(
+	Connect("R1-1")
+	Connect("R2-2")
+)

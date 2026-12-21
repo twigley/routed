@@ -123,6 +123,31 @@ What happens during the run:
 5. If the first attempt is not clean and time is left, pcbroute places the parts again with more spacing and routes
    again. It keeps the best attempt.
 
+### Start from a board of another tool
+
+`pcbroute auto` and `pcbroute route` also take a board file from Altium (`.PcbDoc`), Eagle (`.brd`), PADS (`.asc`),
+Allegro (`.brd`), EasyEDA (`.json` or `.zip`) or gEDA (`.pcb`). pcbroute starts `kicad-cli pcb import` (KiCad 10 or
+newer) and writes the KiCad board to `<output folder>/import/`. Then it runs the normal flow on that board.
+
+```bash
+pcbroute auto board.PcbDoc -o out/
+pcbroute import board.PcbDoc -o out/    # import and check only
+```
+
+Read the warnings that pcbroute prints after the import. Do this before you trust the result:
+
+- **Design rules.** KiCad usually writes no net classes and no board minimums. pcbroute does not invent rules: it uses
+  its own defaults (0.2 mm clearance, 0.25 mm track, 0.6 mm via with a 0.3 mm hole) and says so. A board drawn at
+  0.127 mm then gets a clearance that is too large. Put a `.kicad_pro` file with the right rules next to the imported
+  board before you route.
+- **Outline and nets.** pcbroute warns when the board has no outline on `Edge.Cuts` or no nets.
+- **Layers.** It warns about items on an undefined layer. KiCad cannot run DRC on these.
+- **Formats.** Allegro, EasyEDA and gEDA work through KiCad's automatic format detection, which the KiCad help does
+  not list. Treat them as experimental. A zip file with several EasyEDA Pro boards fails: import one board at a time.
+
+The import report is in `<output folder>/import/import_report.json`. An import is not a proof that the geometry is
+correct: compare the board with the original in KiCad.
+
 ### Read the progress lines
 
 Each line starts with the elapsed time and the time limit. Then it gives the stage, the state and the next step. The web

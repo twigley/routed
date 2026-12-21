@@ -9,6 +9,7 @@ pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and 
 pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
 pcbroute auto board.kicad_pcb -o out/ [--rip-existing]          # placed board: route only
 pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
+pcbroute import board.PcbDoc -o out/                            # board of another tool -> out/import/board.kicad_pcb
 pcbroute verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [--critical-nets nets.json]
 pcbroute report out/                                            # the result in words
 pcbroute ui                                                     # local web page
@@ -17,7 +18,12 @@ pcbroute ui                                                     # local web page
 `pcbroute auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
 The GPU router is the default. `auto` uses the legacy router only with `--router portfolio`, or when you pass `-c`,
 `--guides` or a board with tracks to keep. The GPU router cannot honour these. `auto` then prints a note.
-`pcbroute route` takes only a placed `.kicad_pcb`. If you give it a schematic, it stops and tells you to use `auto`.
+`auto` and `route` also take a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
+`kicad-cli pcb import` into `<output>/import/` and print warnings about missing rules, outline or nets. The import needs
+KiCad 10 or newer and stops with a message when `kicad-cli` is too old or missing. `pcbroute import` does only the import
+and the check. The rules that KiCad writes (`.kicad_pro`, `.kicad_dru`) are copied next to the imported board. If it
+writes none, pcbroute uses its defaults and says so. See [Start from a board of another tool](USER_GUIDE.md#start-from-a-board-of-another-tool).
+`pcbroute route` otherwise takes only a placed `.kicad_pcb`. If you give it a schematic, it stops and tells you to use `auto`.
 
 | Option | Meaning |
 |---|---|

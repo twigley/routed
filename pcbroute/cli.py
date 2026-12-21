@@ -70,6 +70,39 @@ def _seconds(s: str) -> float:
     return float(s[:-1]) * mult if mult else float(s)
 
 
+def _import_foreign(args) -> int | None:
+    """If args.board is a board from another tool, import it to <output>/import/ and point args.board at the result.
+    Returns an exit code to stop with, or None to go on."""
+    from .io import foreign
+    if not foreign.is_foreign_board(args.board):
+        return None
+    try:
+        res = foreign.import_board(args.board, Path(args.output) / "import")
+    except foreign.BoardImportError as e:
+        print(f"pcbroute: {e}", file=sys.stderr)
+        return 1
+    print(f"Imported {args.board} to {res.board} with kicad-cli.", file=sys.stderr)
+    for m in res.warnings:
+        print(f"warning: {m}", file=sys.stderr)
+    args.board = str(res.board)
+    return None
+
+
+def _cmd_import(args) -> int:
+    args.output = args.output or "imported"
+    from .io import foreign
+    if not foreign.is_foreign_board(args.board):
+        print(f"pcbroute import: {args.board} is not a board format that kicad-cli can import "
+              f"({', '.join(foreign.FOREIGN_SUFFIXES)}).", file=sys.stderr)
+        return 1
+    code = _import_foreign(args)
+    if code is not None:
+        return code
+    print(json.dumps({"board": args.board, "report": str(Path(args.output) / "import" / "import_report.json")}, indent=2)
+          if args.json else f"Next: pcbroute auto {args.board} -o {args.output}/routed")
+    return 0
+
+
 def _cmd_route(args) -> int:
     import shutil
     from .executor.engine_client import require_engine
@@ -78,6 +111,8 @@ def _cmd_route(args) -> int:
               f"To place the parts and route them in one go, run:  pcbroute auto {args.board} -o out/", file=sys.stderr)
         return 1
     require_engine("pcbroute route (the portfolio router)")
+    if (code := _import_foreign(args)) is not None:
+        return code
     from . import portfolio
     from .io.splice import splice_copper
     from .verify import drc_kicad
@@ -474,6 +509,8 @@ def _run_auto(args, result_stream) -> int:
     os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
     if args.board.endswith(".kicad_sch"):
         return _auto_schematic(args, result_stream)
+    if (code := _import_foreign(args)) is not None:
+        return code
     if args.router == "gpu":
         bad = _gpu_unsupported(args, Path(args.board))
         if bad:
@@ -825,6 +862,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output", default="out")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_constraints)
+    p = sub.add_parser("import", help="import a board from another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA) "
+                                      "to a .kicad_pcb with kicad-cli, and check it")
+    p.add_argument("board", help="the board file of the other tool")
+    p.add_argument("-o", "--output", help="output folder (default: imported); the board goes to <folder>/import/")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_import)
     p = sub.add_parser("route", help="constraints + portfolio routing of a board -> out/best/")
     p.add_argument("board")
     p.add_argument("-c", "--constraints")
@@ -844,7 +887,8 @@ def main(argv: list[str] | None = None) -> int:
                       "Pad spacing uses the largest applicable net class clearance from the schematic project.")
     p = sub.add_parser("auto", description=placement_help, help="unattended: constraints, revision, agent escalation, verify (THE default); "
                                     "a .kicad_sch is placed first")
-    p.add_argument("board", help=".kicad_pcb, or a .kicad_sch to place and route")
+    p.add_argument("board", help=".kicad_pcb, a .kicad_sch to place and route, or a board of another tool "
+                                 "(Altium, Eagle, PADS, Allegro, EasyEDA, gEDA), imported with kicad-cli first")
     p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
                    help="the fab whose minimums the routing keeps and the board is checked against (default: jlcpcb)")
     _place_opts(p)
