@@ -26,10 +26,11 @@ def board(tmp_path):
 
 @pytest.fixture
 def stubs(monkeypatch):
-    calls = {"gpu": [], "portfolio": []}
+    calls = {"gpu": [], "portfolio": [], "keep": []}
 
-    def gpu(b, out, budget, fab="jlcpcb"):
+    def gpu(b, out, budget, fab="jlcpcb", keep="locked"):
         calls["gpu"].append(b)
+        calls["keep"].append(keep)
         out.mkdir(parents=True, exist_ok=True)
         (out / b.name).write_bytes(b.read_bytes())
         return _gpu_rep(errors=3)
@@ -64,14 +65,14 @@ def test_rules_file_without_router_choice_falls_back_to_portfolio(board, stubs, 
 
 @pytest.mark.parametrize("extra, copper, why", [
     (["--rip-existing"], TRACK, None),
-    ([], TRACK, "existing tracks"),
+    ([], TRACK, None),  # the GPU router keeps the tracks
     (["-c", "rules.yaml", "--rip-existing"], "", "--constraints"),
     (["--guides", "g.yaml", "--rip-existing"], "", "--guides"),
 ])
 def test_gpu_refuses_what_it_cannot_honour(board, stubs, tmp_path, capsys, extra, copper, why):
     rc = cli.main(["auto", str(board(copper)), "-o", str(tmp_path / "out"), "--router", "gpu"] + extra)
     if why is None:
-        assert rc == 0 and stubs["gpu"]
+        assert rc == 0 and stubs["gpu"] and stubs["keep"] == ["locked" if extra else "all"]
     else:
         assert rc == 1 and not stubs["gpu"] and why in capsys.readouterr().err
 
@@ -103,3 +104,16 @@ def test_claude_is_opt_in(monkeypatch, cmd, flags, agent):
     monkeypatch.setattr(cli, f"_cmd_{cmd}", lambda args: seen.append(args.agent) or 0)
     assert cli.main([cmd, "x.kicad_sch", *flags]) == 0
     assert seen == [agent]
+
+
+@pytest.mark.parametrize("extra, keep", [([], "all"), (["--keep-tracks", "locked"], "locked"),
+                                         (["--rip-existing"], "locked"), (["--keep-tracks", "all"], "all")])
+def test_board_with_tracks_routes_on_gpu_and_keeps_them(board, stubs, tmp_path, extra, keep):
+    assert cli.main(["auto", str(board(TRACK)), "-o", str(tmp_path / "out"), "-c", "none"] + extra) == 0
+    assert stubs["gpu"] and not stubs["portfolio"] and stubs["keep"] == [keep]
+
+
+def test_rip_existing_with_keep_all_is_refused(board, stubs, tmp_path):
+    with pytest.raises(SystemExit, match="contradict"):
+        cli.main(["auto", str(board(TRACK)), "-o", str(tmp_path / "out"), "--rip-existing", "--keep-tracks", "all"])
+    assert not stubs["gpu"] and not (tmp_path / "out").exists()

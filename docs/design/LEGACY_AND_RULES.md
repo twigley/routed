@@ -13,6 +13,27 @@ PCBWorld engine. Paths are relative to the repository. The short names `cli.py`,
 code, and the project moved to the [PolyForm Shield License](../../LICENSE). The text below that calls the old
 `impedance.py` a licence problem describes the state before that change.
 
+**Update, 2026-12-21: the GPU router keeps tracks.** Slice 1 and most of slice 2 of
+[Keep hand-routed tracks in the GPU router](#keep-hand-routed-tracks-in-the-gpu-router) are implemented. The other
+text describes the code at `7f7de94`. What changed:
+
+- `--keep-tracks all|locked` exists in `auto` and in the router module. `all` is the default of `auto` for a placed
+  board. `--rip-existing` is the same as `locked`. The router module keeps the locked items by default. `auto` no
+  longer switches to the legacy router for a board with tracks. The router no longer stops on locked copper.
+- Items 1, 2, 3, 4, 6 and 7 of the list are done. Kept copper is in the obstacle maps at the larger clearance of
+  the two nets (`grid.py`, `Grid._kept`). The escape planner checks it. Pads that kept copper joins form one group,
+  and free ends of kept tracks are places where a new track can join (`board.kept_joins`). The writer keeps each
+  item byte for byte. Old DRC errors on kept copper and fab problems on kept copper count as the input's.
+- Item 5 is done in part: new tracks start at pads or at free track ends, never in the middle of a kept track.
+  Item 8 is not done: the router does not make one half of a pair follow a kept other half. A blind or buried via
+  is not refused. It is an obstacle on its own layers.
+- After the run, the router compares each kept item in the saved board with the input. A difference gives
+  `NOT READY TO ORDER` (`kept_copper.changed`).
+- Tests: `tests/test_keep_tracks.py`, on CPU. One test routes the ecc83 board with 15 locked tracks and checks a clean
+  DRC and byte-identical kept tracks. The CUDA path uses the same obstacle maps. We did not run it on CUDA.
+- Since 2026-12-21 the web page passes `--keep-tracks all|locked` and asks the user which to keep. Not done: step 4
+  of the [plan](#plan) (one comparison of both routers on boards with kept tracks).
+
 ## Answers
 
 **A. Can we remove the legacy router now?** Decide to remove it now. Delete it when the GPU router can keep complete
@@ -85,7 +106,7 @@ Other places that know about the legacy router:
 
 | Capability | GPU router today | Recommendation |
 |---|---|---|
-| Keep existing tracks | No. It refuses them, or removes them with `--rip-existing` (`cli.py:395-397`). It stops on locked tracks (`route.py:2141-2143`) | Port first |
+| Keep existing tracks | Yes since 2026-12-21: `--keep-tracks all\|locked` (see the update at the top). At `7f7de94` it refused them, or removed them with `--rip-existing`, and stopped on locked tracks | Done, except pairs |
 | `-c`: track width, or width from current (IPC-2221) | Width only through a KiCad net class. No currents | Port |
 | `-c`: clearance from voltage (IPC-2221B) | None. The legacy path also reads the voltage from a name such as `+48V` with no file (`infer.py:57-58`) | Port, and warn until then |
 | `-c`: impedance width | KiCad 10 tuning profiles limit the width (`board.py:624-631`). `verify --critical-nets` checks targets | Port later |

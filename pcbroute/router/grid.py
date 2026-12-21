@@ -323,6 +323,7 @@ class Grid:
             sl, px, py = self._window(x - R, y - R, x + R, y + R)  # no via of ours beside it, whatever the net
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, np.hypot(px - x, py - y) < R] = BLOCKED
+        self._kept(ot, on, ov, cl, vd, vh, half)
         # no via drilled into an SMD pad, its own net's included (solder wicks down it): ov_near keeps just the hole out
         # of the pad, ov the whole ring VIA_PAD_GAP from it. Under exposed thermal pads vias may go (not straddling one)
         ov_any, ov_near = ov.copy(), ov.copy()
@@ -342,6 +343,53 @@ class Grid:
                     ov_near[l][sl][d <= vh / 2] = BLOCKED
         ov[near & ~under] = BLOCKED
         return ot, on, ov, ov_near, ov_any
+
+    def _kept(self, ot, on, ov, cl: float, vd: float, vh: float, half: float) -> None:
+        """Kept copper (board.kept) as fixed copper of its net, like a pad: its net may come close, other nets keep
+        the larger clearance of the two nets (and the hole clearance from a kept via's hole). No via of ours, of any
+        net, comes nearer than hole-to-hole to a kept via's hole. A track of a net we do not route is no net's."""
+        board, r, L = self.board, self.board.rules, self.L
+        marg = lambda R: margin(self.pitch, R)  # noqa: E731
+        for it in board.kept:
+            if it.kind == "generated":
+                continue
+            k = self.net_id.get(it.net, BLOCKED)
+            c = max(cl, r.clr(it.net))
+            li = [board.copper.index(x) for x in it.layers]
+            w = it.width / 2  # a track's half width, a via's radius
+            if it.kind == "track":
+                ct, cv = max(c, r.pair("track", "track")), max(c, r.pair("track", "via"))
+                rt = ct + w
+                rv = max(cv + w + vd / 2, r.hole_clearance + vh / 2 + w)
+            else:
+                ct, cv = max(c, r.pair("track", "via")), max(c, r.pair("via", "via"))
+                rt = max(ct + w, r.hole_clearance + it.drill / 2)
+                rv = max(cv + w + vd / 2, r.hole_clearance + vh / 2 + w, r.hole_clearance + it.drill / 2 + vd / 2)
+            for owner, R in ((ot, rt + r.track / 2 + half), (on, rt + r.neck / 2 + marg(rt + r.neck / 2)), (ov, rv + half)):
+                sl, d = self._line(it.pts, R)
+                if sl is not None:
+                    for l in li:
+                        _claim(owner[l], sl, d < R, k)
+            if it.kind == "via":
+                R = it.drill / 2 + r.hole_to_hole + vh / 2 + half
+                sl, d = self._line(it.pts, R)
+                if sl is not None:
+                    ov[:, sl[0], sl[1]][:, d < R] = BLOCKED
+
+    def _line(self, pts, R: float):
+        """Distance from the cells within R of a polyline (one point: a disk) to it: (window slices, distances)."""
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        sl, px, py = self._window(min(xs) - R, min(ys) - R, max(xs) + R, max(ys) + R)
+        if sl is None:
+            return None, None
+        if len(pts) == 1:
+            return sl, np.hypot(px - xs[0], py - ys[0])
+        d = np.full(np.broadcast_shapes(px.shape, py.shape), np.inf)
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            vx, vy = bx - ax, by - ay
+            t = np.clip(((px - ax) * vx + (py - ay) * vy) / max(vx * vx + vy * vy, 1e-18), 0, 1)
+            d = np.minimum(d, np.hypot(px - ax - t * vx, py - ay - t * vy))
+        return sl, d
 
     # --- rasterising helpers (numpy, once per board)
     def cell(self, x: float, y: float) -> tuple[int, int]:

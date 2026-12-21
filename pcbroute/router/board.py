@@ -46,6 +46,21 @@ class Pad:
     fp: int = -1            # index of its footprint (references can repeat: blank, REF**)
 
 
+@dataclass
+class Kept:
+    """An existing track, arc, via or tuning pattern that the router keeps as it is: fixed copper of its net."""
+    kind: str                # "track", "via" or "generated" (a tuning pattern: no copper of its own here)
+    net: str
+    layers: tuple[str, ...]  # a track: its layer; a via: each copper layer it spans
+    pts: list                # a track: its centre line [(x, y), ...], an arc sampled; a via: [(x, y)]
+    width: float             # a track: its width; a via: its diameter
+    drill: float = 0.0
+    uid: str = ""            # its uuid (KiCad 6: tstamp)
+    locked: bool = False
+    text: str = ""           # the item exactly as the file has it: written back unchanged
+
+
+KEEP_MODES = ("all", "locked")
 EDGE_FLOOR = 0.3  # mm, copper to a routed board edge where the project sets 0
 
 
@@ -108,6 +123,8 @@ class Board:
     # the input's stitching / thermal vias: (x, y, size, drill, net, in a pad of its net). Those in a pad are fixed
     # obstacles; the free-standing ones stay where our routes leave room, else move (route.stitching_that_fits)
     kept_vias: list[tuple[float, float, float, float, str, bool]] = field(default_factory=list)
+    # existing copper kept as it is (load(keep=...)): fixed obstacles, and joins between the pads it touches
+    kept: list[Kept] = field(default_factory=list)
 
 
 def _f(n, i=1, default=0.0):
@@ -504,10 +521,13 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
     return r
 
 
-def load(path: Path, fab: str | None = None) -> Board:
-    """fab: raise the rules for the copper we make to that fab's minimums (None / "none": the board's own only)."""
+def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
+    """fab: raise the rules for the copper we make to that fab's minimums (None / "none": the board's own only).
+    keep: existing copper to keep as fixed copper: "all" tracks, arcs and vias, or only the "locked" ones (None:
+    none; the router then replaces it all)."""
     path = Path(path)
-    root = sexpr.parse(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    root = sexpr.parse(text)
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
     copper = [copper[0]] + sorted(copper[1:-1], key=lambda s: int(s[2:-3])) + [copper[-1]] if len(copper) > 2 else copper
     codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
@@ -652,9 +672,166 @@ def load(path: Path, fab: str | None = None) -> Board:
     rules.mask_exp = mask_exp
     rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone") if z.child("keepout") is None] or [0.0])
     rules.mask_web = _f(setup.child("solder_mask_min_width") if setup is not None else None)
+    kept = kept_copper(text, root, codes, copper, keep) if keep else []
+    held = {(round(k.pts[0][0], 4), round(k.pts[0][1], 4), k.net) for k in kept if k.kind == "via"}
     return Board(path, copper, pads, edges, keepouts, rules,
                  sorted(n for n, c in count.items() if c >= 2), zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
-                 no_pour=no_pour, kept_vias=_stitching_vias(root, codes, copper, pads, zones, rules))
+                 no_pour=no_pour, kept_vias=[v for v in _stitching_vias(root, codes, copper, pads, zones, rules)
+                                             if (round(v[0], 4), round(v[1], 4), v[4]) not in held], kept=kept)
+
+
+def is_locked(n) -> bool:
+    """KiCad 6/7: a bare `locked` atom; 8+: (locked yes)."""
+    c = n.child("locked")
+    return "locked" in n[1:] or (c is not None and c[1:] != ["no"])
+
+
+def _uid(n) -> str:
+    u = n.child("uuid") or n.child("tstamp")
+    return sexpr.unquote(u[1]) if u is not None and len(u) > 1 else ""
+
+
+def locked_group_members(root) -> set[str]:
+    """The uuids of the items in a locked group (KiCad locks them through the group)."""
+    return {sexpr.unquote(m) for g in root.children("group") if is_locked(g) and g.child("members") is not None
+            for m in g.child("members")[1:]}
+
+
+def kept_copper(text: str, root, codes: dict, copper: list[str], mode: str) -> list[Kept]:
+    """The tracks, arcs, vias and tuning patterns to keep: all of them, or the locked ones (directly, through a
+    locked group, or as a member of a locked tuning pattern; a tuning pattern stays with a kept track)."""
+    if mode not in KEEP_MODES:
+        raise ValueError(f"keep: {mode!r}, not one of {', '.join(KEEP_MODES)}")
+    in_group = locked_group_members(root)
+    items = [(h, text[a:b], sexpr.parse(text[a:b])) for h, a, b in sexpr.top_level_spans(text)
+             if h in ("segment", "arc", "via", "generated")]
+    locked = {id(n): is_locked(n) or _uid(n) in in_group for _, _, n in items}
+    members = lambda n: {sexpr.unquote(m) for m in (n.child("members") or [None])[1:]}  # noqa: E731
+    want = {id(n) for _, _, n in items if mode == "all" or locked[id(n)]}
+    for _, _, n in items:  # a locked tuning pattern keeps its tracks
+        if n.head == "generated" and id(n) in want:
+            want |= {id(m) for _, _, m in items if _uid(m) in members(n)}
+    ids = {_uid(n) for _, _, n in items if id(n) in want}
+    for _, _, n in items:  # and a kept track keeps its tuning pattern
+        if n.head == "generated" and members(n) & ids:
+            want.add(id(n))
+    pt = lambda n, k: (_f(n.child(k), 1), _f(n.child(k), 2))  # noqa: E731
+    out = []
+    for h, t, n in items:
+        if id(n) not in want:
+            continue
+        common = dict(net=_net(n, codes), uid=_uid(n), locked=locked[id(n)], text=t)
+        if h == "generated":
+            out.append(Kept("generated", layers=(), pts=[], width=0.0, **common))
+        elif h == "via":
+            named = [copper.index(x) for x in _layers(n.child("layers"), copper)]
+            span = tuple(copper[min(named):max(named) + 1]) if named else tuple(copper)
+            out.append(Kept("via", layers=span, pts=[pt(n, "at")], width=_f(n.child("size")),
+                            drill=_f(n.child("drill")), **common))
+        else:
+            lay = sexpr.unquote(n.child("layer")[1]) if n.child("layer") is not None else ""
+            if lay not in copper:
+                continue
+            pts = [pt(n, "start"), pt(n, "end")] if h == "segment" else _arc(pt(n, "start"), pt(n, "mid"), pt(n, "end"))
+            out.append(Kept("track", layers=(lay,), pts=pts, width=_f(n.child("width")), **common))
+    return out
+
+
+def kept_joins(b: Board) -> tuple[list[int], list[int], list[tuple]]:
+    """How kept copper joins the board, as KiCad's connectivity sees it: copper of one net joins where it overlaps on
+    a common layer (pours aside). Returns
+    - for each pad, its group: pads that kept copper joins share one (the lowest pad index);
+    - for each kept item, its group: the pads' group it reaches, else its own island (a number from len(b.pads) up);
+    - terminals, where new copper may join kept copper: (x, y, layers, net, group) for each free track end (on no
+      other copper of its net) and each via with no track on it. An island with neither gets its first point."""
+    from .grid import pad_dist  # (it imports this module)
+    P = len(b.pads)
+    up = list(range(P + len(b.kept)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+
+    def join(i, j):
+        a, c = root(i), root(j)
+        if a != c:
+            up[max(a, c)] = min(a, c)
+
+    def touches_pad(p, a, e, h) -> bool:  # the piece a-e of half width h overlaps the pad
+        n = max(2, int(math.dist(a, e) / max(min(h, 0.05), 0.005)) + 2)
+        t = np.linspace(0, 1, n)
+        return float(pad_dist(p, a[0] + t * (e[0] - a[0]), a[1] + t * (e[1] - a[1])).min()) <= h + eps
+    # pieces: (a, e, half width, layers, item index): each straight piece of a track, each via as a point
+    pieces = defaultdict(list)
+    for k, it in enumerate(b.kept):
+        if it.kind == "generated" or not it.net:
+            continue
+        pts = it.pts if it.kind == "track" else it.pts * 2
+        for a, e in zip(pts, pts[1:]):
+            pieces[it.net].append((a, e, it.width / 2, set(it.layers), k))
+    by_net = defaultdict(list)
+    for q, p in enumerate(b.pads):
+        if p.net and p.layers:
+            by_net[p.net].append(q)
+    eps = 1e-4
+    ends = []  # candidate terminals: (point, layers, net, item, touched)
+    for net, ps in pieces.items():
+        A = np.array([x[0] for x in ps], float)
+        E = np.array([x[1] for x in ps], float)
+        hw = np.array([x[2] for x in ps])
+        for i, (a, e, h, lays, k) in enumerate(ps):  # piece to piece
+            d = _seg_dist(A[i], E[i], A[i + 1:], E[i + 1:])
+            for o in np.nonzero(d <= h + hw[i + 1:] + eps)[0]:
+                if lays & ps[i + 1 + o][3]:
+                    join(P + k, P + ps[i + 1 + o][4])
+        for q in by_net.get(net, ()):  # piece to pad (near ones only: a custom pad reaches 2 mm past its box at most)
+            p = b.pads[q]
+            d = _seg_dist((p.x, p.y), (p.x, p.y), A, E)
+            for i in np.nonzero(d <= math.hypot(p.w, p.h) / 2 + hw + 2.0)[0]:
+                a, e, h, lays, k = ps[i]
+                if lays & set(p.layers) and root(P + k) != root(q) and touches_pad(p, a, e, h):
+                    join(P + k, q)
+        # a track end, or a via, is free when no other copper of the net covers it
+        owner = np.array([x[4] for x in ps])
+        track = np.array([b.kept[x[4]].kind == "track" for x in ps])
+        bits = lambda lays: sum(1 << b.copper.index(x) for x in lays)  # noqa: E731
+        mask = np.array([bits(x[3]) for x in ps], np.int64)
+        pq = by_net.get(net, [])
+        PX = np.array([b.pads[q].x for q in pq]).reshape(-1)
+        PY = np.array([b.pads[q].y for q in pq]).reshape(-1)
+        PR = np.array([math.hypot(b.pads[q].w, b.pads[q].h) / 2 + 2.0 for q in pq]).reshape(-1)
+        for k in dict.fromkeys(owner.tolist()):
+            it = b.kept[k]
+            common = ((mask & bits(it.layers)) != 0) & (owner != k)
+            for pt in ([it.pts[0], it.pts[-1]] if it.kind == "track" else it.pts[:1]):
+                d = _seg_dist(pt, pt, A, E)
+                if it.kind == "track":  # another piece covers the end (the end lies on that copper)
+                    hit = bool((common & (d <= hw + eps)).any())
+                else:  # a track on the via
+                    hit = bool((common & track & (d <= hw + it.width / 2 + eps)).any())
+                near = np.nonzero(np.hypot(PX - pt[0], PY - pt[1]) <= PR)[0] if not hit else []
+                hit = hit or any(set(b.pads[pq[i]].layers) & set(it.layers) and
+                                 float(pad_dist(b.pads[pq[i]], np.array([pt[0]]), np.array([pt[1]]))[0]) <= eps
+                                 for i in near)
+                ends.append((pt, it.layers, net, k, hit))
+    group = [root(P + k) for k in range(len(b.kept))]
+    terminals = [(pt[0], pt[1], lays, net, group[k]) for pt, lays, net, k, hit in ends if not hit]
+    have = {t[4] for t in terminals}
+    for k, it in enumerate(b.kept):  # an island with no free end (a loop): its first point
+        if it.pts and it.net and group[k] >= P and group[k] not in have:
+            have.add(group[k])
+            terminals.append((it.pts[0][0], it.pts[0][1], it.layers, it.net, group[k]))
+    return [root(q) for q in range(P)], group, terminals
+
+
+def _seg_dist(a, e, S0, S1) -> np.ndarray:
+    """Distance from segment a-e to each segment S0[i]-S1[i] (a point where the ends are equal)."""
+    from .escape import _seg_segs  # (it imports grid, which imports this module)
+    if not len(S0):
+        return np.zeros(0)
+    return _seg_segs(np.asarray(a, float), np.asarray(e, float), np.asarray(S0, float), np.asarray(S1, float))
 
 
 def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:

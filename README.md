@@ -61,7 +61,8 @@ The [install guide](docs/INSTALL.md#the-command-line-on-windows) shows the same 
 | `--layers N`, `--both-sides` | For a schematic without a frame: number of copper layers (default 2), and parts on the bottom side |
 | `--fab jlcpcb\|pcbway\|none` | The fab whose minimum sizes the router keeps and the board is checked against (default `jlcpcb`). A violation gives `NOT READY TO ORDER` |
 | `--agent` | Add Claude placement hints. Off by default; placement then uses rules only |
-| `--rip-existing` | For a placed board: remove the existing tracks first |
+| `--keep-tracks all\|locked` | For a placed board: keep all existing tracks and vias (the default), or only the locked ones. The router routes around them |
+| `--rip-existing` | For a placed board: remove the existing tracks first, except the locked ones |
 
 Other commands: `pcbroute place` (placement only), `pcbroute verify` (DRC and fab checks), `pcbroute report`
 (summary of a run). `pcbroute auto` exits with 0 when routing and the selected fab checks pass.

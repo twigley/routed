@@ -53,7 +53,7 @@ def server(tmp_path, monkeypatch):
     fake = tmp_path / "fake.py"
     fake.write_text(FAKE)
     mode = {"m": "fast"}
-    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, agent, rip=False, fab="jlcpcb":
+    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, agent, keep=None, fab="jlcpcb":
                         [sys.executable, str(fake), out, mode["m"]])
     monkeypatch.setattr(ui, "_render", lambda *a: None)
     ui.JOB.clear()
@@ -169,8 +169,47 @@ def test_portfolio_without_engine_refused(server, tmp_path, monkeypatch):
 def test_frame_with_tracks_warns(server, tmp_path):
     make_project(tmp_path / "a", tracks=True)
     r = server("POST", "/api/run", {"path": str(tmp_path / "a")})[1]
-    assert r["ok"] and "removes all existing" in r["warnings"][0]
+    assert r["ok"] and "keeps the locked ones" in r["warnings"][0]
     wait_state(server, {"done", "failed"})
+
+
+def test_board_with_tracks_passes_keep_tracks(server, tmp_path, monkeypatch):
+    make_project(tmp_path / "b", sch=False, tracks=True)
+    seen = []
+    monkeypatch.setattr(ui, "build_cmd", lambda *a: seen.append(a) or [sys.executable, "-c", "pass"])
+    for body, want in (({}, "all"), ({"keep_tracks": "locked"}, "locked")):
+        assert ui.start_job({"path": str(tmp_path / "b"), **body})["ok"]
+        wait_state(server, {"done", "failed"})
+        assert seen[-1][-2] == want
+
+
+def test_build_cmd_uses_keep_tracks():
+    cmd = ui.__dict__["build_cmd"]
+    args = cmd("b.kicad_pcb", None, "o", "gpu", "1m", False, "locked")
+    assert args[args.index("--keep-tracks") + 1] == "locked" and "--rip-existing" not in args
+    assert "--keep-tracks" not in cmd("b.kicad_pcb", None, "o", "gpu", "1m", False)
+
+
+def test_keep_tracks_warning_and_errors(server, tmp_path):
+    make_project(tmp_path / "b", sch=False, tracks=True)
+    r = server("POST", "/api/run", {"path": str(tmp_path / "b")})[1]
+    assert r["ok"] and "keeps all of them" in r["warnings"][0] and "removes them" not in r["warnings"][0]
+    wait_state(server, {"done", "failed"})
+    ui.JOB.update(ui.IDLE)
+    r = server("POST", "/api/run", {"path": str(tmp_path / "b"), "keep_tracks": "locked"})[1]
+    assert r["ok"] and "keeps the locked ones" in r["warnings"][0]
+    wait_state(server, {"done", "failed"})
+    r = server("POST", "/api/run", {"path": str(tmp_path / "b"), "keep_tracks": "some"})
+    assert r[0] == 400 and "all or locked" in r[1]["error"]
+
+
+def test_project_reports_tracks(tmp_path):
+    make_project(tmp_path / "b", sch=False, tracks=True)
+    make_project(tmp_path / "c", sch=False)
+    make_project(tmp_path / "a", tracks=True)
+    assert projects.resolve(str(tmp_path / "b"))[0]["tracks"] is True
+    assert projects.resolve(str(tmp_path / "c"))[0]["tracks"] is False
+    assert projects.resolve(str(tmp_path / "a"))[0]["tracks"] is False
 
 
 def test_stop_and_one_job_at_a_time(server, tmp_path):

@@ -185,9 +185,9 @@ def _frame_copper_warning(frame: Path) -> str | None:
     t, v = sum(h in ("segment", "arc") for h in heads), heads.count("via")
     if not (t or v):
         return None
-    return (f"warning: {frame.name} already has {t} track segment(s) and {v} via(s). The GPU router removes all existing "
-            "tracks and vias and routes every connection itself, so hand routing in the frame is not kept. To keep it, "
-            "route only what is missing in KiCad, or use --router portfolio.")
+    return (f"warning: {frame.name} already has {t} track segment(s) and {v} via(s). The GPU router keeps the locked "
+            "ones, removes the others and routes the rest itself, so unlocked hand routing in the frame is not kept. To "
+            "keep it, lock it in KiCad, or route the board itself (not the schematic) with --keep-tracks all.")
 
 
 def _auto_ok(clean_pass: bool, lab: dict) -> bool:
@@ -417,7 +417,7 @@ def _status(lab: dict) -> str:
 
 def _pick_router(args) -> None:
     """`auto` without --router: our GPU router, unless the run uses something only the older router honours (a rules
-    file, guides, tracks to keep): then the older one, said out loud. An explicit --router is never overridden."""
+    file, guides): then the older one, said out loud. An explicit --router is never overridden."""
     if args.router:
         return
     if args.board.endswith(".kicad_sch"):
@@ -433,28 +433,33 @@ def _pick_router(args) -> None:
 
 def _gpu_unsupported(args, board: Path) -> list[str]:
     """Board input options our router cannot honour yet: refused, never silently ignored."""
-    from .io import sexpr
     bad = []
     if args.constraints not in (None, "none"):
         bad.append("-c/--constraints (the GPU router reads the board's own rules only)")
     if args.guides:
         bad.append("--guides")
-    if not args.rip_existing and any(h in ("segment", "arc", "via") for h, _, _ in
-                                     sexpr.top_level_spans(board.read_text(encoding="utf-8"))):
-        bad.append("existing tracks / vias without --rip-existing (the GPU router replaces all copper routing)")
     return bad
 
 
-def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb") -> dict:
+def _keep_mode(args) -> str:
+    """What the GPU router keeps of a board's tracks and vias: --rip-existing keeps only the locked ones."""
+    if args.rip_existing:
+        if getattr(args, "keep_tracks", None) == "all":
+            raise SystemExit("pcbroute auto: --rip-existing and --keep-tracks all contradict each other")
+        return "locked"
+    return getattr(args, "keep_tracks", None) or "all"
+
+
+def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb", keep: str = "locked") -> dict:
     """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape."""
     from .router import route as groute
-    groute.main([str(board), str(out), "--budget", str(budget_s), "--fab", fab, "--plain"])
+    groute.main([str(board), str(out), "--budget", str(budget_s), "--fab", fab, "--plain", "--keep-tracks", keep])
     r = json.loads((out / "report.json").read_text())
     drc = r.get("kicad_drc", {})
     unrouted = drc.get("unconnected", r["unrouted"])
     return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
-            "open_connections": r.get("open_connections"),
+            "open_connections": r.get("open_connections"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s")}
 
@@ -519,13 +524,14 @@ def _run_auto(args, result_stream) -> int:
         import tempfile
         from .io.outputs import check_destination, publish_auto
         from .io.splice import refuse_overwrite
+        keep = _keep_mode(args)  # (before anything is written)
         out, board = Path(args.output), Path(args.board)
         final = out / "best" / board.name
         refuse_overwrite(board, final)
         check_destination(board, final.parent)
         out.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
-            rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), args.fab or "jlcpcb")
+            rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), args.fab or "jlcpcb", keep)
             rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
                    "checks": _checks(rep, args.fab)}
             publish_auto(Path(td) / "best" / board.name, out, rep)
@@ -907,12 +913,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--agent-rounds", type=int, default=5)
     p.add_argument("--agent-budget", type=float, default=1.0, help="USD cap for agent calls (default 1.0)")
     p.add_argument("--agent-model", default="haiku")
-    p.add_argument("--rip-existing", action="store_true")
+    p.add_argument("--keep-tracks", choices=["all", "locked"], default=None,
+                   help="GPU router: the existing tracks and vias to keep as they are. all (the default): every one. "
+                        "locked: only those locked in KiCad; the router replaces the others. The router routes "
+                        "around kept copper and counts the pads it joins as connected")
+    p.add_argument("--rip-existing", action="store_true",
+                   help="remove the existing tracks and vias first. The GPU router still keeps the locked ones "
+                        "(the same as --keep-tracks locked)")
     p.add_argument("--no-planner", dest="planner", action="store_false")
     p.add_argument("--router", choices=["portfolio", "gpu"], default=None,
                    help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine router. "
-                        "Without this option, a rules file (-c), --guides or a board with tracks (no --rip-existing) "
-                        "switch to portfolio, with a note; with --router gpu they are refused")
+                        "Without this option, a rules file (-c) or --guides switch to portfolio, with a note; "
+                        "with --router gpu they are refused")
     p.add_argument("--json", action="store_true", help="write one JSON result to stdout and progress to stderr")
     p.set_defaults(fn=_cmd_auto)
     p = sub.add_parser("place", help="schematic -> placed board (no routing)",

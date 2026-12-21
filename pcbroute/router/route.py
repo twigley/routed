@@ -1,15 +1,17 @@
 """pcbroute's own router (prototype, milestone 1): negotiated-congestion routing on the GPU.
 
     python -m pcbroute.router.route board.kicad_pcb out_dir [--pitch MM] [--device cuda|xpu|mps|cpu] [--iters N] [--no-drc]
+                                    [--keep-tracks all|locked]
 
 Every net becomes 2-pin connections (minimum spanning tree over its pads). Each iteration routes the
 connections in batched GPU searches (grid.search); a cell inside another net's footprint (its track centre
 line + width + clearance) costs more the longer the conflict lasts (PathFinder: present x history cost), until
 no two nets overlap. Connections still in conflict are ripped and re-routed one by one with every committed
-route as a hard obstacle; one that finds no way rips what blocks it. Output: the board with its old tracks and
-vias removed and ours written in, checked by kicad-cli DRC (the referee). Limits: one track width (plus a neck
-width at tight pins) and one via for every net, clearance per netclass; through vias only; pours are refilled
-by KiCad, inner planes reached by a via per SMD pad.
+route as a hard obstacle; one that finds no way rips what blocks it. Kept copper (--keep-tracks: the locked tracks
+and vias, or all of them) is fixed: an obstacle for other nets, and pads that it joins count as connected. Output:
+the board with its other tracks and vias removed and ours written in, checked by kicad-cli DRC (the referee).
+Limits: one track width (plus a neck width at tight pins) and one via for every net, clearance per netclass;
+through vias only; pours are refilled by KiCad, inner planes reached by a via per SMD pad.
 """
 from __future__ import annotations
 
@@ -74,31 +76,23 @@ PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cos
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 
 
-def _mst(pts: list[tuple[float, float]]) -> list[tuple[int, int]]:
+def _mst(pts: list[tuple[float, float]], groups=None) -> list[tuple[int, int]]:
+    """A minimum spanning tree over the points (Prim). groups: a group per point; points of one group are joined
+    already (kept copper), so they cost nothing to join and give no edge."""
     n = len(pts)
+    same = (lambda a, c: groups[a] == groups[c]) if groups is not None else (lambda a, c: False)  # noqa: E731
     inside, edges = {0}, []
-    best = {k: (math.dist(pts[0], pts[k]), 0) for k in range(1, n)}
+    best = {k: (0.0 if same(0, k) else math.dist(pts[0], pts[k]), 0) for k in range(1, n)}
     while best:
         k = min(best, key=lambda q: best[q][0])
-        edges.append((best.pop(k)[1], k))
+        a = best.pop(k)[1]
+        if not same(a, k):
+            edges.append((a, k))
         inside.add(k)
         for q in best:
-            d = math.dist(pts[k], pts[q])
+            d = 0.0 if same(k, q) else math.dist(pts[k], pts[q])
             if d < best[q][0]:
                 best[q] = (d, k)
-    return edges
-    up = list(range(n))
-
-    def root(i):
-        while up[i] != i:
-            up[i] = up[up[i]]
-            i = up[i]
-        return i
-    edges = []
-    for d, i, j in [(0.0, i, j) for i, j in first] + sorted((math.dist(pts[i], pts[j]), i, j) for i in range(n) for j in range(i + 1, n)):
-        if root(i) != root(j):
-            up[root(i)] = root(j)
-            edges.append((i, j))
     return edges
 
 
@@ -129,30 +123,52 @@ class Router:
         self.b, self.g = b, Grid(b, pitch, device)
         g, r, dev = self.g, b.rules, device
         self.dev = dev
+        # kept copper (bmod.kept_joins): pads it joins form one group, connected once; its free ends and lone vias
+        # are terminals, appended to g.pad_cells after the pads, so that new tracks join it there
+        P = len(b.pads)
+        self.where = [(p.x, p.y) for p in b.pads]  # each pad / terminal: its position
+        self.group, item_group = list(range(P)), []
+        if b.kept:
+            self.group, item_group, terms = bmod.kept_joins(b)
+            g.pad_cells = list(g.pad_cells)
+            for x, y, lays, net, grp in terms:
+                g.pad_cells.append(self._terminal_cells(x, y, lays, net))
+                self.where.append((x, y))
+                self.group.append(grp)
+            self.terminal_net = [net for *_, net, _ in terms]
+        else:
+            self.terminal_net = []
+        planed = self._kept_planes(item_group) if b.kept else set()  # groups that reach their plane through kept copper
         per = [[] for _ in b.nets]
-        for pi, p in enumerate(b.pads):
-            k = g.net_id.get(p.net)
+        for pi, net in enumerate([p.net for p in b.pads] + self.terminal_net):
+            k = g.net_id.get(net)
             if k is not None and len(g.pad_cells[pi]):
                 per[k].append(pi)
         self.jobs = []
         for k, pads in enumerate(per):
             if k in g.plane_mask:  # plane net: each SMD pad gets a short track to a via inside the plane
-                for q in pads:
-                    if b.pads[q].drill and len(b.pads[q].layers) == g.L:
+                fanned = set()  # (groups given a fan-out: one each)
+                for q in sorted(pads, key=lambda q: q >= P):  # pads first, then kept copper islands
+                    if q < P and b.pads[q].drill and len(b.pads[q].layers) == g.L:
                         continue  # a through-hole pad reaches the plane itself
-                    if any(v[5] and v[4] == b.nets[k] and bool(g.plane_mask[k][g.cell(*v[:2])])
-                           and pad_dist(b.pads[q], np.float64(v[0]), np.float64(v[1])) <= 0 for v in b.kept_vias):
+                    if q < P and any(v[5] and v[4] == b.nets[k] and bool(g.plane_mask[k][g.cell(*v[:2])])
+                                     and pad_dist(b.pads[q], np.float64(v[0]), np.float64(v[1])) <= 0 for v in b.kept_vias):
                         continue  # the design's own via in the pad already reaches it
+                    if self.group[q] in planed or self.group[q] in fanned:
+                        continue  # kept copper joins it to the plane, or to a pad that gets a fan-out
+                    fanned.add(self.group[q])
                     j = self._fanout(k, q)
                     j = j if len(j["dst"]) else self._fanout(k, q, 6.0)
                     if len(j["dst"]):
                         self.jobs.append(j)
                     elif len(pads) > 1:  # nowhere for a via: a track to the nearest pad of the net instead
-                        self.jobs.append(self._pair(k, q, min((x for x in pads if x != q),
-                                                              key=lambda x: math.dist((b.pads[x].x, b.pads[x].y), (b.pads[q].x, b.pads[q].y)))))
+                        self.jobs.append(self._pair(k, q, min((x for x in pads if self.group[x] != self.group[q]),
+                                                              key=lambda x: math.dist(self.where[x], self.where[q]),
+                                                              default=q)))
                 continue
-            for a, c in _mst([(b.pads[q].x, b.pads[q].y) for q in pads]) if len(pads) > 1 else []:
+            for a, c in _mst([self.where[q] for q in pads], [self.group[q] for q in pads]) if len(pads) > 1 else []:
                 self.jobs.append(self._pair(k, pads[a], pads[c]))
+        self.jobs = [j for j in self.jobs if j["pads"][0] != j["pads"][1] or j.get("via_end")]
         self.tht_np = g.tht.cpu().numpy()
         self.by_net: dict[int, list] = {}
         for j in self.jobs:
@@ -227,6 +243,36 @@ class Router:
         self.occ_v = torch.zeros((H * W,), device=dev)
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0}
+
+    def _terminal_cells(self, x: float, y: float, layers, net: str) -> np.ndarray:
+        """The cells where a new track may join kept copper at (x, y): within a cell and a half of the point, on its
+        layers, legal for the net in the narrow-track raster (as pad cells are)."""
+        g, k = self.g, self.g.net_id.get(net)
+        if k is None:
+            return np.zeros((0, 3), np.int64)
+        i, j = g.cell(x, y)
+        out = []
+        for l in (self.b.copper.index(n) for n in layers):
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    a, c = i + di, j + dj
+                    if 0 <= a < g.H and 0 <= c < g.W and int(g.owner_n[g.net_cls[k], l, a, c]) == k:
+                        out.append((l, a, c))
+        return np.array(out, np.int64).reshape(-1, 3)
+
+    def _kept_planes(self, item_group: list[int]) -> set:
+        """Pad groups that kept copper joins to their net's plane: a through-hole pad in the group, or a kept via of
+        the group inside the plane's outline."""
+        b, g = self.b, self.g
+        out = {self.group[q] for q, p in enumerate(b.pads)
+               if g.net_id.get(p.net) in g.plane_mask and p.drill and len(p.layers) == g.L}
+        for it, grp in zip(b.kept, item_group):
+            k = g.net_id.get(it.net)
+            if it.kind == "via" and grp >= 0 and k in g.plane_mask:
+                i, j = g.cell(*it.pts[0])
+                if 0 <= i < g.H and 0 <= j < g.W and bool(g.plane_mask[k][i, j]):
+                    out.add(grp)
+        return out
 
     def _pair(self, k: int, pa: int, pc: int) -> dict:
         """A 2-pin connection pad pa -> pad pc; window = their box + max(2 mm, 30 % of its span)."""
@@ -1522,6 +1568,10 @@ class Router:
                         for a in o["att"]:
                             adj.setdefault(("job", id(o)), set()).add(a)
                             adj.setdefault(a, set()).add(("job", id(o)))
+                if self.b.kept:  # pads and terminals that kept copper joins are joined without any job
+                    for a in [a for o in pairs for a in o["att"] if a[0] == "pad"]:
+                        adj.setdefault(a, set()).add(("grp", self.group[a[1]]))
+                        adj.setdefault(("grp", self.group[a[1]]), set()).add(a)
 
                 def reach(start):
                     seen, todo = {start}, [start]
@@ -1541,7 +1591,8 @@ class Router:
                 def copper(nodes):  # cells in the window, and which node each belongs to
                     cs, who = [], {}
                     # a fixed order (a set of ids would change from run to run): the first node owns a shared cell
-                    for kind, x in sorted(nodes, key=lambda n: (n[0], n[1] if n[0] == "pad" else rank[n[1]])):
+                    for kind, x in sorted((n for n in nodes if n[0] != "grp"),
+                                          key=lambda n: (n[0], n[1] if n[0] == "pad" else rank[n[1]])):
                         c = self.g.pad_cells[x] if kind == "pad" else byid[x]["path"]
                         c = c[(c[:, 1] >= i0) & (c[:, 1] < i1) & (c[:, 2] >= j0) & (c[:, 2] < j1)]
                         cs.append(c)
@@ -2019,8 +2070,10 @@ def _stitch_counts(before: list, kept: list) -> dict:
     return {"kept": len(kept) - moved, "moved": moved, "dropped": len(before) - len(kept)}
 
 
-def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> None:
-    """The board with its tracks / vias / tuning patterns removed and ours added (net by code or by name)."""
+def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kept=()) -> None:
+    """The board with its tracks / vias / tuning patterns removed and ours added (net by code or by name). kept:
+    board.Kept items, which stay exactly as the input has them."""
+    hold = {it.text for it in kept}
     text = src.read_text(encoding="utf-8")
     root = sexpr.parse(text)
     codes = {sexpr.unquote(c[2]): c[1] for c in root.children("net") if len(c) > 2}
@@ -2035,7 +2088,7 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=()) -> 
         keep.append(text[last:a])
         if head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
             keep.append(_drop_children(text[a:b], ("filled_polygon", "fill_segments")))
-        elif head not in ("segment", "arc", "via", "generated"):
+        elif head not in ("segment", "arc", "via", "generated") or text[a:b] in hold:
             keep.append(text[a:b])
         elif head == "via" and stay:
             at = sexpr.parse(text[a:b]).child("at")
@@ -2102,20 +2155,39 @@ def design_stats(board: Path) -> dict:
 def locked_copper(path: Path) -> int:
     """How many tracks, vias and tuning patterns the user locked in KiCad (directly or through a locked group)."""
     root = sexpr.parse(Path(path).read_text(encoding="utf-8"))
-
-    def locked(n):  # KiCad 6/7: a bare `locked` atom; 8+: (locked yes)
-        c = n.child("locked")
-        return "locked" in n[1:] or (c is not None and c[1:] != ["no"])
-
-    ids = {sexpr.unquote(m) for g in root.children("group") if locked(g) and g.child("members") is not None
-           for m in g.child("members")[1:]}
-    return sum(locked(n) or any(sexpr.unquote(u[1]) in ids for u in (n.child("uuid"), n.child("tstamp")) if u is not None)
-               for h in ("segment", "arc", "via", "generated") for n in root.children(h))
+    ids = bmod.locked_group_members(root)
+    return sum(bmod.is_locked(n) or bmod._uid(n) in ids for h in ("segment", "arc", "via", "generated")
+               for n in root.children(h))
 
 
-def drc_new_and_routing(errors: list[dict], was: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(errors the input did not have, errors to blame on the routing: those and any on a track / via). An error is the
-    same one only if its type and its items (what and where) match: a count by type hid one fixed and one introduced."""
+def kept_changes(kept: list, board: Path) -> list[str]:
+    """The kept items that the written board does not have as they were (after KiCad saved it): their uuids, or a
+    short description for an item with none. Compared by kind, net, layers, points, size and the locked flag."""
+    if not kept:
+        return []
+    text = Path(board).read_text(encoding="utf-8")
+    root = sexpr.parse(text)
+    codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
+    copper = [copper[0]] + sorted(copper[1:-1], key=lambda s: int(s[2:-3])) + [copper[-1]] if len(copper) > 2 else copper
+
+    def sig(it):
+        return (it.kind, it.net, it.layers, tuple((round(x, 4), round(y, 4)) for x, y in it.pts), round(it.width, 4),
+                round(it.drill, 4), it.locked)
+    now = Counter(map(sig, bmod.kept_copper(text, root, codes, copper, "all")))
+    out = []
+    for it in kept:
+        if now[sig(it)]:
+            now[sig(it)] -= 1
+        else:
+            out.append(it.uid or f"{it.kind} {it.net} at {it.pts[0] if it.pts else '?'}")
+    return out
+
+
+def drc_new_and_routing(errors: list[dict], was: list[dict], kept_ids=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(errors the input did not have, errors to blame on the routing: those and any on a track / via, but not an
+    old one whose tracks and vias are all kept copper, kept_ids being their uuids). An error is the same one only if
+    its type and its items (what and where) match: a count by type hid one fixed and one introduced."""
     def key(v):
         return v.get("type"), tuple(sorted((i.get("description", ""), round(i["pos"]["x"], 3), round(i["pos"]["y"], 3))
                                            for i in v.get("items", [])))
@@ -2127,7 +2199,8 @@ def drc_new_and_routing(errors: list[dict], was: list[dict]) -> tuple[list[dict]
         left[k] -= not fresh
         if fresh:
             new.append(v)
-        if fresh or any(i.get("description", "").startswith(("Track", "Via")) for i in v.get("items", [])):
+        if fresh or any(i.get("description", "").startswith(("Track", "Via")) and i.get("uuid") not in kept_ids
+                        for i in v.get("items", [])):
             routing.append(v)
     return new, routing
 
@@ -2148,6 +2221,10 @@ def outcome(rep: dict) -> dict:
         msg = "All connections routed, no design-rule errors from the routing."
         if k["errors"]:
             msg += f" KiCad still reports {k['errors']} error(s) the input board already had: check them before ordering."
+    if changed := (rep.get("kept_copper") or {}).get("changed"):
+        bad.insert(0, f"{len(changed)} kept track(s) / via(s) changed in the output")
+        msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". This is a pcbroute error: compare the output with "
+               "your board, and report it.")
     fab = rep.get("fab") or {}
     if v := fab.get("violations"):
         what = "; ".join(f"{'our routing' if x['source'] == 'routing' else 'the input design'}: {x['rule']} "
@@ -2171,12 +2248,12 @@ def main(argv=None) -> int:
     ap.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"],
                     help="the fab whose minimums our tracks / vias keep and the written board is checked against")
     ap.add_argument("--plain", action="store_true", help="words only: no grid details and no JSON line (`pcbroute auto` uses this)")
+    ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default="locked",
+                    help="existing copper to keep as it is: all tracks, arcs and vias, or only the locked ones (the "
+                         "default). The router routes around kept copper and replaces the rest")
     a = ap.parse_args(argv)
     dst = a.out / a.board.name
     refuse_overwrite(a.board, dst)
-    if n := locked_copper(a.board):  # write() replaces all copper, and nothing here treats locked copper as fixed
-        sys.exit(f"pcbroute: {a.board.name} has {n} locked track(s) / via(s). The router replaces all tracks and vias "
-                 "and cannot keep locked ones yet, so nothing was routed. Unlock them in KiCad to let it replace them.")
     check_destination(a.board, a.out)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=a.out.parent, prefix=".route-", ignore_cleanup_errors=True) as td:
@@ -2196,7 +2273,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         progress.stage("routing", "reading the placed board", next=progress_mod.NEXT["reading"])
     else:
         progress.stage("reading", f"loading {a.board.name} and its design rules")
-    b = bmod.load(a.board, a.fab)
+    b = bmod.load(a.board, a.fab, keep=a.keep_tracks)
     for row in b.rules.audit["custom_rules"]:
         if row["status"] != "enforced":
             print(f"rule review: {row['rule']} {row['constraint']} {row['status']} "
@@ -2209,12 +2286,18 @@ def _route_board(a, dst: Path, progress) -> dict:
           f"{a.board.name}: {size}, grid {r.g.L}x{r.g.H}x{r.g.W} @ {pitch} mm, rules {b.rules}, setup {t_grid:.1f}s")
     for w in b.rules.skipped:
         print(f"warning: {w}")
+    copper = [it for it in b.kept if it.kind != "generated"]
+    if copper:
+        print(f"keeping {sum(it.kind == 'track' for it in copper)} track(s) and {sum(it.kind == 'via' for it in copper)} "
+              f"via(s) as they are ({'all' if a.keep_tracks == 'all' else 'the locked ones'}); routing around them")
     rep = r.run(a.iters, a.budget, log=lambda _: None, progress=progress)  # (the rounds are in the report)
     search_end = time.monotonic()
     segs, vias = r.items()
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
-    write(a.board, dst, segs, vias, b.rules, kept)
+    write(a.board, dst, segs, vias, b.rules, kept, b.kept)
     rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
+    rep["kept_copper"] = {"mode": a.keep_tracks, "tracks": sum(it.kind == "track" for it in b.kept),
+                          "vias": sum(it.kind == "via" for it in b.kept), "locked": sum(it.locked for it in b.kept)}
     for ext in COMPANIONS:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
@@ -2242,7 +2325,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         drop = [v for v in kept if not v[5] and (round(v[0], 3), round(v[1], 3)) in loose]
         if drop:
             kept = [v for v in kept if v not in drop]
-            write(a.board, dst, segs, vias, b.rules, kept)
+            write(a.board, dst, segs, vias, b.rules, kept, b.kept)
             rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
             d = drc_kicad.run_drc(dst, save=True)
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
@@ -2252,17 +2335,18 @@ def _route_board(a, dst: Path, progress) -> dict:
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
         # a pad our tracks left with one pour spoke: add a track from it into the pour, kept only if the DRC agrees
-        fresh = lambda x: len(drc_new_and_routing(x.errors, was)[0])  # noqa: E731
-        if checked and (spokes := thermal_spokes(dst, drc_new_and_routing(d.errors, was)[0], r.g)):
-            write(a.board, dst, segs + spokes, vias, b.rules, kept)
+        ids = frozenset(it.uid for it in b.kept if it.uid)
+        fresh = lambda x: len(drc_new_and_routing(x.errors, was, ids)[0])  # noqa: E731
+        if checked and (spokes := thermal_spokes(dst, drc_new_and_routing(d.errors, was, ids)[0], r.g)):
+            write(a.board, dst, segs + spokes, vias, b.rules, kept, b.kept)
             d2 = drc_kicad.run_drc(dst, save=True)
             if fresh(d2) < fresh(d) and len(d2.unconnected) <= len(d.unconnected):
                 d, segs = d2, segs + spokes
                 rep.update(segments=len(segs), thermal_spokes=len(spokes))
             else:
-                write(a.board, dst, segs, vias, b.rules, kept)
+                write(a.board, dst, segs, vias, b.rules, kept, b.kept)
                 d = drc_kicad.run_drc(dst, save=True)
-        new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was))
+        new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was, ids))
         rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
@@ -2295,6 +2379,8 @@ def _route_board(a, dst: Path, progress) -> dict:
                 rep[name] = geometry(src)
             except Exception as e:  # noqa: BLE001
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
+    if b.kept:  # never hand back a board whose kept copper changed (KiCad saved it after the DRC)
+        rep["kept_copper"]["changed"] = kept_changes(b.kept, dst)
     if a.fab != "none":
         from ..verify import fab as fabmod  # measured on the written board: DRC passes what the board's rules allow
         rep["fab"] = {"profile": a.fab, "violations": fabmod.check(dst, a.fab, a.board),

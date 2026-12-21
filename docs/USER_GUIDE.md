@@ -69,7 +69,8 @@ high-current power stages. See the [limitations](LIMITATIONS.md).
 
    **Warning:** A part counts as placed if any pad is inside the bounding box of the outline. Keep the pile well away
    from the outline. Do not leave a stray resistor inside the board unless you want it exactly there.
-6. **Save and close the PCB editor.** Do not draw tracks. The router replaces all tracks and vias.
+6. **Save and close the PCB editor.** Do not draw tracks. The router replaces all tracks and vias that are not
+   locked. To keep a track that you routed by hand, lock it: select it and press **L**.
 
 The frame can be the project's own `.kicad_pcb`. If KiCad 9 or an older version saved the frame, pcbroute upgrades a
 copy to KiCad 10. It does not change your file.
@@ -147,6 +148,31 @@ Read the warnings that pcbroute prints after the import. Do this before you trus
 
 The import report is in `<output folder>/import/import_report.json`. An import is not a proof that the geometry is
 correct: compare the board with the original in KiCad.
+
+### Route a board that already has tracks
+
+You can give pcbroute a board that you placed yourself (`.kicad_pcb`), with some tracks already routed. pcbroute then
+routes only. By default it keeps all existing tracks, arcs and vias. They are "kept copper".
+
+```bash
+pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" -o ~/out/board
+```
+
+- The router does not move, cut or remove kept copper. Other nets keep their clearance from it.
+- Pads that kept copper already joins count as connected. The router routes only what is missing, from the pads
+  or from the open ends of the kept tracks.
+- If kept copper blocks a connection, that connection stays open. Move or delete the blocking track in KiCad, then run
+  again.
+
+To keep only some tracks, lock them in KiCad (select them and press **L**), then run with `--keep-tracks locked`. The
+router keeps the locked tracks and vias and replaces all others. `--rip-existing` does the same.
+
+```bash
+pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --keep-tracks locked -o ~/out/board
+```
+
+The [web page](#option-a-the-web-page-and-one-icon) has the same choice. Pick a board file that has tracks. An option
+named "Tracks already on the board" appears. Choose **Keep all tracks** (the default) or **Keep locked tracks only**.
 
 ### Read the progress lines
 
