@@ -41,6 +41,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Supplier and electrical checks](design/SUPPLIER_ELECTRICAL.md) | Process limits, advisory checks and critical-net examples | current |
 | [Impedance sources](design/IMPEDANCE_SOURCES.md) | How `impedance.py` calculates impedance: derivation, sources, accuracy, limits and provenance | design note (2026-12-20) |
 | [Benchmark protocol](design/BENCHMARK_PROTOCOL.md) | Reproduce paired placement and routing trials | current |
+| [Benchmark of 2026-12-20](design/BENCHMARK_2026-12-20.md) | Net class changes against the commit before them, 43 boards | current |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
 | [Legacy router and rules file](design/LEGACY_AND_RULES.md) | Can the legacy router go, where each design rule comes from, and a proposed external rules file | design note (plan) |

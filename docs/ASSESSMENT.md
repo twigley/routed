@@ -2,7 +2,7 @@
 
 Status: design note, 2026-12-20, at the branch head (`integrate-2026-12-20`). We checked each claim of the first draft
 against the code, the docs and the recorded results. The Windows runs below are from the same day. A benchmark of the
-current commit is not finished (see [Current benchmark](#current-benchmark)).
+current commit is in [Current benchmark](#current-benchmark).
 
 For the limits that a user must know, read the [limitations](LIMITATIONS.md). For open work, read the
 [known gaps](design/GAPS.md).
@@ -14,7 +14,7 @@ most:
 
 1. **Placement from a schematic.** 11 of 56 baseline runs came out fully connected.
 2. **Completion and speed on dense and large boards.** Some boards do not finish in an hour.
-3. **Evidence.** The recorded success rates are from before the latest router changes.
+3. **Boards that give no result.** On the current benchmark, 11 of 43 boards stop before a result: locked copper, memory or a stall.
 
 This branch closed several smaller gaps: install on Windows, the licence, the open-connection list and the progress
 text. It also made installation a real gap again, because nobody outside the project has tried it.
@@ -179,17 +179,35 @@ Demand is not measured.
 
 ## Current benchmark
 
-**Results are pending.** A benchmark of the current commit is running on another machine. The placement work and the
-dense-board work wait for it. We state no numbers here until it ends.
+The [benchmark of 2026-12-20](design/BENCHMARK_2026-12-20.md) compares the current commit `7f7de94` with `d386716`,
+the last commit before the net class changes. It used 43 development boards, a 300 s search, one run for each board and
+an RTX 3070 Laptop GPU.
+
+| Measure | `d386716` | `7f7de94` |
+|---|---|---|
+| Fully connected | 26 | 26 |
+| Connected with no routing DRC or fab faults | 21 | 20 |
+| Strict pass | 5 | 5 |
+| No result (locked copper, out of memory, timeout) | 12 | 11 |
+| Wall time, all 43 boards | 6397 s | 6186 s |
+
+- **The net class changes cost no connected boards.** One board got better and two got worse. With one run for each
+  board, this difference can be noise.
+- **Most strict failures come from faults in the designers' own boards.** Thus strict pass is a weak measure of the
+  router on this set.
+- **The largest losses are not in the search.** 8 boards stop because their copper is locked. 2 boards run out of
+  memory, and 1 board stalls after the search.
+- **The data gives no basis for a placement decision.** The schematic baseline and the unseen set did not run.
 
 ## Recommended work, in order
 
-1. **Finish the benchmark of the current commit** with the [benchmark protocol](design/BENCHMARK_PROTOCOL.md). Keep an
-   unseen set apart. Report strict passes, not only connected boards.
-2. **Improve placement against that baseline.** Keep an experiment off until it wins on unseen boards.
-3. **Reduce time and memory on dense boards.**
-4. **Test the install with an outside user on a clean PC.** Tag releases. Consider signing the Windows files.
-5. **Let the GPU router keep hand-routed tracks**, then remove the legacy router.
+1. **Fix the memory use and the stall after the search.** 3 of the 43 benchmark boards give no result for this reason.
+2. **Let the GPU router keep locked and hand-routed tracks** as fixed copper, then remove the legacy router. 8 of the
+   43 benchmark boards give no result because their copper is locked.
+3. **Run the schematic baseline and the unseen set** with the [benchmark protocol](design/BENCHMARK_PROTOCOL.md). Then
+   improve placement against that baseline. Keep an experiment off until it wins on unseen boards.
+4. **Reduce time on dense boards.**
+5. **Test the install with an outside user on a clean PC.** Tag releases. Consider signing the Windows files.
 6. **Start the board import** through `kicad-cli pcb import`, with the design rules carried over.
 7. **Do one full run on macOS and on native Linux.**
 8. **Run the AMD smoke test** when a machine is available. Do not write a separate AMD backend before that.
