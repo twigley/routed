@@ -729,18 +729,19 @@ class Router:
                 self.occ_v.index_add_(0, f[1], torch.ones_like(f[1], dtype=torch.float))
 
     # --- one batch of searches
-    def _costs(self, jobs, pres: float, hard: bool, couple: bool = False):
+    def _costs(self, jobs, pres: float, hard: bool, couple: bool = False, like=None):
         g, B, L = self.g, len(jobs), self.g.L
-        Hb = max(j["win"][1] - j["win"][0] for j in jobs)
-        Wb = max(j["win"][3] - j["win"][2] for j in jobs)
+        like = like or jobs  # (the batch these jobs came from: its window size, and the same choice of cost path)
+        Hb = max(j["win"][1] - j["win"][0] for j in like)
+        Wb = max(j["win"][3] - j["win"][2] for j in like)
         C = torch.full((B, L, Hb, Wb), INF, device=self.dev)
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
         # shortcut: the core's kernel has no pair gap; port it to kernels.cu if pair batches get slow
-        if any(j["net"] in self.gap for j in jobs):
+        if any(j["net"] in self.gap for j in like):
             pc = None
-        if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
-                and not any(j.get("via_level") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
+        if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in like)) \
+                and not any(j.get("via_level") or j.get("fat") is not None for j in like):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
             i0, i1, j0, j1 = j["win"]
@@ -837,16 +838,6 @@ class Router:
         whose windows (+ a footprint) do not overlap, and the occupancy is refreshed after each batch, so
         connections that can meet see each other's new paths, as in sequential PathFinder; the GPU still runs the
         independent ones together."""
-        if SKIP_BLOCKED:
-            known = [j for j in jobs if self._known_blocked(j)]
-            if known:  # no way for these exists: the search would fail again (see _known_blocked)
-                for j in known:
-                    j["path"] = None
-                self.prof["blocked_skips"] += len(known)
-                if self.on_batch:
-                    self.on_batch(len(known))
-                skip = {id(j) for j in known}
-                jobs = [j for j in jobs if id(j) not in skip]
         jobs = sorted(jobs, key=lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2]))
         m, L = self.k_pad, self.g.L
         batches: list[list] = []  # [jobs, max h, max w]
@@ -862,7 +853,14 @@ class Router:
                 batches.append([[j], h, w])
         out = 0
         for batch, _, _ in batches:
-            if len(batch) == 1 and CORRIDOR and (batch[0]["win"][1] - batch[0]["win"][0]) * (batch[0]["win"][3] - batch[0]["win"][2]) > CORRIDOR_CELLS:
+            # a connection a soft search proved has no way fails again: no search, but the batches stay as they were
+            known = [j for j in batch if self._known_blocked(j)] if SKIP_BLOCKED else []
+            for j in known:
+                j["path"] = None
+            self.prof["blocked_skips"] += len(known)
+            live = [j for j in batch if not any(j is o for o in known)]
+            corridor = len(batch) == 1 and CORRIDOR and (batch[0]["win"][1] - batch[0]["win"][0]) * (batch[0]["win"][3] - batch[0]["win"][2]) > CORRIDOR_CELLS
+            if live and corridor:
                 j = batch[0]  # a board-sized window: coarse route first, then fine pieces along it (see _corridor)
                 t0 = time.monotonic()
                 key = self._blocked_key(j)
@@ -871,22 +869,20 @@ class Router:
                 self._note_blocked(j, key, hard)
                 self.prof["search_s"] += time.monotonic() - t0
                 out += j["path"] is not None
-                if apart:
-                    self._refresh({j["net"]})
-                if self.on_batch:
-                    self.on_batch(1)
-                continue
-            t0 = time.monotonic()
-            keys = [self._blocked_key(j) for j in batch]  # (before any path of this batch changes)
-            C, CV = self._costs(batch, pres, hard, couple)
-            t1 = time.monotonic()
-            res = search(self.g, batch, C, CV)
-            self.prof["costs_s"] += t1 - t0
-            self.prof["search_s"] += time.monotonic() - t1
-            for j, p, key in zip(batch, res, keys):
-                j["path"] = p
-                self._note_blocked(j, key, hard)
-                out += p is not None
+            elif live:
+                t0 = time.monotonic()
+                keys = [self._blocked_key(j) for j in live]  # (before any path of this batch changes)
+                # the batch's tensor size and cost path as with all its connections, and after a skip the relaxation
+                # runs to its fixed point, as the failing search held it there: the others get the same paths
+                C, CV = self._costs(live, pres, hard, couple, like=batch)
+                t1 = time.monotonic()
+                res = search(self.g, live, C, CV, settle=bool(known))
+                self.prof["costs_s"] += t1 - t0
+                self.prof["search_s"] += time.monotonic() - t1
+                for j, p, key in zip(live, res, keys):
+                    j["path"] = p
+                    self._note_blocked(j, key, hard)
+                    out += p is not None
             if apart:
                 self._refresh({j["net"] for j in batch})
             if self.on_batch:

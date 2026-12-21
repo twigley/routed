@@ -570,15 +570,16 @@ def _late(it: int) -> bool:
     return DEADLINE is not None and it % 8 == 7 and time.monotonic() > DEADLINE
 
 
-def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Tensor, max_iter: int | None = None):
+def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Tensor, max_iter: int | None = None,
+           settle: bool = False):
     """jobs: {net (id), win (i0, i1, j0, j1), src, dst ((n, 3) global cells)}; cost_t (L, H, W) / cost_v (H, W):
     cost of entering a cell (inf = impassable) for this batch's nets — shape (B, L, H, W) / (B, H, W) per job.
     Returns per job a list of (l, i, j) from src to dst, or None. Sets each job's "unreachable": True when the
-    relaxation reached its fixed point and no target has a finite distance."""
+    relaxation reached its fixed point and no target has a finite distance. settle: relax to the fixed point, without
+    the early stop once every target holds (as a batch with a job that cannot reach its target does)."""
     dev = grid.device
     B, L = len(jobs), grid.L
-    Hb = max(j["win"][1] - j["win"][0] for j in jobs)
-    Wb = max(j["win"][3] - j["win"][2] for j in jobs)
+    Hb, Wb = cost_t.shape[-2:]  # (at least the largest window: route_batch may size it for a larger batch)
     C = cost_t  # (B, L, Hb, Wb)
     CV = cost_v  # (B, Hb, Wb)
     D = torch.full((B, L, Hb, Wb), INF, device=dev)
@@ -609,7 +610,7 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         f = j["dst"][:, 0] * Hb * Wb + (j["dst"][:, 1] - j["win"][0]) * Wb + j["dst"][:, 2] - j["win"][2]
         ti[b, :len(f)], ti[b, len(f):] = f, f[0]
     tgt_idx = torch.as_tensor(ti, device=dev)
-    rounds = relax(D, step, CVb, max_iter, scan, tgt_idx)
+    rounds = relax(D, step, CVb, max_iter, scan, None if settle else tgt_idx)
     # a fixed point: the relaxation stopped by itself, not at the round cap or the deadline
     settled = rounds < max_iter and not (DEADLINE is not None and time.monotonic() > DEADLINE)
     STATS["relax_iters"] += rounds

@@ -89,6 +89,26 @@ def test_a_failed_hard_search_proves_nothing(tmp_path, dev, monkeypatch):
     assert b["path"] is not None and seen == [b]
 
 
+@pytest.mark.parametrize("dev", DEVICES)
+def test_the_rest_of_a_batch_routes_as_with_the_skipped_job_in_it(tmp_path, dev, monkeypatch):
+    # the failing job held its batch's relaxation to the fixed point and sized its tensor: a skip keeps both
+    r = Router(bmod.load(_walled(tmp_path)), 0.1, dev)
+    a, b = (next(j for j in r.jobs if r.b.nets[j["net"]] == n) for n in "AB")
+    r.route_batch([a, b], 0.5)
+    first = b["path"].copy()
+    calls = []
+    real = rmod.search
+
+    def spy(g, jobs, C, CV, *x, **k):
+        calls.append((list(jobs), tuple(C.shape[-2:]), k.get("settle")))
+        return real(g, jobs, C, CV, *x, **k)
+    monkeypatch.setattr(rmod, "search", spy)
+    r.route_batch([a, b], 0.5)
+    size = (max(j["win"][1] - j["win"][0] for j in (a, b)), max(j["win"][3] - j["win"][2] for j in (a, b)))
+    assert len(calls) == 1 and calls[0][0] == [b] and calls[0][1] == size and calls[0][2] is True
+    assert np.array_equal(b["path"], first)
+
+
 def test_skipping_gives_the_same_routes(tmp_path, monkeypatch):
     out = {}
     for skip in (False, True):
