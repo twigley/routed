@@ -28,7 +28,7 @@ def board(tmp_path):
 def stubs(monkeypatch):
     calls = {"gpu": [], "portfolio": [], "keep": [], "rules": []}
 
-    def gpu(b, out, budget, fab="jlcpcb", keep="locked", constraints=None, guides=None):
+    def gpu(b, out, budget, fab="jlcpcb", keep="locked", constraints=None, guides=None, copper_rules="auto"):
         calls["gpu"].append(b)
         calls["keep"].append(keep)
         calls["rules"].append((fab, constraints, guides))

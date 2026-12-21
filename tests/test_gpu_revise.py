@@ -38,7 +38,7 @@ def _rep(path, unrouted, drv=0):
 def gpu_stub(monkeypatch):
     calls = []
 
-    def gpu(b, out, budget, fab="jlcpcb", keep="locked", constraints=None, guides=None):
+    def gpu(b, out, budget, fab="jlcpcb", keep="locked", constraints=None, guides=None, copper_rules="auto"):
         calls.append({"board": Path(b), "budget": budget, "keep": keep, "guides": guides, "constraints": constraints})
         out.mkdir(parents=True, exist_ok=True)
         (out / Path(b).name).write_bytes(Path(b).read_bytes())
