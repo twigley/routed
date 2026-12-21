@@ -1,5 +1,6 @@
-"""Rule-based signal-integrity checks (§9.3) on a routed board. Geometry from the engine (tracks, vias), zones
-from the board file, targets from the constraints report (RouteSpecs + length groups + keep-aways).
+"""Rule-based signal-integrity checks (§9.3) on a routed board. Tracks, vias and zones from the board file
+(board_copper), targets from the constraints report (RouteSpecs + length groups + keep-aways). Layers use the
+KiCad 9 layer ids of the older engine: F.Cu 0, B.Cu 2, In<n>.Cu 2 + 2n.
 
 Checks (each returns {"ok": bool, ...}):
   impedance      every segment of a net with z0/zdiff target within tol of target (stackup-based formulas)
@@ -12,13 +13,59 @@ Checks (each returns {"ok": bool, ...}):
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from pathlib import Path
 
 from ..constraints import impedance as zi
 from ..io import sexpr
 
 SAMPLE_MM = 0.25
+Track = namedtuple("Track", "x1_mm y1_mm x2_mm y2_mm width_mm layer net_name")
+Via = namedtuple("Via", "x_mm y_mm width_mm drill_mm net_name top_layer bottom_layer")
+
+
+def layer_id(name: str) -> int:
+    """KiCad 9 layer id of a copper layer name (the ids the checks below compare)."""
+    return 0 if name == "F.Cu" else 2 if name == "B.Cu" else 2 + 2 * int(name[2:-3])
+
+
+def _depth(layer: int) -> float:
+    """Physical order of a KiCad 9 copper layer id: F.Cu, In1.Cu ... InN.Cu, B.Cu."""
+    return -1 if layer == 0 else math.inf if layer == 2 else layer
+
+
+def board_copper(board: Path) -> tuple[list, list, int]:
+    """(tracks, vias, copper layer count) of a board file, KiCad 6 to 10. An arc is cut into chords of at most about
+    5 degrees, so its length is that of the arc."""
+    from .geometry import arc_pts
+    root = sexpr.parse(Path(board).read_text(encoding="utf-8"))
+    names = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    layers = root.child("layers")
+    copper = [sexpr.unquote(c[1]) for c in layers.children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
+
+    def net(n):
+        c = n.child("net")
+        if c is None or len(c) < 2:
+            return ""
+        return sexpr.unquote(c[2]) if len(c) > 2 else names.get(c[1], sexpr.unquote(c[1]))
+
+    xy = lambda n, k: (float(n.child(k)[1]), float(n.child(k)[2]))  # noqa: E731
+    tracks = []
+    for s in root.children("segment") + root.children("arc"):
+        lay = sexpr.unquote(s.child("layer")[1])
+        if lay not in copper:
+            continue
+        pts = [xy(s, "start"), xy(s, "end")] if s.head == "segment" else arc_pts(xy(s, "start"), xy(s, "mid"), xy(s, "end"))
+        tracks += [Track(a[0], a[1], b[0], b[1], float(s.child("width")[1]), layer_id(lay), net(s)) for a, b in zip(pts, pts[1:])]
+    vias = []
+    for v in root.children("via"):
+        ls = [sexpr.unquote(x) for x in (v.child("layers") or [])[1:]]
+        ids = [layer_id(x) for x in ls if x in copper]
+        ids = ids or [0, 2]
+        top, bottom = min(ids, key=_depth), max(ids, key=_depth)
+        vias.append(Via(*xy(v, "at"), float(v.child("size")[1]), float(v.child("drill")[1]) if v.child("drill") is not None
+                        else 0.0, net(v), top, bottom))
+    return tracks, vias, len(copper)
 
 
 def seg_len(t) -> float:
@@ -223,15 +270,10 @@ def si_plan(constraints_report: dict) -> dict:
     return {k: v for k, v in (("diff_pairs", pairs), ("length_groups", groups), ("via_necks", necks)) if v}
 
 
-def si_report(board_k9: Path, constraints_report: dict, stackup: dict) -> dict:
-    """Run the SI checks on an engine-format routed board."""
-    import sys
-    from ..executor.engine_client import EngineClient
+def si_report(board: Path, constraints_report: dict, stackup: dict) -> dict:
+    """Run the SI checks on a routed board file (KiCad 9 or 10). Needs no routing engine."""
     rules = [{"kind": "skew", **g} for g in si_plan(constraints_report).get("length_groups", [])]
     rules += [{"kind": "keepaway", "a": r["target"].split(" <-> ")[0], "b": r["target"].split(" <-> ")[1],
                "min_mm": r["value"]} for r in constraints_report.get("rules", []) if r["rule"] == "keepaway"]
-    with EngineClient(python=sys.executable) as e:
-        e.construct(Path(board_k9).resolve(), engine_seed=0)
-        r = e.r
-        return run_checks(r.get_tracks(), r.get_vias(), Path(board_k9), constraints_report.get("route_specs", {}),
-                          rules, stackup, r.get_copper_layer_count())
+    tracks, vias, layers = board_copper(Path(board))
+    return run_checks(tracks, vias, Path(board), constraints_report.get("route_specs", {}), rules, stackup, layers)

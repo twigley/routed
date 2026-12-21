@@ -174,6 +174,56 @@ pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --keep-tr
 The [web page](#option-a-the-web-page-and-one-icon) has the same choice. Pick a board file that has tracks. An option
 named "Tracks already on the board" appears. Choose **Keep all tracks** (the default) or **Keep locked tracks only**.
 
+### Give rules that KiCad does not hold (rules file)
+
+Put most rules in KiCad: net classes, board minimums and custom rules. pcbroute reads them. Use a rules file for what
+KiCad cannot hold: a current, a voltage, an impedance, or a group of nets of equal length. Give it with `-c`:
+
+```bash
+pcbroute auto board.kicad_pcb -c rules.yaml -o ~/out/board
+```
+
+Example `rules.yaml`. All keys are optional. A pattern uses `*` and `?` as in KiCad.
+
+```yaml
+fab: {profile: pcbway, outer_copper_mm: 0.035, dielectric_h_mm: 0.2, er: 4.5}
+nets:
+  "+12V": {current_a: 3}         # a width from IPC-2221: 1.37 mm on 35 um copper, 10 C rise
+  "HV*": {voltage_v: 300}        # a clearance from IPC-2221B table B2
+  "SENSE_A": {width_mm: 0.3}
+diff_pairs:
+  - {p: USB_D+, n: USB_D-, zdiff_ohm: 90, gap_mm: 0.2}
+length_groups:
+  - {name: SPI, nets: [SPI_SCK, SPI_MOSI, SPI_MISO], max_skew_mm: 1.0}
+keepaway:
+  - {a: SW_NODE, b: AUDIO_IN, min_mm: 2.0}
+```
+
+What the router does with each key:
+
+| Key | Effect |
+|---|---|
+| `nets.<pattern>.width_mm`, `current_a`, `z0_ohm` | The track width of the net. A wider KiCad net class wins. A current on a board with inner layers is sized for an inner layer. Set `fab.inner_copper_mm` for that |
+| `nets.<pattern>.voltage_v` | The clearance of the net, from IPC-2221B table B2 or from `fab.voltage_clearance_table` |
+| `nets.<pattern>.role` | Recorded in the report only. It changes no routing |
+| `diff_pairs` | The two nets route as a pair. `gap_mm` sets the gap, `zdiff_ohm` sets the width |
+| `length_groups` | After routing, the shorter nets of the group get bumps until the group is within `max_skew_mm` |
+| `keepaway` | The clearance of the side with fewer nets goes up to `min_mm` against all nets. This is stricter than you asked |
+| `fab` | `profile` selects the fab when you do not give `--fab`. The other values feed the widths and clearances above |
+| `via_necks` | Refused. Only the legacy router (`--router portfolio`) has it |
+
+The run stops before it routes if the file has a problem. It names each problem, for example
+`rules.yaml: nets."+12V".widht_mm: unknown key` or `rules.yaml: net_pattern MOTR_*: matches no net`.
+
+The router writes the file's rules into the project of the output: a net class `prt_*` for each set of values, and the
+keep-aways and length groups as custom rules in the `.kicad_dru`. So KiCad shows the rules and its DRC checks them.
+Your input files do not change. Copy the `.kicad_pro` and `.kicad_dru` back with the board, or KiCad uses the old
+rules. The report has the details in `rule_audit.rules_file` and `rules_file`.
+
+`--guides guides.yaml` steers single nets: `order` routes a net first, `lock_on_success` also holds it once it is
+routed, `corridors` (a polygon on one copper layer) and `via_regions` (a circle) make the net cheaper inside them.
+`mode_pref`, `anchors` and `weights` are refused: the GPU router has no shove mode, and no router used the other two.
+
 ### Read the progress lines
 
 Each line starts with the elapsed time and the time limit. Then it gives the stage, the state and the next step. The web

@@ -1,0 +1,325 @@
+"""The rules file (`-c rules.yaml`) for our GPU router.
+
+The file has the schema of `constraints/engine.py`, which the older router also reads. This module checks the file,
+applies it to the router's rules (`router/board.py` calls `apply`), writes the rules into the output project, and
+checks the routed board. Each key is used, mapped to a router mechanism, or refused with a message that names it:
+
+  fab.profile                 the fab, if `--fab` is not given (as in the older router)
+  fab.temp_rise_c, outer_copper_mm, inner_copper_mm, dielectric_h_mm, er, voltage_clearance_table
+                              inputs of the widths and clearances below
+  nets.<pattern>.width_mm     the net's track width (a wider KiCad net class wins, as in the older router)
+  nets.<pattern>.current_a    a width from IPC-2221: outer layers, and inner layers if the board has them
+  nets.<pattern>.voltage_v    a clearance from IPC-2221B table B2, or from fab.voltage_clearance_table
+  nets.<pattern>.z0_ohm       a width from the impedance formulas (outer layer)
+  nets.<pattern>.role         recorded only: it changes no routing, in either router
+  diff_pairs (p, n, gap_mm, zdiff_ohm)
+                              the two nets route as a pair; gap_mm sets the gap, zdiff_ohm the width
+  length_groups (name, nets, max_skew_mm)
+                              shorter nets of a group get bumps after routing; checked, and written as a KiCad skew rule
+  keepaway (a, b, min_mm)     the clearance of the side with fewer nets is raised to min_mm against every net
+                              (stricter than asked), and a KiCad rule checks the exact pair
+  via_necks                   refused: only the older router has it
+  confidence, source          entries of an inferred file: recorded only
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from pathlib import Path
+
+from . import engine, ipc2221
+
+PREFIX = "prt_"
+FAB_KEYS = {"profile", "temp_rise_c", "outer_copper_mm", "inner_copper_mm", "dielectric_h_mm", "er",
+            "voltage_clearance_table"}
+META = {"confidence", "source"}
+NET_KEYS = {"current_a", "voltage_v", "z0_ohm", "role", "width_mm"} | META
+PAIR_KEYS = {"p", "n", "zdiff_ohm", "gap_mm"} | META
+GROUP_KEYS = {"name", "nets", "max_skew_mm"} | META
+KEEPAWAY_KEYS = {"a", "b", "min_mm"} | META
+TOP_KEYS = {"fab", "nets", "diff_pairs", "length_groups", "keepaway"}
+ONLY_OLDER = {"via_necks": "via necks"}
+ROLES = {"power", "aggressor", "sensitive"}
+FABS = {"jlcpcb", "pcbway", "none"}
+
+
+class RulesFileError(ValueError):
+    """The rules file cannot be used. str() lists every problem, one a line."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = problems
+        super().__init__("\n".join(problems))
+
+
+# --- the file alone ---------------------------------------------------------------------------------
+def _number(v, positive: bool = True) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and (v > 0 or not positive)
+
+
+def problems(intent, name: str = "rules file") -> list[str]:
+    """Problems that the file has without a board: unknown keys, keys that only the older router reads, wrong
+    types. An empty list means that the GPU router can use the file."""
+    if not isinstance(intent, dict):
+        return [f"{name}: expected a mapping of keys (fab, nets, diff_pairs, length_groups, keepaway)"]
+    out = []
+    for k in intent:
+        if k in ONLY_OLDER:
+            out.append(f"{name}: {k}: the GPU router has no {ONLY_OLDER[k]}. Remove the key, or use --router portfolio.")
+        elif k not in TOP_KEYS:
+            out.append(f"{name}: {k}: unknown key. Known keys: {', '.join(sorted(TOP_KEYS))}.")
+
+    def keys(where, d, known):
+        if not isinstance(d, dict):
+            out.append(f"{name}: {where}: expected a mapping")
+            return False
+        out.extend(f"{name}: {where}.{k}: unknown key. Known keys: {', '.join(sorted(known))}." for k in d if k not in known)
+        return True
+
+    def num(where, v, positive=True):
+        if not _number(v, positive):
+            out.append(f"{name}: {where}: expected a number{' above 0' if positive else ''}, not {v!r}")
+
+    fab = intent.get("fab")
+    if fab is not None and keys("fab", fab, FAB_KEYS):
+        if "profile" in fab and str(fab["profile"]).lower() not in FABS:
+            out.append(f"{name}: fab.profile: {fab['profile']!r} is not one of {', '.join(sorted(FABS))}")
+        for k in FAB_KEYS - {"profile", "voltage_clearance_table"}:
+            if k in fab:
+                num(f"fab.{k}", fab[k])
+        table = fab.get("voltage_clearance_table")
+        if table is not None and not (isinstance(table, list) and table and all(
+                isinstance(r, list) and len(r) == 2 and _number(r[0]) and _number(r[1]) for r in table)):
+            out.append(f"{name}: fab.voltage_clearance_table: expected a list of [volts, mm] pairs")
+    nets = intent.get("nets")
+    if nets is not None and not isinstance(nets, dict):
+        out.append(f"{name}: nets: expected a mapping of net names or patterns")
+    elif nets is not None:
+        for pat, want in nets.items():
+            where = f'nets."{pat}"'
+            if not keys(where, want, NET_KEYS):
+                continue
+            for k in ("current_a", "z0_ohm", "width_mm"):
+                if k in want:
+                    num(f"{where}.{k}", want[k])
+            if "voltage_v" in want:
+                num(f"{where}.voltage_v", want["voltage_v"], positive=False)
+            if "role" in want and want["role"] not in ROLES:
+                out.append(f"{name}: {where}.role: {want['role']!r} is not one of {', '.join(sorted(ROLES))}")
+    for list_key, known, need in (("diff_pairs", PAIR_KEYS, ("p", "n")), ("length_groups", GROUP_KEYS, ("name", "nets")),
+                                  ("keepaway", KEEPAWAY_KEYS, ("a", "b", "min_mm"))):
+        items = intent.get(list_key)
+        if items is None:
+            continue
+        if not isinstance(items, list):
+            out.append(f"{name}: {list_key}: expected a list")
+            continue
+        for i, it in enumerate(items):
+            where = f"{list_key}[{i}]"
+            if not keys(where, it, known):
+                continue
+            out.extend(f"{name}: {where}.{k}: required key is missing" for k in need if k not in it)
+            for k in ("zdiff_ohm", "gap_mm", "max_skew_mm", "min_mm"):
+                if k in it:
+                    num(f"{where}.{k}", it[k])
+            if list_key == "length_groups" and "nets" in it and not (isinstance(it["nets"], list) and it["nets"]):
+                out.append(f"{name}: {where}.nets: expected a list of net names or patterns")
+    return out
+
+
+def load(path: Path) -> dict:
+    """Read and check the file. Raises RulesFileError with every problem."""
+    path = Path(path)
+    try:
+        intent = engine.load_intent(path)
+    except OSError as e:
+        raise RulesFileError([f"{path.name}: cannot read the file: {e}"]) from e
+    except Exception as e:  # noqa: BLE001: yaml's own errors
+        raise RulesFileError([f"{path.name}: not valid YAML: {e}"]) from e
+    bad = problems(intent, path.name)
+    if bad:
+        raise RulesFileError(bad)
+    return intent
+
+
+def fab_profile(intent: dict) -> str | None:
+    p = (intent.get("fab") or {}).get("profile")
+    return str(p).lower() if p else None
+
+
+# --- the file against a board -------------------------------------------------------------------------
+def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
+    """The file's rules for each net of the board, with the same derivation as the older router (engine.derive),
+    plus inner-layer widths for currents. Raises RulesFileError if a rule cannot be applied.
+    Returns {"specs": {net: RouteSpec}, "rules": [...], "report": [...], "warnings": [...], "facts": {...}}."""
+    facts = engine.board_facts(Path(board))
+    specs, rules, report = engine.derive(intent, facts)
+    errors, warnings = [], []
+    stop = ("matches no net", "no copper thickness", "stackup unknown", "above table", "net missing")
+    for row in report:
+        for f in row["flags"]:
+            if "PNS does not tune length" in f:  # the older router's note; the GPU router's is in `apply`
+                continue
+            text = f"{name}: {row['rule']} {row['target']}: {f}"
+            (errors if any(s in f for s in stop) else warnings).append(text)
+    for n, spec in sorted(specs.items()):  # (a flag without a derived value has no report row)
+        for f in spec.flags:
+            text = f"{name}: net {n!r}: {f}"
+            (errors if any(s in f for s in stop) else warnings).append(text)
+    errors, warnings = list(dict.fromkeys(errors)), list(dict.fromkeys(warnings))
+    for lg in intent.get("length_groups") or []:
+        if not any(r["kind"] == "skew" and r["name"] == lg["name"] and r["nets"] for r in rules):
+            errors.append(f"{name}: length_groups {lg['name']}: matches no net")
+    for ka in intent.get("keepaway") or []:
+        for side in ("a", "b"):
+            if not any(engine.matches(ka[side], n) for n in facts["nets"]):
+                errors.append(f"{name}: keepaway {ka['a']} <-> {ka['b']}: {side} {ka[side]!r} matches no net")
+    # one width serves every layer in our router: a current on a board with inner layers is sized for an inner layer
+    fab = {**facts.get("stackup", {}), **(intent.get("fab") or {})}
+    if facts["copper_layers"] > 2:
+        for pat, want in (intent.get("nets") or {}).items():
+            if "current_a" not in want or "outer_copper_mm" not in fab:
+                continue
+            cu = fab.get("inner_copper_mm", fab["outer_copper_mm"])
+            w = ipc2221.width_mm(want["current_a"], fab.get("temp_rise_c", engine.DEFAULT_TEMP_RISE_C), cu, external=False)
+            if "inner_copper_mm" not in fab:
+                warnings.append(f"{name}: nets.\"{pat}\".current_a: fab.inner_copper_mm is not set; the inner-layer "
+                                f"width uses the outer copper thickness {cu:g} mm")
+            for n in facts["nets"]:
+                s = specs.get(n)
+                if engine.matches(pat, n) and s is not None and s.width_mm is not None and w > s.width_mm \
+                        and "Z0" not in s.sources.get("width", ""):
+                    s.width_mm, s.sources["width"] = round(w, 4), f"IPC-2221 current, inner layer ({name})"
+    if errors:
+        raise RulesFileError(errors)
+    return {"specs": specs, "rules": rules, "report": report, "warnings": warnings, "facts": facts}
+
+
+def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: str = "rules file") -> dict:
+    """Put the file's rules into the router's Rules r (router/board.py), before the board's base track width is
+    set. member: net -> its KiCad net classes. Returns the audit section `rules_file`."""
+    d = derive(intent, board, name)
+    errors, rows = [], []
+    for n, s in sorted(d["specs"].items()):
+        if s.width_mm is not None:
+            if s.width_mm < mins_track - 1e-9:
+                errors.append(f"{name}: net {n!r}: width {s.width_mm:g} mm is below the minimum track width "
+                              f"{mins_track:g} mm of the board and the fab")
+            r.net_width[n] = s.width_mm
+            rows.append({"net": n, "rule": "width", "mm": s.width_mm, "source": s.sources.get("width"), "status": "enforced"})
+        if s.clearance_mm is not None:
+            if s.clearance_mm > r.clr(n):
+                r.net_clr[n] = s.clearance_mm
+            if n in r.net_pad_clr:
+                r.net_pad_clr[n] = max(r.net_pad_clr[n], s.clearance_mm)
+            rows.append({"net": n, "rule": "clearance", "mm": s.clearance_mm, "source": s.sources.get("clearance"),
+                         "status": "enforced"})
+        if s.roles:
+            rows.append({"net": n, "rule": "role", "value": s.roles, "status": "recorded",
+                         "note": "a role changes no routing"})
+    pairs = []
+    for dp in intent.get("diff_pairs") or []:
+        p, q = dp["p"], dp["n"]
+        pairs.append((p, q))
+        if "gap_mm" in dp:
+            r.pair_gap[p] = r.pair_gap[q] = dp["gap_mm"]
+        rows.append({"net": f"{p}/{q}", "rule": "diff_pair", "gap_mm": dp.get("gap_mm"), "status": "enforced"})
+    r.extra_pairs = pairs
+    nets = sorted(member)
+    for ka in intent.get("keepaway") or []:
+        A = [n for n in nets if engine.matches(ka["a"], n)]
+        B = [n for n in nets if engine.matches(ka["b"], n)]
+        side = A if len(A) <= len(B) else B
+        for n in side:
+            if ka["min_mm"] > r.clr(n):
+                r.net_clr[n] = ka["min_mm"]
+            if n in r.net_pad_clr:
+                r.net_pad_clr[n] = max(r.net_pad_clr[n], ka["min_mm"])
+        rows.append({"net": f"{ka['a']} <-> {ka['b']}", "rule": "keepaway", "mm": ka["min_mm"], "nets": side,
+                     "status": "approximated", "note": "the clearance of these nets is raised against every net; "
+                     "a KiCad rule in the output checks the exact pair"})
+    for lg in (x for x in d["rules"] if x["kind"] == "skew"):
+        rows.append({"net": ", ".join(lg["nets"]), "rule": "length_group", "name": lg["name"], "mm": lg["max_mm"],
+                     "status": "enforced", "note": "after routing, shorter nets get bumps; checked after "
+                     "routing and by a KiCad skew rule in the output"})
+    if errors:
+        raise RulesFileError(errors)
+    return {"specs": d["specs"], "rules": d["rules"], "stackup": {**d["facts"].get("stackup", {}), **(intent.get("fab") or {})},
+            "copper_layers": d["facts"]["copper_layers"], "applied": rows, "warnings": d["warnings"]}
+
+
+# --- the output project -----------------------------------------------------------------------------
+def _quote(name: str) -> str:
+    # shortcut: names containing ' are not escaped (KiCad's expression escaping is undocumented); flagged upstream
+    return f"'{name}'"
+
+
+def netclasses_for(specs: dict, priority: int) -> tuple[list[dict], list[dict]]:
+    """One `prt_*` KiCad net class for each set of derived values (only those fields set), assigned by exact name."""
+    groups: dict[tuple, list[str]] = {}
+    for n, s in sorted(specs.items()):
+        key = (s.width_mm, s.clearance_mm, s.diff_gap_mm if s.diff_partner else None)
+        if any(v is not None for v in key):
+            groups.setdefault(key, []).append(n)
+    classes, patterns = [], []
+    for i, ((w, c, gap), members) in enumerate(groups.items()):
+        nc = {"name": f"{PREFIX}{i}_" + re.sub(r"[^A-Za-z0-9_+-]", "_", members[0].strip("/"))[:24], "priority": priority}
+        if w is not None:
+            nc["track_width"] = w
+        if c is not None:
+            nc["clearance"] = c
+        if gap is not None:
+            nc["diff_pair_gap"] = gap
+            if w is not None:
+                nc["diff_pair_width"] = w
+        classes.append(nc)
+        patterns += [{"netclass": nc["name"], "pattern": m} for m in members]
+    return classes, patterns
+
+
+def dru_rules(rules: list[dict]) -> str:
+    """KiCad custom rules for the keep-aways (clearance between two nets) and length groups (skew)."""
+    out = []
+    for r in rules:
+        if r["kind"] == "keepaway":
+            a, b = _quote(r["a"]), _quote(r["b"])
+            cond = f"(A.NetName == {a} && B.NetName == {b}) || (A.NetName == {b} && B.NetName == {a})"
+            out.append(f'(rule "{PREFIX}keepaway_{len(out)}"\n\t(condition "{cond}")\n'
+                       f'\t(constraint clearance (min {r["min_mm"]}mm)))')
+        elif r["kind"] == "skew" and r["nets"]:
+            cond = " || ".join(f"A.NetName == {_quote(n)}" for n in r["nets"])
+            out.append(f'(rule "{PREFIX}skew_{r["name"]}"\n\t(condition "{cond}")\n'
+                       f'\t(constraint skew (max {r["max_mm"]}mm)))')
+    return "\n".join(out)
+
+
+def write_project(board: Path, applied: dict) -> dict:
+    """Add the file's rules to the project next to `board` (a copy that we own, never the input): a net class for
+    each set of values, and custom rules in a marked block of the .kicad_dru. Returns what it wrote."""
+    board = Path(board)
+    pro_path, dru_path = board.with_suffix(".kicad_pro"), board.with_suffix(".kicad_dru")
+    pro = json.loads(pro_path.read_text(encoding="utf-8")) if pro_path.exists() else \
+        {"meta": {"filename": pro_path.name, "version": 3}, "net_settings": {"classes": [], "meta": {"version": 4}}}
+    ns = pro.setdefault("net_settings", {})
+    ns["classes"] = [c for c in ns.get("classes", []) if not c["name"].startswith(PREFIX)]
+    ns["netclass_patterns"] = [p for p in ns.get("netclass_patterns") or [] if not p["netclass"].startswith(PREFIX)]
+    user = [c.get("priority", 0) for c in ns["classes"] if c["name"] != "Default"]
+    classes, patterns = netclasses_for(applied["specs"], min(user, default=0) - 1)  # a lower number wins
+    if not any(c["name"] == "Default" for c in ns["classes"]):
+        ns["classes"].insert(0, {"name": "Default", "priority": 2147483647})
+    ns["classes"] += classes
+    ns["netclass_patterns"] += patterns
+    pro_path.write_text(json.dumps(pro, indent=2), encoding="utf-8")
+    ours = dru_rules(applied["rules"])
+    if ours:
+        text = dru_path.read_text(encoding="utf-8") if dru_path.exists() else "(version 1)\n"
+        dru_path.write_text(text.rstrip() + "\n\n# --- pcbroute rules file ---\n" + ours + "\n", encoding="utf-8")
+    return {"netclasses": [c["name"] for c in classes], "custom_rules": ours.count("(rule ")}
+
+
+def check_routed(board: Path, applied: dict) -> dict:
+    """The SI checks of the older router (verify/si_rules.py) on the routed board, read from the file."""
+    from ..verify import si_rules
+    specs = engine.specs_json(applied["specs"])
+    tracks, vias, layers = si_rules.board_copper(Path(board))
+    return si_rules.run_checks(tracks, vias, Path(board), specs, applied["rules"], applied["stackup"], layers)

@@ -1,0 +1,192 @@
+"""The rules file (-c) and the guides (--guides) in our GPU router, and the SI checks without the routing engine.
+Runs on CPU. The routing test also needs kicad-cli."""
+import json
+import math
+import shutil
+from pathlib import Path
+
+import pytest
+
+from pcbroute.constraints import rules_file as rf
+from pcbroute.constraints import standards
+from pcbroute.router import board as bmod
+from pcbroute.router import guides as gmod
+from pcbroute.verify import drc_kicad, si_rules
+
+FIX = Path(__file__).parent / "fixtures"
+SI = FIX / "si"
+
+
+@pytest.fixture
+def si_board(tmp_path):
+    for f in SI.glob("si.kicad_*"):
+        shutil.copy(f, tmp_path / f.name)
+    shutil.copy(SI / "constraints.yaml", tmp_path / "constraints.yaml")
+    return tmp_path / "si.kicad_pcb"
+
+
+def _rules(path, text):
+    path.write_text(text)
+    return rf.load(path)
+
+
+# --- the file alone
+@pytest.mark.parametrize("text, want", [
+    ("via_necks: [{net: A, min_mm: 1.4}]", "via_necks: the GPU router has no via necks. Remove the key, or use --router portfolio."),
+    ("nets: {A: {widht_mm: 0.3}}", 'nets."A".widht_mm: unknown key'),
+    ("nets: {A: {width_mm: -1}}", 'nets."A".width_mm: expected a number above 0'),
+    ("nets: {A: {role: loud}}", 'nets."A".role'),
+    ("fab: {profile: acme}", "fab.profile"),
+    ("diff_pairs: [{p: A}]", "diff_pairs[0].n: required key is missing"),
+    ("keepaway: [{a: A, b: B}]", "keepaway[0].min_mm: required key is missing"),
+    ("rules: {}", "rules: unknown key"),
+])
+def test_file_problems_name_the_key(tmp_path, text, want):
+    with pytest.raises(rf.RulesFileError) as e:
+        _rules(tmp_path / "r.yaml", text)
+    assert want in str(e.value)
+
+
+def test_every_legacy_key_is_known():
+    """The schema of constraints/engine.py: each key is applied, recorded, or refused by name (never dropped)."""
+    import inspect
+    from pcbroute.constraints import engine
+    doc = inspect.getdoc(engine)
+    for key in ("current_a", "voltage_v", "z0_ohm", "role", "width_mm", "zdiff_ohm", "gap_mm", "max_skew_mm", "min_mm",
+                "temp_rise_c", "outer_copper_mm", "inner_copper_mm", "dielectric_h_mm", "er", "voltage_clearance_table"):
+        assert key in doc and key in rf.__doc__
+    assert rf.problems({"nets": {"A": {"confidence": 0.3, "source": "x"}}}) == []  # inferred files load
+
+
+# --- the file against a board
+def test_apply_maps_each_rule(si_board, tmp_path):
+    intent = _rules(tmp_path / "r.yaml", """
+fab: {outer_copper_mm: 0.035, dielectric_h_mm: 0.2, er: 4.5}
+nets:
+  SPI_*: {width_mm: 0.3}
+  OBST: {voltage_v: 300}
+  GND: {current_a: 3, role: power}
+diff_pairs: [{p: USB_D+, n: USB_D-, zdiff_ohm: 90, gap_mm: 0.25}]
+length_groups: [{name: SPI, nets: [SPI_SCK, SPI_MOSI, SPI_MISO], max_skew_mm: 1.0}]
+keepaway: [{a: SW_NODE, b: AUDIO_IN, min_mm: 2.0}]
+""")
+    b = bmod.load(si_board, "jlcpcb", rules_file=intent, rules_name="r.yaml")
+    r = b.rules
+    assert r.net_width["SPI_SCK"] == pytest.approx(0.3) and r.net_width["GND"] > 1.0  # 3 A on 35 um copper
+    assert r.clr("OBST") == pytest.approx(standards.ipc2221b_b2(300))  # IPC-2221B B2
+    assert r.pair_gap["USB_D+"] == r.pair_gap["USB_D-"] == 0.25
+    assert ("USB_D+", "USB_D-") in r.extra_pairs and 0.2 < r.net_width["USB_D+"] < 0.4  # 90 ohm
+    assert r.clr("SW_NODE") == pytest.approx(2.0) and r.clr("AUDIO_IN") < 2.0  # the side with fewer nets
+    rows = {x["rule"]: x for x in r.audit["rules_file"]["rules"]}
+    assert rows["keepaway"]["status"] == "approximated" and rows["role"]["status"] == "recorded"
+    assert rows["length_group"]["status"] == "enforced"
+    json.dumps(r.audit)  # the report holds it
+
+
+@pytest.mark.parametrize("text, want", [
+    ("nets: {NOPE_*: {width_mm: 0.3}}", "matches no net"),
+    ("nets: {GND: {current_a: 2}}", "no copper thickness"),
+    ("diff_pairs: [{p: USB_D+, n: NOPE}]", "net missing"),
+    ("keepaway: [{a: SW_NODE, b: NOPE, min_mm: 1}]", "matches no net"),
+    ("length_groups: [{name: G, nets: [NOPE]}]", "matches no net"),
+])
+def test_rules_that_do_not_fit_the_board_stop(si_board, tmp_path, text, want):
+    intent = _rules(tmp_path / "r.yaml", text)
+    with pytest.raises(rf.RulesFileError, match=want):
+        bmod.load(si_board, "jlcpcb", rules_file=intent)
+
+
+def test_current_on_a_board_with_inner_layers_uses_the_inner_width(si_board, monkeypatch):
+    from pcbroute.constraints import engine, ipc2221
+    facts = engine.board_facts(si_board)
+    facts["copper_layers"] = 4
+    monkeypatch.setattr(engine, "board_facts", lambda _b: facts)
+    intent = {"fab": {"outer_copper_mm": 0.035, "inner_copper_mm": 0.0175}, "nets": {"GND": {"current_a": 2}}}
+    d = rf.derive(intent, si_board)
+    assert d["specs"]["GND"].width_mm == pytest.approx(ipc2221.width_mm(2, 10, 0.0175, external=False), abs=1e-4)
+
+
+def test_write_project_adds_classes_and_rules_and_keeps_the_input(si_board, tmp_path):
+    before = si_board.with_suffix(".kicad_pro").read_bytes()
+    intent = rf.load(si_board.parent / "constraints.yaml")
+    b = bmod.load(si_board, "jlcpcb", rules_file=intent)
+    out = tmp_path / "o"
+    out.mkdir()
+    for f in si_board.parent.glob("si.kicad_*"):
+        shutil.copy(f, out / f.name)
+    got = rf.write_project(out / "si.kicad_pcb", b.rules.rules_file)
+    pro = json.loads((out / "si.kicad_pro").read_text())
+    assert got["netclasses"] and any(p["netclass"].startswith("prt_") for p in pro["net_settings"]["netclass_patterns"])
+    dru = (out / "si.kicad_dru").read_text()
+    assert got["custom_rules"] == 2 and "constraint skew" in dru and "constraint clearance (min 2.0mm)" in dru
+    assert si_board.with_suffix(".kicad_pro").read_bytes() == before
+
+
+# --- guides
+def test_guides_problems_name_the_key(tmp_path):
+    assert "mode_pref: the GPU router has no shove" in "\n".join(gmod.problems({"version": 1, "nets": {"A": {"mode_pref": "shove"}}}))
+    assert "anchors" in "\n".join(gmod.problems({"version": 1, "nets": {"A": {"anchors": [[0, 0]]}}}))
+    assert "version: must be 1" in "\n".join(gmod.problems({"nets": {}}))
+    assert gmod.problems({"version": 1, "notes": "x", "nets": {"A": {"order": 2, "lock_on_success": True,
+                         "corridors": [{"layer": "B.Cu", "polygon": [[0, 0], [1, 0], [1, 1]]}],
+                         "via_regions": [{"center": [0, 0], "radius": 1}]}}}) == []
+
+
+def test_guides_steer_the_router(si_board):
+    """A corridor on B.Cu around SPI_SCK puts most of its track there; order and lock_on_success route it first and
+    hold it."""
+    from pcbroute.router import route
+    g = {"version": 1, "nets": {"SPI_SCK": {"order": 1, "lock_on_success": True,
+                                            "corridors": [{"layer": "B.Cu", "polygon": [[112, 118], [153, 118], [153, 122], [112, 122]]}]},
+                                "NOPE": {"order": 2}}}
+    b = bmod.load(si_board, "jlcpcb")
+    errors, warnings = gmod.against_board(g, b.nets, b.copper)
+    assert not errors and "NOPE" in warnings[0]
+    r = route.Router(b, b.rules.pitch(), "cpu", g)
+    k = b.nets.index("SPI_SCK")
+    assert r.g_first == [k] and r.g_held == {k} and k in r.g_track
+    rep = r.run(200, 60, log=lambda _: None)
+    assert rep["unrouted"] == 0
+    segs, _ = r.items({k})
+    on_b = sum(math.dist(s[:2], s[2:4]) for s in segs if s[4] == "B.Cu")
+    assert on_b > 0.6 * sum(math.dist(s[:2], s[2:4]) for s in segs)
+
+
+# --- SI checks from the board file (no engine)
+def test_board_copper_reads_tracks_vias_and_arcs(tmp_path):
+    t, v, n = si_rules.board_copper(FIX / "pic_programmer" / "pic_programmer.kicad_pcb")
+    assert (len(t), len(v), n) == (370, 6, 2) and all((x.top_layer, x.bottom_layer) == (0, 2) for x in v)
+    board = tmp_path / "a.kicad_pcb"
+    board.write_text('(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (2 "B.Cu" signal))'
+                     ' (net 0 "") (net 1 "A")'
+                     ' (arc (start 0 0) (mid 1 1) (end 2 0) (width 0.2) (layer "In1.Cu") (net 1))'
+                     ' (via blind (at 5 5) (size 0.6) (drill 0.3) (layers "F.Cu" "In1.Cu") (net 1)))')
+    t, v, n = si_rules.board_copper(board)
+    assert n == 3 and {x.layer for x in t} == {4} and {x.net_name for x in t} == {"A"}
+    assert sum(math.hypot(x.x2_mm - x.x1_mm, x.y2_mm - x.y1_mm) for x in t) == pytest.approx(math.pi, rel=2e-3)
+    assert (v[0].top_layer, v[0].bottom_layer) == (0, 4)
+
+
+def test_si_report_reads_the_board_file(si_board):
+    from pcbroute.constraints.prepare import prepare
+    _, rep = prepare(si_board, str(si_board.parent / "constraints.yaml"), si_board.parent / "work")
+    si = si_rules.si_report(si_board, rep, rep["stackup"])  # unrouted: pairs and groups fail, nothing raises
+    assert not si["ok"] and not si["diff_pairs"]["ok"] and not si["length_groups"]["ok"]
+
+
+@pytest.mark.skipif(not drc_kicad.find_kicad_cli(), reason="kicad-cli not installed")
+def test_route_with_the_rules_file(si_board, monkeypatch):
+    """The SI fixture of the older router, on our router: the length group is tuned, the file's rules are in the
+    output project, KiCad finds no routing error with them, and the input files do not change."""
+    from pcbroute.router import route
+    before = {f.name: f.read_bytes() for f in si_board.parent.glob("si.kicad_*")}
+    out = si_board.parent / "out"
+    rc = route.main([str(si_board), str(out), "--device", "cpu", "--budget", "120", "--plain",
+                     "-c", str(si_board.parent / "constraints.yaml")])
+    rep = json.loads((out / "report.json").read_text())
+    assert rc == 0, rep["result"]
+    assert rep["kicad_drc"]["unconnected"] == 0 and rep["kicad_drc"]["routing_errors"] == 0
+    assert rep["length_groups_tuned"] == 1 and rep["rules_file"]["checks"]["length_groups"]["ok"]
+    assert rep["rules_file"]["checks"]["keepaway"]["ok"] and rep["rules_file"]["custom_rules"] == 2
+    assert "prt_skew_SPI" in (out / "si.kicad_dru").read_text()
+    assert {f.name: f.read_bytes() for f in si_board.parent.glob("si.kicad_*")} == before

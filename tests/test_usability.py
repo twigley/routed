@@ -40,14 +40,14 @@ def test_ui_doctor_shape(monkeypatch):
     assert d["ready"] and d["rows"][1] == {"name": "b", "status": "warn", "detail": "w", "fix": "f"}
 
 
-def test_auto_defaults_to_the_gpu_router_and_falls_back_only_when_it_must(tmp_path, capsys):
+def test_auto_defaults_to_the_gpu_router_and_never_falls_back(tmp_path, capsys):
     from types import SimpleNamespace
     sch = SimpleNamespace(board="x.kicad_sch", router=None, constraints=None, guides=None, rip_existing=False)
     cli._pick_router(sch)
     assert sch.router == "gpu"
     sch = SimpleNamespace(board="x.kicad_sch", router=None, constraints="rules.yaml", guides=None, rip_existing=False)
     cli._pick_router(sch)
-    assert sch.router == "portfolio" and "-c/--constraints" in capsys.readouterr().err
+    assert sch.router == "gpu"  # the GPU router reads the rules file
     bare, routed = tmp_path / "a.kicad_pcb", tmp_path / "b.kicad_pcb"
     bare.write_text("(kicad_pcb (version 20241229))")
     routed.write_text('(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1)))')

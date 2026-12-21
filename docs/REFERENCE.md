@@ -16,8 +16,10 @@ pcbroute ui                                                     # local web page
 ```
 
 `pcbroute auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
-The GPU router is the default. `auto` uses the legacy router only with `--router portfolio`, or when you pass `-c` or
-`--guides`. The GPU router cannot honour these. `auto` then prints a note.
+The GPU router is the default. `auto` uses the legacy router only with `--router portfolio`. The GPU router also takes a
+rules file (`-c rules.yaml`) and a guides file (`--guides guides.yaml`). See
+[Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It refuses, by
+name, a key that only the legacy router reads (`via_necks`, `mode_pref`). It never switches to the legacy router.
 `auto` and `route` also take a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
 `kicad-cli pcb import` into `<output>/import/` and print warnings about missing rules, outline or nets. The import needs
 KiCad 10 or newer and stops with a message when `kicad-cli` is too old or missing. `pcbroute import` does only the import
@@ -88,7 +90,10 @@ The default profile is JLCPCB. The JSON field `ok` follows the command exit code
 | 2 | A check failed or you disabled the fab check with `--fab none`. |
 
 `checks.kicad_cli`, `checks.fab` and `checks.engine` show the status of each check. An absent optional engine
-is `unavailable`. Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
+is `unavailable`. The engine adds no finding that the other checks miss: `copper` gives the track segments, vias and
+track length from pcbroute's own board reader, and KiCad DRC gives the errors and open connections. On the four test
+boards with tracks, these numbers were the same as the engine's, except one open connection more in the engine's count
+on `multichannel` (148 against 147). Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
 The limits cover only the selected fabrication profile. They cannot establish product compliance.
 
 Strict verification stages a writable copy with the board's project and custom rules. KiCad refills zones
@@ -280,9 +285,10 @@ them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra 
 These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `infer-constraints`, `constraints`,
 `report` and `verify` run without it (`verify` then runs only the kicad-cli check and the practice checks).
 
-- `pcbroute route board.kicad_pcb -c constraints.yaml -o out/`, and `auto` with `--router portfolio`, `-c` or
-  `--guides`, use the legacy portfolio router. It is KiCad's push-and-shove router, driven through the PCBWorld engine.
-- It keeps existing copper locked unless you pass `--rip-existing`. It accepts `-c` rules and `--guides`.
+- `pcbroute route board.kicad_pcb -c constraints.yaml -o out/`, and `auto --router portfolio`, use the legacy
+  portfolio router. It is KiCad's push-and-shove router, driven through the PCBWorld engine.
+- It keeps existing copper locked unless you pass `--rip-existing`. It accepts `-c` rules and `--guides`. Only this
+  router reads `via_necks` in a rules file and `mode_pref` in guides.
 - It can call a Claude planner (`claude -p`, Haiku) when routing stalls. Cap the cost with `--agent-budget`
   (USD, default 1.0).
 - `infer-constraints`, `constraints`, `plan` (a chat with Claude that writes `guides.yaml` or `constraints.yaml`),
@@ -290,7 +296,9 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
 - KiCad 10 boards are converted down to KiCad 9 for the engine. The router splices the routed copper back into your
   original file ([M0 report](history/M0_REPORT.md), R1).
 - Fab profiles and IPC-2221B voltage clearance (`pcbroute/constraints/standards.py`) apply on this path through
-  `constraints.yaml` (`fab: {profile: ...}`).
+  `constraints.yaml` (`fab: {profile: ...}`). The GPU router reads the same file (`-c`).
+- Without `-c`, this router infers rules from net names (`infer-constraints`). The GPU router does not: it uses the
+  board's rules and its own supply widths.
 
 ## Troubleshooting
 
@@ -301,11 +309,11 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
 | `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save |
 | `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
 | Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
-| `pcbroute auto --router gpu: not supported: ...` | The GPU router refuses `-c` and `--guides`. It does not ignore them silently |
+| `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a key that only the legacy router reads. The line names the key. Correct the file, or use `--router portfolio` for `via_necks` and `mode_pref` |
 | `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
 | `claude CLI not on PATH` in `placement.json` | Harmless. pcbroute skips the Claude pass and uses rule-based placement |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
-| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `-c`, `--guides`, `plan`, `revise` or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
+| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `route`, `plan`, `revise` or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
 | `ok: False` for `engine_route` in `check-env` | The engine build failed or did not finish. Run `bash scripts/setup_env.sh --with-engine` again |

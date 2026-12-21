@@ -40,8 +40,17 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 - **Vias.** Through vias only. A kept blind or buried via is an obstacle on its own layers, and no new via comes
   near its hole. The router uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the
   via clean-up pass.
-- **No rules files for the GPU router.** `auto` switches to the legacy router, with a note, when you pass `-c` or
-  `--guides`. With `--router gpu` the router refuses them. It reads the board's own `.kicad_pro` and `.kicad_dru`.
+- **Rules files.** The GPU router reads a rules file (`-c`) and guides (`--guides`), with these limits:
+  - A keep-away raises the clearance of one side against all nets, not only against the other side. This is stricter
+    than asked and can leave a connection open on a crowded board.
+  - Length groups get bumps after routing, at most 32 for each net, each at most 1 mm out from the track. A group that
+    needs more length, or that has no straight run with room, stays out of its skew. KiCad DRC then reports it.
+  - One width serves all layers. A current on a board with inner layers is sized for an inner layer, so outer tracks
+    are wider than they need to be.
+  - `lock_on_success` holds a net like a differential pair: the router releases it when another connection has no
+    legal way. Guides are soft costs, not hard limits.
+  - `via_necks` (rules file) and `mode_pref`, `anchors` and `weights` (guides) are refused.
+  - We tested the rules file on the SI test board and the guides on one net of it, on CPU only.
 - **Big boards.** Dense boards take longer (`--budget` is the limit). Large FPGA, SoC and BGA boards are not
   qualified.
 - **Platforms.** Linux and WSL2 are tested. Native Windows has done full runs on one Windows 11 laptop. Native Linux and

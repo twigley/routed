@@ -214,7 +214,7 @@ def test_schematic_reuse(tmp_path, monkeypatch):
         attempts.append(board)
         return dict(board=str(board), outline_mm=[10, 10], unplaced=[], kicad_check={"status": "passed"})
 
-    def gpu(board, folder, *a):
+    def gpu(board, folder, *a, **kw):
         folder.mkdir()
         (folder / board.name).write_bytes(board.read_bytes())
         return dict(clean_pass=True, unrouted=0, drv=0, output=str(folder / board.name))

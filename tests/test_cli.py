@@ -26,11 +26,12 @@ def board(tmp_path):
 
 @pytest.fixture
 def stubs(monkeypatch):
-    calls = {"gpu": [], "portfolio": [], "keep": []}
+    calls = {"gpu": [], "portfolio": [], "keep": [], "rules": []}
 
-    def gpu(b, out, budget, fab="jlcpcb", keep="locked"):
+    def gpu(b, out, budget, fab="jlcpcb", keep="locked", constraints=None, guides=None):
         calls["gpu"].append(b)
         calls["keep"].append(keep)
+        calls["rules"].append((fab, constraints, guides))
         out.mkdir(parents=True, exist_ok=True)
         (out / b.name).write_bytes(b.read_bytes())
         return _gpu_rep(errors=3)
@@ -58,23 +59,36 @@ def test_board_input_defaults_to_gpu(board, stubs, tmp_path):
     assert stubs["gpu"] and not stubs["portfolio"]
 
 
-def test_rules_file_without_router_choice_falls_back_to_portfolio(board, stubs, tmp_path, capsys):
-    assert cli.main(["auto", str(board()), "-o", str(tmp_path / "out"), "-c", "rules.yaml", "--no-agent"]) == 0
-    assert stubs["portfolio"] and not stubs["gpu"] and "older (KiCad engine) router" in capsys.readouterr().err
+@pytest.mark.parametrize("router", [[], ["--router", "gpu"]])
+def test_rules_file_and_guides_go_to_the_gpu_router(board, stubs, tmp_path, router):
+    (tmp_path / "rules.yaml").write_text("fab: {profile: pcbway}\nnets: {N1: {width_mm: 0.4}}\n")
+    (tmp_path / "g.yaml").write_text("version: 1\nnets: {N1: {order: 1}}\n")
+    argv = ["auto", str(board()), "-o", str(tmp_path / "out"), "-c", str(tmp_path / "rules.yaml"),
+            "--guides", str(tmp_path / "g.yaml")] + router
+    assert cli.main(argv) == 0
+    assert stubs["gpu"] and not stubs["portfolio"]  # no fall-back to the older router
+    assert stubs["rules"] == [("pcbway", str(tmp_path / "rules.yaml"), str(tmp_path / "g.yaml"))]  # fab from the file
 
 
 @pytest.mark.parametrize("extra, copper, why", [
     (["--rip-existing"], TRACK, None),
     ([], TRACK, None),  # the GPU router keeps the tracks
-    (["-c", "rules.yaml", "--rip-existing"], "", "--constraints"),
-    (["--guides", "g.yaml", "--rip-existing"], "", "--guides"),
+    (["-c", "rules.yaml", "--rip-existing"], "", "via_necks: the GPU router has no via necks"),
+    (["-c", "rules.yaml"], "", "via_necks: the GPU router has no via necks"),  # also without --router: no fall-back
+    (["--guides", "g.yaml", "--rip-existing"], "", "mode_pref: the GPU router has no shove"),
+    (["-c", "typo.yaml"], "", "nets.\"N1\".widht_mm: unknown key"),
 ])
-def test_gpu_refuses_what_it_cannot_honour(board, stubs, tmp_path, capsys, extra, copper, why):
-    rc = cli.main(["auto", str(board(copper)), "-o", str(tmp_path / "out"), "--router", "gpu"] + extra)
+def test_gpu_refuses_what_it_cannot_honour(board, stubs, tmp_path, capsys, monkeypatch, extra, copper, why):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "rules.yaml").write_text("via_necks: [{net: A, min_mm: 1.4}]\n")
+    (tmp_path / "typo.yaml").write_text("nets: {N1: {widht_mm: 0.4}}\n")
+    (tmp_path / "g.yaml").write_text("version: 1\nnets: {N1: {mode_pref: shove}}\n")
+    router = ["--router", "gpu"] if extra[-1:] == ["--rip-existing"] else []
+    rc = cli.main(["auto", str(board(copper)), "-o", str(tmp_path / "out")] + router + extra)
     if why is None:
         assert rc == 0 and stubs["gpu"] and stubs["keep"] == ["locked" if extra else "all"]
     else:
-        assert rc == 1 and not stubs["gpu"] and why in capsys.readouterr().err
+        assert rc == 1 and not stubs["gpu"] and not stubs["portfolio"] and why in capsys.readouterr().err
 
 
 def test_result_words():

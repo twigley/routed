@@ -34,6 +34,37 @@ text describes the code at `7f7de94`. What changed:
 - Since 2026-12-21 the web page passes `--keep-tracks all|locked` and asks the user which to keep. Not done: step 4
   of the [plan](#plan) (one comparison of both routers on boards with kept tracks).
 
+**Update, 2026-12-21: `auto` no longer falls back to the legacy router.** Blockers (a) and (c) of the removal are
+done. The other text still describes the code at `7f7de94`. What changed:
+
+- **Rules file.** The GPU router reads `-c` (`pcbroute/constraints/rules_file.py`). It uses the schema of
+  `engine.py` and the same derivation (`engine.derive`), so a file gives the same widths and clearances in both
+  routers. Each key is applied, mapped or refused by name. `width_mm`, `current_a`, `voltage_v`, `z0_ohm`,
+  `diff_pairs`, `fab` and the length groups are applied. A length group gets bumps after routing (`_tune_groups`).
+  A keep-away raises the clearance of the side with fewer nets against all nets, which is stricter than asked.
+  `role` is recorded only, as in the legacy router. `via_necks` is refused. A wrong key, a pattern that matches no
+  net, or a current without a copper thickness stops the run. The rules go into the output project as `prt_*` net
+  classes and `.kicad_dru` rules, and the input DRC uses the same rules ([Precedence](#precedence) and stage 1 to 4 of
+  [Stages](#stages), without the `version: 2` schema).
+- **Guides.** The GPU router reads `--guides` (`pcbroute/router/guides.py`). `order` and `lock_on_success` route a
+  net first, and the second also holds it. `corridors` and `via_regions` are soft costs. `mode_pref`, `anchors` and
+  `weights` are refused.
+- **`auto`.** It always picks the GPU router unless you give `--router portfolio`. A key that only the legacy router
+  reads stops the run with its name. The `openesc_dual_smd` example (`via_necks`) now needs `--router portfolio`.
+- **Strict verify and SI checks.** `verify/si_rules.py` reads tracks and vias from the board file
+  (`board_copper`), not from the engine. `verify` reports `copper` (track segments, vias, length) from this reader with
+  or without the engine. In WSL, with the engine, the reader gave the same tracks, vias and lengths as the engine on
+  ecc83, ecc83_k10, pic_programmer and multichannel. The SI checks gave identical results from both inputs on the SI
+  board routed by the legacy router, with and without its SI plan. KiCad 10 DRC and the engine DRC agreed on all four
+  boards (pass, pass, pass, fail), with one difference: 148 open connections in the engine and 147 in KiCad on
+  multichannel. The engine reports dangling items as errors, KiCad as warnings. No test board has arcs or blind vias,
+  so the reader is not compared with the engine for those.
+- **What still blocks the removal:** (b) pair following for a kept half of a pair; (d) the web page choice "Older
+  router" and the owner decisions below; step 4 of the [plan](#plan) (one comparison on boards with kept tracks); and
+  the legacy-only parts that the GPU router does not replace: inferred rules when no `-c` is given
+  (`infer-constraints`), the SI router of the executor (coupled pairs at 0.8 or more on the SI board: the GPU router
+  reached 0.77), `via_necks`, and `plan`, `revise` and the Claude rounds.
+
 ## Answers
 
 **A. Can we remove the legacy router now?** Decide to remove it now. Delete it when the GPU router can keep complete

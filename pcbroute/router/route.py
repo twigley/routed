@@ -45,8 +45,10 @@ from ..io import sexpr
 from ..io.outputs import COMPANIONS, check_destination, publish
 from ..io.splice import refuse_overwrite
 from ..place.footprints import _arc
+from ..constraints import rules_file
 from . import board as bmod
 from . import core as _core
+from . import guides as guides_mod
 from . import grid as gridmod
 from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search
 from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
@@ -74,6 +76,7 @@ PATIENCE = 100  # negotiation rounds without a new best before it stops (at leas
 FOLLOW_CAP = 2.0
 PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cost x this
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
+GUIDE_COST = 4.0  # guides: a guided net's track cell off its corridors, or via outside its via regions, costs x this
 
 
 def _mst(pts: list[tuple[float, float]], groups=None) -> list[tuple[int, int]]:
@@ -113,7 +116,7 @@ def _offsets(K: torch.Tensor) -> torch.Tensor:
 
 
 class Router:
-    def __init__(self, b: bmod.Board, pitch: float, device: str):
+    def __init__(self, b: bmod.Board, pitch: float, device: str, guides: dict | None = None):
         if str(device).startswith("xpu"):
             from . import xpu_compat  # (stock XPU nonzero / boolean indexing / unique are wrong on some stacks)
             xpu_compat.install()
@@ -206,7 +209,10 @@ class Router:
                      for n in b.nets]
         self._zone: dict = {}  # net -> (H, W): beside its own pads, where it may narrow
         self.extra = [math.ceil((w - r.track) / 2 / p - 1e-9) if w > r.track else 0 for w in self.width]  # cells
-        self.follow = {g.net_id[n]: g.net_id[p] for p, n in _pairs(b.nets) if p in g.net_id and n in g.net_id}  # N -> P
+        # pairs by name, and the pairs a rules file names (r.extra_pairs)
+        named = _pairs(b.nets)
+        self.pairs = named + [(a, c) for a, c in r.extra_pairs if {a, c} not in [set(x) for x in named]]
+        self.follow = {g.net_id[n]: g.net_id[p] for p, n in self.pairs if p in g.net_id and n in g.net_id}  # N -> P
         # a class's pair gap wider than the clearance: net -> (partner, cells: the partner's path is kept that far,
         # before the `must` cells that _costs adds)
         self.gap: dict = {}
@@ -243,6 +249,14 @@ class Router:
         self.occ_v = torch.zeros((H * W,), device=dev)
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0}
+        # guides (router/guides.py): nets routed first, nets held once routed, and where a net's tracks and vias
+        # cost nothing extra
+        self.g_first, self.g_held, self.g_track, self.g_via, self.pre = [], set(), {}, {}, set()
+        if guides:
+            self.g_first, self.g_held = guides_mod.first(guides, b.nets)
+            gt, gv = guides_mod.masks(guides, g, b.pads, b.nets, b.copper)
+            self.g_track = {k: torch.as_tensor(m, device=dev) for k, m in gt.items()}
+            self.g_via = {k: torch.as_tensor(m, device=dev) for k, m in gv.items()}
 
     def _terminal_cells(self, x: float, y: float, layers, net: str) -> np.ndarray:
         """The cells where a new track may join kept copper at (x, y): within a cell and a half of the point, on its
@@ -736,8 +750,8 @@ class Router:
         CV = torch.full((B, Hb, Wb), INF, device=self.dev)
         pc = _core.load() if str(self.g.device).startswith("cuda") and os.environ.get("PCBROUTE_CORE", "1") != "0" else None
         # shortcut: the core's kernel has no pair gap; port it to kernels.cu if pair batches get slow
-        if any(j["net"] in self.gap for j in jobs):
-            pc = None
+        if any(j["net"] in self.gap or j["net"] in self.g_track or j["net"] in self.g_via for j in jobs):
+            pc = None  # (nor guides)
         if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
                 and not any(j.get("via_level") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
@@ -781,7 +795,11 @@ class Router:
                 if self._pair_layer is not None:  # off the partner's main layer: dearer (_follow)
                     off = torch.arange(g.L, device=self.dev) != self._pair_layer
                     ct = torch.where(off[:, None, None], ct * PAIR_LAYER, ct)
+            if (gm := self.g_track.get(k)) is not None:  # guides: off the corridors, dearer
+                ct = torch.where(gm[:, i0:i1, j0:j1], ct, ct * GUIDE_COST)
             cv = self.via_cost * (1 + pres * others_v.clamp(min=0))
+            if (gm := self.g_via.get(k)) is not None:  # guides: a via outside the via regions, dearer
+                cv = torch.where(gm[i0:i1, j0:j1], cv, cv * GUIDE_COST)
             C[b, :, :h, :w] = torch.where(ok_t, ct, INF)
             # own THT pad: ~free, where a track may sit on every layer (the search does not check the layer a via lands
             # on: elsewhere the via's own legality covers it; pico-ice: a GND via here left B.Cu beside /ICE_3)
@@ -1062,6 +1080,17 @@ class Router:
             self._refresh({j["net"]})
         self._first_coupled = self._couple(t0, budget_s)
         self.locked = {id(j) for j in jobs if j["path"] is not None}
+        # guides: these nets next, in their order, each on the board as it stands; a held net (lock_on_success) is
+        # held like the pairs once every connection of it has a path
+        self.pre = set()
+        for k in self.g_first:
+            mine = [j for j in self.by_net.get(k, []) if id(j) not in self.locked]
+            for j in mine:
+                self.route_batch([j], 0.0, hard=True)
+                self._refresh({k})
+            self.pre |= {id(j) for j in mine if j["path"] is not None}
+            if k in self.g_held and all(j["path"] is not None for j in self.by_net.get(k, [])):
+                self.locked |= {id(j) for j in self.by_net.get(k, [])}
 
     def _run(self, iters: int, budget_s: float, log, progress=None) -> dict:
         t0 = time.monotonic()
@@ -1082,7 +1111,8 @@ class Router:
             self.on_batch = on_batch
         self.locked = set()
         self._pairs_first(t0, budget_s)
-        rounds, todo, kept, misses = [], [j for j in self.jobs if id(j) not in self.locked], None, 0
+        rounds, kept, misses = [], None, 0
+        todo = [j for j in self.jobs if id(j) not in self.locked and id(j) not in self.pre]  # (guides: routed already)
         # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
         # negotiate again from that legal state (unrouted first, the history costs kept) and keep the better
         # (pico-ice: 4 conflicts stuck from round 120, 9 unrouted at 120 s of a 3600 s budget)
@@ -1202,13 +1232,14 @@ class Router:
             self._tighten(t0, budget_s)
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
+            grouped = self._tune_groups(t0, budget_s)  # (after every pass that can shorten a path)
             widened = self._widen()
         finally:
             gridmod.TIE = 0.0
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "widened": widened, "profile": prof}
+                "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "length_groups_tuned": grouped, "widened": widened, "profile": prof}
 
     # --- after routing: straight runs
     def _straighten(self, t0: float, budget_s: float) -> int:
@@ -1380,6 +1411,43 @@ class Router:
                 break
         ln, lp = self._pair_lengths(n, p)
         return abs(ln - lp) <= tol_mm
+
+    def _net_length(self, k: int) -> float:
+        segs, _ = self.items({k})
+        return sum(math.dist(s[:2], s[2:4]) for s in segs)
+
+    def _tune_groups(self, t0: float, budget_s: float, bumps: int = 32) -> int:
+        """Length groups of a rules file: each shorter net of a group gets bumps (_bump) until it is within half the
+        group's allowed skew of the longest. Only complete groups. Returns the groups that end within their skew."""
+        applied = self.b.rules.rules_file or {}
+        done = 0
+        for grp in (x for x in applied.get("rules", []) if x["kind"] == "skew"):
+            ks = [self.g.net_id[n] for n in grp["nets"] if n in self.g.net_id]
+            if len(ks) < 2 or any(j["path"] is None for k in ks for j in self.by_net.get(k, [])):
+                continue
+            tol = grp["max_mm"] / 2
+            L = {k: self._net_length(k) for k in ks}
+            goal = max(L.values())
+            for k in ks:
+                for _ in range(bumps):
+                    miss = goal - L[k]
+                    if miss <= tol or time.monotonic() - t0 > budget_s:
+                        break
+                    jobs = [j for j in self.by_net.get(k, []) if j["path"] is not None and not j.get("via_end")]
+                    for j in sorted(jobs, key=lambda j: len(j["path"]), reverse=True):
+                        old = j["path"]
+                        if not self._bump(j, miss / self.g.pitch):
+                            continue
+                        new = self._net_length(k)
+                        if L[k] + 1e-6 < new <= goal + tol:
+                            L[k] = new
+                            break
+                        j["path"] = old  # no longer, or now too long
+                        self._refresh({k})
+                    else:
+                        break
+            done += max(L.values()) - min(L.values()) <= grp["max_mm"] + 1e-9
+        return done
 
     def _bump(self, j, missing: float) -> bool:
         """One bump adding about `missing` cells of length (at most 1 mm out) on one of j's longest straight runs,
@@ -1737,7 +1805,7 @@ class Router:
         neck = sum(math.dist(s[:2], s[2:4]) for s in segs if s[6] < r.track)
         routed = {self.b.nets[j["net"]] for j in self.jobs if j["path"] is not None}
         gaps = {}  # pairs whose class asks for a gap: the share of the length at it, and the length closer
-        for a, c in _pairs(self.b.nets):
+        for a, c in self.pairs:
             want = r.pair_gap.get(a)
             one, two = ([s for s in segs if s[5] == n] for n in (a, c))
             if not want or not one or not two:
@@ -2290,13 +2358,26 @@ def main(argv=None) -> int:
                     "when it stops improving, or at the budget)")
     ap.add_argument("--budget", type=float, default=600.0, help="seconds")
     ap.add_argument("--no-drc", action="store_true")
-    ap.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"],
-                    help="the fab whose minimums our tracks / vias keep and the written board is checked against")
+    ap.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
+                    help="the fab whose minimums our tracks / vias keep and the written board is checked against "
+                         "(default: fab.profile of the rules file, else jlcpcb)")
+    ap.add_argument("-c", "--constraints", type=Path,
+                    help="a rules file (YAML): widths, currents, voltages, impedances, pairs, length groups, keep-aways "
+                         "(docs/USER_GUIDE.md). Applied on top of the KiCad rules and written into the output project")
+    ap.add_argument("--guides", type=Path,
+                    help="a guides file (YAML): nets to route first or hold, corridors and via regions (docs/USER_GUIDE.md)")
     ap.add_argument("--plain", action="store_true", help="words only: no grid details and no JSON line (`pcbroute auto` uses this)")
     ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default="locked",
                     help="existing copper to keep as it is: all tracks, arcs and vias, or only the locked ones (the "
                          "default). The router routes around kept copper and replaces the rest")
     a = ap.parse_args(argv)
+    try:
+        a.rules = rules_file.load(a.constraints) if a.constraints else None
+        a.guide = guides_mod.load(a.guides) if a.guides else None
+    except (rules_file.RulesFileError, guides_mod.GuidesError) as e:
+        print(f"pcbroute: {e}", file=sys.stderr)
+        return 1
+    a.fab = a.fab or (rules_file.fab_profile(a.rules) if a.rules else None) or "jlcpcb"
     dst = a.out / a.board.name
     refuse_overwrite(a.board, dst)
     check_destination(a.board, a.out)
@@ -2304,12 +2385,31 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory(dir=a.out.parent, prefix=".route-", ignore_cleanup_errors=True) as td:
         staged = Path(td) / a.board.name
         with progress_mod.run(a.budget) as progress:
-            rep = _route_board(a, staged, progress)
+            try:
+                rep = _route_board(a, staged, progress)
+            except (rules_file.RulesFileError, guides_mod.GuidesError) as e:
+                print(f"pcbroute: {e}", file=sys.stderr)
+                return 1
         publish(staged, a.out)
     if not a.plain:
         print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
     print(rep["result"]["message"])
     return 0 if rep["result"]["ok"] else 2
+
+
+def _input_drc(board: Path, applied: dict | None) -> list:
+    """KiCad DRC errors of the input board. With a rules file: of a copy with the same rules as the output, so that
+    an old problem that only the file's rules show is not counted as a routing error."""
+    from ..verify import drc_kicad
+    if applied is None:
+        return drc_kicad.run_drc(board).errors
+    with tempfile.TemporaryDirectory(prefix="pcbroute-input-") as td:
+        copy = Path(td) / board.name
+        for ext in (".kicad_pcb", *COMPANIONS):
+            if board.with_suffix(ext).exists():
+                shutil.copy(board.with_suffix(ext), copy.with_suffix(ext))
+        rules_file.write_project(copy, applied)
+        return drc_kicad.run_drc(copy).errors
 
 
 def _route_board(a, dst: Path, progress) -> dict:
@@ -2318,13 +2418,21 @@ def _route_board(a, dst: Path, progress) -> dict:
         progress.stage("routing", "reading the placed board", next=progress_mod.NEXT["reading"])
     else:
         progress.stage("reading", f"loading {a.board.name} and its design rules")
-    b = bmod.load(a.board, a.fab, keep=a.keep_tracks)
+    rules = getattr(a, "rules", None)
+    guide = getattr(a, "guide", None)
+    b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules,
+                  rules_name=a.constraints.name if rules else "rules file")
+    if guide:
+        errors, warnings = guides_mod.against_board(guide, b.nets, b.copper, a.guides.name)
+        if errors:
+            raise guides_mod.GuidesError(errors)
+        b.rules.skipped += warnings
     for row in b.rules.audit["custom_rules"]:
         if row["status"] != "enforced":
             print(f"rule review: {row['rule']} {row['constraint']} {row['status']} "
                   f"(scope: {row['scope'] or 'none'})")
     pitch = a.pitch or b.rules.pitch()
-    r = Router(b, pitch, a.device)
+    r = Router(b, pitch, a.device, guide)
     t_grid = time.monotonic() - t0
     size = f"{len(b.pads)} pads, {len(b.nets)} nets, {len(r.jobs)} connections"
     print(f"{a.board.name}: {size}, {r.g.L} copper layers" if a.plain else
@@ -2346,6 +2454,13 @@ def _route_board(a, dst: Path, progress) -> dict:
     for ext in COMPANIONS:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
+    applied = b.rules.rules_file
+    if applied is not None:  # the file's rules go into the output project, so KiCad shows and checks them too
+        rep["rules_file"] = {"file": str(a.constraints), **rules_file.write_project(dst, applied)}
+    if guide:
+        rep["guides"] = {"file": str(a.guides), "first": [b.nets[k] for k in r.g_first],
+                         "held": sorted(b.nets[k] for k in r.g_held), "corridors": sorted(b.nets[k] for k in r.g_track),
+                         "via_regions": sorted(b.nets[k] for k in r.g_via)}
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
                device=a.device, skipped_rules=b.rules.skipped,
                rule_audit=b.rules.audit)
@@ -2373,8 +2488,8 @@ def _route_board(a, dst: Path, progress) -> dict:
             rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
             d = drc_kicad.run_drc(dst, save=True)
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
-        try:
-            was, checked = drc_kicad.run_drc(a.board).errors, True  # (never saves the input)
+        try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
+            was, checked = _input_drc(a.board, applied), True
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
@@ -2423,6 +2538,14 @@ def _route_board(a, dst: Path, progress) -> dict:
                 rep[name] = geometry(src)
             except Exception as e:  # noqa: BLE001
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
+    if applied is not None:  # the older router's SI checks: pairs, length groups, keep-aways, impedance
+        si = rules_file.check_routed(dst, applied)
+        rep["rules_file"]["checks"] = si
+        for name, part in si.items():
+            if isinstance(part, dict) and not part.get("ok", True):
+                warn = f"rules file: the {name.replace('_', ' ')} check failed (see rules_file.checks in the report)"
+                rep["skipped_rules"] = [*rep["skipped_rules"], warn]
+                print(f"warning: {warn}")
     if b.kept:  # never hand back a board whose kept copper changed (KiCad saved it after the DRC)
         rep["kept_copper"]["changed"] = kept_changes(b.kept, dst)
     if a.fab != "none":

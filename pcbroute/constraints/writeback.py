@@ -15,35 +15,7 @@ from pathlib import Path
 
 from ..io.downconvert import downconvert_file
 from .engine import RouteSpec
-
-PREFIX = "prt_"
-
-
-def _quote(name: str) -> str:
-    # shortcut: names containing ' are not escaped (KiCad's expression escaping is undocumented); flagged upstream
-    return f"'{name}'"
-
-
-def netclasses_for(specs: dict[str, RouteSpec], priority: int) -> tuple[list[dict], list[dict]]:
-    groups: dict[tuple, list[str]] = {}
-    for n, s in sorted(specs.items()):
-        key = (s.width_mm, s.clearance_mm, s.diff_gap_mm if s.diff_partner else None)
-        if any(v is not None for v in key):
-            groups.setdefault(key, []).append(n)
-    classes, patterns = [], []
-    for i, ((w, c, gap), members) in enumerate(groups.items()):
-        nc = {"name": f"{PREFIX}{i}_" + re.sub(r"[^A-Za-z0-9_+-]", "_", members[0].strip("/"))[:24], "priority": priority}
-        if w is not None:
-            nc["track_width"] = w
-        if c is not None:
-            nc["clearance"] = c
-        if gap is not None:
-            nc["diff_pair_gap"] = gap
-            if w is not None:
-                nc["diff_pair_width"] = w
-        classes.append(nc)
-        patterns += [{"netclass": nc["name"], "pattern": m} for m in members]
-    return classes, patterns
+from .rules_file import PREFIX, dru_rules, netclasses_for  # noqa: F401 (shared with the GPU router)
 
 
 def drop_rules(dru: str, token: str) -> str:
@@ -64,21 +36,6 @@ def drop_rules(dru: str, token: str) -> str:
             out.append(dru[i:m.start()])
             i = j + 1
     return "".join(out) + dru[i:]
-
-
-def dru_rules(rules: list[dict]) -> str:
-    out = []
-    for r in rules:
-        if r["kind"] == "keepaway":
-            a, b = _quote(r["a"]), _quote(r["b"])
-            cond = f"(A.NetName == {a} && B.NetName == {b}) || (A.NetName == {b} && B.NetName == {a})"
-            out.append(f'(rule "{PREFIX}keepaway_{len(out)}"\n\t(condition "{cond}")\n'
-                       f'\t(constraint clearance (min {r["min_mm"]}mm)))')
-        elif r["kind"] == "skew" and r["nets"]:
-            cond = " || ".join(f"A.NetName == {_quote(n)}" for n in r["nets"])
-            out.append(f'(rule "{PREFIX}skew_{r["name"]}"\n\t(condition "{cond}")\n'
-                       f'\t(constraint skew (max {r["max_mm"]}mm)))')
-    return "\n".join(out)
 
 
 def write_working_copy(board: Path, specs: dict[str, RouteSpec], rules: list[dict], out_dir: Path,

@@ -42,7 +42,7 @@ def run_auto(request, tmp_path, monkeypatch):
             return rep
 
         monkeypatch.setattr(cli, "_place", place)
-        monkeypatch.setattr(cli, "_route_gpu", lambda b, out, budget, fab, *_: route(b, out, fab))
+        monkeypatch.setattr(cli, "_route_gpu", lambda b, out, budget, fab, *_, **__: route(b, out, fab))
         monkeypatch.setattr("pcbroute.auto.run_auto", lambda b, out, **kw: route(b, out / "best", kw["fab"]))
         src = tmp_path / f"board.kicad_{ext}"
         src.write_text("(kicad_pcb)")

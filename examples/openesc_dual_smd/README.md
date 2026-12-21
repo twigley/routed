@@ -30,11 +30,11 @@ designer would pin: FETs, shunts and wiring pads. `--pin REGEX` changes this cho
 ```bash
 python examples/openesc_dual_smd/make_frame.py .work/dual_smd/scratch.kicad_pcb .work/dual_smd/frame.kicad_pcb
 pcbroute auto <OpenESC>/hardware/dual_smd/kicad/dual_esc.kicad_sch --frame .work/dual_smd/frame.kicad_pcb \
-    --both-sides -c examples/openesc_dual_smd/rules.yaml -o .work/dual_smd/run_sch --budget 30m
+    --both-sides -c examples/openesc_dual_smd/rules.yaml --router portfolio -o .work/dual_smd/run_sch --budget 30m
 ```
 
-This command uses the legacy router, because `rules.yaml` is a constraints file. `--router gpu` refuses a constraints
-file, because the GPU router reads only the rules of the board.
+This command needs `--router portfolio`, the legacy router: `rules.yaml` holds only a `via_necks` rule, and only the
+legacy router has via necks. The GPU router reads other rules files, but it refuses `via_necks` by name.
 
 `examples/bench/m9_suite.yaml` runs the same cases as a placement A/B suite. Its header lists what it needs. Run it with
 `python -m pcbroute.bench.suite examples/bench/m9_suite.yaml .work/bench/m9`.

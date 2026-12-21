@@ -166,7 +166,7 @@ def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | 
                            both_sides=args.both_sides, agent=args.agent and not args.rules_only,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint,
                            fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline,
-                           fab=(args.fab or "jlcpcb") if getattr(args, "router", None) == "gpu" else "none")
+                           fab=(_fab_of(args) or "jlcpcb") if getattr(args, "router", None) == "gpu" else "none")
 
 
 LEGACY_STEP = "the legacy router is at work. It does not count connections during the run"
@@ -234,9 +234,9 @@ def _auto_schematic(args, result_stream=None) -> int:
     start = time.monotonic()
     deadline = start + total
     gpu = args.router == "gpu"
-    bad = [b for b in (args.constraints not in (None, "none") and "-c/--constraints", args.guides and "--guides") if b] if gpu else []
-    if bad:  # a freshly placed board has no copper to keep; rules files are what the GPU router cannot take yet
-        print("pcbroute auto --router gpu: not supported: " + "; ".join(bad), file=sys.stderr)
+    bad = _gpu_unsupported(args, None) if gpu else []
+    if bad:  # checked before placement: a wrong key must not cost a placement
+        print("pcbroute auto: " + "\n".join(bad), file=sys.stderr)
         return 1
     if gpu and args.frame and (w := _frame_copper_warning(Path(args.frame))):
         print(w, file=sys.stderr)
@@ -307,7 +307,12 @@ def _auto_schematic(args, result_stream=None) -> int:
             break
         route_start = time.monotonic()
         if gpu:
-            rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab or "jlcpcb")
+            try:
+                rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab, constraints=constraints,
+                                 guides=args.guides)
+            except RouteStopped as exc:  # a rule that does not fit the placed board: the router printed why
+                failure = str(exc)
+                break
         else:
             progress.stage("routing", LEGACY_STEP, next="check the board")
             rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
@@ -416,29 +421,39 @@ def _status(lab: dict) -> str:
 
 
 def _pick_router(args) -> None:
-    """`auto` without --router: our GPU router, unless the run uses something only the older router honours (a rules
-    file, guides): then the older one, said out loud. An explicit --router is never overridden."""
-    if args.router:
-        return
-    if args.board.endswith(".kicad_sch"):
-        bad = [w for w in ("-c/--constraints" if args.constraints not in (None, "none") else "",
-                           "--guides" if args.guides else "") if w]
-    else:
-        bad = _gpu_unsupported(args, Path(args.board))
-    args.router = "portfolio" if bad else "gpu"
-    if bad:
-        print("pcbroute auto: using the older (KiCad engine) router because of " + "; ".join(bad) +
-              ". Our GPU router is the default otherwise; --router gpu insists on it.", file=sys.stderr)
+    """`auto` without --router: our GPU router. It also takes a rules file (-c) and guides; a key that only the older
+    router reads is refused with its name, never a silent switch to the older router. An explicit --router is never
+    overridden."""
+    if not args.router:
+        args.router = "gpu"
 
 
-def _gpu_unsupported(args, board: Path) -> list[str]:
-    """Board input options our router cannot honour yet: refused, never silently ignored."""
+def _gpu_unsupported(args, board: Path | None) -> list[str]:
+    """Problems of the rules file and the guides file for our router, one line each: refused, never silently
+    ignored. The board-dependent checks (a pattern that matches no net) come when the router reads the board."""
+    from .constraints import rules_file
+    from .router import guides as gmod
     bad = []
-    if args.constraints not in (None, "none"):
-        bad.append("-c/--constraints (the GPU router reads the board's own rules only)")
-    if args.guides:
-        bad.append("--guides")
+    try:
+        if args.constraints not in (None, "none"):
+            rules_file.load(Path(args.constraints))
+        if args.guides:
+            gmod.load(Path(args.guides))
+    except (rules_file.RulesFileError, gmod.GuidesError) as e:
+        bad += e.problems
     return bad
+
+
+class RouteStopped(RuntimeError):
+    """The GPU router stopped before routing (a rule that does not fit the board). It printed the reason."""
+
+
+def _fab_of(args) -> str | None:
+    """--fab, else fab.profile of the rules file (as in the older router); None: the router's default (jlcpcb)."""
+    if args.fab or args.constraints in (None, "none"):
+        return args.fab
+    from .constraints import rules_file
+    return rules_file.fab_profile(rules_file.load(Path(args.constraints)))
 
 
 def _keep_mode(args) -> str:
@@ -450,10 +465,17 @@ def _keep_mode(args) -> str:
     return getattr(args, "keep_tracks", None) or "all"
 
 
-def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb", keep: str = "locked") -> dict:
-    """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape."""
+def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpcb", keep: str = "locked",
+               constraints: str | None = None, guides: str | None = None) -> dict:
+    """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape. fab None: the rules
+    file's fab.profile, else jlcpcb. Raises RouteStopped if the router stopped before routing."""
     from .router import route as groute
-    groute.main([str(board), str(out), "--budget", str(budget_s), "--fab", fab, "--plain", "--keep-tracks", keep])
+    argv = [str(board), str(out), "--budget", str(budget_s), "--plain", "--keep-tracks", keep]
+    argv += ["--fab", fab] if fab else []
+    argv += ["--constraints", str(constraints)] if constraints not in (None, "none") else []
+    argv += ["--guides", str(guides)] if guides else []
+    if groute.main(argv) == 1 and not (out / "report.json").exists():
+        raise RouteStopped("The router stopped before routing. See the message above.")
     r = json.loads((out / "report.json").read_text())
     drc = r.get("kicad_drc", {})
     unrouted = drc.get("unconnected", r["unrouted"])
@@ -461,6 +483,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str = "jlcpcb", kee
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
             "open_connections": r.get("open_connections"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
+            "rules_file": r.get("rules_file"), "guides": r.get("guides"),
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s")}
 
 
@@ -519,7 +542,7 @@ def _run_auto(args, result_stream) -> int:
     if args.router == "gpu":
         bad = _gpu_unsupported(args, Path(args.board))
         if bad:
-            print("pcbroute auto --router gpu: not supported: " + "; ".join(bad), file=sys.stderr)
+            print("pcbroute auto: " + "\n".join(bad), file=sys.stderr)
             return 1
         import tempfile
         from .io.outputs import check_destination, publish_auto
@@ -531,7 +554,11 @@ def _run_auto(args, result_stream) -> int:
         check_destination(board, final.parent)
         out.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
-            rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), args.fab or "jlcpcb", keep)
+            try:
+                rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
+                                 constraints=args.constraints, guides=args.guides)
+            except RouteStopped:
+                return 1
             rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
                    "checks": _checks(rep, args.fab)}
             publish_auto(Path(td) / "best" / board.name, out, rep)
@@ -596,6 +623,7 @@ def _cmd_verify(args) -> int:
 
 
 def _verify_snapshot(args, board, res, have_cli):
+    import math
     import subprocess
     from .executor.engine_client import engine_installed
     eng = None
@@ -606,7 +634,14 @@ def _verify_snapshot(args, board, res, have_cli):
                                           incomplete=res.get("kicad_cli", {}).get("unconnected") != 0)
         except (ValueError, OSError) as e:
             res["critical_error"] = str(e)
-    if engine_installed():  # lite install: skip the engine DRC, kicad-cli below is the check
+    from .verify.si_rules import board_copper
+    try:  # our own reader: what the engine also measured (vias, track length), with or without the engine
+        tracks, vias, layers = board_copper(board)
+        res["copper"] = {"copper_layers": layers, "track_segments": len(tracks), "vias": len(vias),
+                         "wirelength_mm": round(sum(math.hypot(t.x2_mm - t.x1_mm, t.y2_mm - t.y1_mm) for t in tracks), 3)}
+    except (OSError, ValueError, IndexError, AttributeError) as e:
+        res["copper_error"] = str(e)
+    if engine_installed():  # optional second opinion (the older router's KiCad 9 engine); kicad-cli above is the check
         import tempfile
         from .executor.worker import evaluate_file
         from .io.downconvert import downconvert_file
@@ -896,12 +931,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("board", help=".kicad_pcb, a .kicad_sch to place and route, or a board of another tool "
                                  "(Altium, Eagle, PADS, Allegro, EasyEDA, gEDA), imported with kicad-cli first")
     p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
-                   help="the fab whose minimums the routing keeps and the board is checked against (default: jlcpcb)")
+                   help="the fab whose minimums the routing keeps and the board is checked against (default: fab.profile "
+                        "of the rules file, else jlcpcb)")
     _place_opts(p)
     p.add_argument("--allow-outline-growth", action="store_true",
                    help="with --frame --hint, also try enlarging free sides of a rectangular board by 10%% or 20%%")
-    p.add_argument("-c", "--constraints")
-    p.add_argument("--guides", help="guides.yaml with planning hints")
+    p.add_argument("-c", "--constraints", metavar="FILE",
+                   help="a rules file (YAML): track widths, currents, voltages, impedances, pairs, length groups, "
+                        "keep-aways. Both routers read it. See docs/USER_GUIDE.md")
+    p.add_argument("--guides", metavar="FILE",
+                   help="a guides file (YAML): nets to route first or hold, corridors and via regions")
     p.add_argument("-o", "--output", default="out")
     p.add_argument("--budget", default="30m", help="approximate time budget, e.g. 30m. Placement, setup and final "
                                                   "checks can finish after the deadline")
@@ -922,9 +961,9 @@ def main(argv: list[str] | None = None) -> int:
                         "(the same as --keep-tracks locked)")
     p.add_argument("--no-planner", dest="planner", action="store_false")
     p.add_argument("--router", choices=["portfolio", "gpu"], default=None,
-                   help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine router. "
-                        "Without this option, a rules file (-c) or --guides switch to portfolio, with a note; "
-                        "with --router gpu they are refused")
+                   help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine "
+                        "router. The GPU router refuses, by name, the keys of -c and --guides that only the older "
+                        "router reads (via_necks, mode_pref)")
     p.add_argument("--json", action="store_true", help="write one JSON result to stdout and progress to stderr")
     p.set_defaults(fn=_cmd_auto)
     p = sub.add_parser("place", help="schematic -> placed board (no routing)",

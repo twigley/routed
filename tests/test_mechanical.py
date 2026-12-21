@@ -41,7 +41,7 @@ def _growth_requires_authorisation_even_after_bad_route(tmp_path, allow, expecte
         return dict(board=str(placed), outline_mm=[44, 22] if frame else [40, 20], unplaced=[],
                     kicad_check={"status": "passed"})
 
-    def route(b, folder, *_):
+    def route(b, folder, *_, **__):
         folder.mkdir()
         output = folder / b.name
         output.write_bytes(b.read_bytes())

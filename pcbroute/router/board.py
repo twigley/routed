@@ -88,6 +88,8 @@ class Rules:
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
     grid_track: float = 0.0  # `track` before a narrower net class lowered it: the grid pitch follows this (pitch)
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
+    extra_pairs: list = field(default_factory=list)  # (P, N) pairs that a rules file names, beyond the name-based ones
+    rules_file: dict | None = field(default=None, repr=False, compare=False)  # rules_file.apply's result, if a file is given
     skipped: list = field(default_factory=list, repr=False)  # design rules we do not (fully) honour, one sentence each
     audit: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -540,10 +542,12 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
     return r
 
 
-def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
+def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file: dict | None = None,
+         rules_name: str = "rules file") -> Board:
     """fab: raise the rules for the copper we make to that fab's minimums (None / "none": the board's own only).
     keep: existing copper to keep as fixed copper: "all" tracks, arcs and vias, or only the "locked" ones (None:
-    none; the router then replaces it all)."""
+    none; the router then replaces it all). rules_file: a checked rules file (constraints/rules_file.py), applied on
+    top of the KiCad rules; raises rules_file.RulesFileError if a rule does not fit the board."""
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     root = sexpr.parse(text)
@@ -659,6 +663,11 @@ def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
             rules.net_width[n] = w
         if gap := max((pair_gap.get(c, 0.0) for c in member.get(n, ())), default=0.0):
             rules.pair_gap[n] = gap
+    applied = None
+    if rules_file:  # on top of the KiCad classes, before the narrowest width sets the base track below
+        from ..constraints import rules_file as rf
+        applied = rf.apply(rules_file, path, rules, member, mins_track, rules_name)
+        rules.skipped += applied["warnings"]
     rules.grid_track = rules.track
     if rules.net_width:  # no user class is narrower than the base track; every wider one is then a hard limit
         rules.track = max(min(rules.track, *rules.net_width.values()), mins_track)
@@ -678,6 +687,9 @@ def load(path: Path, fab: str | None = None, keep: str | None = None) -> Board:
                                  f"{rules.clr(n):g} mm; the pair keeps the clearance")
     from .rule_audit import record
     record(rules, pj, project.exists(), member, fab, floors, holes, len(copper), _stackup(root))
+    if applied is not None:
+        rules.rules_file = applied
+        rules.audit["rules_file"] = {"name": rules_name, "rules": applied["applied"], "warnings": applied["warnings"]}
     rules.skipped = list(dict.fromkeys(rules.skipped + sorted(ko_skipped)))
     tb = root.child("title_block")
     var = {k: sexpr.unquote(tb.child(c)[1]) for k, c in (("TITLE", "title"), ("REVISION", "rev"), ("ISSUE_DATE", "date"),
