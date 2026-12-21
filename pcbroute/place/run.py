@@ -238,6 +238,60 @@ def _drawn_copper(root):
             yield side, pts, ("copper", float(width[1]) / 2 if width else 0.0)
 
 
+def _text_box(layer: str, x: float, y: float, ang: float, txt: str, effects) -> list[tuple[float, float]]:
+    """The area that text on a board layer can cover, as a polygon in board coordinates, with the clearance margin.
+    Text on copper or mask is bare metal or an opening: its real extent is larger than the glyph cell (the ink of a
+    2 mm text with 0.3 mm strokes reaches 2.5 mm above the baseline), so reserve the full character widths and
+    1.25 times the height."""
+    font = effects.child("font") if effects is not None else None
+    size = font.child("size") if font is not None else None
+    thick = font.child("thickness") if font is not None else None
+    just = effects.child("justify") if effects is not None else None
+    h = float(size[2]) if size is not None else 1.0
+    lines = txt.split("\n")
+    w = 0.85 * h * max(len(ln) for ln in lines) + CLEAR
+    metal = layer.endswith((".Mask", ".Cu"))
+    ink = h
+    if metal:
+        stroke = float(thick[1]) if thick is not None else 0.0
+        w = max(w, (float(size[1]) if size is not None else h) * 1.2 * max(map(len, lines)) + stroke + CLEAR)
+        ink = 1.25 * h + stroke / 2
+    x0 = x if just is not None and "left" in just else x - w if just is not None and "right" in just else x - w / 2
+    hh = ink * len(lines) / 2 + CLEAR
+    box = [(x0, y - hh), (x0 + w, y - hh), (x0 + w, y + hh), (x0, y + hh)]
+    if metal:
+        dy = hh if just and "top" in just else -hh if just and "bottom" in just else 0.0
+        box = [(px, py + dy) for px, py in box]
+        mirror = -1 if just is not None and "mirror" in just else 1
+        return [(x + dx, y + dy) for dx, dy in
+                (placer.local_to_board(mirror * (px - x), py - y, ang, False) for px, py in box)]
+    if round(ang) % 180:
+        box = [(x + (py - y), y - (px - x)) for px, py in box]
+    return box
+
+
+def _foreign_texts(f) -> list[tuple]:
+    """Text on a mask layer in a frame footprint, hidden or not: KiCad's DRC counts it as an opening (the logo of
+    Bitaxe has a hidden "LOGO" value on B.Mask that bridged a pad of C21). As ("keepout", side, None, polygon)."""
+    out = []
+    fat = f.child("at")
+    fx, fy = float(fat[1]), float(fat[2])
+    frot = float(fat[3]) if len(fat) > 3 and fat[3] not in ("locked", "unlocked") else 0.0
+    for t in f.children():
+        if t.head not in ("fp_text", "property") or len(t) < 3 or t.child("layer") is None:
+            continue
+        layer, at = sexpr.unquote(t.child("layer")[1]), t.child("at")
+        if not layer.endswith(".Mask") or at is None:
+            continue
+        txt = sexpr.unquote(t[2]) if t.head == "property" or sexpr.unquote(t[1]) != "user" else sexpr.unquote(t[3])
+        if not txt:
+            continue
+        dx, dy = placer.local_to_board(float(at[1]), float(at[2]), frot, False)
+        ang = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
+        out.append(("keepout", _side([layer]), None, _text_box(layer, fx + dx, fy + dy, ang, txt, t.child("effects"))))
+    return out
+
+
 def frame_obstacles(root) -> list[tuple]:
     """Copper and keep-outs already in a frame, as (kind, side, net or None, polygon) for the placer: vias (both
     sides), outer-layer tracks, outer-layer zone fills (caller exempts the ground pour), rule areas that forbid
@@ -265,30 +319,8 @@ def frame_obstacles(root) -> list[tuple]:
             # Text on a mask layer is an aperture and can bridge exposed pads.
             layer = sexpr.unquote(g.child("layer")[1])
             at, txt = g.child("at"), sexpr.unquote(g[1])
-            font = g.child("effects").child("font") if g.child("effects") is not None else None
-            h = float(font.child("size")[2]) if font is not None and font.child("size") is not None else 1.0
-            just = g.child("effects").child("justify") if g.child("effects") is not None else None
-            w = 0.85 * h * max(len(ln) for ln in txt.split("\n")) + CLEAR
-            if layer.endswith(".Cu"):
-                # The silkscreen estimate clips wide glyphs on copper (Bitaxe's
-                # mirrored "204"). Reserve full character widths plus stroke.
-                size = font.child("size") if font is not None else None
-                stroke = font.child("thickness") if font is not None else None
-                w = max(w, (float(size[1]) if size else h) * 1.2 * max(map(len, txt.split("\n")))
-                        + (float(stroke[1]) if stroke else 0.0) + CLEAR)
-            x, y = float(at[1]), float(at[2])
-            x0 = x if just is not None and "left" in just else x - w if just is not None and "right" in just else x - w / 2
-            hh = h * (txt.count("\n") + 1) / 2 + CLEAR
-            ang = float(at[3]) if len(at) > 3 else 0.0
-            box = [(x0, y - hh), (x0 + w, y - hh), (x0 + w, y + hh), (x0, y + hh)]
-            if layer.endswith((".Mask", ".Cu")):
-                dy = hh if just and "top" in just else -hh if just and "bottom" in just else 0.0
-                box = [(px, py + dy) for px, py in box]
-                mirror = -1 if just is not None and "mirror" in just else 1
-                box = [(x + dx, y + dy) for dx, dy in
-                       (placer.local_to_board(mirror * (px - x), py - y, ang, False) for px, py in box)]
-            elif round(ang) % 180:
-                box = [(x + (py - y), y - (px - x)) for px, py in box]
+            box = _text_box(layer, float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 else 0.0, txt,
+                            g.child("effects"))
             out.append(("text" if layer.endswith(".SilkS") else "keepout", _side([layer]), None, box))
         elif g.head in ("gr_rect", "gr_poly") and g.child("layer") is not None and \
                 sexpr.unquote(g.child("layer")[1]) in ("F.Mask", "B.Mask"):
@@ -712,6 +744,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
                      for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
         obstacles += [o for f in froot.children("footprint") if (o := _foreign(f, nl.parts))]
+        obstacles += [o for f in froot.children("footprint") if _foreign(f, nl.parts) for o in _foreign_texts(f)]
         obstacles.extend(_drawn_copper(froot))
     if agent:  # after the frame: Claude must know the board size to keep its distances sensible
         from . import agent as pagent
@@ -722,10 +755,13 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         log["agent"] = {k: a[k] for k in ("ok", "cost_usd", "error") if k in a}
     if not roles.blocks:  # no blocks from Claude: the schematic's sheets are the designer's functional blocks
         roles.blocks = function.sheet_blocks(nl)
-    items, skipped = [], []
+    items, skipped, kept = [], [], []
     for ref, p in sorted(nl.parts.items()):
         if not p.footprint:
-            skipped.append(ref)
+            # A symbol with an empty Footprint field is not placed. If the frame holds a part with this reference on
+            # its outline (a mounting hole drawn only on the board), that copy stays as drawn and blocks its
+            # courtyard (see _foreign). Only a symbol that has no such copy is missing a footprint.
+            (kept if ref in pinned else skipped).append(ref)
             continue
         # The writer retains the actual fixed footprint, including local pad edits.
         # Another instance of the same library ID can have different copper.
@@ -790,7 +826,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     log.update(board=str(dst), outline_mm=[round(x1 - x0, 2), round(y1 - y0, 2)], hpwl_mm=res["hpwl_mm"],
                refs_hidden=res["refs_hidden"], congestion_peak=res["congestion_peak"], net_renames=renames,
                assembly_gap_mm=res["assembly_gap_mm"], escape_room=res["escape_room"], dropped_to_fit=res["dropped_to_fit"],
-               power_stage=roles.stack, unplaced=res["failed"], no_footprint=skipped,
+               power_stage=roles.stack, unplaced=res["failed"], no_footprint=skipped, frame_kept=kept,
                bottom=sorted(it.ref for it in items if it.bottom),
                roles={"edge": sorted(roles.edge), "corner": sorted(roles.corner), "owners": len(roles.owner),
                       "fixed": sorted(it.ref for it in items if it.fixed),

@@ -129,3 +129,17 @@ def test_placement_help_describes_drc_and_class_rules(command, capsys):
     assert exc.value.code == 0
     help_text = " ".join(capsys.readouterr().out.split())
     assert "do not block routing" in help_text and "net class clearance" in help_text
+
+
+@pytest.mark.parametrize("left, limit", [(300, 120), (1800, 600), (5000, 600), (60, 24), (20, 8)])
+def test_placement_cutoff_is_a_share_of_the_time_left(left, limit):
+    # 40 % of the time left, at most 600 s, and a third (up to 30 s) is always kept for the route
+    assert cli._placement_cutoff(100.0, 100.0 + left) == pytest.approx(100.0 + limit, abs=0.1)
+
+
+def test_auto_passes_the_placement_cutoff_to_the_placer(job, monkeypatch):
+    seen = []
+    original = cli._place
+    monkeypatch.setattr(cli, "_place", lambda *a, **kw: (seen.append(kw["deadline"]), original(*a, **kw))[1])
+    run(job, "300s", 0)
+    assert seen[0] == pytest.approx(120.0)

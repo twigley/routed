@@ -196,3 +196,40 @@ def test_pad_outside_courtyard_meets_cutout_and_edge_clearance():
     assert not problem._free(q, 3, 5, [])
     assert not problem._free(q, 17.1, 5, [])
     assert problem._free(q, 16.9, 5, [])
+
+
+def test_spiral_search_returns_exactly_the_spots_that_pass_the_exact_test():
+    # The search screens whole rings with numpy before the exact test; the screen must not change the answer.
+    import random
+
+    import numpy as np
+    random.seed(7)
+
+    def box(ref, w, h, **pose):
+        pads = (f'(pad "1" smd rect (at {-w / 2 + 0.4:g} 0) (size 0.6 {h * 0.8:g}) (layers "F.Cu"))'
+                f'(pad "2" smd rect (at {w / 2 - 0.4:g} 0) (size 0.6 {h * 0.8:g}) (layers "F.Cu"))')
+        court = f'(fp_rect (start {-w / 2:g} {-h / 2:g}) (end {w / 2:g} {h / 2:g}) (layer "F.CrtYd"))'
+        return part(ref, pads, court=court, **pose)
+
+    items = [box(f"P{i}", *random.choice([(2, 1.2), (3, 3), (6, 4)]), x=random.uniform(2, 38), y=random.uniform(2, 28),
+                 fixed=True) for i in range(14)]
+    for i in (0, 1, 2, 3):
+        items[i].bottom = True
+    probe = box("Q", 4, 3)
+    problem = placer.Problem(items + [probe], Netlist({}, {}), function.Roles(), (0, 0, 40, 30), both_sides=True)
+    placed = [placer._occ(it) for it in items]
+    ox, oy, step = 20.0, 15.0, 1.0
+    got = set(problem._spots(probe, ox, oy, 12.0, step, placed, rings=3))
+    want, r = set(), 0.0
+    while r <= 12.0 + 1e-9:
+        n = max(1, int(2 * math.pi * r / step))
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            x, y = round((ox + r * math.cos(a)) / 0.05) * 0.05, round((oy + r * math.sin(a)) / 0.05) * 0.05
+            if problem._free(probe, float(x), float(y), placed):
+                want.add((float(x), float(y)))
+        r += step
+    assert got == want and 0 < len(got) < 300
+    probe.bottom = True
+    got = set(problem._spots(probe, ox, oy, 12.0, step, placed, rings=3))
+    assert got and all(problem._free(probe, x, y, placed) for x, y in got)

@@ -322,7 +322,7 @@ Measured:
 - **7 of 28 runs have no result.** In 4 of them the placement used the budget before the routing started (the log says
   "The time budget expired before routing could start"): `twistedfields-rp2040-base` seed 0, `pocketmage-v36-keyboard`
   seed 0 and `cm4-baseboard` both seeds. `bitaxe-ultra` seed 0 stopped on a placement DRC error
-  (`solder_mask_bridge`). `eurorack-pmod` fails in both seeds with "Missing footprints: H1, H2". We did not look at that.
+  (`solder_mask_bridge`). `eurorack-pmod` fails in both seeds with "Missing footprints: H1, H2" (see [Placement follow-ups](#placement-follow-ups)).
 - **The 300 seconds cover the placement and the routing.** On the large boards the placement takes 140 to 415 s, so the
   router gets little or no time. `ottercast-audio-v2`, `pocketmage-v36-keyboard` and `twistedfields-rp2040-base` end
   with 180 to 351 unconnected items, against 40 to 79 on 2026-12-06. We do not know the budget rule of the baseline of
@@ -337,6 +337,48 @@ Measured:
 Inference: with the 300-second total, a fair comparison for the large boards needs a budget for the router apart from
 the placement, or a longer total. We did not test this. These 28 runs do not change the "11 of 56" baseline: the runs
 are fewer, and the budget is not the same as then.
+
+## Placement follow-ups
+
+We looked at the seven runs without a result, on the laptop (CPU), with the staged inputs of the baseline.
+
+- **`eurorack-pmod`, "Missing footprints: H1, H2".** Measured: the symbols `H1` and `H2` have an empty Footprint field in
+  the schematic. The frame board holds the two mounting holes (`MountingHole_2.2mm_M2_Pad_Via`) inside its outline. The
+  placer already keeps such a frame part as drawn, and it blocks its courtyard. But `auto` still counted the symbol
+  as a missing footprint and stopped. Fix: a symbol with an empty footprint field is no error when the frame holds a
+  placed part with the same reference. The placer lists it as `frame_kept` in `placement.json`. A symbol with no part
+  in the frame is still an error, and the message now says what to do (set the Footprint field, or place the part in
+  the frame). We chose this over "use the library footprint" because the designer's own hole is the better source:
+  its position, size and pad are already right. A placement run on the laptop with the fix gave no missing footprint
+  and no blocking DRC error. The 2 runs still need a run on RAZER to see the routing result.
+- **`bitaxe-ultra`, placement DRC.** The two failed attempts of seed 0 have two different causes, both in frame
+  items that the placer did not guard well. In `framed_s1`, the text "204" (2 mm, mirrored, on `B.Cu`) of the frame
+  came within 0.134 mm of pad 2 of `C20` (rule 0.1524 mm): the placer reserved 2.0 mm of height for the text, but the ink
+  reaches 2.5 mm. In `framed_s1.6`, a hidden `LOGO` value on `B.Mask` in the frame's logo footprint bridged pad 1 of
+  `C21`: KiCad counts hidden text on a mask layer as an opening, and the placer ignored the text of frame footprints.
+  Fix: text on copper or mask reserves 1.25 times its height, and text on a mask layer in a frame footprint (hidden or
+  not) becomes a keep-out. Inferred, not run to the end: the new keep-outs cover both pad positions of the failed
+  boards. A full placement of seed 0 on the laptop did not reproduce the error: it ended with no blocking error
+  (the placement differs from the GPU host). We did not re-run the placement on RAZER.
+- **Where placement spends its time.** We profiled `twistedfields-rp2040-base` (321 parts, 75 in the frame) on the
+  CPU with a limit of 240 s for the optional iterations. The limit does not help here: 97 % of the 2900 s of the
+  profiled run (the laptop was busy with other jobs) went to one call of `Problem.legalize`, in the numpy screening of
+  `_spots`, the spiral search for a free spot. The optional iterations stop at the limit, but legalisation always runs
+  to the end. A part that fits nowhere scans the whole board several times (band, quarter turns, other side, each
+  halving of the escape room), and `legalize` repeats the whole pass up to 4 times. Fix: the screening now tests only
+  the ring points that are inside the outline, against the parts on the same side. The result is identical (checked
+  on a synthetic board of 400 parts, and by a test). A full scan of the board is 3 to 3.6 times faster, and
+  `legalize` is 1.75 times faster on the synthetic boards (4.2 s to 2.4 s for 400 parts). We did not measure the gain
+  on the real boards: a full run on the laptop takes 45 minutes or more. The next step is to avoid the repeated full
+  scans of a part that cannot fit (cache the failure per pose, or bound the search by the free area).
+- **Budget rule for `auto` on a schematic.** Before: the optional placement iterations stopped when a third of the time
+  left (up to 30 s) remained. With 300 s this allowed about 270 s of placement. Now: they stop at 40 % of the time left
+  at the start of an attempt, at most 600 s, and still keep a third of the time left (up to 30 s) for a route.
+  For 300 s this is 120 s, for the default 30 minutes it is 600 s. If this limit stops the iterations
+  (`placement_limited`), the router gets all the time that is left. The rule bounds the iterations only. Legalisation
+  always finishes, so a board like `cm4-baseboard` can still use more than the share until the legalisation speed
+  improves. We did not run the baseline again with this rule: the effect on the result is not measured.
+  See [REFERENCE](../REFERENCE.md#commands) and the [user guide](../USER_GUIDE.md).
 
 ## What the data shows and does not show
 

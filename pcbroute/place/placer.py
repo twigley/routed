@@ -726,18 +726,26 @@ class Problem:
             if band is not None:  # courtyard within `band` of some side of the outline box
                 ok &= np.minimum(np.minimum(b0 - X0, b1 - Y0), np.minimum(X1 - b2, Y1 - b3)) <= band
             if len(P) and ok.any():
-                ov = (b0[:, None] < P[None, :, 2] + G) & (P[None, :, 0] < b2[:, None] + G) & \
-                     (b1[:, None] < P[None, :, 3] + G) & (P[None, :, 1] < b3[:, None] + G)
-                ok &= ~(ov & hard[None, :]).any(1)
-                if len(qpins):  # other-side THT pads / fine-pitch pins must not meet my courtyard
-                    ok &= ~((qpins[None, :, 0] <= b2[:, None]) & (qpins[None, :, 2] >= b0[:, None]) &
-                            (qpins[None, :, 1] <= b3[:, None]) & (qpins[None, :, 3] >= b1[:, None])).any(1)
-                if len(mine) and len(Ps):  # nor mine an other-side courtyard
-                    x, y = xy[:, None, None, 0], xy[:, None, None, 1]
-                    ok &= ~((mine[None, :, None, 0] + x <= Ps[None, None, :, 2]) &
+                # Test only the points that passed the bounds: on a full scan most ring points lie outside the
+                # board, and the tests below cost one row per point and one column per placed part. Narrow the
+                # rows step by step, and use only the parts that can collide (the same side).
+                k = np.flatnonzero(ok)
+                if hard.any():
+                    Ph, Gh = P[hard], G[hard]
+                    ov = (b0[k, None] < Ph[None, :, 2] + Gh) & (Ph[None, :, 0] < b2[k, None] + Gh) & \
+                         (b1[k, None] < Ph[None, :, 3] + Gh) & (Ph[None, :, 1] < b3[k, None] + Gh)
+                    k = k[~ov.any(1)]
+                if len(qpins) and len(k):  # other-side THT pads / fine-pitch pins must not meet my courtyard
+                    k = k[~((qpins[None, :, 0] <= b2[k, None]) & (qpins[None, :, 2] >= b0[k, None]) &
+                            (qpins[None, :, 1] <= b3[k, None]) & (qpins[None, :, 3] >= b1[k, None])).any(1)]
+                if len(mine) and len(Ps) and len(k):  # nor mine an other-side courtyard
+                    x, y = xy[k, None, None, 0], xy[k, None, None, 1]
+                    k = k[~((mine[None, :, None, 0] + x <= Ps[None, None, :, 2]) &
                             (mine[None, :, None, 2] + x >= Ps[None, None, :, 0]) &
                             (mine[None, :, None, 1] + y <= Ps[None, None, :, 3]) &
-                            (mine[None, :, None, 3] + y >= Ps[None, None, :, 1])).any((1, 2))
+                            (mine[None, :, None, 3] + y >= Ps[None, None, :, 1])).any((1, 2))]
+                ok = np.zeros(len(ok), bool)
+                ok[k] = True
             cand = np.nonzero(ok)[0]
             for part in (cand[:16], cand[16:]):  # the nearest few exactly, then the rest (a part that fits nowhere:
                 if self.shape is not None and len(part) > 16:  # a curved outline refuses thousands) shape-screened
