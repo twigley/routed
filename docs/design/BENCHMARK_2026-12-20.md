@@ -1,6 +1,7 @@
 # Benchmark of the net class changes, 2026-12-20
 
-Status: design note, 2026-12-20. One run for each board and commit, on the 43 boards of the check `s40l`.
+Status: design note, 2026-12-20. One run for each board and commit on the 43 boards of the check `s40l`, then repeats
+and diagnostic runs.
 
 ## Question
 
@@ -54,8 +55,8 @@ We ran `pmw3360-breakout` and `anthracite-anthracite-top` first, on both commits
 - The net class changes did not change the number of complete boards. Both commits connected 26 of 43 boards.
 - 22 boards gave the same vias and the same track length on both commits. The boards that changed are boards with net
   class rules, as expected.
-- Two boards became worse on the new commit and one became better. With one run, these can be noise. Repeats are
-  running (see [Not finished](#not-finished)).
+- Two boards became worse on the new commit and one became better. Three runs of each confirm all three changes
+  (see [Repeats](#repeats)). The loss on `zynq-som-pinguz` (about 36 more open connections) is the largest.
 - 11 of 43 boards gave no result on either commit, and none of these failures comes from the net class changes. 8
   boards have locked copper, which the router refuses. 2 boards ran out of memory. 1 board did not finish in 900
   seconds.
@@ -148,14 +149,14 @@ wall time includes the DRC, the fab check and the scoring after the 300-second s
 
 | Board | Change | Assessment |
 |---|---|---|
-| `zynq-som-pinguz` | 89 -> 125 open connections, 92 fewer vias | Worse. An 8-layer board that stops on time. The new commit reports 14 nets below their class width |
-| `buspirate5-rev10` | 0 -> 1 open connection, 234 -> 313 s | Worse by one connection, possibly noise |
-| `antmicro-m2-pcie-adapter` | 8 -> 0 open connections, 17 more vias, 202 mm more track | Better |
+| `zynq-som-pinguz` | 89 -> 125 open connections, 92 fewer vias | Worse, confirmed by repeats. An 8-layer board that stops on time. The new commit reports 14 nets below their class width |
+| `buspirate5-rev10` | 0 -> 1 open connection, 234 -> 313 s | Worse by one connection, confirmed by repeats |
+| `antmicro-m2-pcie-adapter` | 8 -> 0 open connections, 17 more vias, 202 mm more track | Better, confirmed by repeats |
 | `awg-dho8-900-awg` | 12 more vias | Small, both connected |
 | `anthracite`, `clearbell`, `fake-parallel-printer`, `pillzmod`, `oshw-recamera` | 1 to 4 vias, under 2 % length | Noise level |
 | `classic-repair-toolbox` | Old: no result in 900 s. New: 499 open connections in 770 s | Both slow after the search. The checks took 417 s on the new commit |
 
-If the `zynq-som-pinguz` loss repeats, the likely cause is the required track width in `223a23a` and `6611095`. A net
+For the `zynq-som-pinguz` loss, the likely cause is the required track width in `223a23a` and `6611095`. A net
 class width now holds everywhere except beside narrow pads (`m` and `room()` in the cost kernel,
 `rust/pcbroute-core/src/kernels.cu`). Wider tracks use more of the routing channels on a dense board. This is an
 inference: we did not trace it.
@@ -166,8 +167,8 @@ inference: we did not trace it.
 |---|---|---|
 | 8 boards: `bread-modular-4mix`, `butterstick`, `cm4-baseboard`, `imac-g3-ivad-board-init`, `kicad-keyboard-tutorial`, `ottercast-audio-v2`, `pocketmage-v36-keyboard`, `ukmarsbot-mainboard` | both | Input check. The board has locked tracks or vias, so the router stops before it starts. The check `s40l` was run before this refusal existed |
 | `quiver-main`, `zynq-sdr-dongle` | both | After the search. The kernel stopped the process at about 13.6 GB, the memory limit of WSL on this machine |
-| `hw-pdnode-600-pro-pdnode-mini-100` | both | After the search. The search log stops at about 240 s, then nothing until the 900-second limit. In `s40l` the board finished in 229 s |
-| `classic-repair-toolbox` | old, and slow on new | After the search: 417 s of checks on the new commit |
+| `hw-pdnode-600-pro-pdnode-mini-100` | both | After the search. With a 2400-second limit the new commit finished in 1268 s: 349 s of search, 441 s of writing, 445 s of checks. See [Time after the search](#time-after-the-search) |
+| `classic-repair-toolbox` | both | Search, then the checks. With a 2400-second limit: old 426 open in 1420 s (976 s of checks), new 499 open in 796 s (448 s of checks) |
 | `zynq-som-pinguz` | both | Search: time. 1058 connections on 8 layers in 300 s |
 | `pico-ice-rev3` (17 open) | both | Search: 5 connections left, and the pours split. `s40l` had 10 open |
 | `twistedfields-rp2040-base` (24 open) | both | Search: time, 23 connections left |
@@ -188,7 +189,6 @@ The data shows:
 
 The data does not show:
 
-- Whether the two losses and the gain are real. Each board ran once.
 - A general success rate. These are development boards that tuned the router.
 - Anything about placement from a schematic. That stage did not run.
 - A fair comparison with `s40l`. That check ran commit `c1c046a`, before the locked-copper refusal, so 8 of its
@@ -198,32 +198,74 @@ The data does not show:
 
 Fix the stages after the search before more work on placement or search speed:
 
-1. **Memory and time after the search.** Find what holds 13.6 GB on `quiver-main` and `zynq-sdr-dongle`, and what runs
-   for more than 10 minutes on `hw-pdnode-600-pro-pdnode-mini-100`. These failures exist on both commits, so they came
-   before the net class changes. A stack dump every few seconds is the cheapest way to find them.
-2. **Locked copper.** Keep locked tracks and vias as fixed copper instead of refusing the board. This returns 8 boards
-   to the benchmark and helps real users with designer placements.
-3. **Dense-board speed.** After 1 and 2, measure `zynq-som-pinguz`, `twistedfields-rp2040-base` and `classic-repair`
+1. **Memory and time after the search.** Make `stitching_that_fits` and the point-to-track distance in
+   `quality._pt_seg` use a spatial index or vector code (see [Time after the search](#time-after-the-search)). Then
+   find what holds 13.6 GB on `quiver-main` and `zynq-sdr-dongle`. These failures exist on both commits, so they came
+   before the net class changes.
+2. **The `zynq-som-pinguz` loss.** Check whether the required class width on a dense board should give way, as the
+   policy allows for `Default` values, before it costs connections.
+3. **Locked copper.** Keep locked tracks and vias as fixed copper instead of refusing the board. This returns 8 boards to
+   the benchmark and helps real users with designer placements.
+4. **Dense-board speed.** After these, measure `zynq-som-pinguz`, `twistedfields-rp2040-base` and `classic-repair`
    with long runs, as the [M10 report](../history/M10_REPORT.md) recommends.
 
 The data gives no basis for a placement decision. Run the schematic-with-frame baseline of the
 [benchmark protocol](BENCHMARK_PROTOCOL.md) after these fixes.
 
-## Not finished
+## Second batch
 
-A second batch is running on the same machine. Its results are not in this note:
+The second batch ran on the same machine after the main batch, with the same order rules.
 
-- Unlocked copies of the 8 locked boards. Only the locked flag of tracks, arcs and vias is removed, as the router of
-  `s40l` removed it in effect. `kicad-keyboard-tutorial` and `pocketmage-v36-keyboard` still refuse, because their
-  tracks are in a locked group.
-- Two more runs of `antmicro-m2-pcie-adapter`, `buspirate5-rev10`, `zynq-som-pinguz`, `awg-dho8-900-awg` and
-  `anthracite-anthracite-top` on each commit.
-- `classic-repair-toolbox` with a 2400-second limit.
-- `hw-pdnode-600-pro-pdnode-mini-100` and `quiver-main` on the new commit with stack dumps, to find the stage after the
-  search that takes the time and the memory.
+### Repeats
 
-The held-out set did not run. Note for its later use: it was scored once on 2026-11-30. Also, 4 of its 25 boards
-(`olimex-rp2350-pico2-xxl`, `piantor-left`, `sparkfun-hstx-dvi` and `torvalds-1590a-compressor`) were in the net class
-comparison of 14 and 15 December, so they are no longer unseen.
+Open connections in three runs (the main run and two repeats):
+
+| Board | `d386716` (old) | `7f7de94` (new) |
+|---|---|---|
+| `zynq-som-pinguz` | 89, 88, 90 | 125, 123, 129 |
+| `buspirate5-rev10` | 0, 0, 0 | 1, 1, 1 |
+| `antmicro-m2-pcie-adapter` | 8, 10, 8 | 0, 1, 0 |
+| `awg-dho8-900-awg` | 0, 0, 0 (191 vias each) | 0, 0, 0 (203 vias each) |
+| `anthracite-anthracite-top` | 0, 0, 0 (108 vias each) | 0, 0, 0 (111 vias each) |
+
+Small boards give the same result each time. The variation on the large boards is a few connections, much less than
+the differences between the commits.
+
+### Boards with locked copper
+
+We copied the 8 boards and removed the locked flag from their tracks, arcs and vias, because the router replaces all
+tracks and vias anyway. This is what the router of `s40l` did in effect. `kicad-keyboard-tutorial` and
+`pocketmage-v36-keyboard` still refused, because their tracks are in a locked group. A 2400-second limit applied.
+
+| Board | Open connections, old / new | Wall time (s), old / new | Note |
+|---|---|---|---|
+| `bread-modular-4mix` | 1 / 1 | 35 / 34 | |
+| `butterstick` | 303 / 302 | 421 / 421 | 8 layers, stops on time |
+| `cm4-baseboard` | 54 / **12** | 858 / 1046 | More than 600 s of writing and checks on each commit |
+| `imac-g3-ivad-board-init` | 0 / 0 | 21 / 23 | |
+| `ottercast-audio-v2` | 39 / 39 | 362 / 357 | 2 routing errors on each |
+| `ukmarsbot-mainboard` | 0 / **1** | 34 / 214 | The new commit adds 1 routing error and searches 192 s instead of 11 s |
+
+These are single runs. The `cm4-baseboard` gain and the `ukmarsbot-mainboard` loss need repeats before a decision.
+
+### Time after the search
+
+`hw-pdnode-600-pro-pdnode-mini-100` ran on the new commit with a stack dump every 120 seconds. The dumps show:
+
+- 120 to 240 s: the search (`route_batch`, `grid.relax`).
+- 360 to 720 s: writing. `stitching_that_fits` calls `_stitch_spot`, then `clear`, then `quality._pt_seg` for each
+  kept stitching via against the tracks. This is a distance test in Python, one via and one track at a time.
+- 840 s: KiCad DRC.
+- 960 s: `quality.score`, in matplotlib `contains_points`.
+- 1080 to 1200 s: `fab.check`, again in `quality._pt_seg`.
+
+The same kind of test runs again in the fab check, so one faster distance function shortens both stages. The
+`quiver-main` diagnostic run is not usable: the process crashed (signal 11) inside the stack dump, at 140 seconds.
+
+### Not run
+
+The held-out set and the schematic-with-frame baseline did not run. Note for the held-out set: it was scored once on
+2026-11-30. Also, 4 of its 25 boards (`olimex-rp2350-pico2-xxl`, `piantor-left`, `sparkfun-hstx-dvi` and
+`torvalds-1590a-compressor`) were in the net class comparison of 14 and 15 December, so they are no longer unseen.
 
 The result files are on the test machine in `~/bench_20261220/runs/`.
