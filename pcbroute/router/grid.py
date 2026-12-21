@@ -573,7 +573,8 @@ def _late(it: int) -> bool:
 def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Tensor, max_iter: int | None = None):
     """jobs: {net (id), win (i0, i1, j0, j1), src, dst ((n, 3) global cells)}; cost_t (L, H, W) / cost_v (H, W):
     cost of entering a cell (inf = impassable) for this batch's nets — shape (B, L, H, W) / (B, H, W) per job.
-    Returns per job a list of (l, i, j) from src to dst, or None."""
+    Returns per job a list of (l, i, j) from src to dst, or None. Sets each job's "unreachable": True when the
+    relaxation reached its fixed point and no target has a finite distance."""
     dev = grid.device
     B, L = len(jobs), grid.L
     Hb = max(j["win"][1] - j["win"][0] for j in jobs)
@@ -608,7 +609,10 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
         f = j["dst"][:, 0] * Hb * Wb + (j["dst"][:, 1] - j["win"][0]) * Wb + j["dst"][:, 2] - j["win"][2]
         ti[b, :len(f)], ti[b, len(f):] = f, f[0]
     tgt_idx = torch.as_tensor(ti, device=dev)
-    STATS["relax_iters"] += relax(D, step, CVb, max_iter, scan, tgt_idx)
+    rounds = relax(D, step, CVb, max_iter, scan, tgt_idx)
+    # a fixed point: the relaxation stopped by itself, not at the round cap or the deadline
+    settled = rounds < max_iter and not (DEADLINE is not None and time.monotonic() > DEADLINE)
+    STATS["relax_iters"] += rounds
     STATS["batches"] += 1
     STATS["cells"] += B * L * Hb * Wb
     # trace back, all jobs in lockstep
@@ -618,6 +622,10 @@ def search(grid: Grid, jobs: list[dict], cost_t: torch.Tensor, cost_v: torch.Ten
     dist_t = torch.where(tgt, D + torch.where(endv, CVb, 0.0), INF).reshape(B, -1)
     cur = dist_t.argmin(1)
     ok = torch.isfinite(dist_t.gather(1, cur[:, None]))[:, 0]
+    # no target reached at a fixed point: no way at all through these costs' passable cells (route.Router uses this to
+    # skip a search that cannot succeed). A walk that stalls on a reached target is not marked
+    for j, reached in zip(jobs, ok.tolist()):
+        j["unreachable"] = settled and not reached
     HW = Hb * Wb
     if scan:
         maxlen = 8 * (Hb + Wb) * L

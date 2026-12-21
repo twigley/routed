@@ -56,6 +56,7 @@ NECK_REACH = 1.0  # mm from a pad within which a net class width may narrow
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
+SKIP_BLOCKED = True  # do not search again for a connection that a soft search proved has no way (_known_blocked)
 SHARE = 1.2  # mm: two vias of one net this close do one job (_share_vias)
 STITCH_GAP = 1.0  # mm: a collided stitching via with a via of its net this close is not needed (stitching_that_fits)
 VIA_COST = 8.0  # a via costs like this many via-widths (via + clearance) of track
@@ -242,7 +243,7 @@ class Router:
         self.occ_t = torch.zeros((L * H * W,), device=dev)
         self.occ_v = torch.zeros((H * W,), device=dev)
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
-        self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0}
+        self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0, "blocked_skips": 0}
 
     def _terminal_cells(self, x: float, y: float, layers, net: str) -> np.ndarray:
         """The cells where a new track may join kept copper at (x, y): within a cell and a half of the point, on its
@@ -836,6 +837,16 @@ class Router:
         whose windows (+ a footprint) do not overlap, and the occupancy is refreshed after each batch, so
         connections that can meet see each other's new paths, as in sequential PathFinder; the GPU still runs the
         independent ones together."""
+        if SKIP_BLOCKED:
+            known = [j for j in jobs if self._known_blocked(j)]
+            if known:  # no way for these exists: the search would fail again (see _known_blocked)
+                for j in known:
+                    j["path"] = None
+                self.prof["blocked_skips"] += len(known)
+                if self.on_batch:
+                    self.on_batch(len(known))
+                skip = {id(j) for j in known}
+                jobs = [j for j in jobs if id(j) not in skip]
         jobs = sorted(jobs, key=lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2]))
         m, L = self.k_pad, self.g.L
         batches: list[list] = []  # [jobs, max h, max w]
@@ -854,7 +865,10 @@ class Router:
             if len(batch) == 1 and CORRIDOR and (batch[0]["win"][1] - batch[0]["win"][0]) * (batch[0]["win"][3] - batch[0]["win"][2]) > CORRIDOR_CELLS:
                 j = batch[0]  # a board-sized window: coarse route first, then fine pieces along it (see _corridor)
                 t0 = time.monotonic()
+                key = self._blocked_key(j)
+                j["unreachable"] = False
                 j["path"] = self._corridor(j, pres, hard, couple)
+                self._note_blocked(j, key, hard)
                 self.prof["search_s"] += time.monotonic() - t0
                 out += j["path"] is not None
                 if apart:
@@ -863,13 +877,15 @@ class Router:
                     self.on_batch(1)
                 continue
             t0 = time.monotonic()
+            keys = [self._blocked_key(j) for j in batch]  # (before any path of this batch changes)
             C, CV = self._costs(batch, pres, hard, couple)
             t1 = time.monotonic()
             res = search(self.g, batch, C, CV)
             self.prof["costs_s"] += t1 - t0
             self.prof["search_s"] += time.monotonic() - t1
-            for j, p in zip(batch, res):
+            for j, p, key in zip(batch, res, keys):
                 j["path"] = p
+                self._note_blocked(j, key, hard)
                 out += p is not None
             if apart:
                 self._refresh({j["net"] for j in batch})
@@ -990,16 +1006,47 @@ class Router:
     def _holes(self, k: int):
         return getattr(self, "net_holes", {}).get(k) or (self.hole_off, self.hole_r2)
 
-    def _same_net_holes(self, j):
-        """Window cells (i, j) where j's via would sit too close to a via of another connection of its net."""
+    def _near_vias(self, j) -> np.ndarray:
+        """The vias (n, 3) of the other connections of j's net whose hole disc reaches j's window."""
         i0, i1, j0, j1 = j["win"]
         V, own = self._net_vias(j["net"])
         v = V[own != next(n for n, o in enumerate(self.by_net[j["net"]]) if o is j)] if len(V) else V
         off = self._holes(j["net"])[0]
-        r = int(np.abs(off).max()) if len(off) else 0  # only vias whose hole disc reaches the window
-        v = v[(v[:, 1] >= i0 - r) & (v[:, 1] < i1 + r) & (v[:, 2] >= j0 - r) & (v[:, 2] < j1 + r)] if len(v) else v
+        r = int(np.abs(off).max()) if len(off) else 0
+        return v[(v[:, 1] >= i0 - r) & (v[:, 1] < i1 + r) & (v[:, 2] >= j0 - r) & (v[:, 2] < j1 + r)] if len(v) else v
+
+    def _blocked_key(self, j) -> tuple:
+        """Everything that decides which cells j's search may pass: its window, its via raster, its terminals, and
+        the vias of its net's other connections near the window. Costs (pres, history, others' footprints) change
+        each round, but they are finite: with hard=False only the static owner maps and these vias block a cell."""
+        return j["win"], j.get("via_level", 0), j["src"], j["dst"], self._near_vias(j).tobytes()
+
+    def _note_blocked(self, j, key: tuple, hard: bool) -> None:
+        """After a search of j: keep its key when a soft search proved that no way exists, drop it when j found one.
+        A failed hard search proves nothing (others' footprints block it), so it neither sets nor drops the key."""
+        if j["path"] is not None:
+            j.pop("blocked", None)
+        elif not hard and j.get("unreachable"):
+            j["blocked"] = key
+
+    def _known_blocked(self, j) -> bool:
+        """A soft search proved that j has no way with these terminals, window, via raster and nearby vias of its net.
+        Any search with the same key fails too: the soft search passes the most cells (hard=True only adds blocked
+        ones, and the pair and wide-track terms are finite), so skip it. zynq-sdr-dongle: 467 of about 640
+        connections per negotiation round had no way, and their searches took 80 % of the search time."""
+        k = j.get("blocked")
+        if k is None:
+            return False
+        now = self._blocked_key(j)
+        return k[0] == now[0] and k[1] == now[1] and k[2] is now[2] and k[3] is now[3] and k[4] == now[4]
+
+    def _same_net_holes(self, j):
+        """Window cells (i, j) where j's via would sit too close to a via of another connection of its net."""
+        i0, i1, j0, j1 = j["win"]
+        v = self._near_vias(j)
         if not len(v):
             return None
+        off = self._holes(j["net"])[0]
         c = (v[:, None, 1:] + off[None]).reshape(-1, 2) - (i0, j0)
         c = c[(c[:, 0] >= 0) & (c[:, 0] < i1 - i0) & (c[:, 1] >= 0) & (c[:, 1] < j1 - j0)]
         return torch.as_tensor(c, device=self.dev) if len(c) else None
