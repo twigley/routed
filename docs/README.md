@@ -45,6 +45,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Benchmark of 2026-12-21](design/BENCHMARK_2026-12-21.md) | Kept copper, memory and pitch fixes on 43 boards, the held-out set and a baseline subset | current |
 | [Memory after the search and the zynq-som loss](design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md) | The fab check memory fix and the grid pitch fix, with the runs behind them | design note (2026-12-21) |
 | [Research targets](design/RESEARCH_TARGETS.md) | Placement from a schematic and dense boards that stop improving: open research for the strongest model | plan |
+| [Search time on dense boards](design/DENSE_BOARD_SPEED.md) | Where the search time goes on dense boards, and the skip of connections that have no way | design note (2026-12-21) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
 | [Legacy router and rules file](design/LEGACY_AND_RULES.md) | Can the legacy router go, where each design rule comes from, and a proposed external rules file | design note (plan) |
