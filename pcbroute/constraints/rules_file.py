@@ -142,6 +142,24 @@ def load(path: Path) -> dict:
     return intent
 
 
+INFERRED = "net names (inferred)"
+
+
+def inferred(board: Path) -> dict | None:
+    """The rules that the GPU router takes from net names when no -c is given: a clearance from IPC-2221B for each net
+    whose name states a voltage (+48V, -12V), where that clearance is larger than its KiCad net class gives. The other
+    guesses of `infer-constraints` are not used (see docs/design/LEGACY_AND_RULES.md). None: no such net."""
+    from . import infer
+    facts = engine.board_facts(Path(board))
+    nets = {n: {"voltage_v": v["voltage_v"], "source": "the net name"}
+            for n, v in infer.infer(facts).get("nets", {}).items() if "voltage_v" in v}
+    if not nets:
+        return None
+    specs, _, _ = engine.derive({"nets": nets}, facts)
+    nets = {n: want for n, want in nets.items() if specs.get(n) is not None and specs[n].clearance_mm is not None}
+    return {"nets": nets} if nets else None
+
+
 def fab_profile(intent: dict) -> str | None:
     p = (intent.get("fab") or {}).get("profile")
     return str(p).lower() if p else None

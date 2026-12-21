@@ -74,6 +74,7 @@ PATIENCE = 100  # negotiation rounds without a new best before it stops (at leas
 # a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
 # cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
 FOLLOW_CAP = 2.0
+ROOM_BELOW = 0.9  # a pair less coupled than this after following tries again with room for both (_couple_with_room)
 PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cost x this
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 GUIDE_COST = 4.0  # guides: a guided net's track cell off its corridors, or via outside its via regions, costs x this
@@ -221,10 +222,18 @@ class Router:
             if want > g.classes[g.net_cls[a]] + 1e-9:
                 self.gap[a] = (c, ((self.width[a] + self.width[c]) / 2 + want) / p - self.must[a] - 1e-3)
         self._beside: dict = {}  # net -> (H, W): beside its pair's pads, where the gap cannot be held
+        # kept tracks of a pair net: its partner follows them, as it follows routed copper (_partner_mask)
+        paired = set(self.follow) | set(self.follow.values())
+        self.kept_tracks: dict[int, list] = {}
+        for it in b.kept:
+            if it.kind == "track" and g.net_id.get(it.net) in paired:
+                self.kept_tracks.setdefault(g.net_id[it.net], []).append(it)
+        self._kept_near_c: dict = {}  # (net, kept partner) -> (L, H, W): _kept_near
         self.on_batch = None  # called with the size of each finished batch (first pass only: _run)
         self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
         self._lead: dict = {}  # (net -> the net it follows, during _couple)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
+        self._side = None  # (connection id, (h, w) mask: the band side it may use, during _follow with side)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
         # only nets wider than plain ones shape the search; the user's plain width is applied afterwards, where it fits
         self.seek = [e if r.net_width.get(n) or m or _power(n) else 0 for e, n, m in zip(self.extra, b.nets, self.must)]
@@ -452,6 +461,41 @@ class Router:
             return foot
         m = self.must[k]
         return F.max_pool2d(self._near_partner(k, win).float(), 2 * m + 1, 1, m)
+
+    def _kept_near(self, k: int, pk: int) -> torch.Tensor:
+        """(L, H, W): cells where net k's track centre is nearer to the kept tracks of its partner pk than the pair's
+        gap (or the clearance, if larger) allows. The band just outside is where k runs beside the kept half."""
+        key = (k, pk)
+        if key not in self._kept_near_c:
+            g, r, b = self.g, self.b.rules, self.b
+            c = max(g.classes[g.net_cls[k]], r.clr(b.nets[pk]), r.pair("track", "track"), r.pair_gap.get(b.nets[k], 0.0))
+            m = np.zeros((g.L, g.H, g.W), bool)
+            for it in self.kept_tracks.get(pk, []):
+                R = c + it.width / 2 + r.track / 2
+                R += gridmod.margin(g.pitch, R)
+                sl, d = g._line(it.pts, R)
+                if sl is not None:
+                    for name in it.layers:
+                        m[b.copper.index(name)][sl] |= d < R
+            t = torch.as_tensor(m, device=self.dev).float()
+            if self.must[k]:  # a required width: its centre keeps the added cells farther out
+                t = F.max_pool2d(t, 2 * self.must[k] + 1, 1, self.must[k])
+            self._kept_near_c[key] = t
+        return self._kept_near_c[key]
+
+    def _has_copper(self, k: int) -> bool:
+        """Net k has routed or kept tracks for its pair partner to follow."""
+        return k in self.foot or k in self.kept_tracks
+
+    def _partner_mask(self, k: int, pk: int, win) -> torch.Tensor:
+        """(L, h, w): where net k may not go beside its partner pk, from pk's routed tracks (_held) and its kept
+        tracks (_kept_near). The band just outside this mask is where k follows pk."""
+        i0, i1, j0, j1 = win
+        fm = self._held(k, pk, win, self._foot_mask(pk, win)) if pk in self.foot else None
+        if pk in self.kept_tracks:
+            km = self._kept_near(k, pk)[:, i0:i1, j0:j1]
+            fm = km if fm is None else torch.maximum(fm, km)
+        return fm
 
     def _pair_pads(self, k: int) -> torch.Tensor:
         """(H, W) cells near the pads of net k and its partner: the pair breaks out there, closer than its gap."""
@@ -752,7 +796,7 @@ class Router:
         # shortcut: the core's kernel has no pair gap; port it to kernels.cu if pair batches get slow
         if any(j["net"] in self.gap or j["net"] in self.g_track or j["net"] in self.g_via for j in jobs):
             pc = None  # (nor guides)
-        if pc is not None and not (couple and any(self._lead.get(j["net"]) in self.foot for j in jobs)) \
+        if pc is not None and not (couple and any(self._has_copper(self._lead.get(j["net"], -1)) for j in jobs)) \
                 and not any(j.get("via_level") or j.get("fat") is not None for j in jobs):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
         for b, j in enumerate(jobs):
@@ -782,16 +826,18 @@ class Router:
                 fac = torch.where(self._wide_ok(full, self.seek[k]), 1.0, torch.where(full, 1.5, 2.0))
             ct = (1 + self.hist[:, i0:i1, j0:j1]) * (1 + pres * others_t.clamp(min=0)) * fac * g.layer_cost[:, None, None]
             pk = self._lead.get(k) if couple else None
-            if pk is not None and pk in self.foot:  # a pair's second net: cheaper right beside its partner's tracks
-                f = self.foot[pk][0]
-                fl, fr = f // (g.H * g.W), f % (g.H * g.W)
-                fi, fj = fr // g.W - i0, fr % g.W - j0
-                q = (fi >= 0) & (fi < h) & (fj >= 0) & (fj < w)
-                fm = torch.zeros((g.L, h, w), device=self.dev)
-                fm[fl[q], fi[q], fj[q]] = 1.0
-                fm = self._held(k, pk, j["win"], fm)  # (beside the gap, not beside the clearance)
+            if pk is not None and self._has_copper(pk):  # a pair's second net: cheaper right beside its partner's tracks
+                fm = self._partner_mask(k, pk, j["win"])  # (routed or kept; beside the gap, not beside the clearance)
                 band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
-                ct = torch.where(band, ct * PAIR_BONUS, ct)
+                if self._side is not None and self._side[0] == id(j):  # (_follow with side)
+                    if self._side[1] is not None:
+                        band &= self._side[1]  # only on the side of the partner where this net ran
+                    band &= full  # (no bonus where only the neck fits: it would cancel the neck's cost)
+                    # the cell right beside the partner is cheaper than the ones farther out: the gap, not 1.5 gaps
+                    inner = (F.max_pool2d(fm[None], 3, 1, 1)[0] > 0) & band
+                    ct = torch.where(inner, ct * PAIR_BONUS, torch.where(band, ct * (1 + PAIR_BONUS) / 2, ct))
+                else:
+                    ct = torch.where(band, ct * PAIR_BONUS, ct)
                 if self._pair_layer is not None:  # off the partner's main layer: dearer (_follow)
                     off = torch.arange(g.L, device=self.dev) != self._pair_layer
                     ct = torch.where(off[:, None, None], ct * PAIR_LAYER, ct)
@@ -1307,16 +1353,82 @@ class Router:
                         j["path"] = start[1][id(j)]
                 self._refresh({n, p})
             moved += self._couple_pair(n, p, t0, budget_s, False)
+            if self._coupling(n, p) < ROOM_BELOW and time.monotonic() - t0 <= budget_s:
+                moved += self._couple_with_room(n, p, t0, budget_s)
+        return moved
+
+    def _coupling(self, n: int, p: int) -> float:
+        """How much of the pair runs side by side: the mean of _alongside both ways."""
+        return (self._alongside(n, p) + self._alongside(p, n)) / 2
+
+    def _couple_with_room(self, n: int, p: int, t0: float, budget_s: float) -> int:
+        """A pair that an obstacle splits (one net each side of it: the SI board): one net re-routes with room for the
+        other beside it on both sides (_make_room), then the other follows it. Each order is tried; kept if the pair
+        ends clearly more coupled and still matchable in length. Returns how many connections moved."""
+        start = (self._coupling(n, p), {id(j): j["path"] for k in (n, p) for j in self.by_net.get(k, [])})
+        for a, c in ((p, n), (n, p)):
+            got = self._make_room(a, c, t0, budget_s)
+            if got:
+                got += self._follow(c, a, t0, budget_s, side=True)
+                if self._coupling(n, p) >= start[0] + 0.05 and self._tune_pair(n, p):
+                    return got
+            for k in (n, p):
+                for j in self.by_net.get(k, []):
+                    j["path"] = start[1][id(j)]
+            self._refresh({n, p})
+        return 0
+
+    def _make_room(self, a: int, c: int, t0: float, budget_s: float) -> int:
+        """Net a's connections re-route hard with room for net c's track beside them, on either side: a's required
+        width grows by the pair gap and c's width each side, except near the pads and ends of both nets, where the
+        pair breaks out. Each kept if it costs at most FOLLOW_CAP x its old route. Returns how many moved."""
+        g, r, nets = self.g, self.b.rules, self.b.nets
+        gap = max(r.pair_gap.get(nets[a], 0.0), g.classes[g.net_cls[a]], r.pair("track", "track"))
+        room = math.ceil((gap + self.width[c]) / g.pitch - 1e-9) + self.must[c] + PAIR_BAND  # (c's own band slack)
+        z = torch.zeros((g.H, g.W), device=self.dev)
+        for j in self.by_net.get(a, []) + self.by_net.get(c, []):
+            for cells in (j["src"], j["dst"]):
+                t = torch.as_tensor(cells, device=self.dev).reshape(-1, 3)
+                z[t[:, 1], t[:, 2]] = 1.0
+        reach = math.ceil(max(NECK_REACH, 2 * (self.width[a] + gap + self.width[c])) / g.pitch)
+        zone = F.max_pool2d(z[None], 2 * reach + 1, 1, reach)[0] > 0
+        if self.must[a]:
+            zone |= self._escape(a)
+        old_must, old_zone = self.must[a], self._zone.get(a)
+        moved = 0
+        for j in self.by_net.get(a, []):
+            if time.monotonic() - t0 > budget_s:
+                break
+            if j["path"] is None or j.get("via_end"):
+                continue
+            old, old_cost = j["path"], self._cost(j["path"], j)
+            j["path"] = None
+            self._refresh({a})  # (with a's own width: the footprints must not see the wider one)
+            self.must[a], self._zone[a] = old_must + room, zone
+            try:
+                self.route_batch([j], 0.0, hard=True)
+            finally:
+                self.must[a] = old_must
+                if old_zone is None:
+                    self._zone.pop(a, None)
+                else:
+                    self._zone[a] = old_zone
+            if j["path"] is None or self._cost(j["path"], j) > FOLLOW_CAP * old_cost:
+                j["path"] = old
+            else:
+                moved += 1
+            self._refresh({a})
         return moved
 
     def _couple_pair(self, n: int, p: int, t0: float, budget_s: float, split: bool) -> int:
         """N follows P; where less than half of it then runs beside P, P follows N, kept if more runs alongside.
         split: with the layer preference and FOLLOW_CAP (_follow). Returns how many connections moved."""
-        moved = self._follow(n, p, t0, budget_s, split)
+        side = n in self.kept_tracks or p in self.kept_tracks  # (a kept half: the other stays on its own side)
+        moved = self._follow(n, p, t0, budget_s, split, side)
         before = self._alongside(n, p)
         if before < 0.5:
             keep = {id(j): j["path"] for j in self.by_net.get(p, [])}
-            got = self._follow(p, n, t0, budget_s, split)
+            got = self._follow(p, n, t0, budget_s, split, side)
             if got and self._alongside(p, n) <= before:
                 for j in self.by_net.get(p, []):
                     j["path"] = keep[id(j)]
@@ -1328,13 +1440,18 @@ class Router:
     def _main_layer(self, k):
         """The layer most of net k's path cells are on (None: no path)."""
         cells = [j["path"][:, 0] for j in self.by_net.get(k, []) if j["path"] is not None]
-        return int(np.bincount(np.concatenate(cells), minlength=self.g.L).argmax()) if cells else None
+        n = np.bincount(np.concatenate(cells), minlength=self.g.L).astype(float) if cells else np.zeros(self.g.L)
+        for it in self.kept_tracks.get(k, []):  # kept tracks count by their length in cells
+            n[self.b.copper.index(it.layers[0])] += sum(map(math.dist, it.pts, it.pts[1:])) / self.g.pitch
+        return int(n.argmax()) if n.any() else None
 
-    def _follow(self, a: int, b: int, t0: float, budget_s: float, split: bool = False) -> int:
+    def _follow(self, a: int, b: int, t0: float, budget_s: float, split: bool = False, side: bool = False) -> int:
         """Net a's connections re-route hard beside net b (the band next to b's footprint at PAIR_BONUS), each
         kept if it costs at most 1.5x its old route (length + vias); FOLLOW_CAP x for a pair split across layers.
-        Returns how many moved."""
+        side: the band only on the side of b where a ran before (_side_ok), so that a does not cross b to run on its
+        far side. Returns how many moved."""
         moved = 0
+        ref = [j["path"] for j in self.by_net.get(a, []) if j["path"] is not None] if side else []
         self._lead = {a: b}
         # the partner's main layer: a pair split across layers is not coupled at all (otter-iron: USB_P on B.Cu,
         # USB_N on F.Cu), and the band alone does not pull a net across (the vias): cells elsewhere cost PAIR_LAYER x,
@@ -1344,12 +1461,16 @@ class Router:
         for j in self.by_net.get(a, []):
             if time.monotonic() - t0 > budget_s:
                 break
-            if j["path"] is None or j.get("via_end") or b not in self.foot:
+            if j["path"] is None or j.get("via_end") or not self._has_copper(b):
                 continue
             old, old_cost = j["path"], self._cost(j["path"], j)
+            self._side = (id(j), self._side_ok(b, j["win"], ref)) if ref else None
             j["path"] = None
             self._refresh({a})
-            self.route_batch([j], 0.0, hard=True, couple=True)
+            try:
+                self.route_batch([j], 0.0, hard=True, couple=True)
+            finally:
+                self._side = None
             cap = FOLLOW_CAP if self._pair_layer is not None else 1.5  # (a pair on one layer: as before)
             if j["path"] is None or self._cost(j["path"], j) > cap * old_cost:
                 j["path"] = old
@@ -1359,15 +1480,60 @@ class Router:
         self._lead, self._pair_layer = {}, None
         return moved
 
+    def _side_ok(self, b: int, win, ref: list) -> torch.Tensor | None:
+        """(h, w) cells of the window on the side of net b's copper (routed paths and kept tracks) where the paths
+        `ref` of its partner run: for each cell, the nearest point of b and b's direction there decide the side, and
+        the partner's path cell nearest that point decides the wanted side. Layers are not told apart. None: no
+        copper of b or no partner path near the window."""
+        g, (i0, i1, j0, j1) = self.g, win
+        M = 4 * PAIR_BAND + 2 + max(self.must, default=0) + int(math.ceil(max(self.b.rules.pair_gap.values(), default=0.0)
+                                                                             / g.pitch))
+        a0, a1, c0, c1 = max(0, i0 - M), min(g.H, i1 + M), max(0, j0 - M), min(g.W, j1 + M)
+        pts = []  # b's centre points: (i, j, di, dj); the sign of a direction does not matter (see below)
+        for j in self.by_net.get(b, []):
+            P = j["path"]
+            if P is not None and len(P) > 1:
+                t = np.arange(len(P))
+                d = P[np.minimum(t + 1, len(P) - 1)] - P[np.maximum(t - 1, 0)]
+                pts.append(np.concatenate([P[:, 1:], d[:, 1:]], 1).astype(float))
+        for it in self.kept_tracks.get(b, []):
+            for (x0, y0), (x1, y1) in zip(it.pts, it.pts[1:]):
+                n = max(2, int(math.dist((x0, y0), (x1, y1)) / (g.pitch / 2)) + 1)
+                t = np.linspace(0.0, 1.0, n)
+                ii, jj = np.round((y0 + t * (y1 - y0) - g.y0) / g.pitch), np.round((x0 + t * (x1 - x0) - g.x0) / g.pitch)
+                pts.append(np.stack([ii, jj, np.full(n, y1 - y0), np.full(n, x1 - x0)], 1))
+        if not pts:
+            return None
+        Q = np.concatenate(pts)
+        Q = Q[(Q[:, 0] >= a0) & (Q[:, 0] < a1) & (Q[:, 1] >= c0) & (Q[:, 1] < c1)]
+        R = np.concatenate(ref)
+        R = R[(R[:, 1] >= a0) & (R[:, 1] < a1) & (R[:, 2] >= c0) & (R[:, 2] < c1)]
+        if not len(Q) or not len(R):
+            return None
+        qi, qj = Q[:, 0].astype(int) - a0, Q[:, 1].astype(int) - c0
+        free = np.ones((a1 - a0, c1 - c0), bool)
+        free[R[:, 1] - a0, R[:, 2] - c0] = False
+        _, (ni, nj) = ndimage.distance_transform_edt(free, return_indices=True)  # nearest partner path cell
+        cross = lambda d, di, dj: np.sign(d[:, 1] * di - d[:, 0] * dj)  # noqa: E731  (di, dj: offset from the point)
+        want = cross(Q[:, 2:], ni[qi, qj] - qi, nj[qi, qj] - qj)  # per point of b: the partner's side of it
+        owner = np.full((a1 - a0, c1 - c0), -1)
+        owner[qi, qj] = np.arange(len(Q))
+        _, (oi, oj) = ndimage.distance_transform_edt(owner < 0, return_indices=True)  # nearest point of b
+        q = owner[oi, oj]
+        ci, cj = np.mgrid[a0:a1, c0:c1]
+        here = cross(Q[q.ravel(), 2:], (ci - a0 - qi[q]).ravel(), (cj - c0 - qj[q]).ravel()).reshape(q.shape)
+        ok = (here == want[q]) | (here == 0) | (want[q] == 0)
+        return torch.as_tensor(ok[i0 - a0:i1 - a0, j0 - c0:j1 - c0], device=self.dev)
+
     def _alongside(self, a: int, b: int) -> float:
         """Share of net a's path cells in the band right beside net b's footprint (where _follow pulls it)."""
         paths = [j["path"] for j in self.by_net.get(a, []) if j["path"] is not None]
-        if not paths or b not in self.foot:
+        if not paths or not self._has_copper(b):
             return 0.0
         g, P, m = self.g, np.concatenate(paths), PAIR_BAND + 1
         i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
         j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
-        fm = self._held(a, b, (i0, i1, j0, j1), self._foot_mask(b, (i0, i1, j0, j1)))
+        fm = self._partner_mask(a, b, (i0, i1, j0, j1))
         band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
         return float(band[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].float().mean())
 
@@ -1375,8 +1541,15 @@ class Router:
         """quality.pair_lengths (mm) of nets n and p as they would be written now."""
         segs, vias = self.items({n, p})
         li = {c: k for k, c in enumerate(self.b.copper)}
-        return pair_lengths(self.b, self.b.nets[n], self.b.nets[p], [(*s[:4], s[6], li[s[4]], s[5]) for s in segs],
-                            [(x, y, self.b.rules.via(net)[0], net) for x, y, net in vias])
+        tracks = [(*s[:4], s[6], li[s[4]], s[5]) for s in segs]
+        vias = [(x, y, self.b.rules.via(net)[0], net) for x, y, net in vias]
+        names = {self.b.nets[n], self.b.nets[p]}
+        for it in self.b.kept:  # kept copper of the pair counts too
+            if it.net in names and it.kind == "track":
+                tracks += [(*a, *c, it.width, li[it.layers[0]], it.net) for a, c in zip(it.pts, it.pts[1:])]
+            elif it.net in names and it.kind == "via":
+                vias.append((*it.pts[0], it.width, it.net))
+        return pair_lengths(self.b, self.b.nets[n], self.b.nets[p], tracks, vias)
 
     def _tune_pairs(self, t0: float, budget_s: float, tol_mm: float = 0.1) -> int:
         """Equal lengths inside each pair (designers tune P / N to within 0.1 mm): the shorter net gets
@@ -2363,7 +2536,9 @@ def main(argv=None) -> int:
                          "(default: fab.profile of the rules file, else jlcpcb)")
     ap.add_argument("-c", "--constraints", type=Path,
                     help="a rules file (YAML): widths, currents, voltages, impedances, pairs, length groups, keep-aways "
-                         "(docs/USER_GUIDE.md). Applied on top of the KiCad rules and written into the output project")
+                         "(docs/USER_GUIDE.md). Applied on top of the KiCad rules and written into the output project. "
+                         "Without -c, a net whose name states a voltage (+48V) gets its IPC-2221B clearance, and the "
+                         "router names each one. `-c none`: nothing from net names")
     ap.add_argument("--guides", type=Path,
                     help="a guides file (YAML): nets to route first or hold, corridors and via regions (docs/USER_GUIDE.md)")
     ap.add_argument("--plain", action="store_true", help="words only: no grid details and no JSON line (`pcbroute auto` uses this)")
@@ -2372,7 +2547,12 @@ def main(argv=None) -> int:
                          "default). The router routes around kept copper and replaces the rest")
     a = ap.parse_args(argv)
     try:
-        a.rules = rules_file.load(a.constraints) if a.constraints else None
+        if a.constraints is not None and str(a.constraints) == "none":  # the KiCad rules only, nothing inferred
+            a.constraints, a.rules, a.rules_name = None, None, None
+        elif a.constraints is not None:
+            a.rules, a.rules_name = rules_file.load(a.constraints), a.constraints.name
+        else:  # (the older router infers more: docs/design/LEGACY_AND_RULES.md says why we take only this)
+            a.rules, a.rules_name = rules_file.inferred(a.board), rules_file.INFERRED
         a.guide = guides_mod.load(a.guides) if a.guides else None
     except (rules_file.RulesFileError, guides_mod.GuidesError) as e:
         print(f"pcbroute: {e}", file=sys.stderr)
@@ -2420,8 +2600,12 @@ def _route_board(a, dst: Path, progress) -> dict:
         progress.stage("reading", f"loading {a.board.name} and its design rules")
     rules = getattr(a, "rules", None)
     guide = getattr(a, "guide", None)
-    b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules,
-                  rules_name=a.constraints.name if rules else "rules file")
+    name = getattr(a, "rules_name", None) or (a.constraints.name if a.constraints else "rules file")
+    b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules, rules_name=name)
+    if rules is not None and name == rules_file.INFERRED:
+        for row in b.rules.audit["rules_file"]["rules"]:
+            print(f"rule from the net name: {row['net']} gets {row['mm']:g} mm clearance ({row['source']}). "
+                  "Give -c none to use the KiCad rules only")
     if guide:
         errors, warnings = guides_mod.against_board(guide, b.nets, b.copper, a.guides.name)
         if errors:
@@ -2456,7 +2640,7 @@ def _route_board(a, dst: Path, progress) -> dict:
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
     applied = b.rules.rules_file
     if applied is not None:  # the file's rules go into the output project, so KiCad shows and checks them too
-        rep["rules_file"] = {"file": str(a.constraints), **rules_file.write_project(dst, applied)}
+        rep["rules_file"] = {"file": str(a.constraints) if a.constraints else name, **rules_file.write_project(dst, applied)}
     if guide:
         rep["guides"] = {"file": str(a.guides), "first": [b.nets[k] for k in r.g_first],
                          "held": sorted(b.nets[k] for k in r.g_held), "corridors": sorted(b.nets[k] for k in r.g_track),

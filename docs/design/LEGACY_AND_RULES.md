@@ -65,6 +65,57 @@ done. The other text still describes the code at `7f7de94`. What changed:
   (`infer-constraints`), the SI router of the executor (coupled pairs at 0.8 or more on the SI board: the GPU router
   reached 0.77), `via_necks`, and `plan`, `revise` and the Claude rounds.
 
+**Update, 2026-12-21: pairs, inferred rules and the comparison.** This closes item 8 of the kept-copper list, the SI
+pair gap and step 4 of the [plan](#plan). The other text still describes the code at `7f7de94`. All runs were on CPU.
+
+- **A pair with a kept half.** If one net of a pair has kept tracks, the other net follows them
+  (`Router._kept_near`, `_partner_mask`). It runs in the band just outside the pair's gap from the kept tracks, as it
+  does beside a routed partner. It stays on its own side of them (`_side_ok`): its first route decides the side. Where
+  the kept tracks end, it joins its pads as usual. The pair's length tuning counts the kept copper. On a test board
+  with a kept detour of 27 mm, the free half had a coupled fraction of 0.97 (0.98 with only part of the half kept).
+  Without this change it was 0.0 (0.45 with part kept). The legacy router also gave 0.0 on that board, and 2.49 mm of
+  length mismatch. Tests: `tests/test_keep_tracks.py::test_the_free_half_of_a_pair_follows_the_kept_half`.
+- **Pair coupling on the SI board.** The obstacle on the SI board split the USB pair: one net ran on each side of it.
+  Now a pair below 0.9 coupled (`ROOM_BELOW`) tries once more (`_couple_with_room`). One net routes again with room
+  for the other beside it on both sides, then the other follows it on its own side. The result is kept only if the
+  pair is clearly more coupled and its lengths still match. The SI board now gives 0.89 (was 0.77), and all
+  SI checks pass, with a clean KiCad 10 DRC. `tests/test_rules_file.py::test_route_with_the_rules_file` checks 0.8 or
+  more. The band bonus in this mode is graded (the cell next to the gap is cheapest) and is not given where only the
+  neck width fits. The default following of a routed partner did not change.
+- **Inferred rules (`infer-constraints`).** Decision: the GPU router takes only the voltage clearances from net names.
+  A net whose name states a voltage (`+48V`) gets its IPC-2221B clearance where that is more than its net class gives
+  (`rules_file.inferred`). The router prints one line for each such net and records it in `rule_audit.rules_file`.
+  The rule also goes into the output project, as for `-c`. `-c none` turns it off. Reasons for the other guesses:
+  - Power widths: the GPU router already widens supply nets by name (`POWER_WIDTH`). A second guess would compete.
+  - Pairs: the GPU router already pairs nets by name (`quality._pairs`).
+  - USB 90 ohm width: it needs a stack-up that most boards do not state. A wrong width is worse than a class width.
+  - Keep-aways (3W between switch nodes and sensitive nets): the GPU router can only raise one side's clearance
+    against all nets. From a guess, that costs routing room for an unconfirmed need.
+  - Roles: they change no routing in either router.
+  - A voltage clearance only raises a clearance, and a missing one is a safety problem. So it is the one guess that we
+    apply without a file. A user who wants all the guesses runs `infer-constraints` and gives the file with `-c`.
+- **Step 4: one comparison.** Commit: this change on top of `8f58f0b`. The legacy router ran in WSL with the engine
+  of `~/routed/.work` (`pcbroute route --no-verify`, because WSL cannot start the Windows `kicad-cli`). The GPU router
+  ran on native Windows on CPU (`pcbroute auto`). KiCad 10.0.6 DRC checked both outputs, with pours refilled.
+
+  | Board | Router, budget | Wall time | Open connections | DRC errors | Notes |
+  |---|---|---|---|---|---|
+  | ecc83, 15 locked tracks kept | Legacy, 2 x 2 min | 16 s | 1 | 3 (silk overlap) | 186 mm of track, engine DRC 5 |
+  | ecc83, 15 locked tracks kept | GPU, 2 min | 30 s | 0 | 0 | 290 mm of track |
+  | Pair with a kept half (test board) | Legacy, 2 x 2 min | 1 s | 0 (engine) | not run | Coupled 0.0. The splice broke the one-line test file, so KiCad cannot open it |
+  | Pair with a kept half (test board) | GPU, 2 min | 24 s | 0 | 0 | Coupled 0.97 |
+  | dual_smd, 95 kept vias and pours | Legacy, `via_necks`, 3 x 5 min | 28 min 44 s | 58 | 0 | 569 tracks, 148 vias |
+  | dual_smd, 95 kept vias and pours | GPU, `-c none`, 5 min | 5 min 46 s | 172 of 293 | 0 | 177 tracks, 103 vias |
+
+  The GPU router wins on the two small boards. On dual_smd at these CPU budgets the legacy router is far ahead. The
+  GPU router on CPU had settled only 65 of 293 connections at its deadline. This does not compare the routers on equal
+  hardware: the GPU router is meant for a GPU, and the legacy run had five times the wall time. A run of the GPU router
+  on CUDA with 30 minutes is needed before we can say that it replaces the legacy router on this board.
+- **What still blocks the removal:** (d) the web page choice "Older router" and the owner decisions below; `via_necks`
+  (decision 4); `plan`, `revise` and the Claude rounds (we recommend to drop them); and evidence on dual_smd: a GPU run
+  on CUDA at a budget like the legacy one. Pair following, the SI pair coupling and the inferred voltage rules are not
+  blockers now. We did not run the new pair code on CUDA.
+
 ## Answers
 
 **A. Can we remove the legacy router now?** Decide to remove it now. Delete it when the GPU router can keep complete

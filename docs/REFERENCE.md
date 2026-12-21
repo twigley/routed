@@ -20,6 +20,9 @@ The GPU router is the default. `auto` uses the legacy router only with `--router
 rules file (`-c rules.yaml`) and a guides file (`--guides guides.yaml`). See
 [Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It refuses, by
 name, a key that only the legacy router reads (`via_necks`, `mode_pref`). It never switches to the legacy router.
+Without `-c`, the GPU router takes one kind of rule from net names: a net whose name states a voltage (`+48V`, `-12V`)
+gets the IPC-2221B clearance for it, where that is more than its KiCad net class gives. The router prints each such
+rule and lists it in `rule_audit.rules_file`. `-c none` turns this off.
 `auto` and `route` also take a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
 `kicad-cli pcb import` into `<output>/import/` and print warnings about missing rules, outline or nets. The import needs
 KiCad 10 or newer and stops with a message when `kicad-cli` is too old or missing. `pcbroute import` does only the import
@@ -273,6 +276,8 @@ The GPU router can keep the tracks, arcs and vias that a placed board already ha
 - The output has each kept item with its uuid and its `locked` flag. KiCad's DRC saves the board after a refill. If
   a kept item then differs, the result is `NOT READY TO ORDER`, and `kept_copper.changed` lists the item.
 - A locked tuning pattern keeps its tracks, and a kept track keeps its tuning pattern.
+- If one net of a differential pair has kept tracks, the other net follows them on its own side, at the pair's gap
+  and width, as far as they go. Then it joins its pads as usual. The pair's length tuning counts the kept tracks.
 - `--rip-existing` and the router module (`python -m pcbroute.router.route`) keep only the locked items. The
   benchmark uses `--rip-existing`, so the designer's unlocked routing does not count as ours.
 - KiCad errors that the input board already had on kept copper do not count as routing errors. The fab check
@@ -301,8 +306,9 @@ These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `inf
   original file ([M0 report](history/M0_REPORT.md), R1).
 - Fab profiles and IPC-2221B voltage clearance (`pcbroute/constraints/standards.py`) apply on this path through
   `constraints.yaml` (`fab: {profile: ...}`). The GPU router reads the same file (`-c`).
-- Without `-c`, this router infers rules from net names (`infer-constraints`). The GPU router does not: it uses the
-  board's rules and its own supply widths.
+- Without `-c`, this router infers rules from net names (`infer-constraints`). The GPU router takes only the voltage
+  clearances from them (see [Commands](#commands)). For the other guesses it uses the board's rules, its own supply
+  widths and its own pair names. To use all of them, run `infer-constraints`, check the file, and give it with `-c`.
 
 ## Troubleshooting
 
