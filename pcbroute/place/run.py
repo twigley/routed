@@ -711,8 +711,7 @@ def _placement_rules(sch: Path, frame: Path | None, out_dir: Path) -> Path | Non
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     seed: int = 0, iters: int = 1500,
                     util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
-                    fab: str = "none", deadline: float | None = None, feedback: dict | None = None) -> dict:
-    """feedback: the open connections of a route of an earlier placement (placer.feedback_from_opens), or None."""
+                    fab: str = "none", deadline: float | None = None) -> dict:
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     dru = _placement_rules(sch, frame, out_dir)
@@ -813,7 +812,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops, deadline=deadline,
                        layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(pro) if _on("CONGESTION") else None, obstacles=obstacles, min_text=_min_text(pro),
-                       escape=_via_ring(pro) if _on("ESCAPE") else 0.0, spread=spread, feedback=feedback, **clearances)
+                       escape=_via_ring(pro) if _on("ESCAPE") else 0.0, spread=spread, **clearances)
     dst = out_dir / (sch.stem + ".kicad_pcb")
     gnd = max(roles.ground, key=lambda n: len(nl.nets[n]), default=None)
     board.write(dst, items, nl.parts, res["outline"], copper, frame, pour_net=gnd)
@@ -847,7 +846,5 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                seconds=round(time.monotonic() - t0, 1))
     if res.get("experiments", {}).get("enabled"):
         log["experiments"] = res["experiments"]
-    if res.get("feedback"):
-        log["feedback"] = res["feedback"]
     (out_dir / "placement.json").write_text(json.dumps(log, indent=2))
     return log

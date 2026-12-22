@@ -6,8 +6,7 @@ The script writes no board. OUT.json holds the count of open connections, each o
 and pads, and the negotiation history of the router in cells of about 1 mm. It uses the same router and rules as
 `python -m pcbroute.router.route BOARD OUT --no-drc`, with the default device.
 
-This is the tool of docs/design/PLACEMENT_ROUTABILITY.md. `feedback()` gives the open connections in the shape that
-`pcbroute.place.placer.place(feedback=...)` takes.
+This is the tool of docs/design/PLACEMENT_ROUTABILITY.md.
 """
 from __future__ import annotations
 
@@ -47,17 +46,6 @@ def probe(path: Path, budget: float, iters: int = 2000, device: str | None = Non
             "total_s": round(time.monotonic() - t0, 1), "rounds": len(negotiation), "first_round": negotiation[:1],
             "last_round": negotiation[-1:], "fails": fails,
             "history": {"x0": r.g.x0, "y0": r.g.y0, "cell_mm": k * r.g.pitch, "map": np.round(cells, 1).tolist()}}
-
-
-def feedback(result: dict) -> dict:
-    """{"nets": {net: open connections}, "parts": {reference: open pads}} from a probe result."""
-    out: dict = {"nets": {}, "parts": {}}
-    for f in result["fails"]:
-        out["nets"][f["net"]] = out["nets"].get(f["net"], 0) + 1
-        for e in (f["a"], f["b"]):
-            if e.get("ref"):
-                out["parts"][e["ref"]] = out["parts"].get(e["ref"], 0) + 1
-    return out
 
 
 if __name__ == "__main__":

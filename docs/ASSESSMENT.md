@@ -76,7 +76,9 @@ These are three boards on one machine. They do not change the 11 of 56 baseline.
 - The large boards stay far from complete: `cm4-baseboard` settled 767 of 1428 connections in seed 2. The seeds differ
   by 0 to 8 open connections.
 - The three placement experiments stay off by default. The pilot was too small to rank them
-  ([placement trials](design/PLACEMENT_TRIALS.md)).
+  ([placement trials](design/PLACEMENT_TRIALS.md)). Two more, the feedback from the open connections and one route
+  after a slow placement, were tried on the GPU test machine on 2026-12-22. They showed no value, and the code is
+  removed ([trial](design/PLACEMENT_ROUTABILITY.md#trial-on-the-gpu-test-machine-2026-12-22)).
 - This is a [research target](design/RESEARCH_TARGETS.md#1-placement-from-a-schematic).
 
 ### 2. Dense and large boards
@@ -263,7 +265,8 @@ of the Claude integration.
 Open work that an agent can do:
 
 1. **Placement from a schematic.** Rank the three placement experiments on enough boards, and test a routability
-   estimate in the placer. This is [research target 1](design/RESEARCH_TARGETS.md#1-placement-from-a-schematic). Keep an
+   estimate in the placer. The feedback and one-route experiments are removed: they showed no value in the trial of
+   2026-12-22. This is [research target 1](design/RESEARCH_TARGETS.md#1-placement-from-a-schematic). Keep an
    experiment off until it wins on the held-out boards. Run the baseline again with the current budget rule. Run
    `bitaxe-ultra` again on the GPU, to confirm the placer fix.
 2. **Dense boards that stop improving.** Find, from the failure data, why connections have no way (467 on
