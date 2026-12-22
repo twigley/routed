@@ -1,0 +1,52 @@
+{
+  "board": "motor_driver",
+  "budget": "5m",
+  "seconds": 319,
+  "exit_code": 2,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "78189e4",
+  "pads": 65,
+  "nets": 13,
+  "connections": 44,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 2
+  },
+  "message": "NOT READY TO ORDER: below what jlcpcb can make: the input design: plated pad annular ring 0.15 mm, minimum 0.18 (12x).",
+  "skipped_rules": [
+    "narrower than the net class width: /OUT1B 0.77 mm, /OUT2B 0.73 mm, /VM 13.84 mm, /VM_RAW 1.4 mm"
+  ],
+  "open_reasons": {},
+  "rules_checks": {
+    "impedance": {
+      "ok": true,
+      "segments": 0,
+      "out_of_tolerance": 0,
+      "worst": []
+    },
+    "diff_pairs": {
+      "ok": true,
+      "pairs": []
+    },
+    "length_groups": {
+      "ok": true,
+      "groups": []
+    },
+    "keepaway": {
+      "ok": true,
+      "rules": []
+    },
+    "reference": {
+      "ok": true
+    },
+    "via_stubs": {
+      "ok": true,
+      "note": "2-layer board: through vias have no stubs"
+    },
+    "ok": true
+  }
+}

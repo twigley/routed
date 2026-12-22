@@ -1,0 +1,45 @@
+# rs485_isolated
+
+**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
+
+Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, surge diodes, termination.
+
+- Copper layers: 2 (1.6 mm FR4, 35 um copper)
+- Rules file: none
+- Time budget: 5m
+
+## What it shows
+
+- An isolation gap of 6 mm between two groups of nets (custom rules in the .kicad_dru file)
+- A slot in the board under the isolator
+- A rule area without copper, and one ground pour on each side of it
+
+## What to check in the routed board
+
+- `all_routed`: All connections are routed and KiCad DRC has no error
+- `gap_empty`: No track, via or pour is between x = 27 mm and x = 33 mm (board coordinates), on both layers
+- `clearance_6mm`: KiCad DRC reports no error for the rules 'isolation gap' and 'isolation creepage'
+- `no_cross`: No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right
+
+## Last result
+
+pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
+
+- 50 connections, 41 open, 0 KiCad DRC errors, 697 s.
+- Message: NOT READY TO ORDER: 41 connection(s) are missing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 28 no way past the fixed obstacles, 13 not finished in the time limit.
+- Note from the router: rule 'isolation creepage': constraint type creepage is not used by the router; ignored.
+
+## Known hard case: the isolation rule
+
+The project has two custom rules in `rs485_isolated.kicad_dru`: 6 mm clearance and 6 mm creepage between the net
+classes `Bus` and `Logic`. KiCad's DRC accepts the unrouted board with these rules.
+
+pcbroute at commit `7f08f70` does not finish the board with them: see "Last result" above. It prints
+`rule 'isolation gap' clearance approximated (scope: nets)` and `rule 'isolation creepage' creepage ignored`. The
+router gives each net of the class `Bus` a clearance of 6.0 mm against all other nets (`rule_audit` in the report), also
+against the other nets of the bus side. The parts of the bus side are closer than 6 mm, so most connections have no way.
+
+`result_no_dru.json` and `routed_no_dru/` are from a run without the `.kicad_dru` file. In that run the rule area
+(no copper from x = 27 mm to x = 33 mm) and the slot are the only things that keep the two sides apart.
+
+The files and the scripts are described in the [list of example boards](../README.md).

@@ -1,0 +1,5 @@
+# Rules that KiCad does not hold: the impedance of the USB pair on this stack (0.21 mm prepreg above the ground plane).
+fab: {outer_copper_mm: 0.035, inner_copper_mm: 0.0175, dielectric_h_mm: 0.21, er: 4.4}
+diff_pairs:
+  - {p: /USB_D+, n: /USB_D-, zdiff_ohm: 90, gap_mm: 0.15}
+  - {p: /USB_CON_D+, n: /USB_CON_D-, zdiff_ohm: 90, gap_mm: 0.15}

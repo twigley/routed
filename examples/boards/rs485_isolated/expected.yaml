@@ -1,0 +1,18 @@
+# What this board is for and what a good result looks like. pcbroute does not read this file.
+board: rs485_isolated
+purpose: Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, surge diodes, termination.
+layers: 2
+stackup: 1.6 mm FR4, 35 um copper
+connections: 50        # as pcbroute counts them, after the pours
+shows:
+  - an isolation gap of 6 mm between two groups of nets (custom rules in the .kicad_dru file)
+  - a slot in the board under the isolator
+  - a rule area without copper, and one ground pour on each side of it
+checks:
+  - {id: all_routed, what: "All connections are routed and KiCad DRC has no error"}
+  - {id: gap_empty, what: "No track, via or pour is between x = 27 mm and x = 33 mm (board coordinates), on both layers"}
+  - {id: clearance_6mm, what: "KiCad DRC reports no error for the rules 'isolation gap' and 'isolation creepage'"}
+  - {id: no_cross, what: "No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right"}
+budget: 5m
+rules_file: none
+status: known_hard

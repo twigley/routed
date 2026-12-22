@@ -1,0 +1,21 @@
+# What this board is for and what a good result looks like. pcbroute does not read this file.
+board: rp2040_4layer
+purpose: RP2040 microcontroller board. QSPI flash, 12 MHz crystal, USB-C, 3.3 V regulator, all 30 GPIO on two headers.
+layers: 4
+stackup: "1.6 mm: F.Cu, In1 ground plane, In2 +3V3 plane, B.Cu. 0.21 mm prepreg below each outer layer"
+connections: 133        # as pcbroute counts them, after the pours
+shows:
+  - a QFN with 0.4 mm pitch, where each pad needs its own short escape
+  - ground and power planes on the inner layers, reached through vias
+  - a USB pair with a 90 ohm impedance from the stackup
+  - decoupling capacitors on both sides, and a crystal that needs short tracks
+checks:
+  - {id: all_routed, what: "All connections are routed and KiCad DRC has no error"}
+  - {id: planes_whole, what: "In1.Cu and In2.Cu carry no signal track. Vias do not cut a plane into pieces"}
+  - {id: usb_pair, what: "USB_D+ and USB_D- run coupled over In1.Cu from J1 through R1 and R2 to U1 pins 47 and 46, with no layer change"}
+  - {id: crystal, what: "XIN and XTAL_O are shorter than 12 mm, on F.Cu, and no other signal runs between them"}
+  - {id: decoupling, what: "Each of C2 to C7 has a via to its IOVDD pad within 2 mm"}
+  - {id: qspi, what: "The six QSPI tracks from U1 to U2 are shorter than 25 mm"}
+budget: 15m
+rules_file: rules.yaml
+status: routes_clean

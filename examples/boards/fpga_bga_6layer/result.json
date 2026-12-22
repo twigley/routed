@@ -1,0 +1,220 @@
+{
+  "board": "fpga_bga_6layer",
+  "budget": "20m",
+  "seconds": 1291,
+  "exit_code": 2,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "b3aaf65",
+  "pads": 343,
+  "nets": 97,
+  "connections": 209,
+  "unrouted": 40,
+  "board_clean": false,
+  "kicad_unconnected": 40,
+  "kicad_errors": 8,
+  "kicad_routing_errors": 8,
+  "kicad_by_type": {
+    "skew_out_of_range": 8,
+    "silk_overlap": 12,
+    "silk_over_copper": 24
+  },
+  "message": "NOT READY TO ORDER: 40 connection(s) are missing and KiCad found 8 design-rule error(s) from the routing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 39 not finished in the time limit, 1 a way is left.",
+  "skipped_rules": [
+    "narrower than the net class width: +1V2 6.23 mm, +3V3 1.8 mm, /VCCPLL 0.51 mm",
+    "differential pair /LVDS0_P//LVDS0_N: the 0.15 mm gap holds on 79% of its length; 0.0 mm is closer",
+    "differential pair /LVDS1_P//LVDS1_N: the 0.15 mm gap holds on 73% of its length; 0.0 mm is closer",
+    "differential pair /LVDS2_P//LVDS2_N: the 0.15 mm gap holds on 61% of its length; 0.0 mm is closer",
+    "differential pair /LVDS3_P//LVDS3_N: the 0.15 mm gap holds on 83% of its length; 0.0 mm is closer",
+    "differential pair /LVDS_CLK_P//LVDS_CLK_N: the 0.15 mm gap holds on 60% of its length; 0.0 mm is closer",
+    "rules file: the diff pairs check failed (see rules_file.checks in the report)",
+    "rules file: the length groups check failed (see rules_file.checks in the report)",
+    "rules file: the reference check failed (see rules_file.checks in the report)",
+    "rules file: the via stubs check failed (see rules_file.checks in the report)"
+  ],
+  "open_reasons": {
+    "time": 39,
+    "way_left": 1
+  },
+  "rules_checks": {
+    "impedance": {
+      "ok": true,
+      "segments": 192,
+      "out_of_tolerance": 0,
+      "worst": [
+        {
+          "net": "/LVDS1_P",
+          "width_mm": 0.1194,
+          "z_ohm": 100.0,
+          "target": 100,
+          "off": 0.0
+        },
+        {
+          "net": "/LVDS1_P",
+          "width_mm": 0.1194,
+          "z_ohm": 100.0,
+          "target": 100,
+          "off": 0.0
+        },
+        {
+          "net": "/LVDS1_P",
+          "width_mm": 0.1194,
+          "z_ohm": 100.0,
+          "target": 100,
+          "off": 0.0
+        },
+        {
+          "net": "/LVDS1_P",
+          "width_mm": 0.1194,
+          "z_ohm": 100.0,
+          "target": 100,
+          "off": 0.0
+        },
+        {
+          "net": "/LVDS1_P",
+          "width_mm": 0.1194,
+          "z_ohm": 100.0,
+          "target": 100,
+          "off": 0.0
+        }
+      ]
+    },
+    "diff_pairs": {
+      "ok": false,
+      "pairs": [
+        {
+          "pair": "/LVDS0_N//LVDS0_P",
+          "coupled_fraction": 0.81,
+          "uncoupled_mm": 6.28,
+          "length_p_mm": 27.36,
+          "length_n_mm": 29.92,
+          "mismatch_mm": 2.56,
+          "ok": false
+        },
+        {
+          "pair": "/LVDS1_N//LVDS1_P",
+          "coupled_fraction": 0.832,
+          "uncoupled_mm": 5.0,
+          "length_p_mm": 25.72,
+          "length_n_mm": 31.11,
+          "mismatch_mm": 5.39,
+          "ok": false
+        },
+        {
+          "pair": "/LVDS2_N//LVDS2_P",
+          "coupled_fraction": 0.881,
+          "uncoupled_mm": 2.88,
+          "length_p_mm": 21.98,
+          "length_n_mm": 33.61,
+          "mismatch_mm": 11.63,
+          "ok": false
+        },
+        {
+          "pair": "/LVDS3_N//LVDS3_P",
+          "coupled_fraction": 0.885,
+          "uncoupled_mm": 2.92,
+          "length_p_mm": 22.78,
+          "length_n_mm": 25.58,
+          "mismatch_mm": 2.79,
+          "ok": false
+        },
+        {
+          "pair": "/LVDS_CLK_N//LVDS_CLK_P",
+          "coupled_fraction": 0.527,
+          "uncoupled_mm": 14.76,
+          "length_p_mm": 25.88,
+          "length_n_mm": 25.18,
+          "mismatch_mm": 0.7,
+          "ok": false
+        }
+      ]
+    },
+    "length_groups": {
+      "ok": false,
+      "groups": [
+        {
+          "group": "LVDS",
+          "lengths_mm": {
+            "/LVDS0_P": 29.92,
+            "/LVDS0_N": 27.36,
+            "/LVDS1_P": 34.31,
+            "/LVDS1_N": 25.72,
+            "/LVDS2_P": 33.61,
+            "/LVDS2_N": 21.98,
+            "/LVDS_CLK_P": 28.38,
+            "/LVDS_CLK_N": 29.08,
+            "/LVDS3_P": 25.58,
+            "/LVDS3_N": 22.78
+          },
+          "skew_mm": 12.33,
+          "max_mm": 2.0,
+          "ok": false
+        }
+      ]
+    },
+    "keepaway": {
+      "ok": true,
+      "rules": []
+    },
+    "reference": {
+      "ok": false,
+      "nets": [
+        {
+          "net": "/LVDS0_N",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS0_P",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS1_N",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS1_P",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS2_N",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS2_P",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS3_N",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS3_P",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS_CLK_N",
+          "reference_share": 0.0,
+          "ok": false
+        },
+        {
+          "net": "/LVDS_CLK_P",
+          "reference_share": 0.0,
+          "ok": false
+        }
+      ]
+    },
+    "via_stubs": {
+      "ok": false,
+      "through_vias_on_controlled_nets": 6,
+      "note": "each through via on an inner-layer transition leaves an unused barrel (stub)"
+    },
+    "ok": false
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "board": "usbc_uart",
+  "budget": "5m",
+  "seconds": 282,
+  "exit_code": 0,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "7f08f70",
+  "pads": 86,
+  "nets": 15,
+  "connections": 55,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 2,
+    "silk_overlap": 3,
+    "silk_over_copper": 8
+  },
+  "message": "All connections routed, no design-rule errors from the routing.",
+  "skipped_rules": [
+    "narrower than the net class width: +3V3 3.07 mm, +5V 1.18 mm, /USB_D+ 0.45 mm, /USB_D- 2.13 mm, VBUS 1.27 mm",
+    "differential pair /USB_D+//USB_D-: the 0.2 mm gap holds on 37% of its length; 0.0 mm is closer",
+    "rules file: the diff pairs check failed (see rules_file.checks in the report)"
+  ],
+  "open_reasons": {},
+  "rules_checks": {
+    "impedance": {
+      "ok": true,
+      "segments": 0,
+      "out_of_tolerance": 0,
+      "worst": []
+    },
+    "diff_pairs": {
+      "ok": false,
+      "pairs": [
+        {
+          "pair": "/USB_D+//USB_D-",
+          "coupled_fraction": 0.235,
+          "uncoupled_mm": 20.14,
+          "length_p_mm": 17.09,
+          "length_n_mm": 17.68,
+          "mismatch_mm": 0.59,
+          "ok": false
+        }
+      ]
+    },
+    "length_groups": {
+      "ok": true,
+      "groups": []
+    },
+    "keepaway": {
+      "ok": true,
+      "rules": []
+    },
+    "reference": {
+      "ok": true
+    },
+    "via_stubs": {
+      "ok": true,
+      "note": "2-layer board: through vias have no stubs"
+    },
+    "ok": false
+  }
+}

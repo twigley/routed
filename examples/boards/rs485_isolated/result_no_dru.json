@@ -1,0 +1,27 @@
+{
+  "board": "rs485_isolated",
+  "budget": "5m",
+  "seconds": 33,
+  "exit_code": 0,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "b3aaf65",
+  "pads": 65,
+  "nets": 11,
+  "connections": 50,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 4,
+    "silk_overlap": 5,
+    "silk_over_copper": 12
+  },
+  "message": "All connections routed, no design-rule errors from the routing.",
+  "skipped_rules": [
+    "narrower than the net class width: /RS485_A 0.52 mm"
+  ],
+  "open_reasons": {},
+  "rules_checks": null
+}

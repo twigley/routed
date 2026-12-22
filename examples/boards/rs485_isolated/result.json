@@ -1,0 +1,30 @@
+{
+  "board": "rs485_isolated",
+  "budget": "5m",
+  "seconds": 697,
+  "exit_code": 2,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "78189e4",
+  "pads": 65,
+  "nets": 11,
+  "connections": 50,
+  "unrouted": 41,
+  "board_clean": false,
+  "kicad_unconnected": 41,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 4,
+    "silk_overlap": 5,
+    "silk_over_copper": 12
+  },
+  "message": "NOT READY TO ORDER: 41 connection(s) are missing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 28 no way past the fixed obstacles, 13 not finished in the time limit.",
+  "skipped_rules": [
+    "rule 'isolation creepage': constraint type creepage is not used by the router; ignored"
+  ],
+  "open_reasons": {
+    "no_way": 28,
+    "time": 13
+  },
+  "rules_checks": null
+}

@@ -1,0 +1,6 @@
+(version 1)
+
+# --- pcbroute rules file ---
+(rule "prt_keepaway_0"
+	(condition "(A.NetName == '/FB' && B.NetName == '/SW') || (A.NetName == '/SW' && B.NetName == '/FB')")
+	(constraint clearance (min 1.0mm)))

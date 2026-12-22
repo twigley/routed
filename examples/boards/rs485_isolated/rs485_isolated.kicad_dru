@@ -1,0 +1,7 @@
+(version 1)
+(rule "isolation gap"
+	(condition "A.NetClass == 'Bus' && B.NetClass == 'Logic'")
+	(constraint clearance (min 6mm)))
+(rule "isolation creepage"
+	(condition "A.NetClass == 'Bus' && B.NetClass == 'Logic'")
+	(constraint creepage (min 6mm)))

@@ -1,0 +1,10 @@
+# Rules that KiCad does not hold: the impedance of the LVDS pairs and their equal length.
+fab: {outer_copper_mm: 0.035, inner_copper_mm: 0.0175, dielectric_h_mm: 0.1, er: 4.1}
+diff_pairs:
+  - {p: /LVDS0_P, n: /LVDS0_N, zdiff_ohm: 100, gap_mm: 0.15}
+  - {p: /LVDS1_P, n: /LVDS1_N, zdiff_ohm: 100, gap_mm: 0.15}
+  - {p: /LVDS2_P, n: /LVDS2_N, zdiff_ohm: 100, gap_mm: 0.15}
+  - {p: /LVDS_CLK_P, n: /LVDS_CLK_N, zdiff_ohm: 100, gap_mm: 0.15}
+  - {p: /LVDS3_P, n: /LVDS3_N, zdiff_ohm: 100, gap_mm: 0.15}
+length_groups:
+  - {name: LVDS, nets: [/LVDS0_P, /LVDS0_N, /LVDS1_P, /LVDS1_N, /LVDS2_P, /LVDS2_N, /LVDS_CLK_P, /LVDS_CLK_N, /LVDS3_P, /LVDS3_N], max_skew_mm: 2.0}

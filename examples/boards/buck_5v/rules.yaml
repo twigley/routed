@@ -1,0 +1,7 @@
+# Rules that KiCad does not hold: the currents.
+fab: {outer_copper_mm: 0.035}
+nets:
+  "/VIN": {current_a: 2}
+  "/VIN_RAW": {current_a: 2}
+  "+5V": {current_a: 2}
+  "/SW": {current_a: 2}
