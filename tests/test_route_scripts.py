@@ -172,10 +172,11 @@ def test_amd_session_takes_exit_2_as_a_complete_route_and_ignores_an_old_report(
         if code == 2:
             out.mkdir()
             (out / "report.json").write_text(json.dumps(report(1)))
+            (out / "b").write_text("(kicad_pcb\n\t(via (at 1 2) (uuid 1))\n)\n")
         return code
     monkeypatch.setattr(route, "main", fake_main)
     a = types.SimpleNamespace(out=str(out), board="b", device="cpu", budget=1)
     r = amd_session.child_route(a)
-    assert r["ok"] and r["open"] == 1 and r["ready_to_order"] is False
+    assert r["ok"] and r["open"] == 1 and r["ready_to_order"] is False and r["tracks"].startswith("1:")
     code = 1
     assert amd_session.child_route(a)["ok"] is False

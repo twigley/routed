@@ -61,6 +61,30 @@ def test_amd_never_loads_the_cuda_core_and_stays_silent(amd, monkeypatch):
 
 
 @no_amd
+def test_the_hip_core_is_opt_in_and_falls_back_with_one_warning(amd, monkeypatch):
+    m, seen = _core(monkeypatch), []
+    m.init_hip = lambda arch, dev: seen.append((arch, dev))
+    monkeypatch.setattr(torch.cuda, "init", lambda: None)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(core, "_self_test", lambda *_: None)
+    monkeypatch.setenv("PCBROUTE_HIP_CORE", "1")
+    assert core.load() is m and seen == [("gfx942", 0)]
+    monkeypatch.setattr(core, "_CORE", False)
+    monkeypatch.setattr(core, "_self_test", lambda *_: (_ for _ in ()).throw(RuntimeError("wrong result")))
+    with pytest.warns(UserWarning, match="Triton scans run instead: RuntimeError: wrong result") as w:
+        assert core.load() is None and core.load() is None
+    assert len(w) == 1
+
+
+@no_amd
+def test_the_hip_switch_does_nothing_on_nvidia(nvidia, monkeypatch):
+    m = _core(monkeypatch)
+    m.init_hip = lambda *_: pytest.fail("HIP was started on Nvidia")
+    monkeypatch.setenv("PCBROUTE_HIP_CORE", "1")
+    assert core.load() is m
+
+
+@no_amd
 def test_nvidia_still_loads_the_core(nvidia, monkeypatch):
     m = _core(monkeypatch)
     assert core.load() is m and not device.is_hip() and device.gpu_info()["path"] == "Rust core"

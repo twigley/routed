@@ -34,7 +34,7 @@ someone else, and everything that the tools download at run time.
 | matplotlib | Setup scripts, plots | PyPI | Matplotlib licence (PSF-style) | Permissive |
 | numba (optional) | `pyproject.toml` extra `fast` | PyPI | BSD-2-Clause | Permissive |
 | cupy (optional) | `scripts/setup_env.sh` | PyPI | MIT | Permissive. The CUDA runtime is NVIDIA's own licence and is not redistributed here |
-| pyo3, cudarc | `rust/pcbroute-core/Cargo.toml` | crates.io | MIT or Apache-2.0 | Permissive |
+| pyo3, cudarc, libloading | `rust/pcbroute-core/Cargo.toml` | crates.io | MIT or Apache-2.0; libloading ISC | Permissive |
 
 Licences of the Python and Rust packages come from the maintainers' published licence fields as the author knew them
 on 2026-12-11. They were not re-checked package by package. Run `pip-licenses` and `cargo license` before a release.

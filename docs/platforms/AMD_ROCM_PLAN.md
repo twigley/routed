@@ -3,6 +3,8 @@
 Status: 2026-12-22. **AMD is untested. Nothing in pcbroute has run on an AMD GPU yet.** The code is ready for a first test
 on a rented machine. Do not tell a user that AMD works until that test is done and its results are in this file.
 
+- AMD has two paths. Triton is the default. The HIP core is the compiled fast path, as the Rust core is on Nvidia. It is
+  off until it has passed on real hardware. `PCBROUTE_HIP_CORE=1` turns it on.
 - To do the test, follow [Run the AMD test on a rented machine](#run-the-amd-test-on-a-rented-machine).
 - The first version of this page was an audit of 2026-12-09. Each claim below was checked against the code or the
   installed Triton on 2026-12-22, or is marked "unconfirmed".
@@ -25,30 +27,38 @@ DigitalOcean GPU droplet. You also need an ssh key that the provider knows.
 
        python scripts/amd_session.py --pack-boards CORPUS boards.tar.gz
 
-3. Create the machine: one MI300X, an Ubuntu 24.04 image with ROCm and Docker, your ssh key. Note its address.
-4. Copy the files. Replace `MACHINE` with the address:
+3. Pack the compiled core. Build the wheel on Linux x86-64, and check that it fits the code:
 
-       scp pcbroute.bundle root@MACHINE:
+       cd rust/pcbroute-core && maturin build --release && cd ../..
+       cp rust/pcbroute-core/target/wheels/pcbroute_core-*.whl .
+       python scripts/amd_session.py --check-wheel pcbroute_core-*.whl
+
+   If you skip this step, the machine builds the wheel itself. That needs about 5 minutes and a download of Rust.
+4. Create the machine: one MI300X, an Ubuntu 24.04 image with ROCm and Docker, your ssh key. Note its address.
+5. Copy the files. Replace `MACHINE` with the address:
+
+       scp pcbroute.bundle pcbroute_core-*.whl root@MACHINE:
        scp boards.tar.gz root@MACHINE:          # long mode only
 
-5. Unpack them on the machine:
+6. Unpack them on the machine:
 
        ssh root@MACHINE
        git clone pcbroute.bundle routed && cd routed
+       mv ../pcbroute_core-*.whl .
        tar xzf ../boards.tar.gz                 # long mode only
 
-6. Run one command. Start with `short`. Use `long` only after you read the summary of `short`:
+7. Run one command. Start with `short`. Use `long` only after you read the summary of `short`:
 
        bash scripts/amd_run.sh short
 
    The session goes on when the ssh connection drops. The same command shows it again. After a failure, the same
    command runs only the steps that did not pass.
-7. On your computer, copy the results back:
+8. On your computer, copy the results back:
 
        scp "root@MACHINE:routed/amd-results/amd-*.tar.gz" .
 
-8. Open the tar file and read `summary.md`. Make sure that the file is complete.
-9. **Destroy the machine** in the control panel of the provider. Check that it is gone from the list.
+9. Open the tar file and read `summary.md`. Make sure that the file is complete.
+10. **Destroy the machine** in the control panel of the provider. Check that it is gone from the list.
 
 ### What the command does
 
@@ -69,12 +79,19 @@ steps. The script uploads nothing.
 | `conv` | How long MIOpen needs for each new input size | 1 min | 4 min |
 | `route-...` | Four small and medium boards, one of them twice and on the CPU | 12 min | 7 to 11 min each |
 | `pytest` | The router tests, with the GPU | 4 min | 7 min |
+| `core-install`, `core-compile` | The wheel fits the code. AMD's compiler on the machine accepts the kernels, and the core passes its self-test | 1 min, 6 min with a build | 18 min |
+| `core-kernels` | Each kernel of the HIP core gives the same bits as the CPU | 1 min | 10 min |
+| `core-stress` | 200 repeats of three searches give one result each, equal to Triton's. The time of both | 2 min | 10 min |
+| `route-...-hip-...` | The same boards with the HIP core. The summary compares tracks and times with Triton | 10 min | 7 to 11 min each |
 | `graphs`, `route-si-graphs` | Graph capture. Last, because it can hang | 2 min | 5 min each |
 
 The expected times are estimates. They come from CPU runs of the script and from the Nvidia test box. The whole short
-session stops at 45 minutes, and the long session at 10 hours (`--minutes` changes this). The long mode adds the 43
-benchmark boards with 300 seconds of search each. The Nvidia test box needs 2 hours for one round. The long mode does up
-to three rounds.
+session stops at 60 minutes, and the long session at 10 hours (`--minutes` changes this). The long mode adds the 43
+benchmark boards with 300 seconds of search each, first with Triton and then with the HIP core. The Nvidia test box needs
+2 hours for one round with one path. So 10 hours give about two rounds with both paths.
+
+The core steps come after the Triton steps of the short mode, and the wheel is unpacked in a folder that only the core
+steps see. A fault in the core cannot spoil a Triton result.
 
 To see all steps, run `python scripts/amd_session.py short --list`. To try the script without a GPU, add `--device cpu`.
 
@@ -83,7 +100,7 @@ To see all steps, run `python scripts/amd_session.py short --list`. To try the s
 | Part | On AMD | Proof so far |
 |---|---|---|
 | Default device | `cuda` (PyTorch's name for the AMD GPU) | Test with a mocked PyTorch |
-| Rust core (`rust/pcbroute-core`) | Never loaded, with no warning. It is CUDA only | Test with a mocked PyTorch |
+| Rust core (`rust/pcbroute-core`) | Off, with no message. `PCBROUTE_HIP_CORE=1` turns on its HIP back end. If that does not start: one warning, then Triton | See [the HIP core](#the-hip-core) |
 | Search kernels (`router/sweep.py`) | Triton. If they do not start: a warning, then the slow plain relaxation | All kernels compile for gfx942, gfx1100 and gfx1201 on a computer without an AMD GPU |
 | Graph capture (`GRAPHS` in `router/grid.py`) | Off. `PCBROUTE_GRAPHS=1` turns it on, `0` turns it off on any GPU | Test of the switch only |
 | `pcbroute doctor`, `pcbroute check-env` | Name the card, its architecture, the ROCm version and the search path | Test with a mocked PyTorch |
@@ -118,7 +135,6 @@ information. It is not one of the checks.
 ### Not a problem
 
 - **Memory queries, pinned memory, CuPy:** the router uses none of them. Only the Nvidia set-up installs CuPy.
-- **Stream handles:** `cuda_stream` goes only to the Rust core, which does not load on AMD.
 - **Atomics:** the kernels use one integer maximum on a flag. It compiles to a hardware atomic on gfx942 and gfx1201, and to a
   compare-and-swap loop on gfx1100.
 
@@ -148,26 +164,73 @@ Each risk names the step that shows it.
 | # | Risk | Step that shows it | What to do |
 |---|---|---|---|
 | 1 | Set-up: the container, the KiCad package source or a library does not install | First start; `versions` | Read `amd-results/apt.log`. Without KiCad the kernels are still tested |
-| 2 | Routing is slower than on Nvidia: there is no Rust core, and Python starts each round | `route-...`; round time in `kernels` | Record it. Then decide on graphs or a HIP core |
-| 3 | MIOpen compiles a kernel for each new window size, so boards with differential pairs lose time (`route._near_partner`) | `conv` | If it is slow, replace that `conv2d`, or turn MIOpen off for it |
-| 4 | Graph capture of Triton kernels fails, hangs or gives wrong distances | `graphs`, `route-si-graphs` | Keep it off on AMD |
-| 5 | Triton does not start: it finds no C compiler, or two different HIP libraries | `gpu`, `smoke` | Read the warning in `log.txt` |
-| 6 | Results differ between runs of one board | `route-si-1` and `-2`; repeats in the long mode | Compare the `kernels` step. A board that uses its whole time budget can differ |
-| 7 | Memory: the router has no recovery from an out-of-memory error. This matters for Radeon cards with 8 GB, not for the MI300X | Peak memory in the board table | Compare the peak with 8 GB before a Radeon test |
-| 8 | The change flag is lost on cards with 64 threads in a wavefront (see above) | `kernels`: "lost flags" | The value for `used` must be 0 |
-| 9 | A PyTorch operation gives wrong values, as on some Intel GPUs | `ops` | Add a work-around like `router/xpu_compat.py` |
-| 10 | Compiled kernels give other bits than the CPU | `kernels` | Compare the first case that differs |
+| 2 | The HIP core does not start: the wheel, the library search or the compiler | `core-install`, `core-compile` | Read the warning. The Triton results are not affected |
+| 3 | Triton is slower than the Rust core on Nvidia, because Python starts each round | `route-...`; round time in `kernels` | Compare with the HIP core |
+| 4 | MIOpen compiles a kernel for each new window size, so boards with differential pairs lose time (`route._near_partner`) | `conv` | If it is slow, replace that `conv2d`, or turn MIOpen off for it |
+| 5 | Graph capture of Triton kernels fails, hangs or gives wrong distances | `graphs`, `route-si-graphs` | Keep it off on AMD |
+| 6 | The HIP core gives other results than the CPU, or hangs: memory order between kernels, or a compiler fault | `core-kernels`, `core-stress` | Keep it off. Compare the first case that differs |
+| 7 | The HIP core is not faster than Triton: HIP needs longer for each launch, and one round has 13 | `core-stress`, `route-...-hip-...` | Put more work in each launch |
+| 8 | Triton does not start: it finds no C compiler, or two different HIP libraries | `gpu`, `smoke` | Read the warning in `log.txt` |
+| 9 | Results differ between runs of one board | `route-si-1` and `-2`; repeats in the long mode | Compare the `kernels` step. A board that uses its whole time budget can differ |
+| 10 | Memory: the router has no recovery from an out-of-memory error. This matters for Radeon cards with 8 GB, not for the MI300X | Peak memory in the board table | Compare the peak with 8 GB before a Radeon test |
+| 11 | The change flag is lost on cards with 64 threads in a wavefront (see above) | `kernels`: "lost flags" | The value for `used` must be 0 |
+| 12 | A PyTorch operation gives wrong values, as on some Intel GPUs | `ops` | Add a work-around like `router/xpu_compat.py` |
+| 13 | Compiled kernels give other bits than the CPU | `kernels` | Compare the first case that differs |
 
 A Radeon card needs its own test. It has 32 threads in a wavefront and another compiler target. Cards outside
 the list in `scripts/setup_env.sh` get no ROCm build. The variable `HSA_OVERRIDE_GFX_VERSION` can make some of them start, but that
 is unofficial and can give wrong results.
 
-## Later: a HIP build of the Rust core
+## The HIP core
 
-Do not start this before the Triton path works on AMD and its speed is known. The core uses the CUDA driver interface and
-compiles `kernels.cu` for Nvidia at run time. A HIP build needs these parts:
+**The HIP core is untested on AMD hardware.** Everything in this section comes from AMD's headers and compiler, and from a
+pretend GPU.
 
-1. HIP calls in place of the CUDA driver calls, loaded from `libamdhip64.so` at run time.
-2. HIPRTC in place of NVRTC, with `-ffp-contract=off`.
-3. A Cargo feature that selects the backend.
-4. A check of `kernels.cu` for 64 threads in a wavefront. The transpose tile (32 x 33) does not depend on it.
+One wheel holds both back ends. `lib.rs` has the search logic. `cuda.rs` makes the CUDA calls, as before. `hip.rs` makes the
+HIP calls. Both compile the same `kernels.cu` at the first use. AMD gets the small file `hip_prelude.h` in front of it, which
+defines three rounding helpers. The build needs no ROCm.
+
+To try it: `PCBROUTE_HIP_CORE=1`. `PCBROUTE_CORE=0` turns the core off on every GPU.
+
+### Where HIP differs from CUDA
+
+We compared each function, type and value in `hip.rs` with `hip/hip_runtime_api.h` and `hip/hiprtc.h` from AMD's package
+[`rocm-sdk-core` 10.2.0](https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-core/) (HIP 7.17).
+
+| Topic | Difference | What `hip.rs` does |
+|---|---|---|
+| Library | A second HIP runtime in one process does not know PyTorch's handles | Takes only the `libamdhip64` that is already loaded. Stops when it finds none or two |
+| Compiler | In ROCm 10.2 the `hiprtc` functions are only in `libhiprtc.so.7` | Takes the loaded copy, else the one beside the runtime |
+| Context | HIP has no context to switch. Each host thread has a current device | Sets PyTorch's device before each launch |
+| Stream | `cuda_stream` of PyTorch is a `hipStream_t`. 0 is the default stream | Passes it on |
+| Device facts | `hipDeviceProp_t` changed its layout in ROCm 6, and both versions exist as symbols | Uses no HIP struct. The architecture name comes from PyTorch |
+| Launch | The grid counts blocks, as in CUDA. Each direction must stay below 2^32 threads | Checks the limit |
+| Code | hipRTC gives an ELF code object for one architecture | Passes it to `hipModuleLoadData` |
+
+### The kernels on AMD
+
+We compiled all 16 kernels with AMD's hipRTC 10.2.0 for gfx942, gfx1030, gfx1100, gfx1101 and gfx1201, and read the machine
+code:
+
+- **Options:** `-O3 -std=c++17 -ffp-contract=off`, and `-mno-wavefrontsize64` on Radeon.
+- **Contraction:** there is no fused multiply-add on our values. The fused operations that remain belong to integer
+  divisions.
+- **Wavefronts:** 64 threads on gfx942 and 32 on Radeon. No kernel depends on this number. Each lane has one thread.
+- **`__syncthreads_or`:** AMD's version reduces over the whole block, as CUDA's does. It needs 256 bytes of local memory.
+- **Memory:** no kernel uses a stack. The largest use of local memory is 4224 bytes, for the transpose.
+- **Atomics:** two integer operations at device scope. PyTorch allocates coarse-grained memory on the GPU, where they are
+  valid.
+
+### What the pretend GPU shows
+
+`tests/fake_hip/mock_hip.cpp` is a pretend `libamdhip64` and `libhiprtc`. It executes the real `kernels.cu` on the CPU, with
+barriers and atomics, behind the real Rust code. With it, every kernel gives the same bits as the CPU path
+(`tests/test_hip_core.py`). This checks arguments, block sizes, the order of the calls and the arithmetic. Each of
+the HIP and hipRTC calls was made to fail once, and each time the router went on with Triton.
+
+It shows nothing about AMD's caches, wavefront scheduling, driver or speed.
+
+### When to make it the default
+
+Do this only after a run on AMD in which `core-kernels` and `core-stress` pass, no board has more open connections or
+rule errors than with Triton, and the HIP core is faster. Radeon needs its own run.

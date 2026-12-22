@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The whole AMD test session with one command, on a rented machine (Ubuntu, root) or inside a ROCm container:
 #
-#   bash scripts/amd_run.sh short      # about 30 minutes, at most 45 after the set-up
-#   bash scripts/amd_run.sh long       # about 10 hours: also the benchmark boards, with repeats
+#   bash scripts/amd_run.sh short      # about 45 minutes, at most 60 after the set-up
+#   bash scripts/amd_run.sh long       # about 10 hours: also the benchmark boards, with both paths
 #   bash scripts/amd_run.sh setup      # only the set-up
 #
 # It finds a Python with a ROCm torch, or starts AMD's PyTorch container, installs what is missing (KiCad 10, libraries)
