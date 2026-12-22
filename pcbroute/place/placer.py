@@ -743,11 +743,12 @@ class Problem:
             near = np.argsort(np.hypot((Ph[:, 0] + Ph[:, 2]) / 2 - ox - cx, (Ph[:, 1] + Ph[:, 3]) / 2 - oy - cy),
                               kind="stable")
             Ph, Gh = Ph[near], Gh[near]
+        home = self.regions.limits(it.ref, [p.box for p in geom.pads]) if self.regions else None
         r, n, scouted, live, cells = 0.0, 0, False, None, None
         while True:
             if not scouted and r >= SCOUT_FROM:  # no spot near: leave out the rings that no point can pass
                 scouted = True
-                live, cells = self._open_rings(it, ox, oy, Ph, Gh, hw, hh, cx, cy, step, rmax)
+                live, cells = self._open_rings(it, ox, oy, Ph, Gh, hw, hh, cx, cy, step, rmax, home)
                 if not live.any():
                     return
             chunk = 16
@@ -770,6 +771,8 @@ class Problem:
             b0, b1 = xy[:, 0] + cx - hw, xy[:, 1] + cy - hh
             b2, b3 = xy[:, 0] + cx + hw, xy[:, 1] + cy + hh
             ok = (b0 >= X0 + m - 1e-6) & (b1 >= Y0 + m - 1e-6) & (b2 <= X1 - m + 1e-6) & (b3 <= Y1 - m + 1e-6)
+            if home:  # a small region: most of the board is outside it
+                ok &= (xy[:, 0] >= home[0]) & (xy[:, 1] >= home[1]) & (xy[:, 0] <= home[2]) & (xy[:, 1] <= home[3])
             if band is not None:  # courtyard within `band` of some side of the outline box
                 ok &= np.minimum(np.minimum(b0 - X0, b1 - Y0), np.minimum(X1 - b2, Y1 - b3)) <= band
             if len(P) and ok.any():
@@ -821,7 +824,8 @@ class Problem:
                     if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors):
                         yield float(xy[i, 0]), float(xy[i, 1])
 
-    def _open_rings(self, it: Item, ox: float, oy: float, Ph, Gh, hw, hh, cx, cy, step: float, rmax: float):
+    def _open_rings(self, it: Item, ox: float, oy: float, Ph, Gh, hw, hh, cx, cy, step: float, rmax: float,
+                    home=None):
         """Which rings (by number, radius `n * step`) of the spiral around (ox, oy) can hold a point that passes the
         bounds and courtyard screens of `_spots`: a boolean array, with the blocked cells. Cells of a coarse grid
         over the allowed centre positions are marked blocked when one courtyard of the same side covers the whole
@@ -831,6 +835,9 @@ class Problem:
         m = self._margin(it)
         lo_x, hi_x = X0 + m - 1e-6 - cx + hw - 0.1, X1 - m + 1e-6 - cx - hw + 0.1
         lo_y, hi_y = Y0 + m - 1e-6 - cy + hh - 0.1, Y1 - m + 1e-6 - cy - hh + 0.1
+        if home:  # the box that holds the region of the part (Regions.limits)
+            lo_x, hi_x = max(lo_x, home[0] - 0.1), min(hi_x, home[2] + 0.1)
+            lo_y, hi_y = max(lo_y, home[1] - 0.1), min(hi_y, home[3] + 0.1)
         nr = int(rmax / step) + 4
         if lo_x > hi_x or lo_y > hi_y:
             return np.zeros(nr, bool), None

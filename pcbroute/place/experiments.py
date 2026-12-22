@@ -55,6 +55,10 @@ class Regions:
         if self.count > 1:  # each point belongs to its nearest region
             i, j = ndimage.distance_transform_edt(~np.isin(label, keep), return_distances=False, return_indices=True)
             self.label = label[i, j]
+            self.span = {}  # region -> the box round its cells
+            for k in keep:
+                at = np.argwhere(self.label == k)
+                self.span[k] = (*(at.min(0) * u + self.origin - u), *(at.max(0) * u + self.origin + u))
         self.home = {}
 
     def at(self, x, y):
@@ -116,6 +120,16 @@ class Regions:
             return np.ones(len(xy), bool)
         b = np.asarray(boxes)
         return (self.at(xy[:, :1] + (b[:, 0] + b[:, 2]) / 2, xy[:, 1:] + (b[:, 1] + b[:, 3]) / 2) == home).all(1)
+
+
+    def limits(self, ref, boxes):
+        """A box (x0, y0, x1, y1) that holds every position of the part that `accepts` can pass, or None for a part
+        of the largest region: there the box does not leave out much."""
+        if not self.small(ref) or not boxes:
+            return None
+        b, (x0, y0, x1, y1) = np.asarray(boxes), self.span[self.home[ref]]
+        x, y = (b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2
+        return x0 - x.min(), y0 - y.min(), x1 - x.max(), y1 - y.max()
 
 
 def regions(problem, pitch, plane_pins):

@@ -117,3 +117,15 @@ def test_a_part_that_does_not_fit_its_region_is_placed_outside_and_named(monkeyp
     outside = res["experiments"]["regions"]["outside"]
     assert res["failed"] == [] and res["experiments"]["regions"]["count"] == 2 and 0 < len(outside) < len(refs)
     assert set(outside) == {it.ref for it in items if it.ref in refs and it.x < 12}
+
+
+def test_the_search_box_of_a_region_leaves_out_no_legal_spot(monkeypatch):
+    monkeypatch.setenv("PCBROUTE_PLACE_REGIONS", "1")
+    items, make = _island(["R1"])
+    found = experiments.regions(make(), 0.4, 6)
+    p, r1 = make(regions=found), items[1]
+    spots = lambda: list(p._spots(r1, r1.x, r1.y, 25, 0.5, [placer._occ(items[0])]))  # noqa: E731
+    with_box = spots()
+    assert found.limits("R9", [(0, 0, 1, 1)]) is None  # the largest region: no box
+    monkeypatch.setattr(experiments.Regions, "limits", lambda *_: None)
+    assert with_box == spots() != []

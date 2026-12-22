@@ -608,11 +608,12 @@ Read these limits with the table:
 
 - The `regions` rows are for one board. The switch was made for that board, so this is not a blind test.
 - No run reached 0 open connections. The 300-second result on the GPU test machine is not known.
-- `regions` makes the placement of this board slower: 97 to 109 s against 63 to 66 s, two placements at a time
-  on the laptop.
-- We left out one `regions` run of seed 4 (5 open of 250). The netlist that KiCad exported for it had 113 components,
-  not 121: one sheet was missing, with no error. We placed and routed seed 4 again. The other placements of this board
-  had all 121 components.
+- `regions` makes the placement of this board slower. At first it took 97 to 109 s against 63 to 66 s, two placements
+  at a time on the laptop. The search now stays in the box round the region. That gives the same placement in 48 s,
+  against 60 s before and 39 s without the switch (one placement at a time, placer only).
+- We left out one `regions` run of seed 4 (5 open of 250). The netlist that KiCad exported for it had 105 parts, not
+  113: one sheet was missing, with no error. We placed and routed seed 4 again. The other placements of this board had
+  all 113 parts. The placer now compares the netlist with the schematic files and stops when parts are missing.
 
 ### Runs and recommendation
 
