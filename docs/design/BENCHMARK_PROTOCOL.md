@@ -14,7 +14,7 @@ python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 \
     --cases machdyne-werkzeug --variants replay fixed capacity align power --seeds 0
 ```
 
-Omit the filters on the last command to run the full suite. Four seeds on eight placement arms plus one designer replay give 33 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
+Omit the filters on the last command to run the full suite. Four seeds on nine placement arms plus one designer replay give 37 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
 
 | Arm | Placement |
 |---|---|
@@ -26,6 +26,7 @@ Omit the filters on the last command to run the full suite. Four seeds on eight 
 | power | Fixed frame with `PCBROUTE_PLACE_POWER_ANCHORS=1` |
 | feedback | Fixed frame with `PCBROUTE_PLACE_FEEDBACK=1` (see the [routability note](PLACEMENT_ROUTABILITY.md)) |
 | oneroute | Fixed frame with `PCBROUTE_PLACE_ONE_ROUTE=1` (same note) |
+| feedbackroom | Fixed frame with `PCBROUTE_PLACE_FEEDBACK=room`: the room for an IC with open pins, no net weights |
 | routeaware | Fixed frame with both `PCBROUTE_PLACE_FEEDBACK=1` and `PCBROUTE_PLACE_ONE_ROUTE=1` |
 
 Each trial sets the other experiment switches to zero. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.

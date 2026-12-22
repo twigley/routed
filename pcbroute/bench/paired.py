@@ -58,7 +58,7 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
         args = ["--router", "gpu", "--no-agent", "--fp-board", str(pcb), "--fab", "jlcpcb"]
         if info["both_sides"]:
             args.append("--both-sides")
-        arm = {name: ["--frame", str(frame)] for name in ("fixed", *SWITCHES, *COMBINED)}
+        arm = {name: ["--frame", str(frame)] for name in ("fixed", *SWITCHES, *COMBINED, "feedbackroom")}
         arm.update(replay=["--frame", str(replay)], hint=["--frame", str(replay), "--hint"])
         files = [str(p) for p in sorted(project.rglob("*")) if p.suffix in
                  {".kicad_sch", ".kicad_mod", ".kicad_sym", ".kicad_pro", ".kicad_dru"}]
@@ -68,6 +68,7 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
     variants = [dict(name="replay", seeds=[0]), dict(name="fixed"), dict(name="hint")]
     variants += [dict(name=name, env={key: "1"}) for name, key in SWITCHES.items()]
     variants += [dict(name=name, env={SWITCHES[k]: "1" for k in keys}) for name, keys in COMBINED.items()]
+    variants.append(dict(name="feedbackroom", env={SWITCHES["feedback"]: "room"}))  # the feedback without net weights
     cfg = out / "paired.yaml"
     cfg.write_text(yaml.safe_dump(dict(seeds=[0, 1, 2, 3], timeout=timeout, strict=True,
                                        cases=cases, variants=variants), sort_keys=False))

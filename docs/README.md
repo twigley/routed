@@ -46,6 +46,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Memory after the search and the zynq-som loss](design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md) | The fab check memory fix and the grid pitch fix, with the runs behind them | design note (2026-12-21) |
 | [Research targets](design/RESEARCH_TARGETS.md) | Placement from a schematic and dense boards that stop improving: open research for the strongest model | plan |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
+| [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
 | [Legacy router and rules file](design/LEGACY_AND_RULES.md) | Can the legacy router go, where each design rule comes from, and a proposed external rules file | design note (plan) |
 | [Integration options](design/INTEGRATION_OPTIONS.md) | Input and output for other PCB tools: what works, what is lost, what to build first | design note (plan) |

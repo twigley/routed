@@ -136,7 +136,7 @@ The [placement and routability note](design/PLACEMENT_ROUTABILITY.md) gives the 
 
 | Variable | Effect |
 |---|---|
-| `PCBROUTE_PLACE_FEEDBACK=1` | The next placement attempt gets the open connections of the best route so far. A net with an open connection holds its parts closer. An IC with two or more open pads gets more room. `report.json` shows the nets and the ICs in the `feedback` field of the attempt |
+| `PCBROUTE_PLACE_FEEDBACK=1` | The next placement attempt gets the open connections of the best route so far. A net with an open connection holds its parts closer. An IC with two or more open pads gets more room. The value `room` gives the room only. `report.json` shows the nets and the ICs in the `feedback` field of the attempt |
 | `PCBROUTE_PLACE_ONE_ROUTE=1` | When a placement takes more than half of the route share of its attempt, the route of that attempt gets all the time that is left. The attempt has `one_route: true` in `report.json` |
 
 To compare two placements of one design before you route them, print their measures (wire length of the spanning

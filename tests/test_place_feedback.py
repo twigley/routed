@@ -132,6 +132,12 @@ def test_auto_gives_the_open_connections_of_the_best_route_to_the_next_placement
     assert "feedback" not in report["attempts"][0] and report["attempts"][1]["feedback"] == {"nets": ["A"], "parts": []}
 
 
+def test_auto_can_give_the_room_without_the_net_weights(monkeypatch, tmp_path):
+    monkeypatch.setenv("PCBROUTE_PLACE_FEEDBACK", "room")
+    seen, _ = _auto(monkeypatch, tmp_path)
+    assert seen[0] is None and seen[1] == {"nets": {}, "parts": {"U1": 1, "R1": 1}}
+
+
 def test_feedback_room_is_dropped_when_the_parts_do_not_fit_with_it():
     # A fixed IC fills most of a small board. With 1.6 times its fan-out margin, R1 fits nowhere: the placer drops
     # the extra room, not the part.

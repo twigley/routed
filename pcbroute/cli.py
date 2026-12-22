@@ -267,7 +267,9 @@ def _auto_schematic(args, result_stream=None) -> int:
     # Experiment, off by default (docs/design/PLACEMENT_ROUTABILITY.md): the next placement gets the open
     # connections of the best route so far. It then holds the parts of these nets closer and gives more room to
     # an IC with open pins.
-    use_feedback, feedback = os.environ.get("PCBROUTE_PLACE_FEEDBACK") == "1", None
+    # an IC with open pins. With the value "room", only the room: the net weights did not help in the first runs.
+    fb_mode, feedback = os.environ.get("PCBROUTE_PLACE_FEEDBACK"), None
+    use_feedback = fb_mode in ("1", "room")
     # Experiment, off by default (same note): after a slow placement, one route gets all the time that is left.
     one_route = os.environ.get("PCBROUTE_PLACE_ONE_ROUTE") == "1"
     for k, (u, spread, grow) in enumerate(steps):
@@ -374,6 +376,8 @@ def _auto_schematic(args, result_stream=None) -> int:
             if use_feedback:
                 from .place.placer import feedback_from_opens
                 feedback = feedback_from_opens(rep.get("open_connections"))
+                if feedback and fb_mode == "room":
+                    feedback["nets"] = {}
         if entry["clean"]:
             break
     now = time.monotonic()
