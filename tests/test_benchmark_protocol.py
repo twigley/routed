@@ -106,7 +106,10 @@ def test_staged_variants_share_frames_and_isolate_inputs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(paired, "make_frame", make)
     cfg = yaml.safe_load(paired.build(corpus, tmp_path / "stage", ["x"], [], "10m", 900).read_text())
-    assert cfg["seeds"] == [0, 1, 2, 3] and cfg["variants"][0]["seeds"] == [0]
+    assert cfg["seeds"] == [0, 4, 8, 12] and cfg["variants"][0]["seeds"] == [0]
+    # the placer tries seeds s .. s+3, so no two benchmark seeds may share a candidate
+    cands = [set(range(s, s + 4)) for s in cfg["seeds"]]
+    assert all(not a & b for i, a in enumerate(cands) for b in cands[i + 1:])
     case_cfg = cfg["cases"][0]
     assert Path(case_cfg["input"]).parent != case
     for arm in cfg["variants"][3:]:

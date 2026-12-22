@@ -23,6 +23,10 @@ SWITCHES = {"capacity": "PCBROUTE_PLACE_CAPACITY", "align": "PCBROUTE_PLACE_ALIG
 # Arms that set more than one switch. `routeaware`: the two switches of docs/design/PLACEMENT_ROUTABILITY.md, which
 # act on different boards (feedback where a second attempt has time, one route where it has not).
 COMBINED = {"routeaware": ("feedback", "oneroute")}
+# The placer tries seeds s, s+1, s+2, s+3 (placer.place: restarts=4) and keeps the best. Benchmark seeds 0 and 1 would
+# share three of four candidates. Space them by the restart count so that no two benchmark seeds share a candidate.
+SEED_STRIDE = 4
+SEEDS = [k * SEED_STRIDE for k in range(4)]  # 0, 4, 8, 12
 
 
 def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: str, timeout: int) -> Path:
@@ -70,7 +74,7 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
     variants += [dict(name=name, env={SWITCHES[k]: "1" for k in keys}) for name, keys in COMBINED.items()]
     variants.append(dict(name="feedbackroom", env={SWITCHES["feedback"]: "room"}))  # the feedback without net weights
     cfg = out / "paired.yaml"
-    cfg.write_text(yaml.safe_dump(dict(seeds=[0, 1, 2, 3], timeout=timeout, strict=True,
+    cfg.write_text(yaml.safe_dump(dict(seeds=SEEDS, timeout=timeout, strict=True,
                                        cases=cases, variants=variants), sort_keys=False))
     (out / "frames.json").write_text(json.dumps(frames, indent=2))
     return cfg

@@ -14,7 +14,7 @@ python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 \
     --cases machdyne-werkzeug --variants replay fixed capacity align power --seeds 0
 ```
 
-Omit the filters on the last command to run the full suite. Four seeds on nine placement arms plus one designer replay give 37 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
+Omit the filters on the last command to run the full suite. Four seeds (see [Seeds](#seeds)) on nine placement arms plus one designer replay give 37 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
 
 | Arm | Placement |
 |---|---|
@@ -30,6 +30,14 @@ Omit the filters on the last command to run the full suite. Four seeds on nine p
 | routeaware | Fixed frame with both `PCBROUTE_PLACE_FEEDBACK=1` and `PCBROUTE_PLACE_ONE_ROUTE=1` |
 
 Each trial sets the other experiment switches to zero. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
+
+## Seeds
+
+The default seeds are 0, 4, 8 and 12. The placer tries seeds s, s+1, s+2 and s+3 and keeps the best result. Two benchmark seeds that differ by less than 4 share candidates, so they are not independent samples. With seeds 0 and 1, the candidates 1, 2 and 3 are the same. The wide spacing gives four disjoint sets of candidates.
+
+Results that used the old seeds 0 to 3 are not independent samples. Seed 1 shares three of four candidates with seed 0, and so on. Such a set has fewer independent samples than its seed count shows. Its paired differences and pass counts are less certain than they look. Do not pool old and new results as if they had the same sample size. The old benchmark notes are not rewritten.
+
+The retry loop of `pcbroute auto` also adds the attempt number to the seed. A run with more than one attempt can therefore reach into the candidates of a neighbouring seed. Check the attempt count in the report before you treat two seeds as separate.
 
 ## Score and resume
 
