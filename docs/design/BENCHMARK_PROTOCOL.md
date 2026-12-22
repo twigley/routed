@@ -14,7 +14,7 @@ python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 \
     --cases machdyne-werkzeug --variants replay fixed capacity align power --seeds 0
 ```
 
-Omit the filters on the last command to run the full suite. Four seeds (see [Seeds](#seeds)) on nine placement arms plus one designer replay give 37 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
+Omit the filters on the last command to run the full suite. Four seeds (see [Seeds](#seeds)) on eleven placement arms plus one designer replay give 45 runs per board. For a short pilot add `--boards machdyne-werkzeug` to the generator. For a blind comparison, select new slugs before tuning and pass them with `--holdout`. The generator rejects overlap with the current development cases and historical holdout list. The operator must also exclude boards used in other tuning. Summaries compare holdout and development results separately.
 
 | Arm | Placement |
 |---|---|
@@ -26,6 +26,8 @@ Omit the filters on the last command to run the full suite. Four seeds (see [See
 | power | Fixed frame with `PCBROUTE_PLACE_POWER_ANCHORS=1` |
 | feedback | Fixed frame with `PCBROUTE_PLACE_FEEDBACK=1` (see the [routability note](PLACEMENT_ROUTABILITY.md)) |
 | oneroute | Fixed frame with `PCBROUTE_PLACE_ONE_ROUTE=1` (same note) |
+| nearpins | Fixed frame with `PCBROUTE_PLACE_NEAR_PINS=1`: each capacitor takes the nearest free supply pin (same note) |
+| regions | Fixed frame with `PCBROUTE_PLACE_REGIONS=1`: parts stay in the board region of their nets (same note) |
 | feedbackroom | Fixed frame with `PCBROUTE_PLACE_FEEDBACK=room`: the room for an IC with open pins, no net weights |
 | routeaware | Fixed frame with both `PCBROUTE_PLACE_FEEDBACK=1` and `PCBROUTE_PLACE_ONE_ROUTE=1` |
 

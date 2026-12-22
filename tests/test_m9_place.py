@@ -331,11 +331,6 @@ def test_pinned_frame_footprint_kept_as_drawn(tmp_path):
     assert [sexpr.unquote(f[1]) for f in sexpr.parse(out.read_text()).children("footprint")] == ["My:Custom"]  # was dropped
 
 
-def test_set_escape_only_listed_ics():
-    u, q = placer.Item("U1", fp(), "ic"), placer.Item("U2", _qfn(), "ic")  # U2 is fine-pitch but not chosen
-    assert placer.set_escape([u, q], 0.5, True, {"U1"}) == ["U1"] and u.clear_other and not q.clear_other
-
-
 def test_power_stage_driver_found_through_gate_resistors():
     parts = {"U1": Part("U1", "DRV", "Package_DFN_QFN:QFN-24", "/u1", pins={"1": ("GHA", "", ""), "2": ("GHB", "", ""),
                                                                            "3": ("SIG", "", ""), "4": ("A", "", ""),
@@ -353,7 +348,7 @@ def test_power_stage_driver_found_through_gate_resistors():
     assert r.stack == {"U1": ["Q1", "Q2"]}                       # the MCU (U2) is not a power-stage driver
     assert ("U1", "", "Q1", "", function.W_STACK) in r.pairs
     u = placer.Item("U1", _qfn(24), "ic")
-    assert placer.set_escape([u], 0.5, True, None, set(r.stack)) == [] and not u.clear_other  # sits under its FETs
+    assert placer.set_escape([u], 0.5, True, set(r.stack)) == [] and not u.clear_other  # sits under its FETs
     assert r.owner["R1"] == ("Q1", "1") and ("R1", "2", "Q1", "1", function.W_SATELLITE) in r.pairs  # at the gate
 
 

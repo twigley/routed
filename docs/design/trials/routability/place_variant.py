@@ -13,6 +13,7 @@ and prints one JSON line: the placer objective, the signal wirelength and the me
     --warm                start from the designer's poses, then legalise and refine only
     --set NAME=VALUE      set a constant, for example placer.TIDY=false or function.W_DECOUPLE=1.2
     --pairs X             multiply every affinity pair weight by X
+    --kw NAME=VALUE       set an argument of placer.place(), for example assembly_gap=0
     --env NAME=VALUE      set an environment variable, for example PCBROUTE_PLACE_CAPACITY=1
 
 This is a research script of docs/design/PLACEMENT_ROUTABILITY.md. It changes module constants in its own process
@@ -57,6 +58,7 @@ def main(argv=None) -> int:
     ap.add_argument("--warm", action="store_true")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     ap.add_argument("--pairs", type=float)
+    ap.add_argument("--kw", action="append", default=[], metavar="NAME=VALUE")
     ap.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     a = ap.parse_args(argv)
     warnings.filterwarnings("ignore")
@@ -72,7 +74,7 @@ def main(argv=None) -> int:
     if a.pairs is not None:
         for name in ("W_DECOUPLE", "W_SATELLITE", "W_CRYSTAL", "W_STACK"):
             setattr(function, name, getattr(function, name) * a.pairs)
-    over: dict = {}
+    over: dict = {name: json.loads(value) for name, value in (item.split("=", 1) for item in a.kw)}
     if a.spread is not None:
         over["spread"] = a.spread
     if a.feedback:

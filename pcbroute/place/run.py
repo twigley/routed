@@ -837,7 +837,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                roles={"edge": sorted(roles.edge), "corner": sorted(roles.corner), "owners": len(roles.owner),
                       "fixed": sorted(it.ref for it in items if it.fixed),
                       "anchors": sorted(it.ref for it in items if it.anchor or it.hold),
-                      "blocks": roles.blocks, "apart": roles.apart, "notes": roles.notes},
+                      "blocks": roles.blocks},
                seconds=round(time.monotonic() - t0, 1))
     if res.get("experiments", {}).get("enabled"):
         log["experiments"] = res["experiments"]

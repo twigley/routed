@@ -1,7 +1,8 @@
 # Placement and routability: what the failed runs have in common
 
 Status: design note, 2026-12-21. Work on [research target 1](RESEARCH_TARGETS.md#1-placement-from-a-schematic),
-"Placement from a schematic". The two new switches are experiments and are off by default. The routing
+"Placement from a schematic". The two new switches are experiments and are off by default. A
+[follow-up of 2026-12-22](#follow-up-of-2026-12-22-pair-assignment-and-board-regions) adds two more. The routing
 measurements in this note come from a laptop, not from the GPU test machine. Read
 [What the data does not show](#what-the-data-does-not-show) before you use a number from this note.
 
@@ -254,8 +255,9 @@ Measured:
 
 Inference: both problems exist. The objective does not rank placements as the router does, and on some boards the
 search stops in a worse layout. Neither explains which boards fail (see the table of measures), so we did not
-tune weights. The pair assignment is a candidate for later work: assign each capacitor to the nearest free pin of
-its net, not to a pin chosen before placement.
+tune weights. We tested the pair assignment later: a capacitor takes the nearest free pin of its net, not a pin chosen
+before placement. It does not help
+([follow-up](#follow-up-of-2026-12-22-pair-assignment-and-board-regions)).
 
 ## Experiments
 
@@ -438,9 +440,9 @@ Read these three limits before you use the recommendation below.
 4. **Keep `PCBROUTE_PLACE_FEEDBACK` off.** Its room half is promising on boards where one IC holds the open pins.
    Its weight half did not work. Test the room alone next.
 5. **Do not build a congestion or crossing cost for the whole board.** The data gives no support for it.
-6. **Later work that the data supports:** a pair assignment by the nearest pin, the cause of the short open nets on
-   `mushak-micromouse`, independent seeds for the benchmark (`seed * 4`), and the footprint lookup that stops
-   `axxsolder` and `piantor-left`.
+6. **Later work that the data supports:** independent seeds for the benchmark (`seed * 4`), and the footprint lookup that
+   stops `axxsolder` and `piantor-left`. The pair assignment and the short open nets of `mushak-micromouse` are done:
+   see the [follow-up](#follow-up-of-2026-12-22-pair-assignment-and-board-regions).
 
 ## Reproduction
 
@@ -460,3 +462,178 @@ python -m pcbroute.router.route placed/feedback/werkzeug.kicad_pcb routed/feedba
 
 `place_variant.py` skips the KiCad check of the placement, so use it to compare placements only. For a result, run
 `pcbroute auto` with the switch.
+
+## Follow-up of 2026-12-22: pair assignment and board regions
+
+Base: commit `c931508`. The placements are the `fixed` arm of the staged boards, seeds 0 and 4 (they share no
+candidate seed). The routes are 120-second routes on the laptop, router count, as in [Method](#method). No run on
+the GPU test machine.
+
+Results in short:
+
+- **Pair assignment does not help.** `PCBROUTE_PLACE_NEAR_PINS=1` works as designed, but the measures of the
+  placement move by less than the difference between two seeds, and the routes do not get better.
+- **The large pair distance was a wrong clue.** On 4 of 8 boards our capacitors are nearer to a supply pin than the
+  designer's, and on 2 more they are at most 0.7 mm farther.
+- **The cause of the open sensor nets of `mushak-micromouse` is found.** Cut-outs give each of its four sensor
+  channels its own small area. The necks between the areas take no track or one track. The placer does not know that.
+  It puts parts of one channel into different areas, and the router then has no way for 20 or 21 connections. The designer's placement has none of these.
+- **`PCBROUTE_PLACE_REGIONS=1` removes the cause.** After 120 seconds on the laptop, 3 to 4 connections
+  stay open instead of 22 to 25 (seeds 0 and 4), and 1 instead of 27 on seed 8. This is one board.
+
+### Pair assignment
+
+Before the solve, the placer gives each decoupling capacitor to the IC pin with the fewest capacitors on that net.
+`PCBROUTE_PLACE_NEAR_PINS=1` decides again at fixed points: after the first solve, before and after the ICs are
+legalised, and before the refine step. The capacitors of a net are shared out in rounds with the least total
+distance:
+
+1. One capacitor for each IC on the net.
+2. One capacitor for each pin that has none.
+3. A second one for each pin, and so on.
+
+Small capacitors choose before bulk ones. A series part between two ICs goes to the nearer one. With the switch off,
+nothing changes.
+
+Mean distance from a capacitor to the nearest IC pin of its supply net, mean distance from such a pin to its nearest
+capacitor, and signal HPWL, all in mm. "Off" and "on" are the mean of seeds 0 and 4.
+
+| Board | Capacitor to pin: designer / off / on | Pin to capacitor: designer / off / on | Signal HPWL: off / on |
+|---|---|---|---|
+| pmw3360-breakout | 3.0 / 3.5 / 3.5 | 4.3 / 4.8 / 4.8 | 69 / 68 |
+| machdyne-werkzeug | 3.7 / 4.4 / 4.4 | 4.3 / 4.0 / 4.1 | 771 / 767 |
+| stereo-hat | 13.4 / 11.6 / 11.4 | 6.6 / 6.0 / 5.7 | 394 / 387 |
+| antmicro-m2-pcie-adapter | 5.9 / 5.1 / 5.1 | 7.8 / 6.4 / 6.6 | 828 / 828 |
+| twistedfields-rp2040-debugger | 4.5 / 4.3 / 4.2 | 3.4 / 3.5 / 3.4 | 787 / 786 |
+| mushak-micromouse | 2.9 / 2.2 / 2.3 | 2.4 / 1.7 / 1.6 | 828 / 819 |
+| am32-esc-development-board | 6.1 / 8.7 / 9.4 | 4.5 / 7.2 / 5.9 | 1058 / 1040 |
+| pico-ice-rev3 | 2.2 / 4.4 / 4.6 | 1.9 / 4.1 / 4.1 | 1749 / 1761 |
+
+Measured:
+
+- Over the 16 pairs of runs, signal HPWL changes by -0.6 %, tree length by -0.5 % and crossings by +3.7 %.
+- The only clear change is on `am32-esc-development-board`: its supply pins have a capacitor nearer (7.2 to 5.9 mm).
+- A stronger variant, where the first solve ignores the pairs and the assignment comes after it, is worse: on
+  `am32-esc-development-board` the capacitors end a mean of 13 to 14 mm from a pin. We did not keep it.
+
+Inference: the 7.7 to 17.6 mm of the [earlier table](#objective-or-search) compares names, not distances. All
+capacitors of one value on one supply net are interchangeable. The designer has C5 at a pin where the placer has C9,
+and both layouts have a capacitor at that pin. So the assignment has little to win. Two boards still have their
+capacitors farther out than the designer's (`am32-esc-development-board`, `pico-ice-rev3`), and a new assignment does
+not repair that.
+
+### The sensor sheet of mushak-micromouse
+
+The front of this board holds four equal sensor channels. Cut-outs lie between them. A track must stay 0.25 mm from a
+cut-out, so its centre stays 0.35 mm away (0.2 mm track). We computed the areas that such a track centre can reach.
+The two areas of the channels 1 and 2 (39 mm2 each) have no way out at all. The necks of the channels 3 and 4 are
+between 0.7 and 0.8 mm wide, so one track fits at most, and the router found no way through them. The circuit of each
+channel is closed in itself and ends at its own connector (`J6` to `J9`), so the designer never needs such a track.
+
+The first round of the router shows the effect at once. In that round the nets do not yet compete, so a connection
+that fails there has no way at all. The count for the 262 connections, seed 0 / seed 4:
+
+| Placement | No way in the first round | Open after 120 s |
+|---|---|---|
+| Designer | 0 | 27 (raw replay board, no pour) |
+| Placer today | 20 / 21 | 25 / 22 |
+| `PCBROUTE_PLACE_NEAR_PINS=1` | 32 / 28 | 32 / 29 |
+| `PCBROUTE_PLACE_REGIONS=1`, closed areas only (channels 1 and 2) | 20 / 12 | 21 / 14 |
+| `PCBROUTE_PLACE_REGIONS=1`, as built (all four channels) | 2 / 0 | 4 / 3 |
+
+Measured:
+
+- On our placements, the open count after 120 s is almost the count of connections with no way. More time cannot help
+  those. In the second row, 11 and 7 of them cross into or out of the channels 1 and 2.
+- With only the channels 1 and 2 repaired, all of their connections route. In a 100-second probe of seed 0, 16 of the
+  21 open connections are then at the channels 3 and 4.
+- This explains why a higher net weight did not help (see
+  [Feedback from the open connections](#feedback-from-the-open-connections)). A net can be short and still cross
+  from one area to the next.
+- Of the 14 development boards, only `mushak-micromouse` has more than one region. The switch does nothing on the
+  other 13.
+
+What we ruled out first, by the total HPWL of the nets inside the sensor sheet (159 mm on the designer's board, 326 mm /
+315 mm on ours):
+
+| Candidate cause | Test | Sensor nets (mm) | Open after 120 s | Reading |
+|---|---|---|---|---|
+| Courtyard room | No courtyard margin at the edge and the cut-outs. The usual 0.5 mm refuses the designer's spot of 27 of the 79 free parts, and of all 20 parts of this sheet | 292 / 262 | 25 / 38 | Shorter nets, not fewer open connections |
+| Assembly gap | The same, and `assembly_gap=0` | 245 / 241 | 29 / 22 | The same |
+| Overhang | The same as the first row, and a courtyard can cross a cut-out, as `A1` to `A4` of the designer do | 301 / 264 | not routed | No gain |
+| Congestion spacing | Switched off, one candidate of seed 0 | no change | not routed | Not the cause |
+| Block net (it holds a sheet together) | Weight 0, and 4 times the weight, one candidate | 281 and 263, against 288 | not routed | Small effect |
+| Density term | Switched off, one candidate | 305, against 288 | not routed | Not the cause |
+| Legalisation | Length after each step: 367 mm after the solve, 422 after legalisation, 327 after refine | | | The solve already leaves them long |
+
+### Regions
+
+`PCBROUTE_PLACE_REGIONS=1`:
+
+1. The placer computes the regions from the outline, the cut-outs and the edge clearance. A neck counts as closed when
+   two tracks of the project do not fit side by side. With one region, the switch does nothing.
+2. Each free part gets a home region. The nets with pads of fixed parts give it to the parts on them, and those parts
+   give it to the next ones. A ground or supply net with more than 6 pads gives no information. All other parts go
+   to the largest region.
+3. Legalisation places the parts of the small regions first, and only at spots where all pads are in the home region.
+   The refine and tidy steps keep that rule.
+4. In a small region, the courtyard can reach the edge of a cut-out. Without this, not all parts fit. The
+   pads and holes keep the clearance of the project.
+5. A part that does not fit is placed elsewhere. `placement.json` names it in `experiments.regions.outside`. Of the
+   seeds, the one with the fewest such parts wins.
+
+Limits:
+
+- The home comes from the fixed parts. With no fixed part in a small region, the switch keeps all parts out of it.
+- The regions do not know that pads and other parts also block a way.
+- The placer does not check that a fixed part is in the right region.
+
+### Routes
+
+Open connections after 120 s on the laptop. A second value after a comma is a repeat of the same placement.
+
+| Board | Arm | Seed 0 | Seed 4 | Seed 8 |
+|---|---|---|---|---|
+| mushak-micromouse | today | 25, 26 | 22, 20 | 27 |
+| mushak-micromouse | `regions` | 4, 4 | 3, 3 | 1 |
+| mushak-micromouse | `nearpins` | 32 | 29 | |
+| twistedfields-rp2040-debugger | today | 11 | 7 | |
+| twistedfields-rp2040-debugger | `nearpins` | 8 | 9 | |
+| machdyne-werkzeug | today | 5 | 11 | |
+| machdyne-werkzeug | `nearpins` | 6 | 10 | |
+
+Read these limits with the table:
+
+- The `regions` rows are for one board. The switch was made for that board, so this is not a blind test.
+- No run reached 0 open connections. The 300-second result on the GPU test machine is not known.
+- `regions` makes the placement of this board slower: 97 to 109 s against 63 to 66 s, two placements at a time
+  on the laptop.
+- We left out one `regions` run of seed 4 (5 open of 250). The netlist that KiCad exported for it had 113 components,
+  not 121: one sheet was missing, with no error. We placed and routed seed 4 again. The other placements of this board
+  had all 121 components.
+
+### Runs and recommendation
+
+The arms `nearpins` and `regions` are new in `pcbroute.bench.paired`, so stage again first. The `regions` arm can
+change `mushak-micromouse` only.
+
+```bash
+python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-pairs --budget 300s --timeout 1500
+# 1. regions: 1 board x 2 arms x 4 seeds = 8 runs, about 40 min
+python -m pcbroute.bench.suite ~/bench_place/stage-pairs/paired.yaml ~/bench_place/trial-pairs \
+    --cases mushak-micromouse --variants fixed regions --seeds 0 4 8 12
+# 2. only if time is left, the pair assignment: 4 boards x 2 arms x 2 seeds = 16 runs, about 80 min
+python -m pcbroute.bench.suite ~/bench_place/stage-pairs/paired.yaml ~/bench_place/trial-pairs \
+    --cases twistedfields-rp2040-debugger machdyne-werkzeug am32-esc-development-board pico-ice-rev3 \
+    --variants fixed nearpins --seeds 0 4
+```
+
+Recommendation:
+
+1. **Keep `PCBROUTE_PLACE_NEAR_PINS` off.** It has no measured gain. Remove it if step 2 shows none.
+2. **Run step 1 for `PCBROUTE_PLACE_REGIONS`.** If it confirms the laptop result, make it the default: a board with one
+   region places as before.
+3. **Test the switch on other boards with cut-outs or narrow necks.** The development boards have no second one.
+
+To repeat the capacitor distances and the refused spots, run [`spots.py`](trials/routability/spots.py). To place with a
+switch, run [`place_variant.py`](trials/routability/place_variant.py) with `--env PCBROUTE_PLACE_REGIONS=1`.
