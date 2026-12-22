@@ -795,3 +795,13 @@ def test_auto_reset_transistors_are_not_a_power_stage():
         for pin, (n, _, _) in p.pins.items():
             nets.setdefault(n, []).append((ref, pin))
     assert function.derive(Netlist(parts, nets)).stack == {}
+
+
+def test_edge_loops_read_bezier_curves():
+    # corne-cherry-hotswap has 100 of them. Without them its edge was open, and no part fitted anywhere.
+    from pcbroute.place.run import edge_loops
+    root = sexpr.parse('(kicad_pcb (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts")) '
+                       '(gr_line (start 10 5) (end 0 5) (layer "Edge.Cuts")) (gr_line (start 0 5) (end 0 0) (layer "Edge.Cuts")) '
+                       '(gr_curve (pts (xy 10 0) (xy 14 0) (xy 14 5) (xy 10 5)) (layer "Edge.Cuts")))')
+    loop, = edge_loops(root)
+    assert loop[0] == loop[-1] and max(x for x, _ in loop) == 13 and (13, 2.5) in loop

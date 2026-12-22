@@ -19,7 +19,7 @@ from . import board, footprints, function, netlist, placer
 from .kicad import message, run_cli
 
 
-def upgrade_frame(frame: Path, out_dir: Path) -> Path:
+def upgrade_frame(frame: Path, out_dir: Path, stop: float | None = None) -> Path:
     """Older frames (KiCad 9 and before) -> a KiCad 10 copy via kicad-cli pcb upgrade; the user's file is not touched."""
     from ..io.kicad_pcb import format_version
     from ..verify.drc_kicad import _arg_path, find_kicad_cli
@@ -32,7 +32,7 @@ def upgrade_frame(frame: Path, out_dir: Path) -> Path:
     dst = Path(tempfile.mkdtemp(prefix="frame-", dir=out_dir)) / frame.name
     shutil.copyfile(frame, dst)  # retain write access even when the source is read-only
     result = run_cli([cli, "pcb", "upgrade", "--force", _arg_path(cli, dst)], f"upgrade of {frame.name}", 120,
-                     undo=lambda: shutil.copyfile(frame, dst))  # a stopped upgrade can leave half a file
+                     undo=lambda: shutil.copyfile(frame, dst), stop=stop)  # a stopped upgrade can leave half a file
     if result.returncode or not dst.is_file() or (format_version(dst)[0] or 0) < int(board.K10_VERSION):
         raise RuntimeError(f"KiCad 10 upgrade failed for {frame}: {message(result)}")
     return dst
@@ -63,6 +63,12 @@ def edge_loops(root) -> list[list[tuple[float, float]]]:
             (cx, cy), (ex, ey) = pt["center"], pt["end"]
             r = ((ex - cx) ** 2 + (ey - cy) ** 2) ** 0.5
             segs.append([(cx + r * math.cos(2 * math.pi * k / 48), cy + r * math.sin(2 * math.pi * k / 48)) for k in range(49)])
+        elif g.head == "gr_curve" and g.child("pts") is not None:  # a cubic Bezier: start, two control points, end
+            p = [(float(q[1]), float(q[2])) for q in g.child("pts").children("xy")]
+            if len(p) == 4:
+                segs.append([tuple(sum(c * q[k] for c, q in zip(((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t),
+                                                                t ** 3), p)) for k in (0, 1))
+                             for t in (i / 16 for i in range(17))])
         elif g.head == "gr_poly" and g.child("pts") is not None:
             ps = [(float(q[1]), float(q[2])) for q in g.child("pts").children("xy")]
             if ps:  # (a polygon of arcs only has no xy points)
@@ -520,7 +526,8 @@ def placement_blocker(error: dict) -> bool:
     return True
 
 
-def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_root: sexpr.Node | None = None) -> dict:
+def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_root: sexpr.Node | None = None,
+                      stop: float | None = None) -> dict:
     """Refill the written board and retain the full error details. Open connections are expected before routing."""
     from ..verify.drc_kicad import _arg_path, find_kicad_cli
     rep = board_path.with_suffix(".drc.json")
@@ -538,7 +545,7 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_roo
         result = run_cli([cli, "pcb", "drc", "--refill-zones", "--save-board", "--schematic-parity",
                           "--format", "json", "--severity-all", "--units", "mm",
                           "-o", _arg_path(cli, rep), _arg_path(cli, board_path)], "check of the placed board", 300,
-                         undo=restore)
+                         undo=restore, stop=stop)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return {"status": "error", "error": f"Could not run kicad-cli DRC: {exc}"}
     if result.returncode or not rep.is_file():
@@ -564,7 +571,7 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_roo
                 last = b
         if keep:
             board_path.write_text("".join(keep) + text[last:], encoding="utf-8", newline="\n")
-            out = _refill_and_check(board_path, drop_dangling=False, frame_root=frame_root)
+            out = _refill_and_check(board_path, drop_dangling=False, frame_root=frame_root, stop=stop)
             out["dangling_vias_removed"] = len(keep)
             return out
     errors = [v for v in [*violations, *parity] if v["severity"] == "error"]
@@ -721,15 +728,33 @@ def _regions_note(regions: dict) -> str:
     return text
 
 
+def open_edges_note(n: int) -> str:
+    return (f"pcbroute could not read {n} piece{'s' * (n != 1)} of the board edge (Edge.Cuts) as a closed line, so it can "
+            "refuse good spots. If the design rule check of KiCad reports a malformed outline, correct the edge")
+
+
+def _within_limit(open_edges: int, items, *args, **kw) -> dict:
+    """placer.place(), with a clear message when the time budget ends before the parts have a legal layout."""
+    try:
+        return placer.place(items, *args, **kw)
+    except placer.PlacementTimeout as exc:
+        raise RuntimeError(
+            "Placement stopped at the end of the time budget: not all parts had a legal spot yet. "
+            + (open_edges_note(open_edges) if open_edges else "Give more time with --budget, or a larger board")
+            + ".") from exc
+
+
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     seed: int = 0, iters: int = 1500,
                     util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
-                    fab: str = "none", deadline: float | None = None) -> dict:
+                    fab: str = "none", deadline: float | None = None, stop: float | None = None) -> dict:
+    """deadline: the optional iterations end (a monotonic time). stop: the hard limit. If not all parts have a legal
+    spot then, a RuntimeError says so."""
     t0 = time.monotonic()
     sch, out_dir = Path(sch).resolve(), Path(out_dir)
     dru = _placement_rules(sch, frame, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    nl = netlist.from_schematic(sch, out_dir / "netlist")
+    nl = netlist.from_schematic(sch, out_dir / "netlist", stop)
     libs = footprints.lib_dirs(sch.parent)
     spare = board.library_footprints(fp_board) if fp_board else {}  # footprints as a board has them
     roles = function.derive(nl)
@@ -740,7 +765,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     pinned, outline, loops, obstacles = {}, None, None, []
     renames: dict = {}
     if frame:
-        frame = upgrade_frame(Path(frame), out_dir)
+        frame = upgrade_frame(Path(frame), out_dir, stop)
         if hint:  # a previous layout's tracks belong to where its parts were: they would only block the re-place
             text = Path(frame).read_text(encoding="utf-8")
             for _, a, b in sorted((s for s in sexpr.top_level_spans(text) if s[0] in ("segment", "arc", "via")),
@@ -822,7 +847,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.bottom, it.may_flip = fixed_side[o], False
     pro = sch.with_suffix(".kicad_pro")
     clearances = _placement_clearances(pro, fab, copper, froot if frame else None, nets=nl.nets)
-    res = placer.place(items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util, shape=loops, deadline=deadline,
+    open_edges = sum(math.dist(lp[0], lp[-1]) > 0.05 for lp in loops or [])
+    res = _within_limit(open_edges, items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util,
+                       shape=loops, deadline=deadline, stop=stop,
                        layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(pro) if _on("CONGESTION") else None, obstacles=obstacles, min_text=_min_text(pro),
                        escape=_via_ring(pro) if _on("ESCAPE") else 0.0, spread=spread, **clearances)
@@ -835,7 +862,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         if not dst.with_suffix(".kicad_dru").exists():
             shutil.copyfile(dru, dst.with_suffix(".kicad_dru"))
         log["custom_rules"] = str(dru)
-    log["kicad_check"] = _refill_and_check(dst, frame_root=froot) if frame else _refill_and_check(dst)
+    log["kicad_check"] = _refill_and_check(dst, frame_root=froot if frame else None, stop=stop)
     if frame:
         check_frame(frame, dst, hint)
         log["frame_checked"] = True
@@ -857,6 +884,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                       "anchors": sorted(it.ref for it in items if it.anchor or it.hold),
                       "blocks": roles.blocks},
                seconds=round(time.monotonic() - t0, 1))
+    if open_edges:
+        log["open_edges"] = open_edges
     if res.get("regions"):
         log["regions"] = {**res["regions"], "note": _regions_note(res["regions"])}
     if res.get("experiments", {}).get("enabled"):

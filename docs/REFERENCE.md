@@ -44,15 +44,17 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--rules-from-copper auto\|off` | Where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 
-The time budget is approximate. Placement in progress, router setup and final checks can finish after the deadline.
+The time budget is approximate: the writes and the final checks can finish some seconds after the deadline.
 If time runs out between attempts, `auto` keeps the best completed route.
 Schematic runs limit the optional placement iterations of each attempt: they stop at 40 % of the time left at the start
 of the attempt, at most 600 seconds, and always keep a third of the time left (up to 30 seconds) for routing. For a
 300-second budget, the first attempt stops its iterations after 120 seconds. If the limit stops the iterations,
 `placement_limited` is `true` in `placement.json` and the router gets all the time that is left. After the limit, the
 placer stops the detailed moves (`refine`, `tidy`) and starts no repeat legalisation pass. The layout stays legal, and
-the parts that no pass could place stay in the `unplaced` list. The first legalisation pass, writes and checks can still
-use the reserve. Inspect `placement_s`,
+the parts that no pass could place stay in the `unplaced` list. The first legalisation pass can still
+use the reserve, because it gives the legal layout. It has a hard limit too: at most 15 seconds before the end of the
+budget, the placement stops with an error if not all parts have a legal spot. A call of `kicad-cli` gets the time that
+is left, but at least 20 seconds. `pcbroute place` has no budget, so it has no limit. Inspect `placement_s`,
 `route_wall_s`, `budget_expired` and the unplaced list on each relevant attempt.
 
 For schematic input, `place` and `auto` check the written placement with KiCad before routing.
@@ -445,4 +447,5 @@ guesses it uses the board's rules, its own supply widths and its own pair names.
 | `The netlist that kicad-cli made of ... is not complete` | KiCad left out the parts that the message names, twice. It does this with no error when it cannot read a sheet file. Open the schematic in KiCad, make sure that each sheet opens, and try again |
 | `The schematic uses the sheet ..., but its file ... does not exist` | Put the sheet file back in the project folder, or correct the file name of the sheet in KiCad |
 | `kicad-cli did not finish the ... in 120 s` | `kicad-cli` stopped responding two times. Stop other `kicad-cli` processes, then try again |
+| `Placement stopped at the end of the time budget` | Give more time with `--budget`, or make the board larger. If the message says that pieces of the board edge are not a closed line, run the design rule check of KiCad and correct a malformed outline |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |

@@ -81,13 +81,13 @@ def _cmd_import(args) -> int:
 
 
 def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None, frame=None,
-           deadline: float | None = None) -> dict:
+           deadline: float | None = None, stop: float | None = None) -> dict:
     from .place.run import place_schematic
     frame = frame or (Path(args.frame) if args.frame else None)
     return place_schematic(Path(args.board), out, frame=frame, copper=args.layers,
                            both_sides=args.both_sides,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint,
-                           fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline,
+                           fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline, stop=stop,
                            fab=_fab_of(args) or "jlcpcb")
 
 
@@ -106,6 +106,12 @@ def _placement_cutoff(start: float, deadline: float) -> float:
     before the budget ends: placement alone took 140 to 415 s of 300 s on the 2026-12-21 baseline."""
     left = deadline - start
     return min(deadline - min(30.0, left / 3), start + min(PLACE_CAP_S, PLACE_SHARE * left))
+
+
+def _placement_stop(start: float, deadline: float) -> float:
+    """When placement must end, with or without a layout (a monotonic time): a sixth of the time left, up to 15 s,
+    before the end of the budget. Writing and the KiCad check then still fit."""
+    return deadline - min(15.0, max(0.0, deadline - start) / 6)
 
 
 def _frame_copper_warning(frame: Path) -> str | None:
@@ -132,6 +138,9 @@ def _placement_problem(log: dict) -> str | None:
     problems = []
     if log.get("unplaced"):
         problems.append("Some parts did not fit: " + ", ".join(log["unplaced"]))
+        if log.get("open_edges"):
+            from .place.run import open_edges_note
+            problems.append(open_edges_note(log["open_edges"]))
     if log.get("no_footprint"):
         problems.append("Missing footprints: " + ", ".join(log["no_footprint"]) + ". Set the Footprint field of these "
                         "symbols in the schematic. With --frame, you can also place the part in the frame board")
@@ -199,11 +208,12 @@ def _auto_schematic(args, result_stream=None) -> int:
             frame = d / "frame.kicad_pcb"
             delta = [round(sides.get(a, 0) + sides.get(b, 0), 6) for a, b in (("l", "r"), ("t", "b"))]
             print(f"trying outline growth: +{delta[0]} x +{delta[1]} mm")
-        # Stop the optional placement iterations at the placement share of the remaining time. Always finish
-        # legalisation, writing and DRC, even when they run past this soft limit.
+        # Stop the optional placement iterations at the placement share of the remaining time. Legalisation, writing
+        # and DRC can use more, but no stage starts new work after the hard limit near the end of the budget.
         cutoff = _placement_cutoff(attempt_start, deadline)
         try:
-            log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff)
+            log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff,
+                         stop=_placement_stop(attempt_start, deadline))
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             failure = f"Placement failed: {exc}"
             print(failure, file=sys.stderr)
