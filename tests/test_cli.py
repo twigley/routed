@@ -123,3 +123,17 @@ def test_router_gpu_is_still_accepted(board, stubs, tmp_path):
     with pytest.raises(SystemExit) as e:
         cli.main(["auto", str(board()), "-o", str(tmp_path / "out2"), "--router", "portfolio"])
     assert e.value.code == 2
+
+
+def test_the_place_command_reaches_the_placer(tmp_path, monkeypatch, capsys):
+    """`pcbroute place` has no --fab and no -c option: it stopped with an AttributeError before it placed a part."""
+    from pcbroute.place import run
+    seen = {}
+
+    def fake(sch, out, **kw):
+        seen.update(kw)
+        return dict(board="b.kicad_pcb", outline_mm=[40, 30], parts=1, bottom=[], hpwl_mm=0, unplaced=[],
+                    kicad_check={"status": "passed"})
+    monkeypatch.setattr(run, "place_schematic", fake)
+    assert cli.main(["place", str(tmp_path / "t.kicad_sch"), "-o", str(tmp_path / "out")]) == 0
+    assert seen["fab"] == "jlcpcb" and "placed:" in capsys.readouterr().out
