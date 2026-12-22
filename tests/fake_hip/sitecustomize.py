@@ -6,6 +6,8 @@ the code that runs only on AMD. It proves nothing about a real AMD GPU.
 PCBROUTE_FAKE_HIP_LIBS names a folder with the pretend libamdhip64 and libhiprtc (mock_hip.cpp). They are loaded as PyTorch
 would load the real ones, so the real Rust core runs on them with PCBROUTE_HIP_CORE=1.
 
+PCBROUTE_FAKE_CARD=gfx1031 makes the card a Radeon RX 6700 XT.
+
 PCBROUTE_FAKE_CUDA names a pretend Nvidia driver (nvcuda.dll or libcuda.so.1 from mock_hip.cpp). Then torch looks like a CUDA
 build with one RTX 3070 Ti, and the core compiles with torch's real NVRTC. With PCBROUTE_FAKE_DEVICE=1 each tensor says
 that it is on "cuda", so the router takes its GPU code: for whole boards, not for comparisons with the CPU. "routes" does
@@ -61,6 +63,8 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
     c.is_available, c.device_count, c.current_device = (lambda: True), (lambda: 1), (lambda: 0)
     NAME, ARCH, GB = ("NVIDIA GeForce RTX 3070 Ti Laptop GPU (pretend)", None, 8) if DRIVER else \
         ("AMD Instinct MI300X (pretend)", "gfx942:sramecc+:xnack-", 192)
+    if os.environ.get("PCBROUTE_FAKE_CARD") == "gfx1031":
+        NAME, ARCH, GB = "AMD Radeon RX 6700 XT (pretend)", "gfx1031", 12
     c.get_device_name = lambda *_: NAME
     c.get_device_properties = lambda *_: types.SimpleNamespace(gcnArchName=ARCH, total_memory=GB << 30, name=NAME)
     c.mem_get_info = lambda *_: (190 << 30, 192 << 30)
@@ -95,6 +99,6 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
 
         sweep.triton = sweep.triton or types.SimpleNamespace(cdiv=lambda a, b: -(-a // b))
         sweep._scan_vertical = _Kernel(_vertical)
-        sweep._OPTS = {"num_warps": 2}
+        sweep._OPTS = {"num_warps": 4 if ARCH == "gfx1031" else 2}
         sweep.available = lambda D: D.dtype == torch.float32
         sweep.via, sweep.trace = cpu_scan.via, cpu_scan.trace

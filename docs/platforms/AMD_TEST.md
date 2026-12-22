@@ -40,40 +40,58 @@ driver can keep some compiled files in its own cache.
 
 ## On Linux
 
-| Need | Detail |
-|---|---|
-| Card | Radeon RX 7600 to 7900, RX 9050 to 9070, or an AMD Instinct card (MI100 or newer), with 8 GB of memory or more |
-| RX 6800 to 6950 | Not on AMD's list for ROCm 10.2 (only the PRO W6800 and V620 with the same chip are). They may work, at your own risk |
-| System | For example Ubuntu 24.04. WSL and macOS do not work for this test |
-| Driver | The file `/dev/kfd` exists. The normal Linux driver makes it: check with `ls /dev/kfd` |
-| Disk space | 60 GB free (an estimate). The download is about 13 GB with Docker |
-| Time | A download, 5 to 15 minutes of set-up, then 45 to 60 minutes. You only start it |
+You need no KiCad and no knowledge of circuit boards. With KiCad 10 installed, the test also runs its design rule check.
 
-### Run it on Linux
+### Which cards
 
-1. Install Docker and git, if you do not have them. On Ubuntu: `sudo apt install docker.io git`. To use Docker without
-   `sudo`, run `sudo usermod -aG docker $USER`, then log out and in again. Docker keeps everything that the test installs in
-   one container, away from your system.
-2. Get the test version:
+| Card | State | What the test does |
+|---|---|---|
+| Radeon RX 7600 to 7900, RX 9050 to 9070, PRO W6800, Instinct MI100 or newer | On AMD's list for ROCm 10.2 | Uses AMD's Docker image if Docker is there |
+| **RX 6700 XT**, RX 6700 to 6750 (gfx1031), RX 6600 to 6650 (gfx1032), RX 6400 and 6500 (gfx1034, little memory) | **Not on AMD's list, but tried.** AMD publishes files for these chips, and its build project marks them as tested on Linux | Installs everything into the folder of the test. No root and no Docker |
+| RX 6800 to 6950 (gfx1030) | Not on the list by name. The PRO W6800 with the same chip is | As for the cards on the list |
+| Graphics inside a Ryzen processor (gfx1033, gfx1035, gfx1036) | Not on the list, but tried. Slow | As for the RX 6700 XT |
+| RX 5000 and older | Not possible with this test | Stops with a message |
+
+### What you need
+
+| Need | RX 6700 XT and the other cards that are tried | Cards on AMD's list |
+|---|---|---|
+| System | Linux on the PC itself, 64 bit, not older than Ubuntu 22.04, Debian 12 or Fedora 36. WSL and virtual machines do not work | For example Ubuntu 24.04 |
+| Driver | The normal Linux driver: `ls -l /dev/kfd` shows a file. You do not install ROCm. AMD names Linux 6.8 or newer | The same |
+| Rights | Your user can open `/dev/kfd`. If not, the test shows the one line to run | Docker |
+| Download | 2.2 GB. If the first way fails, 0.6 GB more | About 13 GB with Docker |
+| Disk space | 14 GB free. The test keeps about 8 GB | 60 GB free (an estimate) |
+| Time | About 10 minutes of set-up, a check of 2 minutes, then 45 to 60 minutes | 5 to 15 minutes of set-up, then 45 to 60 minutes |
+
+### Run it
+
+1. Save your work.
+2. Open a terminal and run these lines. You need git (`sudo apt install git`), or download the ZIP file of the branch.
 
        git clone -b amd-test --depth 1 https://github.com/twigley/routed.git pcbroute-amd-test
        cd pcbroute-amd-test
-
-3. Start the short test:
-
        bash scripts/amd_run.sh short
 
-   You can close the window: the test goes on. The same command shows it again, or goes on after a stop.
-4. At the end you see a table and the name of one file, `amd-results/amd-....tar.gz`. Send this file to the person who asked
-   you. If the test stops with an error, send the file if there is one, and the last 50 lines of the window.
+3. Wait for the line that starts with `VERDICT`. It comes about two minutes after the set-up, and says if your card can do the test.
+4. Then you can close the window: the test goes on. The same command shows it again, or goes on after a stop.
+5. At the end you see the name of one file, `amd-results/amd-....tar.gz`. Send this file to the person who asked you, also when
+   the test failed.
 
-**More than one AMD graphics chip?** Many Ryzen processors have a small one built in. If the test names the wrong chip in its
-first lines, stop it with `docker rm -f pcbroute-amd`, delete the folder `amd-results`, and start it with
-`HIP_VISIBLE_DEVICES=0` or `=1` before the command: `HIP_VISIBLE_DEVICES=1 bash scripts/amd_run.sh short`.
+You set nothing by hand. If the variable `HSA_OVERRIDE_GFX_VERSION` is set on your PC, the test ignores it on the cards that are
+tried: it has files for the real chip. Only if the first check fails does it try that way by itself.
 
-**No Docker?** The same command makes a Python environment in the folder `.work`, and the download is of a similar size. It
-installs no system packages without root. Then install `gcc` and KiCad 10 yourself first, or the test runs without KiCad's
-check.
+### What can go wrong
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `STOPPED: there is no /dev/kfd` | The Linux driver does not offer the card for computing | Update Linux, then restart the PC |
+| `STOPPED: your user may not use /dev/kfd` | Your user is not in the groups `render` and `video` | Run the line that the test shows. Log out and in again |
+| `VERDICT: PyTorch does not see the card` | The driver and ROCm do not fit together | Restart the PC. If it stays, send the file |
+| `VERDICT: the card took the job ... This is a hang` | The card started the work and never finished it. This is the best known fault of these cards | Wait: the test tries a second way. If the screen freezes, restart the PC and start the test again |
+| `VERDICT: the card calculates wrong numbers` | A library of AMD does not fit the card | Nothing. The test tries the second way. Send the file |
+| `VERDICT: the job ... found no program for this card` | A file for this chip is missing in AMD's packages | The same |
+| The first convolution is very slow | AMD has no ready-made convolution programs for this chip, so the PC makes them | Nothing. The test goes on |
+| The screen freezes, or the desktop ends | The driver reset the card | Restart the PC. Start the test again: it goes on where it stopped |
 
 ## What the results hold
 
@@ -83,11 +101,17 @@ name of your computer and the serial numbers of the card from it. You can open t
 
 ## Clean up on Linux
 
+For the RX 6700 XT and the other cards that are tried, everything is in one folder:
+
+    rm -rf pcbroute-amd-test
+
+With Docker:
+
     docker rm -f pcbroute-amd
     docker rmi rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0
     cd .. && sudo rm -rf pcbroute-amd-test
 
-`sudo` is necessary because the container writes some files as root. Check the folder name before you press Enter.
+`sudo` is necessary there because the container writes some files as root. Check the folder name before you press Enter.
 
 ## For the project
 

@@ -139,6 +139,25 @@ information. It is not one of the checks.
 - **Atomics:** the kernels use one integer maximum on a flag. It compiles to a hardware atomic on gfx942 and gfx1201, and to a
   compare-and-swap loop on gfx1100.
 
+## Radeon RX 6000 on Linux (gfx1031 and others)
+
+**Untested by us.** Facts, read on 2026-12-22 from the files themselves:
+
+| Question | Answer |
+|---|---|
+| Is the RX 6700 XT on AMD's list? | No. The [compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html) of ROCm 10.2.0 has only the PRO W6800 and V620 (gfx1030) of this family |
+| Does AMD have files for gfx1031? | Yes, on `https://stable.repo.amd.com/rocm/whl-next/`: PyTorch's kernels (`torch_gfx1031.kpack`), rocBLAS, the FFT, solver, sparse and random libraries. The same for gfx1032 to gfx1036. AMD's build project marks them "sanity tested" and "release ready" on Linux ([list at tag therock-10.2](https://github.com/ROCm/TheRock/blob/therock-10.2/SUPPORTED_GPUS.md)) |
+| MIOpen (convolutions)? | There is a library for gfx1031, but no database of ready-made kernels. gfx1030 has one of 745 MB. So the first convolution of each size compiles on the PC |
+| PyTorch's own index? | Built for gfx1030, not for gfx1031 ([build script of 2.15.0](https://github.com/pytorch/pytorch/blob/v2.15.0/.ci/manywheel/build_rocm.sh)). It works on this card only with the override |
+| The Docker image? | 12.5 GB. We did not look inside, so we do not know if it has gfx1031 |
+| Triton? | **3.9.0 refuses all gfx103x chips** (`unsupported target`), in AMD's build, PyTorch's and the one on PyPI. That includes gfx1030, so the override does not help, and the PRO W6800 has the same problem. Triton 3.8.0 from PyPI compiles all our kernels for gfx1030, 1031, 1032 and 1034, and finds the functions that it needs in the runtime of ROCm 10.2. So `setup_env.sh` puts 3.8.0 in for this family, as its last pip step, because torch asks for 3.9 |
+| Kernel driver? | ROCm asks for version 1 of the `/dev/kfd` interface, and for no minimum below that (`libhsakmt/src/version.c`). AMD tests Linux 6.8 and 7.0 on Ubuntu |
+
+So `amd_run.sh` installs AMD's packages for the real chip, with no override. If the quick check fails, it adds the gfx1030 packages and
+sets `HSA_OVERRIDE_GFX_VERSION=10.3.0`. The card then calls itself gfx1030 everywhere: PyTorch, Triton and our core all ask the
+runtime for the name, so each compiles for the right one in both cases. Both chips have wavefronts of 32 threads. All our kernels
+compile for both names, with Triton 3.8.0 and with AMD's hipRTC.
+
 ## Native Windows
 
 **Untested on a card, as on Linux.** [Test pcbroute on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
