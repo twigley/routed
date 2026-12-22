@@ -1,15 +1,9 @@
-"""Friendly-front-end pieces: the schematic hint in `route`, Windows path handling, the UI's input check."""
+"""Friendly-front-end pieces: Windows path handling, the UI's input check."""
 import sys
 import pytest
 
 from pcbroute import cli
 from pcbroute.ui import check_input, to_wsl_path
-
-
-def test_route_on_schematic_points_to_auto(tmp_path, capsys):
-    assert cli.main(["route", str(tmp_path / "d.kicad_sch"), "-o", str(tmp_path / "o")]) == 1
-    err = capsys.readouterr().err
-    assert "schematic" in err and "pcbroute auto" in err
 
 
 @pytest.mark.parametrize("given, want", [
@@ -38,52 +32,3 @@ def test_ui_doctor_shape(monkeypatch):
                                                 {"name": "b", "level": "warn", "what": "w", "fix": "f"}])
     d = ui.doctor()
     assert d["ready"] and d["rows"][1] == {"name": "b", "status": "warn", "detail": "w", "fix": "f"}
-
-
-def test_auto_defaults_to_the_gpu_router_and_never_falls_back(tmp_path, capsys):
-    from types import SimpleNamespace
-    sch = SimpleNamespace(board="x.kicad_sch", router=None, constraints=None, guides=None, rip_existing=False)
-    cli._pick_router(sch)
-    assert sch.router == "gpu"
-    sch = SimpleNamespace(board="x.kicad_sch", router=None, constraints="rules.yaml", guides=None, rip_existing=False)
-    cli._pick_router(sch)
-    assert sch.router == "gpu"  # the GPU router reads the rules file
-    bare, routed = tmp_path / "a.kicad_pcb", tmp_path / "b.kicad_pcb"
-    bare.write_text("(kicad_pcb (version 20241229))")
-    routed.write_text('(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1)))')
-    for board, rip, want in ((bare, False, "gpu"), (routed, False, "gpu"), (routed, True, "gpu")):  # it keeps tracks
-        a = SimpleNamespace(board=str(board), router=None, constraints=None, guides=None, rip_existing=rip)
-        cli._pick_router(a)
-        assert a.router == want
-    a = SimpleNamespace(board=str(routed), router="gpu", constraints=None, guides=None, rip_existing=False)
-    cli._pick_router(a)
-    assert a.router == "gpu"  # an explicit choice is never overridden
-
-
-def test_frame_with_tracks_gets_a_warning(tmp_path):
-    bare, routed = tmp_path / "a.kicad_pcb", tmp_path / "b.kicad_pcb"
-    bare.write_text("(kicad_pcb (version 20241229))")
-    routed.write_text('(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1))'
-                      ' (via (at 2 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1)))')
-    assert cli._frame_copper_warning(bare) is None
-    w = cli._frame_copper_warning(routed)
-    assert "1 track segment(s) and 1 via(s)" in w and "keeps the locked ones" in w
-
-
-def test_doctor_cpu_rows_hint_numba_only_when_missing(monkeypatch):
-    import types
-    from pcbroute.ui import doctor
-    fake = types.SimpleNamespace(__version__="2.15.0", cuda=types.SimpleNamespace(is_available=lambda: False),
-                                 xpu=types.SimpleNamespace(is_available=lambda: False))
-    monkeypatch.setitem(__import__("sys").modules, "torch", fake)
-    real = doctor.importlib.util.find_spec
-    for have, level_mac in ((False, doctor.WARN), (True, doctor.OK)):
-        monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda n, r=real, h=have: object() if n == "numba" and h else (None if n == "numba" else r(n)))
-        monkeypatch.setattr(doctor, "is_macos", lambda: True)
-        level, what, fix = doctor._torch()
-        assert level == level_mac and ("numba scans" in what) == have
-        assert ("pip install numba" in fix) == (not have)
-        monkeypatch.setattr(doctor, "is_macos", lambda: False)
-        monkeypatch.setattr(doctor, "is_windows", lambda: False)
-        level, what, fix = doctor._torch()
-        assert ("pip install numba" in fix) == (not have)

@@ -21,7 +21,7 @@ def ipc2221b_b2(volts: float) -> float:
 
 
 # Fab minimums in mm. Keys match KiCad's board setup (.kicad_pro board.design_settings.rules), so they can be
-# written there as floors that PNS and DRC both honour. "cheap_vias": (min drill, min pad) pairs that cost nothing extra.
+# written there as floors that the router and DRC both honour. "cheap_vias": (min drill, min pad) pairs that cost nothing extra.
 FABS = {
     "jlcpcb": {  # 1 oz; multilayer 0.09/0.09, 2 oz 0.16 (1-2 layer) / 0.15 (multilayer)
         "source": "https://jlcpcb.com/capabilities/pcb-capabilities/",

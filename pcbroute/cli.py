@@ -41,29 +41,6 @@ def _cmd_infer(args) -> int:
     return 0
 
 
-from .constraints.prepare import prepare as _prepare  # noqa: E402
-
-
-def _cmd_constraints(args) -> int:
-    board, out = Path(args.board), Path(args.output)
-    w, rep = _prepare(board, args.constraints, out)
-    summary = {"report": str(out / "constraints_report.json"), "netclasses": len(w["netclasses"]),
-               "dru_rules": w["dru_rules"], "flagged": len(rep["low_confidence"])}
-    print(json.dumps(summary, indent=2) if args.json else
-          f"{summary['netclasses']} netclasses, {summary['dru_rules']} custom rules -> {out / 'work'}; "
-          f"{summary['flagged']} flagged items in {summary['report']}")
-    return 0
-
-
-def _default_workers() -> int:
-    """Physical cores - 1. Candidates are time-boxed and each drives its own engine, so two on one core's
-    hyperthreads each get about half the routing done (8 cores / 16 threads: 26 unrouted at 15 workers, 14 at 7)."""
-    import glob
-    import os
-    cores = {Path(c).read_text() for c in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/topology/core_cpus_list")}
-    return max(1, (len(cores) or os.cpu_count() or 2) - 1)  # shortcut: sysfs is Linux-only, elsewhere counts threads
-
-
 def _seconds(s: str) -> float:
     s = s.strip().lower()
     mult = {"s": 1, "m": 60, "h": 3600}.get(s[-1:], None)
@@ -103,61 +80,6 @@ def _cmd_import(args) -> int:
     return 0
 
 
-def _cmd_route(args) -> int:
-    import shutil
-    from .executor.engine_client import require_engine
-    if args.board.endswith(".kicad_sch"):  # was a traceback deep in the router
-        print(f"pcbroute route needs a board (.kicad_pcb), but {args.board} is a schematic.\n"
-              f"To place the parts and route them in one go, run:  pcbroute auto {args.board} -o out/", file=sys.stderr)
-        return 1
-    require_engine("pcbroute route (the portfolio router)")
-    if (code := _import_foreign(args)) is not None:
-        return code
-    from . import portfolio
-    from .io.splice import splice_copper
-    from .verify import drc_kicad
-    board, out = Path(args.board).resolve(), Path(args.output)
-    from .verify import si_rules
-    from .io.splice import refuse_overwrite
-    refuse_overwrite(board, out / "best" / board.name, out / "work" / board.name)
-    w, crep = _prepare(board, args.constraints, out)
-    workers = args.workers or _default_workers()
-    k = args.k or workers
-    cands = portfolio.run_waves(w["board"], out / "candidates", k=k, workers=workers, seed=args.seed,
-                                seconds=_seconds(args.budget), strip=args.rip_existing, planner=args.planner,
-                                plan=si_rules.si_plan(crep) or None)
-    best = cands[0]
-    best_dir = out / "best"
-    best_dir.mkdir(parents=True, exist_ok=True)
-    final = best_dir / board.name
-    if best.get("saved"):
-        splice_copper(board, Path(best["saved"]), final)  # user's file + routed copper; original untouched
-        shutil.copy(w["pro"], final.with_suffix(".kicad_pro"))
-        shutil.copy(w["dru"], final.with_suffix(".kicad_dru"))
-    report = {"board": str(board), "output": str(final), "best_engine_board": best.get("saved"),
-              "work_board": str(w["board"]), "candidates": [{k2: v for k2, v in c.items() if k2 != "failures"}
-                                                                         for c in cands],
-              "best": {k2: v for k2, v in best.items() if k2 != "failures"}, "failures": best.get("failures", [])}
-    if best.get("saved"):
-        report["si"] = si_rules.si_report(Path(best["saved"]), crep, crep.get("stackup", {}))
-    if args.verify and final.exists() and drc_kicad.find_kicad_cli():
-        d = drc_kicad.run_drc(final, save=True)
-        report["kicad_cli"] = {"version": d.kicad_version, "errors": len(d.errors), "unconnected": len(d.unconnected),
-                               "clean": d.clean, "by_type": d.by_type(), "agrees_with_engine": d.clean == best["clean_pass"]}
-    (out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
-    summary = {"output": str(final), "clean_pass": best["clean_pass"], "unrouted": best.get("unrouted"),
-               "drv": best.get("drv"), "vias": best.get("vias"), "wirelength_mm": best.get("wirelength_mm"),
-               "candidates": k, "best_candidate": best["candidate"], "kicad_cli_clean": report.get("kicad_cli", {}).get("clean"),
-               "si_ok": report.get("si", {}).get("ok"), "router": "portfolio",
-               **labels({**best, "kicad_cli": report.get("kicad_cli")})}
-    print(json.dumps(summary, indent=2) if args.json else
-          f"{_status(summary)}: {final} (candidate {best['candidate']}/{k}, "
-          f"unrouted {best.get('unrouted')}, DRV {best.get('drv')}, vias {best.get('vias')})"
-          + (f"; kicad-cli clean={summary['kicad_cli_clean']}" if "kicad_cli" in report else "")
-          + (f"; SI rules {'pass' if summary['si_ok'] else 'FAIL (see report.json)'}" if "si" in report else ""))
-    return 0 if best["clean_pass"] and report.get("si", {}).get("ok", True) else 2
-
-
 def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None, frame=None,
            deadline: float | None = None) -> dict:
     from .place.run import place_schematic
@@ -166,15 +88,12 @@ def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | 
                            both_sides=args.both_sides,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint,
                            fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline,
-                           fab=(_fab_of(args) or "jlcpcb") if getattr(args, "router", None) == "gpu" else "none")
+                           fab=_fab_of(args) or "jlcpcb")
 
 
-LEGACY_STEP = "the legacy router is at work. It does not count connections during the run"
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
 FRAME_SPREADS = (1.0, 1.6)        # fixed outline: the retry spaces congested parts / fine-pitch ICs out more
 GROW_STEPS = (0.1, 0.2)           # explicit --allow-outline-growth only
-FRAME_MIN_ROUTE_S = 1200          # a frame retry only if each attempt still gets this long to route (dense boards
-                                  # starve when split: dual_smd at 15 min/attempt left 191 unrouted vs 76 at 30 min)
 
 
 PLACE_SHARE = 0.4                 # placement may use this share of the time left at the start of an attempt ...
@@ -239,19 +158,17 @@ def _auto_schematic(args, result_stream=None) -> int:
     Otherwise keep the best routing, then the smallest board."""
     import os
     import time
-    from .auto import run_auto
     from .io.outputs import fresh_attempt, publish_auto, write_summary
     from .progress import run as progress_run
-    os.environ["PCBROUTE_REFILL_POURS"] = "1"  # our ground pour is refilled after routing (worker.copper_zones)
+    os.environ["PCBROUTE_REFILL_POURS"] = "1"  # KiCad refills the pours before the DRC (verify/drc_kicad.py)
     out, total = Path(args.output), _seconds(args.budget)
     start = time.monotonic()
     deadline = start + total
-    gpu = args.router == "gpu"
-    bad = _gpu_unsupported(args, None) if gpu else []
+    bad = _rules_problems(args)
     if bad:  # checked before placement: a wrong key must not cost a placement
         print("pcbroute auto: " + "\n".join(bad), file=sys.stderr)
         return 1
-    if gpu and args.frame and (w := _frame_copper_warning(Path(args.frame))):
+    if args.frame and (w := _frame_copper_warning(Path(args.frame))):
         print(w, file=sys.stderr)
     if any(src and Path(src).parent.resolve() == (out / "best").resolve() for src in (args.board, args.frame)):
         print("pcbroute: the result folder contains an input project. Choose another output folder.", file=sys.stderr)
@@ -259,8 +176,6 @@ def _auto_schematic(args, result_stream=None) -> int:
     steps = [(None, s, 0.0) for s in FRAME_SPREADS] if args.frame else [(u, 1.0, 0.0) for u in PLACE_UTILS]
     if args.allow_outline_growth:
         steps += [(None, FRAME_SPREADS[-1], g) for g in GROW_STEPS]
-    if args.frame and not gpu:
-        steps = steps[:max(1, int(total // FRAME_MIN_ROUTE_S))]
     out.mkdir(parents=True, exist_ok=True)
     tries, best, failure = [], None, None
     for k, (u, spread, grow) in enumerate(steps):
@@ -319,19 +234,12 @@ def _auto_schematic(args, result_stream=None) -> int:
         if allowance <= 0:
             break
         route_start = time.monotonic()
-        if gpu:
-            try:
-                rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab, "locked",
-                                 constraints=constraints, guides=args.guides)
-            except RouteStopped as exc:  # a rule that does not fit the placed board: the router printed why
-                failure = str(exc)
-                break
-        else:
-            progress.stage("routing", LEGACY_STEP, next="check the board")
-            rep = run_auto(Path(log["board"]), d, constraints=constraints, guides_path=args.guides,
-                           budget_s=allowance,
-                           workers=args.workers or _default_workers(), k=args.k, seed=args.seed,
-                           planner=args.planner, fab=args.fab)
+        try:
+            rep = _route_gpu(Path(log["board"]), d / "best", allowance, args.fab, "locked",
+                             constraints=constraints, guides=args.guides)
+        except RouteStopped as exc:  # a rule that does not fit the placed board: the router printed why
+            failure = str(exc)
+            break
         entry["route_wall_s"] = round(time.monotonic() - route_start, 3)
         if rep.get("timing_s"):
             entry["timing_s"] = rep["timing_s"]
@@ -348,7 +256,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         lab = {**labels(rep), "checks": _checks(rep, args.fab)}
         entry.update(clean=_auto_ok(rep["clean_pass"], lab), unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
-                     router="gpu" if gpu else "portfolio", **lab,
+                     router="gpu", **lab,
                      open_connections=rep.get("open_connections"),
                      fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
         print(f"  routed: {_status(lab)} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
@@ -391,14 +299,13 @@ def _open_hint(rep: dict, out: Path) -> str:
 
 
 def _checks(rep: dict, profile: str | None = None) -> dict:
-    """Check coverage. Legacy fab_ok means no known violations, even when a check did not run."""
+    """Check coverage: the KiCad DRC and the fab check, each passed, failed, disabled or unavailable."""
     k = rep.get("kicad_cli") or {}
     drc = "unavailable"
     if k.get("errors") is not None and k.get("unconnected") is not None:
         drc = "failed" if k["errors"] or k["unconnected"] else "passed"
     fab = rep.get("fab") or {}
     practice = rep.get("practice") or {}
-    # The portfolio backend stores a passing fab check only in practice.
     selected = fab.get("profile", practice.get("fab"))
     violations = fab.get("violations", practice.get("must"))
     status = "unavailable"
@@ -412,7 +319,7 @@ def _checks(rep: dict, profile: str | None = None) -> dict:
 
 
 def labels(rep: dict) -> dict:
-    """The three result words (docs/design/V5_DECISION.md), the same for every backend: connected (no unconnected item),
+    """The three result words (docs/design/V5_DECISION.md), connected (no unconnected item),
     router_clean (connected, no DRC violation involving the router's copper), board_clean (connected, no KiCad DRC
     error on the whole board; None when kicad-cli did not run)."""
     k = rep.get("kicad_cli") or {}
@@ -432,17 +339,9 @@ def _status(lab: dict) -> str:
             "CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE")
 
 
-def _pick_router(args) -> None:
-    """`auto` without --router: our GPU router. It also takes a rules file (-c) and guides; a key that only the older
-    router reads is refused with its name, never a silent switch to the older router. An explicit --router is never
-    overridden."""
-    if not args.router:
-        args.router = "gpu"
-
-
-def _gpu_unsupported(args, board: Path | None) -> list[str]:
-    """Problems of the rules file and the guides file for our router, one line each: refused, never silently
-    ignored. The board-dependent checks (a pattern that matches no net) come when the router reads the board."""
+def _rules_problems(args) -> list[str]:
+    """Problems of the rules file and the guides file, one line each: refused, never silently ignored. The
+    board-dependent checks (a pattern that matches no net) come when the router reads the board."""
     from .constraints import rules_file
     from .router import guides as gmod
     bad = []
@@ -461,7 +360,7 @@ class RouteStopped(RuntimeError):
 
 
 def _fab_of(args) -> str | None:
-    """--fab, else fab.profile of the rules file (as in the older router); None: the router's default (jlcpcb)."""
+    """--fab, else fab.profile of the rules file; None: the router's default (jlcpcb)."""
     if args.fab or args.constraints in (None, "none"):
         return args.fab
     from .constraints import rules_file
@@ -541,65 +440,41 @@ def _run_auto(args, result_stream) -> int:
     from .progress import current
     if progress := current():  # the next import takes seconds
         progress.stage("placing" if args.board.endswith(".kicad_sch") else "reading", "starting pcbroute")
-    from .auto import run_auto
-    _pick_router(args)
-    if args.router == "portfolio":  # stop now, before placing or routing anything
-        from .executor.engine_client import require_engine
-        require_engine("pcbroute auto with the portfolio router")
-    # real boards: KiCad refills pours, so stale fills are not obstacles (a placed dual_smd board: 106 unrouted
-    # without, 60 with); off is PCBWorld's benchmark protocol, set PCBROUTE_REFILL_POURS=0 to keep it
+    # real boards: KiCad refills the pours before the DRC; set PCBROUTE_REFILL_POURS=0 to keep the old fills
     os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
     if args.board.endswith(".kicad_sch"):
         return _auto_schematic(args, result_stream)
     if (code := _import_foreign(args)) is not None:
         return code
-    if args.router == "gpu":
-        bad = _gpu_unsupported(args, Path(args.board))
-        if bad:
-            print("pcbroute auto: " + "\n".join(bad), file=sys.stderr)
+    bad = _rules_problems(args)
+    if bad:
+        print("pcbroute auto: " + "\n".join(bad), file=sys.stderr)
+        return 1
+    import tempfile
+    from .io.outputs import check_destination, publish_auto, refuse_overwrite
+    keep = _keep_mode(args)  # (before anything is written)
+    out, board = Path(args.output), Path(args.board)
+    final = out / "best" / board.name
+    refuse_overwrite(board, final)
+    check_destination(board, final.parent)
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
+        try:
+            rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
+                             constraints=args.constraints, guides=args.guides,
+                             copper_rules=getattr(args, "rules_from_copper", "auto"))
+        except RouteStopped:
             return 1
-        import tempfile
-        from .io.outputs import check_destination, publish_auto
-        from .io.splice import refuse_overwrite
-        keep = _keep_mode(args)  # (before anything is written)
-        out, board = Path(args.output), Path(args.board)
-        final = out / "best" / board.name
-        refuse_overwrite(board, final)
-        check_destination(board, final.parent)
-        out.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
-            try:
-                rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
-                                 constraints=args.constraints, guides=args.guides,
-                                 copper_rules=getattr(args, "rules_from_copper", "auto"))
-            except RouteStopped:
-                return 1
-            src = Path(rep.pop("output"))
-            rep.pop("report", None)
-            rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
-                   "checks": _checks(rep, args.fab)}
-            publish_auto(src, out, rep)
-        print(json.dumps(rep, indent=2, default=str) if args.json else
-              f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
-              f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
-              file=result_stream)
-        return 0 if _auto_ok(rep["clean_pass"], rep) else 2
-    if progress:
-        progress.stage("routing", LEGACY_STEP, next="check the board")
-    rep = run_auto(Path(args.board), Path(args.output), constraints=args.constraints, guides_path=args.guides,
-                   budget_s=_seconds(args.budget), workers=args.workers or _default_workers(),
-                   k=args.k, seed=args.seed, rip_existing=args.rip_existing,
-                   planner=args.planner, fab=args.fab)
-    lab = {**labels(rep), "checks": _checks(rep, args.fab)}
-    short = {k: rep.get(k) for k in ("output", "clean_pass", "unrouted", "drv", "vias", "seconds")}
-    short.update(router="portfolio", **lab)
-    short["kicad_cli_clean"] = rep.get("kicad_cli", {}).get("clean")
-    print(json.dumps(short, indent=2) if args.json else
-          f"{_status(lab)}: {rep['output']} (unrouted {rep['unrouted']}, "
-          f"DRV {rep['drv']}, {rep['seconds']}s); report: {Path(args.output) / 'report.json'}"
-          + ("" if lab["fab_ok"] else "\n" + "; ".join(f"{v['source']}: {v['rule']} {v['mm']} < {v['limit']} mm"
-                                                       for v in rep["fab"]["violations"])), file=result_stream)
-    return 0 if _auto_ok(rep["clean_pass"], lab) else 2
+        src = Path(rep.pop("output"))
+        rep.pop("report", None)
+        rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
+               "checks": _checks(rep, args.fab)}
+        publish_auto(src, out, rep)
+    print(json.dumps(rep, indent=2, default=str) if args.json else
+          f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
+          f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
+          file=result_stream)
+    return 0 if _auto_ok(rep["clean_pass"], rep) else 2
 
 
 def _cmd_verify(args) -> int:
@@ -641,8 +516,6 @@ def _cmd_verify(args) -> int:
 def _verify_snapshot(args, board, res, have_cli):
     import math
     import subprocess
-    from .executor.engine_client import engine_installed
-    eng = None
     if args.critical_nets:
         from .verify.critical import review
         try:
@@ -651,43 +524,22 @@ def _verify_snapshot(args, board, res, have_cli):
         except (ValueError, OSError) as e:
             res["critical_error"] = str(e)
     from .verify.si_rules import board_copper
-    try:  # our own reader: what the engine also measured (vias, track length), with or without the engine
+    try:  # our own reader: track segments, vias and track length from the board file
         tracks, vias, layers = board_copper(board)
         res["copper"] = {"copper_layers": layers, "track_segments": len(tracks), "vias": len(vias),
                          "wirelength_mm": round(sum(math.hypot(t.x2_mm - t.x1_mm, t.y2_mm - t.y1_mm) for t in tracks), 3)}
     except (OSError, ValueError, IndexError, AttributeError) as e:
         res["copper_error"] = str(e)
-    if engine_installed():  # optional second opinion (the older router's KiCad 9 engine); kicad-cli above is the check
-        import tempfile
-        from .executor.worker import evaluate_file
-        from .io.downconvert import downconvert_file
-        try:
-            with tempfile.TemporaryDirectory() as td:  # engine reads KiCad 9: down-convert a copy if needed
-                k9 = Path(td) / board.name
-                downconvert_file(board, k9)
-                for ext in (".kicad_pro", ".kicad_dru"):
-                    if board.with_suffix(ext).exists():
-                        k9.with_suffix(ext).write_bytes(board.with_suffix(ext).read_bytes())
-                eng = evaluate_file(k9, python=sys.executable)
-            res["engine"] = {k: eng[k] for k in ("clean_pass", "unrouted", "drv", "drv_by_type", "vias", "wirelength_mm")}
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
-            res["engine_error"] = str(e)
-    else:
-        res["engine"] = "not installed (add it with: bash scripts/setup_env.sh --with-engine)"
-    if eng and "kicad_cli" in res and res["kicad_cli"]["clean"] != eng["clean_pass"]:
-        res["disagreement"] = "engine and kicad-cli disagree: please report (spec §9.2)"
-    if not have_cli and eng is None:
-        res["kicad_error"] = ("No engine and no kicad-cli found. Install KiCad 10 or add the engine with "
-                              "bash scripts/setup_env.sh --with-engine")
+    if not have_cli:
+        res["kicad_error"] = "No kicad-cli found. Install KiCad 10 or set PCBROUTE_KICAD_CLI."
     from .verify import practice
-    if have_cli or eng is not None:
+    if have_cli:
         try:
             res["practice"] = practice.check(board, args.fab)
         except (OSError, RuntimeError, ValueError) as e:
             res["practice_error"] = str(e)
     checks = res["checks"] = _checks(res, args.fab)
-    checks["engine"] = "unavailable" if eng is None else "passed" if eng["clean_pass"] else "failed"
-    errors = [res[k] for k in ("kicad_error", "practice_error", "engine_error", "critical_error") if k in res]
+    errors = [res[k] for k in ("kicad_error", "practice_error", "critical_error") if k in res]
     if errors:
         for error in errors:
             print(f"pcbroute verify: {error}", file=sys.stderr)
@@ -695,7 +547,7 @@ def _verify_snapshot(args, board, res, have_cli):
     elif args.strict and checks["fab"] == "unavailable":
         print("pcbroute verify: missing result for the selected fab", file=sys.stderr)
         rc = 1
-    elif "failed" in (checks["engine"], checks["kicad_cli"], res["parity"]["status"]) or (args.strict and checks["fab"] != "passed"):
+    elif "failed" in (checks["kicad_cli"], res["parity"]["status"]) or (args.strict and checks["fab"] != "passed"):
         rc = 2
     else:
         rc = 0
@@ -786,96 +638,13 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
 
 
 def _cmd_revise(args) -> int:
-    """Apply a guides patch to a previous run and route again (out/revise-N/). A GPU run: the GPU router, no engine.
-    A portfolio run: the older router."""
-    import shutil
+    """Apply a guides patch to a previous run and route again (out/revise-N/)."""
     out = Path(args.out)
     if not (out / "report.json").is_file():
         print(f"pcbroute revise: {out / 'report.json'} not found. Give the output folder of pcbroute auto", file=sys.stderr)
         return 1
     rep = json.loads((out / "report.json").read_text())
-    if rep.get("router") == "gpu" or (rep.get("best") or {}).get("router") == "gpu":
-        return _gpu_revise(args, out, rep)
-    from .executor.engine_client import require_engine
-    require_engine("pcbroute revise")
-    from . import portfolio
-    from .agent import guides as gmod
-    from .auto import board_json
-    from .io.splice import splice_copper
-    if "work_board" not in rep:
-        print(f"pcbroute revise: {out} is not a portfolio (PNS) run of a placed board; revise needs one", file=sys.stderr)
-        return 1
-    work = Path(rep["work_board"])
-    base = Path(rep["best_engine_board"])   # previous best routing (KiCad 9 engine copy)
-    for ext in (".kicad_pro", ".kicad_dru"):  # the engine reads rules next to the board
-        if work.with_suffix(ext).exists():
-            shutil.copy(work.with_suffix(ext), base.with_suffix(ext))
-    original = Path(rep["board"])
-    g = gmod.load(Path(args.guides))
-    codes = {n: v["code"] for n, v in board_json(base)["nets"].items()}
-    plan, patch, warn = gmod.to_executor(g, codes)
-    unroute = sorted({codes[n] for n in (g.get("nets") or {}) if n in codes})  # only the guided nets move
-    n = len(list(out.glob("revise-*")))
-    rd = out / f"revise-{n}"
-    workers = args.workers or _default_workers()
-    cands = portfolio.run(base, rd / "candidates", k=args.k or workers, workers=workers, seed=args.seed,
-                          seconds=_seconds(args.budget), strip=False, plan=plan, patch=patch, unroute=unroute)
-    best = cands[0]
-    final = rd / "best" / original.name
-    final.parent.mkdir(parents=True, exist_ok=True)
-    if best.get("saved"):
-        splice_copper(original, Path(best["saved"]), final)
-        for ext in (".kicad_pro", ".kicad_dru"):
-            shutil.copy(work.with_suffix(ext), final.with_suffix(ext))
-    (rd / "report.json").write_text(json.dumps({"board": str(original), "output": str(final), "guides": args.guides,
-                                                "warnings": warn, **{k: best.get(k) for k in
-                                                ("clean_pass", "unrouted", "drv", "vias", "failures")}}, indent=2,
-                                               default=str))
-    print(f"{_status(labels(best))}: {final} (unrouted {best.get('unrouted')})"
-          + (f"; warnings: {warn}" if warn else ""))
-    return 0 if best["clean_pass"] else 2
-
-
-def _cmd_bench(args) -> int:
-    import os
-    from .executor.engine_client import require_engine
-    require_engine("pcbroute bench")
-    from .bench import pcbworld_bench
-    if args.board_list:
-        os.environ["PCBROUTE_BOARD_LIST"] = str(Path(args.board_list).resolve())
-    if args.compare == "freerouting":
-        from .bench import freerouting_runner
-        f = freerouting_runner.run(args.split, Path(args.output), workers=args.workers or _default_workers(),
-                                   limit=args.limit, timeout_s=args.board_seconds, part=args.part)
-        print(json.dumps(f, indent=2) if args.json else f"freerouting {f['split']}: CP {f['cp']:.3f} over {f['boards']} boards")
-        if args.only_compare:
-            return 0
-    if args.auto:
-        s = pcbworld_bench.run_auto_bench(args.split, Path(args.output), workers=args.workers or _default_workers(),
-                                          seed=args.seed, limit=args.limit, part=args.part, budget_s=args.board_seconds,
-                                          k=int(args.k.split(",")[-1]))
-        print(json.dumps(s, indent=2))
-        return 0
-    if args.revise:
-        s = pcbworld_bench.run_revise(args.split, Path(args.output), workers=args.workers or _default_workers(),
-                                      seed=args.seed, limit=args.limit, seconds=args.board_seconds, part=args.part,
-                                      k=int(args.k.split(",")[-1]), rounds=args.revise, planner=args.planner,
-                                      planner_iters=args.planner_iters)
-        print(json.dumps(s, indent=2) if args.json else
-              f"{s['split']} revise {s['rounds']}x{s['k']}: CP {s['cp']:.3f}, after each round {s['cp_after_round']}, "
-              f"wall {s['wall_seconds']}s")
-        return 0
-    s = pcbworld_bench.run(args.split, Path(args.output), workers=args.workers or _default_workers(),
-                           seed=args.seed, limit=args.limit, seconds=args.board_seconds, verify=args.verify,
-                           ks=tuple(int(k) for k in args.k.split(",")), part=args.part, planner=args.planner,
-                           planner_device=args.planner_device, planner_iters=args.planner_iters,
-                           early_stop=args.early_stop)
-    print(json.dumps(s, indent=2) if args.json else
-          f"{s['split']}: CP@k {s['cp_at_k']} over {s['boards']} boards"
-          + "".join(f" ({k} {v:.3f})" for k, v in s.items() if k.startswith("cp_verified"))
-          + f", routability {s['routability']:.3f}, DRV/board {s['drv_mean']}, vias/board {s['vias_mean']},"
-          f" wall {s['wall_seconds']}s -> {Path(args.output) / s['split']}")
-    return 0
+    return _gpu_revise(args, out, rep)
 
 
 def _place_opts(p) -> None:
@@ -910,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
         setup_console()
     ap = argparse.ArgumentParser(prog="pcbroute")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("check-env", help="verify WSL2, engine, torch device, kicad-cli, askiff")
+    p = sub.add_parser("check-env", help="check the platform, the torch device, kicad-cli and askiff")
     p.add_argument("--json", action="store_true")
     p.add_argument("--only", help="comma-separated subset of checks")
     p.set_defaults(fn=_cmd_check_env)
@@ -926,37 +695,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_infer)
-    p = sub.add_parser("constraints", help="derive rules, write netclasses/.kicad_dru to a working copy")
-    p.add_argument("board")
-    p.add_argument("-c", "--constraints")
-    p.add_argument("-o", "--output", default="out")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(fn=_cmd_constraints)
     p = sub.add_parser("import", help="import a board from another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA) "
                                       "to a .kicad_pcb with kicad-cli, and check it")
     p.add_argument("board", help="the board file of the other tool")
     p.add_argument("-o", "--output", help="output folder (default: imported); the board goes to <folder>/import/")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_import)
-    p = sub.add_parser("route", help="constraints + portfolio routing of a board -> out/best/")
-    p.add_argument("board")
-    p.add_argument("-c", "--constraints")
-    p.add_argument("-o", "--output", default="out")
-    p.add_argument("--budget", default="10m", help="per-candidate time budget, e.g. 90s, 10m")
-    p.add_argument("--workers", type=int)
-    p.add_argument("-k", type=int, help="candidates (default: workers)")
-    p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--rip-existing", action="store_true", help="remove existing routing first (default: keep + lock it)")
-    p.add_argument("--no-planner", dest="planner", action="store_false", help="retries without the global planner")
-    p.add_argument("--no-verify", dest="verify", action="store_false", help="skip the kicad-cli check")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(fn=_cmd_route)
     placement_help = ("For schematic input, missing footprints, unplaced parts, or KiCad conflicts that moving "
                       "a part can resolve block the attempt. Other DRC errors are reported in kicad_check and "
                       "do not block routing. A missing or invalid KiCad check stops placement. "
                       "Pad spacing uses the largest applicable net class clearance from the schematic project.")
-    p = sub.add_parser("auto", description=placement_help, help="unattended: constraints, revision, verify (THE default); "
-                                    "a .kicad_sch is placed first")
+    p = sub.add_parser("auto", description=placement_help, help="unattended: place (a .kicad_sch), route, check. "
+                                    "The command to use")
     p.add_argument("board", help=".kicad_pcb, a .kicad_sch to place and route, or a board of another tool "
                                  "(Altium, Eagle, PADS, Allegro, EasyEDA, gEDA), imported with kicad-cli first")
     p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
@@ -967,32 +717,25 @@ def main(argv: list[str] | None = None) -> int:
                    help="with --frame --hint, also try enlarging free sides of a rectangular board by 10%% or 20%%")
     p.add_argument("-c", "--constraints", metavar="FILE",
                    help="a rules file (YAML): track widths, currents, voltages, impedances, pairs, length groups, "
-                        "keep-aways, via necks. Both routers read it. See docs/USER_GUIDE.md. Without it, both routers take rules "
-                        "from net names (the GPU router only voltages: +48V); `-c none` takes none")
+                        "keep-aways, via necks. See docs/USER_GUIDE.md. Without it, the router takes only voltage "
+                        "clearances from net names (+48V); `-c none` takes none")
     p.add_argument("--guides", metavar="FILE",
                    help="a guides file (YAML): nets to route first or hold, corridors and via regions")
     p.add_argument("-o", "--output", default="out")
     p.add_argument("--budget", default="30m", help="approximate time budget, e.g. 30m. Placement, setup and final "
                                                   "checks can finish after the deadline")
-    p.add_argument("--workers", type=int)
-    p.add_argument("-k", type=int, help="candidates per round (default: workers)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--keep-tracks", choices=["all", "locked"], default=None,
-                   help="GPU router: the existing tracks and vias to keep as they are. all (the default): every one. "
+                   help="the existing tracks and vias to keep as they are. all (the default): every one. "
                         "locked: only those locked in KiCad; the router replaces the others. The router routes "
                         "around kept copper and counts the pads it joins as connected")
     p.add_argument("--rules-from-copper", choices=["auto", "off"], default="auto",
-                   help="GPU router: auto (the default): a board with no project rules (no .kicad_pro or only KiCad's "
+                   help="auto (the default): a board with no project rules (no .kicad_pro or only KiCad's "
                         "defaults, and no -c file) gets its track width, via size and clearance from the tracks and "
                         "vias it already has. off: use the router's defaults (0.25 mm track, 0.6 / 0.3 mm via)")
     p.add_argument("--rip-existing", action="store_true",
-                   help="remove the existing tracks and vias first. The GPU router still keeps the locked ones "
+                   help="remove the existing tracks and vias first. The router still keeps the locked ones "
                         "(the same as --keep-tracks locked)")
-    p.add_argument("--no-planner", dest="planner", action="store_false")
-    p.add_argument("--router", choices=["portfolio", "gpu"], default=None,
-                   help="gpu (the default): our GPU router (Nvidia, Intel or CPU). portfolio: the older KiCad-engine "
-                        "router. The GPU router refuses, by name, the guides keys that it does not use (mode_pref, "
-                        "anchors, weights)")
     p.add_argument("--json", action="store_true", help="write one JSON result to stdout and progress to stderr")
     p.set_defaults(fn=_cmd_auto)
     p = sub.add_parser("place", help="schematic -> placed board (no routing)",
@@ -1004,7 +747,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     _place_opts(p)
     p.set_defaults(fn=_cmd_place)
-    p = sub.add_parser("verify", help="engine DRC + kicad-cli DRC + good-practice / fab checks of a board")
+    p = sub.add_parser("verify", help="kicad-cli DRC + good-practice / fab checks of a board")
     p.add_argument("board")
     p.add_argument("--strict", action="store_true",
                    help="require clean kicad-cli DRC and a passing fab check. --fab none cannot pass")
@@ -1021,45 +764,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("out", help="the output folder of pcbroute auto")
     p.add_argument("--guides", required=True)
     p.add_argument("--budget", default="10m")
-    p.add_argument("-c", "--constraints", metavar="FILE", help="GPU run: a rules file (default: the run's)")
-    p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"], help="GPU run: the fab (default: the run's)")
-    p.add_argument("--workers", type=int)
-    p.add_argument("-k", type=int)
+    p.add_argument("-c", "--constraints", metavar="FILE", help="a rules file (default: the run's)")
+    p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"], help="the fab (default: the run's)")
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(fn=_cmd_revise)
-    p = sub.add_parser("bench", help="run PCBWorld-Bench splits (D2-A, D3-A/B/C)")
-    p.add_argument("--split", required=True, choices=["D2-A", "D3-A", "D3-B", "D3-C"])
-    p.add_argument("-o", "--output", default="out/bench")
-    p.add_argument("--workers", type=int)
-    p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--limit", type=int)
-    p.add_argument("--board-seconds", type=float, default=600.0)
-    p.add_argument("--verify", action="store_true", help="also check each board's best candidate with kicad-cli")
-    p.add_argument("--part", default="test", choices=["test", "train"],
-                   help="split part; d3.json 'train' = the full difficulty pool (D3-B: 286 boards)")
-    p.add_argument("--k", default="1", help="best-of-k values, e.g. 1,3,5 (runs max(k) candidates per board)")
-    p.add_argument("--board-list", help="file of board ids (one per line) to restrict the split to")
-    p.add_argument("--auto", action="store_true", help="M6: run `pcbroute auto` per board (board rules only)")
-    p.add_argument("--revise", type=int, metavar="R",
-                   help="scripted revision (M5): up to R rounds of k candidates per board (k = last --k value)")
-    p.add_argument("--early-stop", action="store_true",
-                   help="anytime waves: candidate i only for boards still failing (planner: plan only those)")
-    p.add_argument("--planner", action="store_true", help="candidates use differentiable-planner plans (M4)")
-    p.add_argument("--planner-device", help="xpu | cuda | mps | cpu (default: best available)")
-    p.add_argument("--planner-iters", type=int, help="optimiser iterations (default 1000)")
-    p.add_argument("--compare", choices=["freerouting"], help="also run a baseline router on the same boards")
-    p.add_argument("--only-compare", action="store_true", help="run only the --compare baseline")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(fn=_cmd_bench)
     args = ap.parse_args(argv)
     if getattr(args, "allow_outline_growth", False) and not (args.board.endswith(".kicad_sch") and args.frame and args.hint):
         ap.error("--allow-outline-growth requires schematic input with --frame and --hint")
-    from .executor.engine_client import EngineMissing
-    try:
-        return args.fn(args)
-    except EngineMissing as e:  # safety net: any step that reaches for the engine says so in plain words
-        print(f"pcbroute: {e}", file=sys.stderr)
-        return 1
+    return args.fn(args)
 
 
 if __name__ == "__main__":

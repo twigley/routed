@@ -156,7 +156,7 @@ def job_popen_kwargs() -> dict:
 
 
 def terminate_job(proc) -> None:
-    """Stop a UI job and its children (the engine, kicad-cli)."""
+    """Stop a UI job and its children (kicad-cli)."""
     if is_windows():
         return _pw.terminate(proc)
     import signal

@@ -103,7 +103,7 @@ def test_auto_output_is_words_and_json_stdout_is_clean(tmp_path, flags):
     board = _board(tmp_path)
     code = ("import sys; from pcbroute import cli; from pcbroute.verify import drc_kicad as d; "
             "d.run_drc = lambda *a, **k: d.parse_drc_json({}); sys.exit(cli.main(sys.argv[1:]))")
-    run = subprocess.run([sys.executable, "-c", code, "auto", str(board), "-o", str(tmp_path / "out"), "--router", "gpu",
+    run = subprocess.run([sys.executable, "-c", code, "auto", str(board), "-o", str(tmp_path / "out"),
                           "--rip-existing", "--budget", "60s", *flags], capture_output=True, text=True, timeout=300)
     text = run.stderr if flags else run.stdout
     assert "] Reading the board: " in text, run.stderr

@@ -1,7 +1,6 @@
 """Guides (`--guides guides.yaml`) for our GPU router.
 
-The file has the schema of the older router's guides (agent/schema_guides.json). Each key is used, mapped to a
-router mechanism, or refused with a message that names it:
+Each key is used, mapped to a router mechanism, or refused with a message that names it:
 
   version              must be 1
   notes                free text, never used
@@ -15,8 +14,8 @@ router mechanism, or refused with a message that names it:
   nets.<net>.via_regions
                        a via of the net outside every region (a circle) costs route.GUIDE_COST times more
   nets.<net>.mode_pref, anchors, weights
-                       refused: the GPU router has no shove or walk-around mode, and the older router did not use
-                       anchors or weights either
+                       refused: the GPU router has no shove or walk-around mode and does not use anchors
+                       or weights
 """
 from __future__ import annotations
 
@@ -30,7 +29,7 @@ from matplotlib.path import Path as MplPath
 PAD_REACH = 1.0  # mm
 NET_KEYS = {"order", "corridors", "via_regions", "lock_on_success"}
 REFUSED = {"mode_pref": "the GPU router has no shove or walk-around mode",
-           "anchors": "neither router uses anchors", "weights": "neither router uses weights"}
+           "anchors": "the router does not use anchors", "weights": "the router does not use weights"}
 
 
 class GuidesError(ValueError):
@@ -61,7 +60,7 @@ def problems(g, name: str = "guides") -> list[str]:
             continue
         for k in f:
             if k in REFUSED:
-                out.append(f"{name}: {where}.{k}: {REFUSED[k]}. Remove the key, or use --router portfolio.")
+                out.append(f"{name}: {where}.{k}: {REFUSED[k]}. Remove the key.")
             elif k not in NET_KEYS:
                 out.append(f"{name}: {where}.{k}: unknown key. Known keys: {', '.join(sorted(NET_KEYS))}.")
         if "order" in f and (not isinstance(f["order"], int) or isinstance(f["order"], bool)):
@@ -97,8 +96,8 @@ def load(path: Path) -> dict:
 
 
 def against_board(g: dict, nets: list[str], copper: list[str], name: str = "guides") -> tuple[list[str], list[str]]:
-    """(errors, warnings) of a checked file against a board. A net that the board does not route is a warning, as
-    in the older router; a corridor on a layer that the board does not have is an error."""
+    """(errors, warnings) of a checked file against a board. A net that the board does not route is a warning;
+    a corridor on a layer that the board does not have is an error."""
     errors, warnings = [], []
     for net, f in (g.get("nets") or {}).items():
         if net not in nets:

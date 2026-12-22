@@ -141,11 +141,8 @@ def test_make_and_remove_shortcut(win, tmp_path):
 
 
 def test_doctor_and_check_env(win, monkeypatch):
-    from pcbroute.executor import engine_client
-    monkeypatch.setattr(engine_client, "engine_installed", lambda: False)  # this machine may have the Linux engine
     level, what, fix = doctor._wsl()
     assert level == "ok" and "native Windows" in what and "NATIVE_WINDOWS" in fix
-    assert doctor._engine()[1].startswith("KiCad 9 routing engine: not available on Windows")
     level, what, fix = doctor._kicad_cli()
     assert level == "fail" and "winget" in fix
     r = check_env.check_platform()
@@ -157,9 +154,9 @@ def test_console_setup_survives_odd_streams(monkeypatch):
     pw.setup_console()  # no reconfigure(): must not raise
 
 
-def test_setup_script_is_ascii_and_refuses_engine():
+def test_setup_script_is_ascii():
     s = (Path(__file__).parents[1] / "scripts" / "setup_env.ps1").read_bytes()
-    assert s.isascii() and b"-DryRun" in s and b"WithEngine" in s
+    assert s.isascii() and b"-DryRun" in s and b"WithEngine" not in s
 
 
 def test_package_import_sets_sequential_mkl_on_windows():

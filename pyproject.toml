@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pcbroute"
 version = "0.0.1"
-description = "Plan-search PCB router for KiCad, executing plans with KiCad's PNS router"
+description = "Placer and GPU router for KiCad boards"
 requires-python = ">=3.12"
 # PolyForm Shield has no SPDX identifier, so this is a LicenseRef. Third-party files: THIRD_PARTY.md.
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 license-files = ["LICENSE", "THIRD_PARTY.md"]
-dependencies = ["numpy", "scipy", "pyyaml", "jsonschema", "askiff"]
+dependencies = ["numpy", "scipy", "pyyaml", "askiff"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

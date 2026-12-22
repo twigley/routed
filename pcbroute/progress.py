@@ -26,7 +26,7 @@ EVENT_S = 0.5  # at most one event in this time
 TTY_S, PIPE_S = (5.0, 10.0), (15.0, 30.0)  # a new text line / a "still working" line, at most once in this time
 
 _LOCK = threading.RLock()  # the heartbeat runs in its own thread
-if hasattr(os, "register_at_fork"):  # the legacy router forks workers on Linux: never in the middle of a write
+if hasattr(os, "register_at_fork"):  # workers that fork on Linux: never in the middle of a write
     os.register_at_fork(before=_LOCK.acquire, after_in_parent=_LOCK.release, after_in_child=_LOCK.release)
 
 

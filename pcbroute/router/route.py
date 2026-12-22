@@ -43,7 +43,7 @@ from scipy import ndimage
 
 from ..io import sexpr
 from ..io.outputs import COMPANIONS, check_destination, publish
-from ..io.splice import refuse_overwrite
+from ..io.outputs import refuse_overwrite
 from ..place.footprints import _arc
 from ..constraints import rules_file
 from . import board as bmod
@@ -2673,7 +2673,7 @@ def main(argv=None) -> int:
             a.constraints, a.rules, a.rules_name = None, None, None
         elif a.constraints is not None:
             a.rules, a.rules_name = rules_file.load(a.constraints), a.constraints.name
-        else:  # (the older router infers more: docs/design/LEGACY_AND_RULES.md says why we take only this)
+        else:  # (only the voltage clearances are guessed: docs/design/LEGACY_AND_RULES.md says why)
             a.rules, a.rules_name = rules_file.inferred(a.board), rules_file.INFERRED
         a.guide = guides_mod.load(a.guides) if a.guides else None
     except (rules_file.RulesFileError, guides_mod.GuidesError) as e:
@@ -2847,7 +2847,7 @@ def _route_board(a, dst: Path, progress) -> dict:
                 rep[name] = geometry(src)
             except Exception as e:  # noqa: BLE001
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
-    if applied is not None:  # the older router's SI checks: pairs, length groups, keep-aways, impedance
+    if applied is not None:  # the SI checks: pairs, length groups, keep-aways, impedance
         si = rules_file.check_routed(dst, applied)
         rep["rules_file"]["checks"] = si
         for name, part in si.items():

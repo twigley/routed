@@ -77,7 +77,7 @@ summary{transition:color .15s}summary:hover{color:var(--ink)}
 .seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);position:relative}
 .seg input{width:68px;min-height:36px;padding:4px 8px;margin-left:8px;text-align:center}
 #presets{flex-wrap:nowrap}#presets button{padding:4px 12px}
-.seg .det{margin-left:12px}#routers .det{margin:0}
+.seg .det{margin-left:12px}
 .err{color:var(--bad);margin:12px 0 0;font-weight:600}.err:empty{display:none}
 table{width:100%;border-collapse:collapse}
 td{padding:8px 8px 8px 0;border-top:1px solid var(--line);vertical-align:top}
@@ -156,8 +156,6 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
     <div class="seg" id="presets"></div></div>
    <div role="group" aria-labelledby="l-fab"><span class="lab" id="l-fab">Fab minimums</span><small>The board is checked against this maker's limits.</small>
     <div class="seg" id="fabs"></div></div>
-   <div id="routerbox" role="group" aria-labelledby="l-router"><span class="lab" id="l-router">Router</span><small>The GPU router is the default. Use it.</small>
-    <div class="seg" id="routers"></div></div>
    <div id="keepbox" role="group" aria-labelledby="l-keep" hidden><span class="lab" id="l-keep">Tracks already on the board</span><small>Keep all of them, or keep only the ones you locked in KiCad. The router removes the others.</small>
     <div class="seg" id="keeps"></div></div>
   </div>
@@ -218,17 +216,15 @@ const fmt=s=>{s=Math.max(0,Math.floor(s||0));const m=Math.floor(s/60);return m>=
 const base=s=>str(s).split(/[\\\/]/).pop();
 
 /* ---- setup check ---- */
-let engine=false;
 async function doctor(){
  try{const d=await api("/api/doctor");const rows=arr(d.rows);const ready=d.ready!==undefined?!!d.ready:rows.every(r=>r.status!=="fail");
-  engine=d.engine!==undefined?!!d.engine:rows.some(r=>/engine/i.test(str(r.name))&&r.status==="ok");
   const chip=$("chip");chip.className="chip "+(ready?"ok":"warn");put(chip,ico(ready?"ok":"warn"),ready?"Ready":"Needs attention");
   put($("rows"),rows.map(r=>{const s=r.status==="ok"||r.status==="warn"?r.status:"fail";
    return h("tr",{},h("td",{class:"i "+s},ico(s)),
    h("td",{},h("b",{},str(r.name)," ",h("span",{class:s},s==="ok"?"":s==="warn"?"(warning)":"(problem)")),h("div",{class:"det"},str(r.detail)),
     r.fix?h("div",{},h("code",{},str(r.fix))," ",copyBtn(str(r.fix),"Copy fix command")):null))}));
   $("setupsub").textContent=ready?"Everything pcbroute needs is in place.":"Fix the items marked below, then reload this page.";
-  if(!ready)$("setup").open=true;renderRouters();
+  if(!ready)$("setup").open=true;
  }catch(e){}}
 $("chip").onclick=()=>{$("setup").open=!$("setup").open};
 $("setup").addEventListener("toggle",()=>$("chip").setAttribute("aria-expanded",String($("setup").open)));
@@ -267,18 +263,16 @@ function renderProj(p){
 $("pathform").onsubmit=e=>{e.preventDefault();ls($("path").value.trim())};
 
 /* ---- options ---- */
-let budget="10m",router="gpu",fab="jlcpcb",keep_tracks="all";
+let budget="10m",fab="jlcpcb",keep_tracks="all";
 function renderPresets(){put($("presets"),["5m","10m","30m","1h"].map(b=>h("button",{type:"button","aria-pressed":String(budget===b),onclick:()=>{budget=b;renderPresets()}},b)),
  h("input",{type:"text",value:budget,"aria-label":"Time limit",size:"5",onchange:e=>{budget=e.target.value.trim()||"10m";renderPresets()}}))}
 function renderFabs(){put($("fabs"),[["jlcpcb","JLCPCB"],["pcbway","PCBWay"],["none","None"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(fab===v),onclick:()=>{fab=v;renderFabs()}},t)))}
 function renderKeeps(){put($("keeps"),[["all","Keep all tracks"],["locked","Keep locked tracks only"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(keep_tracks===v),onclick:()=>{keep_tracks=v;renderKeeps()}},t)))}
-function renderRouters(){if(!engine){router="gpu";put($("routers"),h("span",{class:"det"},"GPU router. The older router needs the KiCad engine (see the setup check)."));return}
- put($("routers"),[["gpu","GPU router"],["portfolio","Older router"]].map(([v,t])=>h("button",{type:"button","aria-pressed":String(router===v),onclick:()=>{router=v;renderRouters()}},t)))}
 function warnBox(el,ws){put(el,arr(ws).length?h("div",{class:"notice",role:"status"},ico("warn"),h("div",{},arr(ws).map(w=>h("div",{},str(w))))):null)}
 
 /* ---- run ---- */
 $("go").onclick=async()=>{$("runerr").textContent="";$("go").disabled=true;
- try{const r=await api("/api/run",{path:sel,router,budget,fab,keep_tracks});
+ try{const r=await api("/api/run",{path:sel,budget,fab,keep_tracks});
   if(!r.ok){$("runerr").textContent=str(r.error)||"Could not start.";$("go").disabled=false;return}
   pendingWarn=arr(r.warnings);poll()}
  catch(e){$("runerr").textContent="Could not reach pcbroute.";$("go").disabled=false}};
@@ -342,7 +336,7 @@ let timer=null,failures=0;
 async function poll(){clearTimeout(timer);
  try{const s=await api("/api/status");failures=0;$("lost").hidden=true;render(s||{});timer=setTimeout(poll,s&&s.state==="running"?1000:5000)}
  catch(e){if(++failures>=2)$("lost").hidden=false;timer=setTimeout(poll,3000)}}
-renderPresets();renderRouters();renderFabs();doctor();
+renderPresets();renderFabs();doctor();
 let saved="";try{saved=localStorage.getItem("pcbroute.path")||""}catch(e){}
 ls(saved);poll();
 </script></body></html>

@@ -52,7 +52,7 @@ def _auto(tmp_path, monkeypatch, ext, n):
     monkeypatch.setattr("pcbroute.router.route.main", route)
     src, out = tmp_path / f"b.kicad_{ext}", tmp_path / "out"
     src.write_text("(kicad_pcb)")
-    assert cli.main(["auto", str(src), "-o", str(out), "--router", "gpu"]) == (2 if n else 0)
+    assert cli.main(["auto", str(src), "-o", str(out)]) == (2 if n else 0)
     return out, rows
 
 

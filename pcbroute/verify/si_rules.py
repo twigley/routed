@@ -1,6 +1,6 @@
 """Rule-based signal-integrity checks (§9.3) on a routed board. Tracks, vias and zones from the board file
 (board_copper), targets from the constraints report (RouteSpecs + length groups + keep-aways). Layers use the
-KiCad 9 layer ids of the older engine: F.Cu 0, B.Cu 2, In<n>.Cu 2 + 2n.
+KiCad 9 layer ids: F.Cu 0, B.Cu 2, In<n>.Cu 2 + 2n.
 
 Checks (each returns {"ok": bool, ...}):
   impedance      every segment of a net with z0/zdiff target within tol of target (stackup-based formulas)
@@ -252,28 +252,3 @@ def run_checks(tracks, vias, board: Path, specs: dict, rules: list[dict], stacku
     }
     out["ok"] = all(v.get("ok", True) for v in out.values())
     return out
-
-
-def si_plan(constraints_report: dict) -> dict:
-    """Executor plan entries for the SI router from a constraints report (route_specs + rules)."""
-    specs = constraints_report.get("route_specs", {})
-    pairs, seen = [], set()
-    for n, sp in specs.items():
-        if sp.get("diff_partner") and frozenset((n, sp["diff_partner"])) not in seen:
-            seen.add(frozenset((n, sp["diff_partner"])))
-            pairs.append([n, sp["diff_partner"], sp.get("diff_gap_mm") or 0.2])
-    groups = []
-    for row in constraints_report.get("rules", []):
-        if row["rule"] == "length_group" and isinstance(row.get("value"), dict):
-            groups.append({"name": row["target"], "nets": row["value"]["nets"], "max_mm": row["value"]["max_skew_mm"]})
-    necks = constraints_report.get("via_necks", [])
-    return {k: v for k, v in (("diff_pairs", pairs), ("length_groups", groups), ("via_necks", necks)) if v}
-
-
-def si_report(board: Path, constraints_report: dict, stackup: dict) -> dict:
-    """Run the SI checks on a routed board file (KiCad 9 or 10). Needs no routing engine."""
-    rules = [{"kind": "skew", **g} for g in si_plan(constraints_report).get("length_groups", [])]
-    rules += [{"kind": "keepaway", "a": r["target"].split(" <-> ")[0], "b": r["target"].split(" <-> ")[1],
-               "min_mm": r["value"]} for r in constraints_report.get("rules", []) if r["rule"] == "keepaway"]
-    tracks, vias, layers = board_copper(Path(board))
-    return run_checks(tracks, vias, Path(board), constraints_report.get("route_specs", {}), rules, stackup, layers)

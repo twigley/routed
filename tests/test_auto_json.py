@@ -10,8 +10,7 @@ RUN = """
 import json
 import sys
 from pathlib import Path
-from pcbroute import cli, auto
-from pcbroute.executor import engine_client
+from pcbroute import cli
 
 case = sys.argv[1]
 
@@ -38,19 +37,16 @@ def route(board, out, *a, **kw):
 
 cli._place = place
 cli._route_gpu = lambda board, out, *a, **kw: route(board, out.parent)
-auto.run_auto = route
-engine_client.require_engine = lambda *a: None
 sys.exit(cli.main(sys.argv[2:]))
 """
 
 
-@pytest.mark.parametrize("router", ["gpu", "portfolio"])
 @pytest.mark.parametrize("ext,case", [("pcb", "ok"), ("sch", "ok"), ("pcb", "fab"), ("sch", "empty")])
-def test_auto_json_streams(tmp_path, router, ext, case):
+def test_auto_json_streams(tmp_path, ext, case):
     src = tmp_path / f"demo.kicad_{ext}"
     src.write_text(f"(kicad_{ext})")
     out = tmp_path / "out"
-    run = subprocess.run([sys.executable, "-c", RUN, case, "auto", str(src), "--router", router,
+    run = subprocess.run([sys.executable, "-c", RUN, case, "auto", str(src),
                           "--json", "-o", str(out)], text=True, capture_output=True, timeout=60)
     assert run.returncode == (0 if case == "ok" else 2), run.stderr
     result = json.loads(run.stdout)

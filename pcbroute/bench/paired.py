@@ -51,7 +51,7 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
         original = make_frame(pcb, replay, replay=True)
         frames[slug] = dict(info, designer_parts=len(original["pinned"]), revision=meta.get("commit_sha"),
                             layers=meta.get("copper_layers"), category=meta.get("category"))
-        args = ["--router", "gpu", "--fp-board", str(pcb), "--fab", "jlcpcb"]
+        args = ["--fp-board", str(pcb), "--fab", "jlcpcb"]
         if info["both_sides"]:
             args.append("--both-sides")
         arm = {name: ["--frame", str(frame)] for name in ("fixed", *SWITCHES)}

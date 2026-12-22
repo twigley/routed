@@ -100,7 +100,7 @@ def job_popen_kwargs() -> dict:
 
 
 def terminate_command(pid: int) -> list[str]:
-    """taskkill /T kills the job and its children (engine, kicad-cli); /F because console programs ignore WM_CLOSE."""
+    """taskkill /T kills the job and its children (kicad-cli); /F because console programs ignore WM_CLOSE."""
     return ["taskkill", "/PID", str(pid), "/T", "/F"]
 
 

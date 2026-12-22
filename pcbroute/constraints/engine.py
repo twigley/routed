@@ -226,7 +226,7 @@ def derive(intent: dict, facts: dict) -> tuple[dict[str, RouteSpec], list[dict],
             spec(n).length_group = lg["name"]
         rules.append({"kind": "skew", "name": lg["name"], "nets": members, "max_mm": lg.get("max_skew_mm", 1.0)})
         row("length_group", lg["name"], {"nets": members, "max_skew_mm": lg.get("max_skew_mm", 1.0)},
-            lg.get("source", "constraints.yaml"), lg.get("confidence", 1.0), ["checked by DRC only (PNS does not tune length)"])
+            lg.get("source", "constraints.yaml"), lg.get("confidence", 1.0), [])
     for ka in intent.get("keepaway") or []:
         rules.append({"kind": "keepaway", "a": ka["a"], "b": ka["b"], "min_mm": ka["min_mm"]})
         row("keepaway", f"{ka['a']} <-> {ka['b']}", ka["min_mm"], ka.get("source", "constraints.yaml"),
