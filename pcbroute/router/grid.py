@@ -268,8 +268,10 @@ class Grid:
         self.owner_vs = [torch.as_tensor(np.stack([_combine(b[i]) for b in built]).astype(small), device=device) for i in (2, 3, 4)]
         self.owner_v = self.owner_vs[0]
 
-    def _raster(self, cl: float, cp: float, vd: float, vh: float, cs: float):
-        """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads, cs to SMD pads)."""
+    def _raster(self, cl: float, cp: float, vd: float, vh: float, cs: float | None = None):
+        """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads, cs to SMD pads: cp if
+        None)."""
+        cs = cp if cs is None else cs
         board, r, pitch = self.board, self.board.rules, self.pitch
         L, H, W = self.L, self.H, self.W
         ot = np.full((L, H, W), FREE, np.int32)
