@@ -126,6 +126,18 @@ plane continuity or a return path at a via. Findings do not affect strict verifi
 See [supplier and electrical checks](design/SUPPLIER_ELECTRICAL.md) for explicit pair, skew, impedance and
 reference layer targets, supplier assumptions, and advisory mask and assembly checks.
 
+## KiCad's check and your libraries
+
+`kicad-cli` loads all libraries of your global library tables at each start. For its own checks, pcbroute starts it with
+a temporary settings folder that has empty tables. The check then takes about half the time. Your KiCad settings do not
+change. The project's own library table, design rules, severities and text variables still count, and so does your
+`kicad_advanced` file.
+
+- These checks do not compare footprints with their libraries (`lib_footprint_issues`, `lib_footprint_mismatch`).
+  `pcbroute verify` does, with your own settings. So does every check of a project that makes one of the two an error.
+- If KiCad crashes or writes no complete report with this folder, pcbroute repeats the check with your own settings.
+- The export of the netlist, the import of boards and the search for footprints always use your own settings.
+
 ## Placement diagnostics
 
 Three optional experiments test shared routing capacity, pad alignment and power anchors.
@@ -157,6 +169,8 @@ the gap. To turn it off, set `PCBROUTE_PLACE_REGIONS=0`.
 
 The placer keeps a pad away from an opening drawn on the solder mask (`F.Mask`, `B.Mask`) when the pad would bring a
 second net to it. KiCad reports that as `solder_mask_bridge`. An opening over pads of one net does not keep a part away.
+It also keeps two pads of different parts apart when the mask expansion and the minimum web of the project need more
+room than the copper clearance. This part is off when the project does not make `solder_mask_bridge` an error.
 A filled rectangle or polygon that is drawn on the board keeps whole parts away. To use the older, simpler rule, set
 `PCBROUTE_PLACE_MASK=0`. See the [measurements](design/PLACEMENT_ROUTABILITY.md#solder-mask-openings-2026-12-22).
 
@@ -230,6 +244,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `connected` | Nothing is left unconnected (KiCad DRC after a pour refill) |
 | `router_clean` | The board is connected, and no DRC violation involves the router's tracks or vias |
 | `board_clean` | The board is connected and KiCad finds no DRC error on the whole board. `null` if `kicad-cli` did not run |
+| `drc_error` | Only if KiCad's check did not finish: the reason. The routed board is written, but nobody checked it. `router_clean` is then `false`, and the exit code is 2 |
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
 | `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections) |
@@ -243,7 +258,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `kept_copper` | GPU router: the existing copper that it kept. See [Kept copper](#kept-copper) |
 
 `pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
-`ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`.
+`ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`,
+`CONNECTED, NOT CHECKED (KiCad's DRC did not finish)`.
 
 ### Open connections
 
@@ -453,6 +469,7 @@ guesses it uses the board's rules, its own supply widths and its own pair names.
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
 | `The netlist that kicad-cli made of ... is not complete` | KiCad left out the parts that the message names, twice. It does this with no error when it cannot read a sheet file. Open the schematic in KiCad, make sure that each sheet opens, and try again |
 | `The schematic uses the sheet ..., but its file ... does not exist` | Put the sheet file back in the project folder, or correct the file name of the sheet in KiCad |
+| `NOT CHECKED: KiCad's design rule check did not finish` | The routed board is written. Open it in KiCad, press B to fill the pours, and run the Design Rules Checker. Do not order the board before that |
 | `kicad-cli did not finish the ... in 120 s` | `kicad-cli` stopped responding two times. Stop other `kicad-cli` processes, then try again |
 | `Placement stopped at the end of the time budget` | Give more time with `--budget`, or make the board larger. If the message says that pieces of the board edge are not a closed line, run the design rule check of KiCad and correct a malformed outline |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |

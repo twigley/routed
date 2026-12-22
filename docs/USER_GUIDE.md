@@ -378,7 +378,8 @@ clearance. Keep the matching `.kicad_pro` beside the schematic.
   matters. Details: [DRU audit](design/DRU_AUDIT.md).
 - **`kicad_cli.by_type` lists types such as `silk_overlap`, `silk_over_copper` or `lib_footprint_issues`.** The list
   counts warnings and errors. The count `errors` decides `board_clean`. Silkscreen overlaps are cosmetic: move or hide
-  a label. `lib_footprint_issues` means that a footprint differs from the library copy.
+  a label. `lib_footprint_issues` comes only from `pcbroute verify`: a footprint differs from the library copy, or its
+  library is not in your table.
 - **`courtyards_overlap` or `copper_edge_clearance`.** Two parts are too close, or copper is too close to the edge.
   Move the part, make the outline larger, and run again.
 - **`unplaced` is not empty.** Those parts did not fit, and pcbroute did not route that attempt. Make the outline

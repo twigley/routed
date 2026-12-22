@@ -915,8 +915,8 @@ Also corrected: text on `Edge.Cuts` stopped the frame check with an error (`cm5-
 
 ## Mask bridges between two pads (2026-12-22)
 
-A count only. No code changed. The question: how often do two pads of different parts come so near that their mask
-openings meet?
+This is the count before the change. The rule is [built now](#built-the-pad-rule). The question: how often do two pads
+of different parts come so near that their mask openings meet?
 
 **The rule of KiCad**, measured on small boards with `kicad-cli` 10.0: two pads of different nets need the expansion of
 pad A, plus the expansion of pad B, plus the minimum web. A margin of the pad itself replaces the expansion of the
@@ -965,6 +965,61 @@ the mask distance in a copy: seed 0, and seed 4 for `corne-cherry-hotswap`.
 All parts still get a place, and the time does not change. The 3 pairs that stay are not covered by a larger clearance
 alone. One is a hole without copper.
 
-**Proposal** (not built): in `geometry.clash`, use the larger of the copper distance and the mask distance for two pads
-that open the same side of the mask and do not have the same net, holes without copper included. It changes only pairs
-on the boards above. All other boards keep their placement, because the clearance is already larger.
+### Built: the pad rule
+
+`geometry.mask_bridge` keeps the mask distance between two pads that do not have the same net, on each side of the
+board. KiCad 10.0.6 corrected the rule in four points:
+
+- Two pads without a net count too. Two holes without copper do not.
+- A hole without copper counts only when it is on a copper layer. A hole on the mask layers alone does not.
+- A copper pad without an opening counts beside a pad that has one.
+- A project can set `solder_mask_bridge` to "ignore" or "warning". The rule is then off (`machdyne-kolsch`).
+
+So three boards of the count above have no error for KiCad: `machdyne-kolsch` and the two `usb-c-3-way-splitter`. The
+rule does not move their parts. It is also off where the copper clearance covers the mask distance, so all boards
+outside the list keep their placement.
+
+Mask errors between two placed parts, off and on, laptop, two placements at a time. The counts are from KiCad's own
+check, or from our geometry where it says so:
+
+| Board | Seed 0 | Seed 4 | Wire length | Unplaced parts |
+|---|---|---|---|---|
+| corne-cherry-hotswap | 15 to 0 | 13 to 0 pairs (geometry) | -0.7 %, -0.1 % | 0, 0 |
+| ethersweep405 | 5 to 0 | 3 to 0 pairs (geometry) | 0.0 % | 0, 0 |
+| imu-array-sensor | 3 to 0 | 4 to 0 | 0.0 % | 0, 0 |
+| olimex-rp2350-pico2-xxl | 2 to 0 | 0 to 0 pairs (geometry) | 0.0 % | 2, 2 (as before) |
+
+- `olimex-esp32-p4-pc` had 4 pairs with a limit of 60 s. With 240 s it has none, off. We did not run it with the rule.
+- The placement time does not change.
+- Six boards outside the list (seed 0) keep their placement exactly.
+- Mounting holes and fiducials that only the board has count too, also when the board has one reference twice.
+
+## State at the end of this work (2026-12-22)
+
+The work on the placement stops here. The effort goes to other parts of the project.
+
+**Solved:**
+
+- Parts of one circuit in areas that no track can join: `mushak-micromouse` from 20, 21 and 29 open connections to 0
+  (300 s, GPU test machine). On the panel `zynq-sdr-dongle`, no part goes to a wrong board.
+- Placement faults that KiCad reports as blocking: mask openings drawn on the board, and pads too near for the mask.
+- A board without some of its parts, because the netlist missed a sheet. The placer now stops.
+- Placement that ran past the budget, and board edges and zones that the placer read wrongly (curves, arcs in polygons,
+  holes in zones).
+
+**Open:**
+
+- 8 of 28 baseline runs from a schematic ended connected before this work. We did not repeat the baseline after it. The
+  corrections above act on few boards, so do not expect a large change of this number.
+- No measure of a placement that we tried tells before a route if it connects.
+- The nearest-pin assignment, the feedback of open connections and the one-route option gave no gain. They are removed.
+  The capacity, align and power experiments are not ranked.
+- Boards with several hundred parts: the placement uses most of a 300 s budget.
+
+**Reasons to start again**, any one of them:
+
+- The larger corpus shows a group of boards (10 or more) that connect with the designer's placement and not with ours,
+  and that share one cause, as the regions did.
+- A repeat of the baseline on the GPU test machine shows that placement decides more runs than the router does.
+- A cheap measure separates connected from open placements of the same board, on boards that it was not made on.
+- Users send boards where the placement, not the route, is the problem.

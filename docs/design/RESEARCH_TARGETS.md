@@ -12,7 +12,11 @@ Rules for both targets:
 
 ## 1. Placement from a schematic
 
-Status: started on 2026-12-21. The findings and the experiments are in the
+Status: **paused on 2026-12-22.** The faults that we found are corrected. The main question, a placement that the router
+can connect, is open. The [state at the end](PLACEMENT_ROUTABILITY.md#state-at-the-end-of-this-work-2026-12-22) lists
+what is solved, what is open, and which evidence is a reason to start again.
+
+Work started on 2026-12-21. The findings and the experiments are in the
 [placement and routability note](PLACEMENT_ROUTABILITY.md). The feedback and the one-route option were tried on the GPU
 test machine on 2026-12-22. They showed no value and are removed
 ([trial](PLACEMENT_ROUTABILITY.md#trial-on-the-gpu-test-machine-2026-12-22)). Board regions gave the first real
