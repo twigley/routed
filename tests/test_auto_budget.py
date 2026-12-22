@@ -145,12 +145,10 @@ def test_auto_passes_the_placement_cutoff_to_the_placer(job, monkeypatch):
     assert seen[0] == pytest.approx(120.0)
 
 
-@pytest.mark.parametrize("placement_s,switch,budgets", [
-    (20.0, "1", [280 / 3, 500 / 6, 190 / 3]),  # quick placement: three attempts, as without the switch
-    (80.0, "1", [220.0]),                      # slow placement: one route gets all the time that is left
-    (80.0, "0", [220 / 3, 100 / 3])])          # switch off: the second placement leaves its route 33 s
-def test_one_route_after_a_slow_placement_is_an_option(job, monkeypatch, placement_s, switch, budgets):
-    monkeypatch.setenv("PCBROUTE_PLACE_ONE_ROUTE", switch)
+@pytest.mark.parametrize("placement_s,budgets", [
+    (20.0, [280 / 3, 500 / 6, 190 / 3]),  # quick placement: three attempts
+    (80.0, [220 / 3, 100 / 3])])          # slow placement: the second placement leaves its route 33 s
+def test_each_attempt_gets_an_equal_share_of_the_time_left(job, monkeypatch, placement_s, budgets):
     job.placement_s, job.unrouted = placement_s, 1
     original = router.route.main
 
@@ -160,4 +158,4 @@ def test_one_route_after_a_slow_placement_is_an_option(job, monkeypatch, placeme
     monkeypatch.setattr(router.route, "main", route)
     report = run(job, "300s", 2)
     assert job.budgets == pytest.approx(budgets)
-    assert [a.get("one_route", False) for a in report["attempts"]][:1] == [placement_s == 80.0 and switch == "1"]
+    assert all("one_route" not in a for a in report["attempts"])

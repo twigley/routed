@@ -12,8 +12,11 @@ Rules for both targets:
 
 ## 1. Placement from a schematic
 
-Status: started on 2026-12-21. The first findings and two experiments are in the
-[placement and routability note](PLACEMENT_ROUTABILITY.md). The experiments wait for runs on the GPU test machine.
+Status: started on 2026-12-21. The findings and the experiments are in the
+[placement and routability note](PLACEMENT_ROUTABILITY.md). The feedback and the one-route option were tried on the GPU
+test machine on 2026-12-22. They showed no value and are removed
+([trial](PLACEMENT_ROUTABILITY.md#trial-on-the-gpu-test-machine-2026-12-22)). The experiment for board regions waits
+for runs on the GPU test machine.
 
 Placement is the weaker half of the project ([assessment](../ASSESSMENT.md#1-placement-is-the-weaker-half)).
 
@@ -23,10 +26,18 @@ Placement is the weaker half of the project ([assessment](../ASSESSMENT.md#1-pla
 - The three placement experiments stay off, because the trial was too small to rank them
   ([placement trials](PLACEMENT_TRIALS.md)).
 
+What `mushak-micromouse` showed: cut-outs divide the board into regions, and a track must keep its clearance from a
+cut-out. Some regions have no way out for a track. The open connections after 120 s on our placements were almost
+the connections that have no way in the first round of the router. A higher net weight did not help, and more time
+cannot help. Keeping each part in the region of its nets gave 1 to 4 open connections against 20 to 27, on that board
+only ([board regions](PLACEMENT_ROUTABILITY.md#the-sensor-sheet-of-mushak-micromouse)). The result is from the laptop and
+the switch was made for this board.
+
 The placer does not know if the router can route the layout that it makes. Areas to research:
 
 - A routability (congestion) estimate that the placer uses as it moves parts.
-- Feedback from a fast routing pass back into placement.
+- Feedback from a fast routing pass back into placement. The first form, the open connections of a route as weights
+  and room for the next placement, did not show value and is removed. A new form needs a new idea.
 - A ranking of the three existing experiments on enough boards to decide.
 
 ## 2. Dense boards that stop improving
@@ -35,6 +46,10 @@ More time does not fix the densest boards, so the search gets stuck. This is a d
 
 - `pocketmage` went from 39 to 38 open connections when its time went from 300 s to 3600 s.
 - `zynq-som-pinguz` stays at 80 or more open connections.
+
+[Why a connection stays open](OPEN_REASONS.md) now explains part of this target: the router records one reason for each
+open connection, and it proves the `no_way` cases, where no way exists past the fixed obstacles. More time cannot help
+those. The region problem of `mushak-micromouse` (target 1) is one such cause.
 
 Probable causes to test: layer assignment, pin escape and via positions. First find, from the failure data of several
 dense boards, where the open connections stop. Then change the cause that is common to most of them.

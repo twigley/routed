@@ -9,7 +9,6 @@ and prints one JSON line: the placer objective, the signal wirelength and the me
     --seed N              placement seed (default 0)
     --arm replay          use the designer's placement (all parts fixed)
     --spread X            the `spread` of the placer (1.0 is the first attempt of `auto`, 1.6 the second)
-    --feedback FILE       a result of probe.py: its open connections go to the placer as feedback
     --warm                start from the designer's poses, then legalise and refine only
     --set NAME=VALUE      set a constant, for example placer.TIDY=false or function.W_DECOUPLE=1.2
     --pairs X             multiply every affinity pair weight by X
@@ -24,7 +23,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 import time
 import warnings
 from pathlib import Path
@@ -54,7 +52,6 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--arm", choices=("fixed", "replay"), default="fixed")
     ap.add_argument("--spread", type=float)
-    ap.add_argument("--feedback", type=Path)
     ap.add_argument("--warm", action="store_true")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     ap.add_argument("--pairs", type=float)
@@ -77,10 +74,6 @@ def main(argv=None) -> int:
     over: dict = {name: json.loads(value) for name, value in (item.split("=", 1) for item in a.kw)}
     if a.spread is not None:
         over["spread"] = a.spread
-    if a.feedback:
-        sys.path.insert(0, str(Path(__file__).parent))
-        from probe import feedback
-        over["feedback"] = feedback(json.loads(a.feedback.read_text()))
     case = next(c for c in yaml.safe_load((a.stage / "paired.yaml").read_text())["cases"] if c["name"] == a.slug)
     args = case["args"]
     replay = a.stage / f"{a.slug}_replay.kicad_pcb"
@@ -107,7 +100,6 @@ def main(argv=None) -> int:
         else:
             res = real(items, nl, roles, outline, both_sides, **kw)
             pr = placer.Problem(items, nl, roles, outline, both_sides)
-        info["feedback"] = res.get("feedback")
         info["objective"] = round(pr.hpwl(weighted=True), 1)
         info["signal_hpwl_mm"] = round(sum(
             max(x) - min(x) + max(y) - min(y) for (w, pins), name in zip(pr.nets, pr._net_names)
