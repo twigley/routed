@@ -399,14 +399,34 @@ Dense boards often end with a few open connections. To close them in KiCad:
    page shows the same list. For example:
 
    ```
-   open:    VCC: D4 pad 1 at (107.95, 111.89) mm to D2 pad 1 at (107.95, 118.24) mm
+   why:     1 no room between other nets
+   open:    VCC: D4 pad 1 at (107.95, 111.89) mm to D2 pad 1 at (107.95, 118.24) mm (other nets hold the room)
    ```
+
+   The `why:` line counts the reasons. See [What to do for each reason](#what-to-do-for-each-reason).
 
 2. Open the board. Run *Inspect > Design Rules Checker* and press *Run DRC*. Look at the **Unconnected items** list.
    Click an entry to jump to it. The ratsnest line shows which two pads are not joined.
 3. Select the interactive router (*Route > Route Single Track*, key **X**). Click the first pad, then the other pad.
    If a part or track blocks the way, move it first. Or finish on another layer with a via: press **V** while you route.
 4. Run the DRC again until it shows no errors and no unconnected items.
+
+### What to do for each reason
+
+| Text in the report | What it means | What you can do |
+|---|---|---|
+| No way past the fixed obstacles | A pad is closed in by other pads, keep-outs, kept tracks or the board edge. More time does not help | Look at the pad in KiCad. Move the part that closes it, remove a keep-out, or unlock a track. If your fab allows it, set a smaller clearance, track width or via in the net class |
+| No place for a via to the pour | A pad must reach a pour on another layer, but no via fits near it | Make room beside the pad, or draw a short track to a free place |
+| No room between other nets | A way exists, but tracks of other nets fill it | Move the parts apart, make the outline larger, or use more copper layers. To close one connection by hand, move the tracks of the nets that the report names |
+| Gave way to another net | It had a path, but the router used the room for another connection | As above. You can also route this net first, with `order` in a [guides file](#guides) |
+| No way in the area searched | The only way is a long detour | Route it by hand along the detour, or remove the obstacle between the pads |
+| Not finished in the time limit | The router stopped before it finished this connection | Give more time with `--budget` |
+| A way is left | A legal way exists, but the router did not find it | Route it by hand. This is normally quick |
+| Removed for a rule | The path broke a `via_necks` rule | Change the rule, or move parts away from the bus |
+| Joined by the router, open in KiCad | The router counts on a pour that does not reach the pad. Tracks often cut the pour into pieces | Refill the pours (press **B**), then add a via or a short track to the main part of the pour |
+
+`open_reasons` in `report.json` has the details: the place, the obstacles or nets in the way, and the rule that would open
+a closed pad. The [reference](REFERENCE.md#reasons-for-open-connections) lists the fields.
 
 If many connections are open, fix the placement instead of the tracks. Make the outline larger, move one or two big
 parts, and run pcbroute again into a new folder. A second run with `--hint` lets pcbroute rearrange more parts.

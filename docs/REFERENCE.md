@@ -208,6 +208,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
 | `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections) |
+| `open_reasons` | Why each connection is open: see [Reasons for open connections](#reasons-for-open-connections) |
 | `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
 | `no_footprint` | Schematic references missing footprint assignments |
 | `frame_kept` | Symbols with an empty footprint field whose part stays as drawn in the frame (a mounting hole). Not an error |
@@ -242,14 +243,69 @@ The field is missing or `null` if KiCad did not check the board.
 | `layer` | The layer name that KiCad gives. A via can name two layers. `null` for a through-hole pad, which is on every copper layer |
 | `x`, `y` | The position in mm, in the coordinates of the board file |
 | `description` | KiCad's own text |
+| `reason` | `category` (see the next section), `connection` (the index of the router's row in `open_reasons.connections`, or `null`) and `match` |
+
+`match` says how well KiCad's row fits the router's connection: `ends` (the same two pieces of copper), `one end`, or
+`net` (only the net is the same).
 
 `pcbroute report` and the web page show the first 20 rows in plain words and the number of hidden rows.
+`pcbroute report` also prints a `why:` line with the count of each reason.
+
+### Reasons for open connections
+
+`open_reasons` is in the same files as `open_connections`. The router fills it after the board is written, so it does not
+change a route. The [design note](design/OPEN_REASONS.md) says how the router proves each category.
+
+| Field | Meaning |
+|---|---|
+| `kicad_by_category` | The number of rows of `open_connections` in each category. Missing if KiCad did not check the board |
+| `by_category` | The number of the router's own open connections in each category. It can differ from KiCad's number, because a pour can join a connection |
+| `connections` | One row for each open connection of the router |
+| `complete` | `false` if the time limit of the analysis came first. Then some rows are `unknown` or have no details |
+| `seconds` | The time that the analysis took. Its limit is 5 % of the budget, at least 3 and at most 30 seconds, in addition to the budget |
+| `error` | Only if the analysis failed. The routed board is not affected |
+
+| Category | Meaning |
+|---|---|
+| `no_way` | No way exists past the pads, keep-outs, kept copper and board edge with these rules, even without the other nets |
+| `no_via_spot` | A pad must reach a pour, but there is no place for its via |
+| `congestion` | A way exists, but the tracks and vias of other nets hold it |
+| `ripped` | The connection had a path without conflicts. The router removed the path to connect another net, and found no other |
+| `outside_window` | The only way is outside the area that the router searched for this connection |
+| `time` | The time limit came before the router finished with this connection |
+| `way_left` | A legal way is left on the finished board, but the router did not find it |
+| `removed` | The router removed the path because it broke a `via_necks` rule |
+| `settled` | Only in `open_connections`: the router joined the connection, but KiCad finds it open. The cause is often a pour that tracks cut |
+| `unknown` | The analysis had no time for this connection |
+
+Each row of `connections` has these fields. A field that does not apply is missing.
+
+| Field | Meaning |
+|---|---|
+| `category`, `net` | The category and the net |
+| `ends` | The two ends, with the fields of `open_connections` without `description`. An end of kind `pour` has no position |
+| `step` | The step that left the connection open: `not searched`, `legalisation` (the step that makes each route legal), `pour repair` or `via neck repair` |
+| `tries` | How often the router tried the connection, over the whole run |
+| `in_kicad` | `false` if KiCad has no row for it, for example because a pour joins it |
+| `legal_way_now` | `true` if a legal way exists on the finished board |
+| `at` | The position of the blockage in mm and its layer. For `no_way`, the closed pad. For the others, the first place where the best path meets another net |
+| `layers` | The layers that the closed pad can reach, or the layers on which the best path meets other nets |
+| `where` | `pad escape` (within 1 mm of an end), `area` (a larger closed area) or `channel` (away from the ends) |
+| `closed_end`, `pocket_mm` | `no_way`: which of the two ends is closed (0 or 1), and how far a track can go from it |
+| `blocked_by` | `no_way`: the obstacles around the closed area: `kind`, `name` (part and pad), `net`, and `share` (how much of the border it holds). A `copper graphic` can be on the connection's own net: the router keeps tracks away from drawn copper |
+| `opens_with` | `no_way`: the single changes that let a track out: `finer grid`, `narrower track`, `smaller clearance`, `smaller via` (half the value each), `narrower net class width`. Empty: none of them. `null`: not tested |
+| `nets` | `congestion`, `ripped`, `time`: the nets that hold the best path, and how many of their connections |
+| `contested_mm` | The length of the best path that other nets hold |
+| `ripped_by` | `ripped`: the net that took the room |
+| `rip_limit` | `true` if the router stopped because a net in the way had already moved 3 times |
+| `rule` | `removed`: the rule |
 
 `out/best/report.json` adds:
 
 - `rounds`: one row for each negotiation round of the router. `iter` is the round, `of` is the number of connections that
   it routed again, and `routed` is how many of them got a path. `conflicted` connections share space with another net.
-  `failed` connections have no path. `s` is the time in seconds. `iter` starts again at 0 when the router tries the
+  `failed` connections have no path. `s` is the time in seconds. `cut` is the number of connections
+  that the round did not reach, because 90 % of the time was over. They keep the paths that they had. `iter` starts again at 0 when the router tries the
   last open connections again.
 - `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
 - `rules_from_copper` is `null`, or the rules that the router took from the existing copper (see "Rules from the
@@ -270,7 +326,7 @@ The field is missing or `null` if KiCad did not check the board.
   close to the net's pads (within 1 mm, or one track width), or on short repair tracks. The router warns about each one.
 - `geometry`: acute corners, Y joins, and slack (routed length against the shortest possible) per net.
 - `device` and `total_s` cover the router through verification and scoring. `timing_s` separates setup,
-  routing and repair, writing, and verification and scoring. Use benchmark process time for startup and publication.
+  routing and repair, writing, the reasons for open connections (`explain`), and verification and scoring. Use benchmark process time for startup and publication.
 
 ## Fab minimums
 

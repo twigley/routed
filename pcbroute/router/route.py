@@ -71,6 +71,7 @@ TIE_FINAL = 1e-5  # grid.TIE in the straightening pass (float sums of equal path
 NUDGE_MAX = 8  # a stalled negotiation with at most this many conflicts left gets one more window, tie-break on
 TRACE = None  # optional callable(stage, router): per-round snapshots for the demo animation (docs/demo)
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
+ROUND_CUT = 0.9  # share of the budget after which a negotiation round stops between two batches (it ends at 0.8 between rounds)
 RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 # a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
@@ -160,6 +161,7 @@ class Router:
             if k is not None and len(g.pad_cells[pi]):
                 per[k].append(pi)
         self.jobs = []
+        self.no_job = []  # (net, pad) of a plane net with no connection at all: no place for its via (why.py)
         for k, pads in enumerate(per):
             if k in g.plane_mask:  # plane net: each SMD pad gets a short track to a via inside the plane
                 fanned = set()  # (groups given a fan-out: one each)
@@ -176,10 +178,11 @@ class Router:
                     j = j if len(j["dst"]) else self._fanout(k, q, 6.0)
                     if len(j["dst"]):
                         self.jobs.append(j)
-                    elif len(pads) > 1:  # nowhere for a via: a track to the nearest pad of the net instead
+                    elif not any(self.group[x] != self.group[q] for x in pads):  # nowhere for a via, no other pad to join
+                        self.no_job.append((k, q))
+                    else:  # nowhere for a via: a track to the nearest pad of the net instead
                         self.jobs.append(self._pair(k, q, min((x for x in pads if self.group[x] != self.group[q]),
-                                                              key=lambda x: math.dist(self.where[x], self.where[q]),
-                                                              default=q)))
+                                                              key=lambda x: math.dist(self.where[x], self.where[q]))))
                 continue
             for a, c in _mst([self.where[q] for q in pads], [self.group[q] for q in pads]) if len(pads) > 1 else []:
                 self.jobs.append(self._pair(k, pads[a], pads[c]))
@@ -918,6 +921,7 @@ class Router:
                 break
             for j in guilty:
                 j["path"] = None
+                j.setdefault("end", {})["removed"] = "via_necks"
             self._refresh({j["net"] for j in guilty})
             if n == rounds or time.monotonic() - t0 > budget_s:
                 left = len(guilty)
@@ -970,11 +974,12 @@ class Router:
         return C, CV
 
     def route_batch(self, jobs, pres: float, hard: bool = False, max_cells: int = 24_000_000, apart: bool = False,
-                    couple: bool = False):
+                    couple: bool = False, until: float | None = None):
         """Route jobs in batches of similar window size (bounded memory). apart: a batch only holds connections
         whose windows (+ a footprint) do not overlap, and the occupancy is refreshed after each batch, so
         connections that can meet see each other's new paths, as in sequential PathFinder; the GPU still runs the
-        independent ones together."""
+        independent ones together. until: time.monotonic() after which no further batch starts; the connections of
+        the batches left keep their paths and are marked "cut"."""
         jobs = sorted(jobs, key=lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2]))
         m, L = self.k_pad, self.g.L
         batches: list[list] = []  # [jobs, max h, max w]
@@ -989,13 +994,19 @@ class Router:
             else:
                 batches.append([[j], h, w])
         out = 0
-        for batch, _, _ in batches:
+        for n, (batch, _, _) in enumerate(batches):
+            if until is not None and n and time.monotonic() > until:
+                for j in (j for bt in batches[n:] for j in bt[0]):
+                    j["cut"] = True
+                break
             # a connection a soft search proved has no way fails again: no search, but the batches stay as they were
             known = [j for j in batch if self._known_blocked(j)] if SKIP_BLOCKED else []
             for j in known:
                 j["path"] = None
             self.prof["blocked_skips"] += len(known)
             live = [j for j in batch if not any(j is o for o in known)]
+            for j in batch:  # (for the report on open connections: why.py)
+                j["tries"] = j.get("tries", 0) + 1
             corridor = len(batch) == 1 and CORRIDOR and (batch[0]["win"][1] - batch[0]["win"][0]) * (batch[0]["win"][3] - batch[0]["win"][2]) > CORRIDOR_CELLS
             if live and corridor:
                 j = batch[0]  # a board-sized window: coarse route first, then fine pieces along it (see _corridor)
@@ -1238,6 +1249,8 @@ class Router:
         nets = set(self.follow) | set(self.follow.values())
         jobs = [j for j in self.jobs if j["net"] in nets]
         for j in jobs:
+            if time.monotonic() - t0 > budget_s:
+                break
             self.route_batch([j], 0.0, hard=True)
             self._refresh({j["net"]})
         self._first_coupled = self._couple(t0, budget_s)
@@ -1283,7 +1296,10 @@ class Router:
             best, best_at, nudged = None, 0, False  # fewest conflicted + failed so far, the round it came
             gridmod.TIE = 0.0
             for it in range(iters):
-                n_ok = self.route_batch(todo, pres, apart=it > 0)  # round 0: nothing to negotiate yet, all together
+                # round 0: nothing to negotiate yet, all together. A round that runs far past its time stops between two
+                # batches: the connections left keep their paths, and legalisation has some time
+                n_ok = self.route_batch(todo, pres, apart=it > 0, until=t0 + budget_s * ROUND_CUT)
+                cut = sum(j.pop("cut", False) for j in todo)
                 self.on_batch = None  # later passes count settled connections
                 if it == 0:  # (later rounds: route_batch refreshed after each batch)
                     self._refresh({j["net"] for j in todo})
@@ -1294,7 +1310,7 @@ class Router:
                     self.hist.index_put_((ct[:, 0], ct[:, 1], ct[:, 2]), torch.full((len(ct),), hist_inc, device=self.dev), accumulate=True)
                 failed = [j for j in self.jobs if j["path"] is None]
                 rounds.append({"iter": it, "routed": n_ok, "of": len(todo), "conflicted": len(bad), "failed": len(failed),
-                               "s": round(time.monotonic() - t0, 1)})
+                               "s": round(time.monotonic() - t0, 1), **({"cut": cut} if cut else {})})
                 log(rounds[-1])
                 if TRACE is not None:
                     TRACE("round", self)
@@ -1303,7 +1319,7 @@ class Router:
                 if progress and (todo or it):  # (all settled at once: no conflicts to resolve)
                     progress.counts("resolving", (len(self.jobs) - len(todo), len(self.jobs), len(todo) - len(failed), len(failed)))
                 # no way at all inside its window: look further, then allow vias with the ring over a pad's edge
-                grown = [j for j in failed if self._grow(j) or self._loosen(j, 1)]
+                grown = [j for j in failed if self._grow(j) or self._loosen(j, 1)] if not cut else []
                 if best is None or len(bad) + len(failed) < best:
                     best, best_at = len(bad) + len(failed), it
                     snap = {id(j): j["path"] for j in self.jobs}
@@ -1330,7 +1346,10 @@ class Router:
             # legalise: rip every connection still in conflict, re-route one by one around everything committed; one
             # that finds no way takes its least-conflicting path and rips what it runs into (each at most 3 times)
             bad = [j for j, c in zip(self.jobs, self.all_conflicts()) if (len(c) and id(j) not in self.locked) or j["path"] is None]
+            for j in self.jobs:  # what happens to each connection from here on (why.py reads it for the open ones)
+                j["end"] = {"clean": True}
             for j in bad:
+                j["end"]["clean"] = False
                 j["path"] = None
             self._refresh({j["net"] for j in bad})
             queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
@@ -1350,12 +1369,18 @@ class Router:
                     victims = self._blockers(j) if j["path"] is not None else []
                     if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
                         j["path"] = None
+                        j["end"]["rip_limit"] = True
                     for v in victims if j["path"] is not None else []:
                         v["path"] = None
+                        v["end"]["ripped_by"] = j["net"]
                         ripped[id(v)] = ripped.get(id(v), 0) + 1
                         queue.append(v)
                     self._refresh({v["net"] for v in victims})
                 self._refresh({j["net"]})
+                if j["path"] is None and time.monotonic() - t0 > budget_s:
+                    j["end"]["waiting"] = True  # (its searches stopped at the time limit)
+            for j in queue:
+                j["end"]["waiting"] = True
             # plane pads that tracks cut off: their repair tracks are negotiated with the rest (pico-ice: 9 of 19
             # unrouted when only tried once, after the improvement pass)
             self._repair_planes(t0, budget_s)
@@ -1364,7 +1389,7 @@ class Router:
                 log({"retry_from": kept[0], "now": left})
                 if left >= kept[0]:  # no better: back to the earlier legal state (a repair job added since: unrouted)
                     for j in self.jobs:
-                        j["path"] = kept[1].get(id(j))
+                        j["path"], j["end"] = kept[1].get(id(j)), kept[2].get(id(j), j.get("end"))
                     self._refresh(set(self.by_net))
                     left = sum(1 for j in self.jobs if j["path"] is None)
                     misses += 1
@@ -1374,7 +1399,7 @@ class Router:
                     misses = 0
             if not left or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
                 break
-            kept = (left, {id(j): j["path"] for j in self.jobs})
+            kept = (left, {id(j): j["path"] for j in self.jobs}, {id(j): j.get("end") for j in self.jobs})
             todo = [j for j in self.jobs if j["path"] is None]
             if progress:
                 progress.stage("resolving", f"trying again to connect the last {left} of {len(self.jobs)} connections", settled())
@@ -2070,7 +2095,7 @@ class Router:
                         break
                 if len(ii):  # a track from the pad onto the main island of the pour
                     todo.append(({"net": k, "src": cells, "dst": np.stack([np.full(len(ii), l), ii + i0, jj + j0], 1),
-                                  "win": (int(i0), int(i1), int(j0), int(j1)), "pads": (q, q), "path": None}, None))
+                                  "win": (int(i0), int(i1), int(j0), int(j1)), "pads": (q, q), "path": None, "island": True}, None))
         for j, new in todo:  # one at a time, the budget checked before anything changes
             if time.monotonic() - t0 > budget_s:
                 break
@@ -2613,6 +2638,8 @@ def outcome(rep: dict) -> dict:
     """The run's result in plain words; ok = every connection routed and no routing error found."""
     k = rep.get("kicad_drc")
     unrouted = k["unconnected"] if k else rep["unrouted"]
+    from ..verify.opens import counts
+    why = f" Open connections by reason: {said}." if unrouted and (said := counts(rep.get("open_reasons"))) else ""
     bad = [f"{unrouted} connection(s) are missing"] if unrouted else []
     if bad and k and k.get("unconnected_capped"):  # KiCad stops counting at its limit: the router knows more
         bad = [f"at least {unrouted} connection(s) are missing (KiCad stops counting at {unrouted}; "
@@ -2621,7 +2648,7 @@ def outcome(rep: dict) -> dict:
         bad.append(f"KiCad found {k['routing_errors']} design-rule error(s) from the routing")
     if bad:
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". Open the board in KiCad and run Inspect > Design Rules "
-               "Checker to see where.")
+               "Checker to see where." + why)
     elif not k:
         msg = "All connections routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
     else:
@@ -2637,7 +2664,7 @@ def outcome(rep: dict) -> dict:
         what = "; ".join(f"{'our routing' if x['source'] == 'routing' else 'the input design'}: {x['rule']} "
                          f"{x['mm']:g} mm, minimum {x['limit']:g} ({x['count']}x)" for x in v)
         msg = (f"NOT READY TO ORDER: below what {fab['profile']} can make: {what}." +
-               ("" if not bad else " Also " + " and ".join(bad) + "."))
+               ("" if not bad else " Also " + " and ".join(bad) + "." + why))
         return {"ok": False, "message": msg}
     return {"ok": not bad, "message": msg}
 
@@ -2781,6 +2808,13 @@ def _route_board(a, dst: Path, progress) -> dict:
     rep.update(board=str(a.board), pitch=pitch, setup_s=round(t_grid, 1), segments=len(segs), vias=len(vias),
                device=a.device, skipped_rules=b.rules.skipped,
                rule_audit=b.rules.audit, rules_from_copper=b.rules.copper)
+    from . import why
+    why_start = time.monotonic()  # (the board is written: nothing here can change a route)
+    try:
+        rep["open_reasons"] = why.explain(r, a.budget)
+    except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
+        rep["open_reasons"] = {"error": f"{type(e).__name__}: {e}"}
+        print(f"warning: the reasons for the open connections are not available: {e}")
     verify_start = time.monotonic()
     progress.stage("checking", "measuring the new board" if a.no_drc else "running KiCad's design rule check (DRC) on the new board")
     q, d0 = r.quality(segs, vias), design_stats(a.board)
@@ -2828,6 +2862,8 @@ def _route_board(a, dst: Path, progress) -> dict:
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         rep["open_connections"] = open_connections(d.unconnected)  # (no key with --no-drc: nobody looked)
+        if "error" not in rep["open_reasons"]:
+            why.attach(r, rep["open_connections"], rep["open_reasons"])
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
@@ -2873,7 +2909,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     end = time.monotonic()
     rep["total_s"] = round(end - t0, 3)
     rep["timing_s"] = dict(setup=round(t_grid, 3), route_and_repair=round(search_end - t0 - t_grid, 3),
-                           write=round(verify_start - search_end, 3), verify_and_score=round(end - verify_start, 3))
+                           write=round(why_start - search_end, 3),
+                           explain=round(verify_start - why_start, 3), verify_and_score=round(end - verify_start, 3))
     rep["result"] = outcome(rep)
     (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
     return rep

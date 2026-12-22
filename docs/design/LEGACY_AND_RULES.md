@@ -185,7 +185,7 @@ Legacy-only capabilities after this change:
 | Inferred rules other than voltages | Dropped on purpose | See the earlier update: power widths and pairs exist already, the others are guesses that cost room |
 | SI router for coupled pairs | Ported | The GPU router couples pairs (0.89 on the SI board) |
 | Scripted revision rounds, the candidate portfolio (k candidates, seeds, workers), the differentiable planner (`--planner`) | Dropped on purpose | They search over runs of KiCad's push-and-shove router. Negotiated congestion does this search inside one run |
-| Failure reasons per connection (`tried`, `last_reason`, `category` in `failures.json`) | Missing | The GPU router does not record why a connection failed. The rounds give the corridor and the nets in it instead |
+| Failure reasons per connection (`tried`, `last_reason`, `category` in `failures.json`) | Ported (2026-12-22) | `open_reasons` in `report.json`: see [Why a connection stays open](OPEN_REASONS.md) |
 | Engine DRC (second opinion in `verify`) | Dropped on purpose | KiCad 10 DRC is the referee. The engine DRC can fail a board that KiCad passes |
 | `bench` (PCBWorld splits), FreeRouting comparison | Dropped on purpose | `bench/suite.py` and KiCad 10 DRC replace them |
 | Web page choice "Older router" | Removed | Removed with the router (2026-12-22) |

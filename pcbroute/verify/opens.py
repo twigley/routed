@@ -2,7 +2,22 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
+# why a connection is open (router/why.py): category -> (a count in words, one row in words). In the order that a
+# summary lists them. docs/USER_GUIDE.md says what a user can do for each
+REASONS = {
+    "no_way": ("no way past the fixed obstacles", "no way past the pads, keep-outs, kept copper and board edge with these rules"),
+    "no_via_spot": ("no place for a via to the pour", "no place for a via to the pour"),
+    "congestion": ("no room between other nets", "other nets hold the room"),
+    "ripped": ("gave way to another net", "it had a path, but gave way to another net"),
+    "outside_window": ("no way in the area searched", "the only way is outside the area that the router searched"),
+    "time": ("not finished in the time limit", "the time limit came first"),
+    "way_left": ("a way is left", "a legal way is left, but the router did not find it"),
+    "removed": ("removed for a rule", "removed because it broke a via neck rule"),
+    "settled": ("joined by the router, open in KiCad", "the router joined it, but KiCad finds it open (often a cut pour)"),
+    "unknown": ("not analysed", "not analysed in the time for it"),
+}
 SHOWN = 20  # how many `pcbroute report` and the web page list
 # What KiCad 10 writes: "PTH pad 1 [VCC] of D4", "Pad 2 [GND] of C1 on F.Cu", "Track [GND] on B.Cu, length 3 mm",
 # "Via [GND] on F.Cu - B.Cu", "Zone 'top' [GND] on F.Cu, priority 1". A net name can contain brackets (D[0]).
@@ -43,7 +58,22 @@ def _say_end(e: dict) -> str:
 
 def describe(row: dict) -> str:
     """One row in plain words: "VCC: D4 pad 1 at (107.95, 111.89) mm to D2 pad 1 at (107.95, 118.24) mm"."""
-    return f"{row['net'] or 'unknown net'}: " + " to ".join(map(_say_end, row["ends"]))
+    why = REASONS.get((row.get("reason") or {}).get("category"))
+    return f"{row['net'] or 'unknown net'}: " + " to ".join(map(_say_end, row["ends"])) + (f" ({why[1]})" if why else "")
+
+
+def by_category(names) -> dict[str, int]:
+    """How many connections each category has, in the order of REASONS."""
+    n = Counter(names)
+    return {c: n[c] for c in REASONS if n[c]}
+
+
+def counts(reasons: dict | None) -> str:
+    """The counts by category in plain words: "3 no room between other nets, 1 a way is left". KiCad's rows where KiCad
+    listed them, else the router's own connections. Empty: no reasons in the report."""
+    r = reasons or {}
+    n = r.get("kicad_by_category") or r.get("by_category") or {}
+    return ", ".join(f"{k} {REASONS[c][0]}" for c, k in n.items() if c in REASONS)
 
 
 def listing(rows: list[dict] | None) -> tuple[list[str], int]:
