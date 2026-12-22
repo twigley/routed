@@ -110,7 +110,8 @@ def test_staged_variants_share_frames_and_isolate_inputs(tmp_path, monkeypatch):
     case_cfg = cfg["cases"][0]
     assert Path(case_cfg["input"]).parent != case
     for arm in cfg["variants"][3:]:
-        assert list(arm["env"].values()) == ["1"]
+        assert set(arm["env"].values()) == {"1"} and len(arm["env"]) == (2 if arm["name"] == "routeaware" else 1)
+        assert all(case_cfg["env"][key] == "0" for key in arm["env"])  # each switch is off in every other arm
         assert case_cfg["variant_args"][arm["name"]] == case_cfg["variant_args"]["fixed"]
     with pytest.raises(ValueError, match="overlap"):
         paired.build(corpus, tmp_path / "oops", ["x"], ["x"], "1m", 60)

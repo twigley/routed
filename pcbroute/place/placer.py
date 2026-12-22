@@ -43,6 +43,11 @@ DENSITY_FLOOR = 1.0  # density weight from the first step (the overlap ramp star
 W_DENSITY = 1.0      # density overflow (mm^2) against the overlap term, both ramped by lam
 GAMMA = 1.0          # LSE wirelength smoothing (mm)
 W_ANCHOR = 3.0       # pull of a released designer's part back to its spot, per mm (a net weighs 1-12 per mm)
+# Feedback from a route that left connections open (place(feedback=...), off unless the caller gives it):
+FEEDBACK_NET = 2.0     # a net with an open connection weighs this many times max(its weight, 1)
+FEEDBACK_PINS = 2      # an IC with this many open pins or more gets more room
+FEEDBACK_ESCAPE = 1.6  # ... its fan-out margin times this (the value of the second attempt of `auto`, cli.FRAME_SPREADS)
+PLANE_PINS = 6         # a ground or supply net with more pads than this is left to a pour (net_weight)
 
 
 @dataclass
@@ -150,7 +155,8 @@ class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
                  both_sides: bool = False, shape: list | None = None, obstacles: list | None = None, *,
                  clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
-                 edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None):
+                 edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
+                 net_boost: dict[str, float] | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
         self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
         self.edge_clearance = edge_clearance
@@ -183,7 +189,10 @@ class Problem:
         for net, nodes in nl.nets.items():
             pins = [(self.idx[r], p) for r, p in nodes if r in self.idx]
             if len({i for i, _ in pins}) >= 2:
-                self.nets.append((net_weight(net, len(pins), roles), pins))
+                w = net_weight(net, len(pins), roles)
+                if net_boost and net in net_boost:  # the router could not finish this net: hold its parts closer
+                    w = max(w, 1.0) * net_boost[net]
+                self.nets.append((w, pins))
                 self._net_names.append(net)
         for name, refs in roles.blocks.items():  # a functional block holds together: a light net over its parts'
             pins = [(self.idx[r], "") for r in refs if r in self.idx]  # centres (no wire: left out of hpwl / RUDY)
@@ -1297,7 +1306,7 @@ LANE = 0.3  # every fine-pitch IC: half a track lane (0.2 track + 2 x 0.2 cleara
 
 
 def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None,
-               skip: set[str] = frozenset()) -> list[str]:
+               skip: set[str] = frozenset(), more: dict[str, float] | None = None) -> list[str]:
     """Fan-out room around fine-pitch ICs on their side, and (clear_other) the other side kept clear above /
     below them (escape vias go through the board: the dual_smd designer's own `above_check` rule). `only`: the
     ICs that need it (Claude's call: an MCU does, a gate driver under its FETs does not); None = all fine-pitch."""
@@ -1306,9 +1315,42 @@ def set_escape(items: list[Item], margin: float, clear_other: bool = True, only:
         fine = it.kind == "ic" and it.ref not in skip and (it.ref in only if only is not None else fine_pitch(it.fp))
         lane = LANE if it.kind == "ic" and it.ref not in skip and fine_pitch(it.fp) else 0.0
         it.escape, it.clear_other = (max(margin, lane) if fine else lane), (clear_other and fine)
+        if more and it.ref in more and it.kind == "ic":  # `more`: ICs whose pins a route left open, and a factor
+            it.escape = round(max(it.escape, margin, LANE) * more[it.ref], 3)
         if fine and (margin or clear_other):
             out.append(it.ref)
     return out
+
+
+def feedback_terms(feedback: dict | None, nl: Netlist, roles: Roles, items: list[Item]) -> tuple[dict, dict]:
+    """(net -> weight factor, IC reference -> fan-out factor) from the open connections of an earlier route.
+    A ground or supply net with more than PLANE_PINS pads is left out: a pour carries it, so its open pads are a
+    matter of vias, not of distance."""
+    if not feedback:
+        return {}, {}
+    boost = {}
+    for net in feedback.get("nets", {}):
+        plane = (net in roles.ground or net in roles.power) and len(nl.nets.get(net, ())) > PLANE_PINS
+        if net in nl.nets and not plane:
+            boost[net] = FEEDBACK_NET
+    kinds = {it.ref: it.kind for it in items}
+    crowded = {ref: FEEDBACK_ESCAPE for ref, n in feedback.get("parts", {}).items()
+               if n >= FEEDBACK_PINS and kinds.get(ref) == "ic"}
+    return boost, crowded
+
+
+def feedback_from_opens(opens: list[dict] | None) -> dict | None:
+    """The feedback for place() from the open connections of a routed board (report.json `open_connections`, see
+    pcbroute.verify.opens): how many connections each net has open and how many open pads each part has."""
+    nets: dict[str, int] = {}
+    parts: dict[str, int] = {}
+    for row in opens or []:
+        if row.get("net"):
+            nets[row["net"]] = nets.get(row["net"], 0) + 1
+        for end in row.get("ends", []):
+            if end.get("kind") == "pad" and end.get("part"):
+                parts[end["part"]] = parts.get(end["part"], 0) + 1
+    return {"nets": nets, "parts": parts} if nets or parts else None
 
 
 def auto_outline(items: list[Item], both_sides: bool, util: float = 0.5, aspect: float = 1.33,
@@ -1327,19 +1369,25 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
           assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, *,
           clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
-          edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None) -> dict:
+          edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
+          feedback: dict | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
     seeds at that size, keeping the shortest weighted wirelength (single runs vary by ~20 %). With `pitch`
     (track + clearance, mm), parts in areas the RUDY estimate over-subscribes are spaced out before legalising.
     Detailed moves retain up to `assembly_gap` of each legalised pair's courtyard spacing; 0 restores compact,
-    wirelength-only refinement."""
+    wirelength-only refinement.
+
+    feedback: what a route of an earlier placement of this board left open, as {"nets": {net: open connections},
+    "parts": {reference: open pads}} (feedback_from_opens). A net in it pulls its parts together more, and an IC
+    with FEEDBACK_PINS open pads or more gets more fan-out room. Without it the placement is as before."""
     auto = outline is None
+    boost, crowded = feedback_terms(feedback, nl, roles, items)
     box = outline or auto_outline(items, both_sides, util)
 
     peak = {}
     trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS") if experiments.enabled(key)]
     moves = {}
-    soft = {"inflate": True}
+    soft = {"inflate": True, "room": True}  # "room": the extra fan-out room that the feedback asks for
 
     def expired() -> bool:
         return deadline is not None and time.monotonic() >= deadline
@@ -1347,7 +1395,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def problem(parts):
         return Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
                        hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
-                       net_clearances=net_clearances)
+                       net_clearances=net_clearances, net_boost=boost)
 
     start = [(it.x, it.y, it.rot, it.bottom) for it in items]
 
@@ -1362,7 +1410,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def attempt(s: int) -> tuple[Problem, list[str]]:
         for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
             it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
-        set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))  # each IC steps down on its own in legalize
+        set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack),  # each IC steps down on
+                   crowded if soft["room"] else None)                                    # its own in legalize
         pr = problem(items)
         pr.solve(iters, seed=s, deadline=deadline)
         pr.choose_rotations()
@@ -1404,7 +1453,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             finish(pr, s)
         return pr, failed
 
-    escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack))
+    escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack), crowded)
     for tries in range(max_grow + 1):
         pr, failed = attempt(seed)
         if not failed or not auto or tries == max_grow or expired():
@@ -1433,10 +1482,14 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     dropped = []
     if best[3]:  # every seed left parts unplaced: soft preferences must not make placement impossible
         saved_apart = list(roles.apart)
-        for what in ("keep-apart pairs", "congestion spacing"):
+        for what in ("feedback room", "keep-apart pairs", "congestion spacing"):
             if expired():
                 break
-            if what == "keep-apart pairs":
+            if what == "feedback room":  # (a fixed IC cannot step its own room down in legalize)
+                if not crowded:
+                    continue
+                soft["room"] = False
+            elif what == "keep-apart pairs":
                 if not roles.apart:
                     continue
                 roles.apart = []
@@ -1461,5 +1514,6 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             "placement_limited": expired(),
             "grow_steps": tries, "refs_hidden": place_refs(items, box, min_h=min_text, shape=shape), "congestion_peak": cong,
             "dropped_to_fit": dropped, "assembly_gap_mm": assembly_gap,
+            "feedback": {"nets": sorted(boost), "parts": sorted(crowded)} if feedback else None,
             "escape_room": {r: {"margin_mm": best[4].get(r, (round(escape * spread, 3), True))[0],
                                 "other_side_clear": best[4].get(r, (0, True))[1]} for r in escaped}}
