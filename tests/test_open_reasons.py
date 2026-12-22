@@ -278,6 +278,15 @@ def test_a_run_whose_rounds_are_cut_ends_legal(tmp_path, monkeypatch):
     assert torch.equal(want, r.occ_t)  # the occupancy agrees with the paths
 
 
+def test_the_flat_cells_of_a_path_follow_the_path(tmp_path):
+    r = _run(_crossing(tmp_path))
+    j = next(j for j in r.jobs if j["path"] is not None)
+    first = r._flat(j)
+    assert r._flat(j) is first  # cached
+    j["path"] = j["path"][:-1].copy()
+    assert len(r._flat(j)[0]) == len(first[0]) - 1
+
+
 @pytest.mark.parametrize("n", [1, 2])
 def test_a_fixed_round_count_is_not_cut(tmp_path, n):
     r = Router(bmod.load(_crossing(tmp_path)), 0.1, "cpu")
