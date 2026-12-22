@@ -1,0 +1,10 @@
+{
+ "smoke": [[[0, 1], ["i3cblaster"]]],
+ "short": [[[0], ["machdyne-sechzig-mx2", "corne-cherry-hotswap", "zynq-som-pinguz", "ottercast-audio-v2",
+                  "olimex-rp2350-pico2-xxl", "olimex-gatemate-a1-evb", "butterstick", "starlighteye"]]],
+ "full": [[[0, 1, 2], ["machdyne-sechzig-mx2", "corne-cherry-hotswap", "zynq-som-pinguz", "ottercast-audio-v2",
+                  "olimex-rp2350-pico2-xxl", "olimex-gatemate-a1-evb", "butterstick", "starlighteye",
+                  "machdyne-kolsch", "pocketmage-v36-keyboard", "zynq-sdr-dongle", "twistedfields-rp2040-base",
+                  "cynthion", "cm4-baseboard", "antmicro-lpddr4-testbed", "bitaxe-ultra"]]],
+ "connects": ["i3cblaster", "starlighteye", "antmicro-lpddr4-testbed", "bitaxe-ultra"]
+}

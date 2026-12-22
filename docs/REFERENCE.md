@@ -300,7 +300,7 @@ change a route. The [design note](design/OPEN_REASONS.md) says how the router pr
 | `time` | The time limit came before the router finished with this connection |
 | `way_left` | A legal way is left on the finished board, but the router did not find it |
 | `removed` | The router removed the path because it broke a `via_necks` rule |
-| `settled` | Only in `open_connections`: the router joined the connection, but KiCad finds it open. The cause is often a pour that tracks cut |
+| `settled` | Only in `open_connections`: the router joined the connection, but KiCad finds it open. The cause is often a pour that tracks cut. The router tries one more track for each (`rejoined` in `out/best/report.json` counts those that helped) |
 | `unknown` | The analysis had no time for this connection |
 
 Each row of `connections` has these fields. A field that does not apply is missing.
