@@ -223,6 +223,17 @@ def test_a_voltage_in_a_net_name_raises_its_clearance(tmp_path):
     assert rf.inferred(_board_without_volts(tmp_path)) is None
 
 
+def test_a_low_voltage_in_a_net_name_does_not_overrule_a_fine_clearance(tmp_path):
+    """+1V0 at 0.09 mm (zynq-som-pinguz): IPC-2221B asks 0.1 mm at 30 V or less only for bare outer copper."""
+    p = _hv_board(tmp_path)
+    p.write_text(p.read_text().replace("+5V", "+1V0"))
+    pro = p.with_suffix(".kicad_pro")
+    pro.write_text(pro.read_text().replace('"clearance": 0.2', '"clearance": 0.09'))
+    assert list(rf.inferred(p)["nets"]) == ["+48V"]
+    given = {"nets": {"+1V0": {"voltage_v": 1.0}}}  # the user's own rule still counts
+    assert bmod.load(p, rules_file=given).rules.clr("+1V0") == standards.ipc2221b_b2(1) == 0.1
+
+
 def _board_without_volts(tmp_path):
     p = _hv_board(tmp_path)
     q = tmp_path / "plain.kicad_pcb"

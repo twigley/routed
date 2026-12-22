@@ -21,7 +21,7 @@ pcbroute ui                                                     # local web page
 [Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It reads
 `via_necks` in a rules file ([Via necks](USER_GUIDE.md#via-necks)). It refuses, by name, the guides keys that it does
 not use (`mode_pref`, `anchors`, `weights`).
-Without `-c`, the router takes one kind of rule from net names: a net whose name states a voltage (`+48V`, `-12V`)
+Without `-c`, the router takes one kind of rule from net names: a net whose name states more than 30 V (`+48V`)
 gets the IPC-2221B clearance for it, where that is more than its KiCad net class gives. The router prints each such
 rule and lists it in `rule_audit.rules_file`. `-c none` turns this off.
 `auto` also takes a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
