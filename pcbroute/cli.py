@@ -351,7 +351,7 @@ def _auto_schematic(args, result_stream=None) -> int:
                      router="gpu" if gpu else "portfolio", **lab,
                      open_connections=rep.get("open_connections"),
                      fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
-        print(f"  routed: {_status(lab)} (unrouted {rep['unrouted']}, DRV {rep['drv']})")
+        print(f"  routed: {_status(lab)} (unrouted {_count(rep)}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
                log["outline_mm"][0] * log["outline_mm"][1])
         if best is None or key < best[0]:
@@ -380,14 +380,20 @@ def _auto_schematic(args, result_stream=None) -> int:
     b = summary["best"]
     print(json.dumps(summary, indent=2, default=str) if args.json else
           (f"{_status(b)}: {out / 'best'} ({b['outline_mm'][0]} x {b['outline_mm'][1]} mm, "
-           f"unrouted {b['unrouted']}, DRV {b['drv']}); report: {out / 'report.json'}" + _open_hint(b, out) if b else summary["reason"]),
+           f"unrouted {_count(b)}, DRV {b['drv']}); report: {out / 'report.json'}" + _open_hint(b, out) if b else summary["reason"]),
           file=result_stream)
     return 1 if failure and not b else 0 if b and b["clean"] else 2
 
 
+def _count(rep: dict) -> str:
+    """The unrouted count for a message: "at least N" when KiCad stopped counting at its limit."""
+    return f"{'at least ' if (rep.get('kicad_cli') or {}).get('unconnected_capped') else ''}{rep.get('unrouted')}"
+
+
 def _open_hint(rep: dict, out: Path) -> str:
     n = len(rep.get("open_connections") or [])
-    return f"\nTo list the {n} open connection(s), run: pcbroute report {out}" if n else ""
+    more = "at least " if (rep.get("kicad_cli") or {}).get("unconnected_capped") else ""
+    return f"\nTo list the {more}{n} open connection(s), run: pcbroute report {out}" if n else ""
 
 
 def _checks(rep: dict, profile: str | None = None) -> dict:
