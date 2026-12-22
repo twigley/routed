@@ -936,7 +936,7 @@ KiCad: 2 pairs between parts, and 165 inside one part.
 | Boards | With such pairs between parts | Pairs |
 |---|---|---|
 | Designers, all 282 boards | 4 | 10 |
-| Our placement, seed 0, 87 of the 99 boards that can have it and have a schematic | 8 | see below |
+| Our placement, seed 0, 87 of the 101 boards that can have it (all have a schematic) | 8 | see below |
 
 | Our placement | Pairs of placed parts | Designer |
 |---|---|---|
@@ -948,7 +948,7 @@ KiCad: 2 pairs between parts, and 165 inside one part.
 | machdyne-kolsch | 0 to 2 | 0 |
 | usb-c-3-way-splitter (2 versions) | 2 and 1, with mounting holes | 1 and 1 |
 
-The other 79 boards have none between placed parts. 12 boards did not run (11 because `kicad-cli` hung).
+The other 79 boards have none between placed parts. 14 boards did not run (11 of them because `kicad-cli` hung).
 
 **The cost of a correction**, on the 11 boards with such a project setting. The clearance of the placer was raised to
 the mask distance in a copy: seed 0, and seed 4 for `corne-cherry-hotswap`.
