@@ -876,7 +876,8 @@ So the rule is on by default.
 
 `corne-cherry-hotswap` keeps 5 to 10 blocking mask errors without any drawing. Its mask expansion is 0.2 mm, so the
 openings of two *pads* meet when the pads are nearer than about 0.4 mm. The placer keeps the clearance (0.2 mm) only.
-To correct this changes boards without drawings, so it needs its own test.
+To correct this changes boards without drawings, so it needs its own test. The counts are in
+[Mask bridges between two pads](#mask-bridges-between-two-pads-2026-12-22).
 
 ## One reader of the board edge (2026-12-22)
 
@@ -911,3 +912,59 @@ differ by less than 1e-13 mm (rounding of a circle). The other readers (`verify/
 check only looks if an edge exists. The web page does not read the edge.
 
 Also corrected: text on `Edge.Cuts` stopped the frame check with an error (`cm5-minima-rev2`, `bm-badge`).
+
+## Mask bridges between two pads (2026-12-22)
+
+A count only. No code changed. The question: how often do two pads of different parts come so near that their mask
+openings meet?
+
+**The rule of KiCad**, measured on small boards with `kicad-cli` 10.0: two pads of different nets need the expansion of
+pad A, plus the expansion of pad B, plus the minimum web. A margin of the pad itself replaces the expansion of the
+board. A pad without a net and a hole without copper count too. Pads of one net do not.
+
+**Which boards can have it.** The distance must be larger than the copper clearance, which the placer keeps:
+
+- 11 of 282 boards, by the setting of the project (`corne-cherry-hotswap`, `recurboy`: expansion 0.2 mm;
+  `ethersweep405`, `horizon`, `horizon-horizon-mx`, `imac-g3-ivad-board-init`, `machdyne-kolsch`: web 0.25 mm;
+  `megadesk`, `pocketadmin`, `hw-pdnode-600-pro-pdnode-mini-100`, `upduino-v301`).
+- 90 more, by the own margin of some pads. Often these are fiducials, mounting holes, or a margin of 0.102 mm that gives
+  0.204 mm against a clearance of 0.2 mm.
+
+**Counts.** The pairs come from our own geometry with this rule. On the designer's `ethersweep405`, it gives the count of
+KiCad: 2 pairs between parts, and 165 inside one part.
+
+| Boards | With such pairs between parts | Pairs |
+|---|---|---|
+| Designers, all 282 boards | 4 | 10 |
+| Our placement, seed 0, 87 of the 99 boards that can have it and have a schematic | 8 | see below |
+
+| Our placement | Pairs of placed parts | Designer |
+|---|---|---|
+| corne-cherry-hotswap | 6 to 11 | 0 |
+| ethersweep405 | 1 to 4 | 2 |
+| olimex-esp32-p4-pc | 4, all with a fiducial | 0 |
+| imu-array-sensor | 3, all with a mounting hole | 0 |
+| olimex-rp2350-pico2-xxl | 2, both with a fiducial | 6 |
+| machdyne-kolsch | 0 to 2 | 0 |
+| usb-c-3-way-splitter (2 versions) | 2 and 1, with mounting holes | 1 and 1 |
+
+The other 79 boards have none between placed parts. 12 boards did not run (11 because `kicad-cli` hung).
+
+**The cost of a correction**, on the 11 boards with such a project setting. The clearance of the placer was raised to
+the mask distance in a copy: seed 0, and seed 4 for `corne-cherry-hotswap`.
+
+| Board | Pairs, off to on | Wire length |
+|---|---|---|
+| corne-cherry-hotswap, seed 0 | 11 to 3 | -0.8 % |
+| corne-cherry-hotswap, seed 4 | 6 to 0 | +0.5 % |
+| ethersweep405 | 4 to 0 | 0.0 % |
+| machdyne-kolsch | 2 to 0 | 0.0 % |
+| hw-pdnode-600-pro-pdnode-mini-100 | 0 to 0 | -1.0 % |
+| The other 7 | 0 to 0 | The same |
+
+All parts still get a place, and the time does not change. The 3 pairs that stay are not covered by a larger clearance
+alone. One is a hole without copper.
+
+**Proposal** (not built): in `geometry.clash`, use the larger of the copper distance and the mask distance for two pads
+that open the same side of the mask and do not have the same net, holes without copper included. It changes only pairs
+on the boards above. All other boards keep their placement, because the clearance is already larger.
