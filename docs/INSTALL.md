@@ -1,10 +1,10 @@
 # Install
 
-Status: current, 2026-12-20.
+Status: current, 2026-12-22.
 
 | Your computer | Use this section | What we tested |
 |---|---|---|
-| Windows 10 or 11 | [Windows](#windows) | Two runs on one Windows 11 laptop, from a board that was already placed. The run on the CPU was clean in 72.5 s. The start file was tested with stand-ins for the downloads |
+| Windows 10 or 11 | [Windows](#windows) | Two runs on one Windows 11 laptop, from a board that was already placed. The run on the CPU was clean in 72.5 s. On 2026-12-22 a full install with the start file into an empty folder worked, and three boards routed on the CPU. Nobody outside the project has tried it on a clean PC |
 | Windows with WSL2 (Linux inside Windows) | [WSL2](#windows-with-wsl2) | Most development and testing happens here |
 | Mac | [macOS](#macos) | Tried on one Apple Silicon Mac. No full run from start to end |
 | Linux | [Linux](#native-linux) | Simulated only |
@@ -27,7 +27,9 @@ You do not need WSL, git, Python, a GPU or administrator rights.
 4. Open the new folder until you see `Start-pcbroute`. Keep this folder: pcbroute runs from it.
 5. Double-click `Start-pcbroute`. It looks for KiCad 10 and checks the disk space. It stops here if something is missing,
    and it says what to do.
-6. Press Enter. The setup downloads about 0.4 GB and installs it in the folder `pcbroute` in your user folder.
+6. Press Enter. The setup downloads about 0.4 GB and uses about 2.6 GB of disk space in the folder `pcbroute` in your
+   user folder. It takes 3 to 4 minutes on a fast connection (168 s on 2026-12-22, with part of the download cached).
+   You can see a warning about package scripts: it is normal.
 7. Wait until your browser opens the pcbroute page. Keep the black window open while you use the page. Close it to stop
    pcbroute.
 

@@ -163,9 +163,10 @@ if ($CheckOnly -or $DryRun -or -not $ready) {
     }
     Say ''
     Say 'The first start sets up pcbroute. You do this only once.'
-    if ($wantGpu) { Say '  Download: up to 3 GB (with GPU support).' } else { Say '  Download: about 0.4 GB.' }
+    if ($wantGpu) { Say '  Download: up to 3 GB (with GPU support).' } else { Say '  Download: about 0.4 GB. Disk space used: about 2.6 GB.' }
     Say "  Install folder: $Work"
     Say '  It changes no Windows settings. To remove pcbroute later, delete that folder.'
+    Say '  You may see a warning about package scripts. It is normal: it comes from the package tool.'
     if (-not $Yes) { [void](Read-Host 'Press Enter to start, or close this window to cancel') }
 
     # --- 3. setup -----------------------------------------------------------------------------------------------------

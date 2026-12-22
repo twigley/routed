@@ -1,6 +1,7 @@
 # User guide: from schematic to routed board
 
-Status: current, 2026-12-11. This guide is for a new PCB designer who uses Windows with WSL2 and KiCad 10. We checked
+Status: current, 2026-12-22. This guide is for a new PCB designer who uses Windows and KiCad 10. The steps for native
+Windows are first. The commands for WSL2 follow them. We checked
 the commands against `pcbroute --help` and the code. We took the KiCad menu names from general knowledge of KiCad 10
 and did not check them again.
 
@@ -82,28 +83,38 @@ copy to KiCad 10. It does not change your file.
 
 ### Option A: the web page and one icon
 
-**Note:** We did not test this on a clean Windows machine. We ran the Desktop-icon steps only with a stand-in for
-pcbroute. The generated `.cmd` file started through `cmd.exe`, passed the right folder, and kept the window open
-after a non-zero exit.
+**Note:** We did not test this on a clean Windows machine. The full install and the page worked on the developer's
+Windows 11 laptop.
 
-1. Install pcbroute once. See the [install guide](INSTALL.md).
-2. Put the icon on your Windows Desktop. Do this once:
+1. Install pcbroute once. See the [install guide](INSTALL.md). On native Windows, `Start-pcbroute` puts the icon on
+   your Desktop for you. With WSL2, run this once in the WSL terminal:
 
    ```bash
    .work/mamba/envs/pcbroute/bin/pcbroute ui --make-shortcut
    ```
 
-3. Double-click **pcbroute** on the Desktop. A console window opens and your browser shows the page. Close the
+2. Double-click **pcbroute** on the Desktop. A console window opens and your browser shows the page. Close the
    console window to stop pcbroute.
 
-Without the icon, run `bash scripts/pcbroute-ui.sh`, or `pcbroute ui` (options: `--port N`, `--no-browser`). To
+Without the icon, double-click `Start-pcbroute` again. In WSL2, run `bash scripts/pcbroute-ui.sh`, or `pcbroute ui` (options: `--port N`, `--no-browser`). To
 remove the icon, run `pcbroute ui --remove-shortcut`. Use `--dest DIR` to write the icon to another folder. If
 something is missing, run `python -m pcbroute.ui.doctor`. It names what to fix.
 
 ### Option B: the command line
 
-Open a WSL terminal. The Windows folder `C:\Users\you\Documents\KiCad\board` is
-`/mnt/c/Users/you/Documents/KiCad/board` in WSL. Put quotes around a path that has spaces.
+On native Windows, open the extracted folder in File Explorer, click the address bar, type `powershell` and press
+Enter. Then run:
+
+```powershell
+$py = "$env:USERPROFILE\pcbroute\mamba\envs\pcbroute\python.exe"
+& $py -m pcbroute.cli auto "C:\Users\you\Documents\KiCad\board\board.kicad_sch" `
+    --frame "C:\Users\you\Documents\KiCad\board\board.kicad_pcb" -o "$env:USERPROFILE\pcbroute-results\board"
+```
+
+Put quotes around a path that has spaces. The rest of this guide shows the WSL2 form of the same command.
+
+In WSL2, open a WSL terminal. The Windows folder `C:\Users\you\Documents\KiCad\board` is
+`/mnt/c/Users/you/Documents/KiCad/board` in WSL.
 
 ```bash
 cd ~/pcbroute
