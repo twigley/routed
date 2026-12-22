@@ -158,7 +158,7 @@ class Problem:
                  clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
                  edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
                  regions: experiments.Regions | None = None,
-                 openings: list | None = None):
+                 openings: list | None = None, mask: tuple[float, float] | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
         self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
         self.edge_clearance = edge_clearance
@@ -180,6 +180,13 @@ class Problem:
         self.obst = [(o[0], MPath(list(o[1]) + [o[1][0]]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
                                           max(p[0] for p in o[1]), max(p[1] for p in o[1])), len(o) > 2 and o[2])
                      for o in obstacles or [] if len(o[1])]  # (a footprint with no outline: nothing to block)
+        # (mask expansion, minimum web) of the board, where two pads can keep the copper clearance and still be too near
+        # for the solder mask (geometry.mask_bridge). None: the clearance covers it, on most boards
+        self.mask = None
+        if mask:
+            reach = sorted(geometry.mask_reach(geometry.at_pose(it.fp, it.rot, it.bottom), mask[0]) for it in items)
+            if len(reach) > 1 and reach[-1] + reach[-2] + mask[1] > min(clearance, hole_clearance) + 1e-6:
+                self.mask = mask
         self.openings = openings or []  # solder mask openings (mask.Opening)
         self.open_box = np.array([o.box for o in self.openings]).reshape(-1, 4)
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
@@ -603,6 +610,9 @@ class Problem:
                         geom, other, q[8] - x, q[9] - y, net, self.pad_nets.get(q[7], {}),
                         self.net_clearances, self.clearance, reach, self.hole_clearance, self.hole_to_hole):
                     return False
+                if self.mask and geometry.mask_bridge(geom, other, q[8] - x, q[9] - y, net,
+                                                      self.pad_nets.get(q[7], {}), *self.mask):
+                    return False
         return self.shape is None or self._in_shape(b, m)  # (last: the dearest test)
 
     def _bridges(self, geom, pbox, x, y, net, others, known: dict) -> bool:
@@ -761,6 +771,9 @@ class Problem:
                 continue
             gap = geometry.pair_reach(geom, other, max(clearance, self.part_clearances.get(q[7], self.clearance)),
                                       self.hole_clearance, self.hole_to_hole)
+            if self.mask:
+                gap = max(gap, geometry.mask_reach(geom, self.mask[0]) + geometry.mask_reach(other, self.mask[0])
+                          + self.mask[1])
             if q[4] == it.bottom and _contains(court, geometry.moved(geom.box, 0, 0, gap / 2)) and \
                     _contains(q, geometry.moved(other.box, q[8], q[9], gap / 2)):
                 continue
@@ -1417,6 +1430,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
           assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, stop: float | None = None, *, openings: list | None = None,
+          mask: tuple[float, float] | None = None,
           clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
           edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
@@ -1440,7 +1454,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def problem(parts):
         pr = Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
                        hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
-                       net_clearances=net_clearances, regions=regions, openings=openings)
+                       net_clearances=net_clearances, regions=regions, openings=openings,
+                       mask=mask)
         pr.stop = limit[0]
         return pr
 

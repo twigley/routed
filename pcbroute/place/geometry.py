@@ -59,6 +59,16 @@ class PadGeometry:
 
 
 @dataclass(frozen=True, slots=True)
+class Aperture:
+    """The opening of a pad in the solder mask, without its margin."""
+    number: str
+    sides: int  # 1: front, 2: back
+    shapes: tuple[Shape, ...]
+    margin: float | None  # of the pad or its footprint. None: that of the board
+    npth: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Geometry:
     pads: tuple[PadGeometry, ...]
     box: tuple
@@ -66,6 +76,22 @@ class Geometry:
     hole: bool
     clearance: float
     back: tuple  # physical geometry reaching the face opposite the footprint's body
+    apertures: tuple[Aperture, ...] = ()
+    # the farthest that an opening with a margin of its own, and one with the margin of the board (counted as 0),
+    # reaches beyond `box`: an upper bound for the search
+    own_reach: float = float("-inf")
+    board_reach: float = float("-inf")
+
+
+def _margin(node) -> float | None:
+    c = node.child("solder_mask_margin")
+    return float(c[1]) if c is not None else None
+
+
+def _mask_sides(pad, bottom) -> int:
+    names = [sexpr.unquote(x) for x in (pad.child("layers") or [])[1:]]
+    front, back = ("*.Mask" in names or f"{s}.Mask" in names for s in "FB")
+    return (2 * front + back) if bottom else (front + 2 * back)
 
 
 def at_pose(fp, rot, bottom) -> Geometry:
@@ -84,7 +110,8 @@ def at_pose(fp, rot, bottom) -> Geometry:
         base = fp.placement_geometry[None] = tuple((_pad(origin, pad, {}, COPPER, ""), pad)
                                                    for pad in fp.node.children("pad"))
 
-    layers, pads, back = 0, [], []
+    layers, pads, back, apertures = 0, [], [], []
+    own = _margin(fp.node)
     for p, node in base:
         names = ("B.Cu" if name == "F.Cu" else "F.Cu" if name == "B.Cu" else name
                  for name in p.layers) if bottom else p.layers
@@ -120,6 +147,12 @@ def at_pose(fp, rot, bottom) -> Geometry:
                 copper.append(_rect(w, h, min(p.rr, w / 2, h / 2), transform))
         hole = _rect(*p.hole, min(p.hole) / 2,
                      lambda x, y: transform(x, y, hx, hy)) if p.drill else None
+        sides = _mask_sides(node, bottom)
+        drawn = tuple(copper) or ((_rect(p.w, p.h, min(p.w, p.h) / 2, transform),) if p.npth and p.w > 0 and p.h > 0
+                                  else (hole,) if hole else ())
+        if sides and drawn:
+            local = _margin(node)
+            apertures.append(Aperture(p.num, sides, drawn, own if local is None else local, p.npth))
         boxes = [s.box for s in copper] + ([hole.box] if hole else [])
         if not boxes:
             continue
@@ -130,8 +163,14 @@ def at_pose(fp, rot, bottom) -> Geometry:
         elif hole:
             back.append(hole.box)
 
-    geom = Geometry(tuple(pads), bounds(p.box for p in pads) if pads else (0., 0., 0., 0.),
-                    layers, any(p.hole for p in pads), max((p.clearance for p in pads), default=0.0), tuple(back))
+    box = bounds(p.box for p in pads) if pads else (0., 0., 0., 0.)
+    beyond = [(a.margin, max(0.0, *(d for s in a.shapes for d in (box[0] - s.box[0], box[1] - s.box[1],
+                                                                 s.box[2] - box[2], s.box[3] - box[3]))))
+              for a in apertures]
+    geom = Geometry(tuple(pads), box, layers, any(p.hole for p in pads), max((p.clearance for p in pads), default=0.0),
+                    tuple(back), tuple(apertures),
+                    max((m + d for m, d in beyond if m is not None), default=float("-inf")),
+                    max((d for m, d in beyond if m is None), default=float("-inf")))
     fp.placement_geometry[key] = geom
     return geom
 
@@ -199,5 +238,27 @@ def clash(a, b, x, y, an, bn, net_clearances, clearance, reach, hole_clearance, 
                                q.clearance if q.npth else 0.0) - TOL)
             if (p.hole and (p.npth or not same_net) and any(_close(p.hole, t, x, y, gap) for t in q.copper) or
                     q.hole and (q.npth or not same_net) and any(_close(s, q.hole, x, y, gap) for s in p.copper)):
+                return True
+    return False
+
+
+def mask_reach(a, expansion) -> float:
+    """How far the openings of a footprint can reach beyond its pad box, margins included."""
+    return max(a.own_reach, a.board_reach + expansion)
+
+
+def mask_bridge(a, b, x, y, an, bn, expansion, web) -> bool:
+    """Whether KiCad reports a solder mask bridge between the pads of two footprints: on one side of the board, two
+    openings with their margins and the minimum web between them meet. Pads of one net can, and so can two holes
+    without copper. A pad without a net counts as a net of its own. (x, y) offsets b from a, as in `clash`."""
+    if not hits(a.box, b.box, x, y, max(0.0, mask_reach(a, expansion) + mask_reach(b, expansion) + web)):
+        return False
+    for p in a.apertures:
+        p_net, p_margin = an.get(p.number), expansion if p.margin is None else p.margin
+        for q in b.apertures:
+            if not p.sides & q.sides or p.npth and q.npth or p_net and p_net == bn.get(q.number):
+                continue
+            gap = p_margin + (expansion if q.margin is None else q.margin) + web - TOL
+            if gap > TOL and any(_close(s, t, x, y, gap) for s in p.shapes for t in q.shapes):
                 return True
     return False

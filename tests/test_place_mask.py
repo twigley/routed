@@ -115,3 +115,61 @@ def test_a_footprint_with_knockout_text_can_go_to_the_bottom():
                        '(fp_text user "Y" (at 1 0) (layer "F.Mask" (knockout yes))))')
     board._flip(node)
     assert [t.child("layer")[1] for t in node.children("fp_text")] == ['"B.SilkS"', '"B.Mask"']
+
+
+# --- two pads with no drawing (geometry.mask_bridge). The cases were measured with kicad-cli 10.0.6.
+SMD = '(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") {})'
+HOLE = '(pad "" np_thru_hole circle (at 0 0) (size {0} {0}) (drill 1) (layers "*.Cu" "*.Mask"))'
+
+
+def _beside(dist, nets=("A", "B"), pads=(SMD, SMD), margins=("", ""), exp=0.2, web=0.0, bottom=(False, False), own=""):
+    """Whether R2 fits with its origin `dist` mm right of R1."""
+    parts, items = {}, []
+    for k, (net, pad, margin, x) in enumerate(zip(nets, pads, margins, (10, 10 + dist))):
+        node = sexpr.parse(f'(footprint "t" (layer "F.Cu") {own} {pad.format(margin)})')
+        parts[f"R{k}"] = Part(f"R{k}", "", "t:t", f"/{k}", pins={"1": (net, "", "")} if net else {})
+        items.append(placer.Item(f"R{k}", footprints.info("t:t", node), "passive", x, 10))
+        items[-1].bottom = bottom[k]
+        items[-1].fp.box = (-0.5, -0.5, 0.5, 0.5)  # a courtyard as small as the pad, so that only the pads decide
+    p = placer.Problem(items, Netlist(parts, {}), Roles(), (0, 0, 40, 20), clearance=0.1, hole_clearance=0.1,
+                       mask=(exp, web))
+    p.roles.owner["R1"] = ("R0", "1")
+    ok = p._free(items[1], 10 + dist, 10, [placer._occ(items[0])])
+    seen = {(round(x, 6), round(y, 6)) for x, y in p._spots(items[1], 10 + dist, 10, 0.1, 0.25, [placer._occ(items[0])])}
+    assert ok == ((round(10 + dist, 6), 10.0) in seen)
+    return ok
+
+
+@pytest.mark.parametrize(("exp", "web"), [(0.2, 0), (0.05, 0.1), (0, 0.25)])
+def test_two_pads_need_both_expansions_and_the_web(exp, web):
+    far = 1 + round(2 * exp + web, 2)
+    assert not _beside(far - 0.05, exp=exp, web=web) and _beside(far + 0.05, exp=exp, web=web)
+    assert _beside(far - 0.05, nets=("A", "A"), exp=exp, web=web)
+
+
+def test_a_pad_without_a_net_and_a_hole_without_copper_count():
+    assert not _beside(1.3, nets=("", "B")) and not _beside(1.3, nets=("", ""))
+    hole, wide = HOLE.format(1), HOLE.format(2)
+    assert not _beside(1.3, nets=("", "B"), pads=(hole, SMD)) and not _beside(1.3, nets=("", ""), pads=(hole, SMD))
+    assert _beside(1.3, nets=("", ""), pads=(hole, hole))
+    assert not _beside(1.8, nets=("", "B"), pads=(wide, SMD)) and _beside(2.0, nets=("", "B"), pads=(wide, SMD))
+
+
+def test_the_margin_of_the_pad_or_of_its_footprint_replaces_that_of_the_board():
+    fiducial = "(solder_mask_margin 1)"
+    assert not _beside(1.9, margins=(fiducial, ""), nets=("", "B"), exp=0) and _beside(2.1, margins=(fiducial, ""), exp=0)
+    assert _beside(1.25, margins=("(solder_mask_margin 0)", "")) and not _beside(1.15, margins=("(solder_mask_margin 0)", ""))
+    assert not _beside(1.5, own="(solder_mask_margin 0.3)", exp=0) and _beside(1.65, own="(solder_mask_margin 0.3)", exp=0)
+
+
+def test_only_openings_on_one_side_of_the_board_meet():
+    assert not _beside(1.3, bottom=(True, True)) and _beside(1.3, bottom=(True, False))
+    assert _beside(1.3, pads=(SMD.replace(' "F.Mask"', ""), SMD))
+
+
+def test_the_rule_is_off_where_the_clearance_covers_it():
+    items = [placer.Item(r, _fp(), "passive", x, 10) for r, x in (("R1", 10), ("R2", 20))]
+    make = lambda mask, **kw: placer.Problem(items, Netlist({}, {}), Roles(), (0, 0, 40, 20), mask=mask, **kw).mask  # noqa: E731
+    assert make((0.05, 0.1)) is None and make((0.0, 0.0)) is None and make(None) is None
+    assert make((0.06, 0.1)) == (0.06, 0.1)
+    assert mask.settings(_root("", 0.05, 0.1)) == (0.05, 0.1) and mask.settings(sexpr.parse("(kicad_pcb)")) == (0, 0)

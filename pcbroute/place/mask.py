@@ -81,15 +81,20 @@ def _copper(root, foreign, pour, renames) -> list[tuple[bool, geometry.Shape, st
     return out
 
 
+def settings(root) -> tuple[float, float]:
+    """The mask expansion and the minimum mask web of the board setup, in mm."""
+    setup = root.child("setup")
+    values = (setup.child(n) if setup is not None else None for n in ("pad_to_mask_clearance", "solder_mask_min_width"))
+    return tuple(float(v[1]) if v is not None else 0.0 for v in values)
+
+
 def openings(root, placed_refs, parts, text_box, pour=None, renames=None) -> list[Opening]:
     """The openings of a frame: those of the board, and those of its footprints that stay (`placed_refs`, and the
     footprints that the schematic does not have). pour: (net, outline box) of the pour that the writer adds."""
     from ..router.board import _shapes, local_to_board
 
-    setup = root.child("setup")
-    number = lambda n: float(n[1]) if n is not None else 0.0  # noqa: E731
-    reach = (2 * max(0.0, number(setup.child("pad_to_mask_clearance"))) + number(setup.child("solder_mask_min_width"))
-             if setup is not None else 0.0)
+    expansion, web = settings(root)
+    reach = 2 * max(0.0, expansion) + web
     stay = [f for f in root.children("footprint")
             if board.reference(f) in placed_refs or board.reference(f) not in parts]
     found = []  # (bottom, shapes)
