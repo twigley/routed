@@ -1,6 +1,6 @@
 """The rules file (`-c rules.yaml`) for our GPU router.
 
-The file has the schema of `constraints/engine.py`. This module checks the file,
+The file has the schema of `constraints/derive_rules.py`. This module checks the file,
 applies it to the router's rules (`router/board.py` calls `apply`), writes the rules into the output project, and
 checks the routed board. Each key is used, mapped to a router mechanism, or refused with a message that names it:
 
@@ -30,7 +30,7 @@ import math
 import re
 from pathlib import Path
 
-from . import engine, ipc2221
+from . import derive_rules, ipc2221
 
 PREFIX = "prt_"
 FAB_KEYS = {"profile", "temp_rise_c", "outer_copper_mm", "inner_copper_mm", "dielectric_h_mm", "er",
@@ -153,7 +153,7 @@ def load(path: Path) -> dict:
     """Read and check the file. Raises RulesFileError with every problem."""
     path = Path(path)
     try:
-        intent = engine.load_intent(path)
+        intent = derive_rules.load_intent(path)
     except OSError as e:
         raise RulesFileError([f"{path.name}: cannot read the file: {e}"]) from e
     except Exception as e:  # noqa: BLE001: yaml's own errors
@@ -172,12 +172,12 @@ def inferred(board: Path) -> dict | None:
     whose name states a voltage (+48V, -12V), where that clearance is larger than its KiCad net class gives. The other
     guesses of `infer-constraints` are not used (see docs/design/LEGACY_AND_RULES.md). None: no such net."""
     from . import infer
-    facts = engine.board_facts(Path(board))
+    facts = derive_rules.board_facts(Path(board))
     nets = {n: {"voltage_v": v["voltage_v"], "source": "the net name"}
             for n, v in infer.infer(facts).get("nets", {}).items() if "voltage_v" in v}
     if not nets:
         return None
-    specs, _, _ = engine.derive({"nets": nets}, facts)
+    specs, _, _ = derive_rules.derive({"nets": nets}, facts)
     nets = {n: want for n, want in nets.items() if specs.get(n) is not None and specs[n].clearance_mm is not None}
     return {"nets": nets} if nets else None
 
@@ -189,11 +189,11 @@ def fab_profile(intent: dict) -> str | None:
 
 # --- the file against a board -------------------------------------------------------------------------
 def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
-    """The file's rules for each net of the board, from `engine.derive`,
+    """The file's rules for each net of the board, from `derive_rules.derive`,
     plus inner-layer widths for currents. Raises RulesFileError if a rule cannot be applied.
     Returns {"specs": {net: RouteSpec}, "rules": [...], "report": [...], "warnings": [...], "facts": {...}}."""
-    facts = engine.board_facts(Path(board))
-    specs, rules, report = engine.derive(intent, facts)
+    facts = derive_rules.board_facts(Path(board))
+    specs, rules, report = derive_rules.derive(intent, facts)
     errors, warnings = [], []
     stop = ("matches no net", "no copper thickness", "stackup unknown", "above table", "net missing")
     for row in report:
@@ -210,7 +210,7 @@ def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
             errors.append(f"{name}: length_groups {lg['name']}: matches no net")
     for ka in intent.get("keepaway") or []:
         for side in ("a", "b"):
-            if not any(engine.matches(ka[side], n) for n in facts["nets"]):
+            if not any(derive_rules.matches(ka[side], n) for n in facts["nets"]):
                 errors.append(f"{name}: keepaway {ka['a']} <-> {ka['b']}: {side} {ka[side]!r} matches no net")
     for i, nk in enumerate(intent.get("via_necks") or []):
         e, w = neck_problems(nk, Path(board), f"{name}: via_necks[{i}] ({nk['net']})")
@@ -223,13 +223,13 @@ def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
             if "current_a" not in want or "outer_copper_mm" not in fab:
                 continue
             cu = fab.get("inner_copper_mm", fab["outer_copper_mm"])
-            w = ipc2221.width_mm(want["current_a"], fab.get("temp_rise_c", engine.DEFAULT_TEMP_RISE_C), cu, external=False)
+            w = ipc2221.width_mm(want["current_a"], fab.get("temp_rise_c", derive_rules.DEFAULT_TEMP_RISE_C), cu, external=False)
             if "inner_copper_mm" not in fab:
                 warnings.append(f"{name}: nets.\"{pat}\".current_a: fab.inner_copper_mm is not set; the inner-layer "
                                 f"width uses the outer copper thickness {cu:g} mm")
             for n in facts["nets"]:
                 s = specs.get(n)
-                if engine.matches(pat, n) and s is not None and s.width_mm is not None and w > s.width_mm \
+                if derive_rules.matches(pat, n) and s is not None and s.width_mm is not None and w > s.width_mm \
                         and "Z0" not in s.sources.get("width", ""):
                     s.width_mm, s.sources["width"] = round(w, 4), f"IPC-2221 current, inner layer ({name})"
     if errors:
@@ -269,8 +269,8 @@ def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: s
     r.extra_pairs = pairs
     nets = sorted(member)
     for ka in intent.get("keepaway") or []:
-        A = [n for n in nets if engine.matches(ka["a"], n)]
-        B = [n for n in nets if engine.matches(ka["b"], n)]
+        A = [n for n in nets if derive_rules.matches(ka["a"], n)]
+        B = [n for n in nets if derive_rules.matches(ka["b"], n)]
         side = A if len(A) <= len(B) else B
         for n in side:
             if ka["min_mm"] > r.clr(n):
@@ -367,7 +367,7 @@ def write_project(board: Path, applied: dict) -> dict:
 def check_routed(board: Path, applied: dict) -> dict:
     """The SI checks (verify/si_rules.py) on the routed board, read from the file."""
     from ..verify import si_rules
-    specs = engine.specs_json(applied["specs"])
+    specs = derive_rules.specs_json(applied["specs"])
     tracks, vias, layers = si_rules.board_copper(Path(board))
     out = si_rules.run_checks(tracks, vias, Path(board), specs, applied["rules"], applied["stackup"], layers)
     if applied.get("via_necks"):

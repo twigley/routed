@@ -281,7 +281,7 @@ Open work that an agent can do:
 7. **Record why a connection fails** (`tried`, `last_reason`, `category` in `failures.json`). The GPU router does not
    keep them.
 8. **Clean up the code that the removals left.** Delete `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer.
-   They are always empty now. Rename `constraints/engine.py`, which no longer drives an engine. Update
+   They are always empty now. The module `constraints/engine.py` is now `constraints/derive_rules.py` (renamed 2026-12-22). Update
    [known gaps](design/GAPS.md), which still describes the legacy router and the Claude pass.
 9. **Test the board import** on one real board of each format that `kicad-cli pcb import` reads.
 10. **Check the licence of the KiCad demo boards in `tests/fixtures/`** and of the pod image that contains KiCad. The

@@ -15,7 +15,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..constraints import standards
-from ..constraints.engine import _stackup
+from ..constraints.derive_rules import _stackup
 from ..io import sexpr
 from ..place.placer import local_to_board
 from ..router import board as bmod

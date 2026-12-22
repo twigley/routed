@@ -48,10 +48,10 @@ def test_file_problems_name_the_key(tmp_path, text, want):
 
 
 def test_every_legacy_key_is_known():
-    """The schema of constraints/engine.py: each key is applied, recorded, or refused by name (never dropped)."""
+    """The schema of constraints/derive_rules.py: each key is applied, recorded, or refused by name (never dropped)."""
     import inspect
-    from pcbroute.constraints import engine
-    doc = inspect.getdoc(engine)
+    from pcbroute.constraints import derive_rules
+    doc = inspect.getdoc(derive_rules)
     for key in ("current_a", "voltage_v", "z0_ohm", "role", "width_mm", "zdiff_ohm", "gap_mm", "max_skew_mm", "min_mm",
                 "temp_rise_c", "outer_copper_mm", "inner_copper_mm", "dielectric_h_mm", "er", "voltage_clearance_table"):
         assert key in doc and key in rf.__doc__
@@ -97,10 +97,10 @@ def test_rules_that_do_not_fit_the_board_stop(si_board, tmp_path, text, want):
 
 
 def test_current_on_a_board_with_inner_layers_uses_the_inner_width(si_board, monkeypatch):
-    from pcbroute.constraints import engine, ipc2221
-    facts = engine.board_facts(si_board)
+    from pcbroute.constraints import derive_rules, ipc2221
+    facts = derive_rules.board_facts(si_board)
     facts["copper_layers"] = 4
-    monkeypatch.setattr(engine, "board_facts", lambda _b: facts)
+    monkeypatch.setattr(derive_rules, "board_facts", lambda _b: facts)
     intent = {"fab": {"outer_copper_mm": 0.035, "inner_copper_mm": 0.0175}, "nets": {"GND": {"current_a": 2}}}
     d = rf.derive(intent, si_board)
     assert d["specs"]["GND"].width_mm == pytest.approx(ipc2221.width_mm(2, 10, 0.0175, external=False), abs=1e-4)

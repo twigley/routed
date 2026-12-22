@@ -445,7 +445,7 @@ def translate_constraints(path: Path, renames: dict[str, str], out: Path) -> Pat
     """A constraints file written against the frame's net names -> the schematic's names (frame copper was
     renamed the same way). Only exact net-name strings change."""
     import yaml
-    from ..constraints.engine import load_intent
+    from ..constraints.derive_rules import load_intent
 
     def walk(v):
         if isinstance(v, dict):
@@ -630,7 +630,7 @@ def _pitch(pro: Path) -> float:
 
 def _placement_clearances(pro: Path, fab: str, copper: int, frame_root: sexpr.Node | None = None, *,
                           nets: Iterable[str] = ()) -> dict:
-    from ..constraints.engine import _stackup
+    from ..constraints.derive_rules import _stackup
     from ..constraints.standards import fab_floors, fab_holes
     from ..router.board import _net_classes, _net_clearances
 
@@ -674,7 +674,7 @@ def _copy_project(pro: Path, dst: Path, fab: str, copper: int) -> None:
 
 def _renamed_rule_nets(dru: Path, renames: dict[str, str]) -> list[str]:
     """Flag direct net selectors that would lose a target when frame nets are renamed."""
-    from ..constraints.engine import wildcard
+    from ..constraints.derive_rules import wildcard
     text = "\n".join(line for line in dru.read_text(encoding="utf-8-sig").splitlines()
                      if not line.lstrip().startswith("#"))
     patterns = [wildcard(name) for name in re.findall(r"\b[AB]\.(?:NetName|Net)\s*[!=]=\s*'([^']*)'", text, re.I)]

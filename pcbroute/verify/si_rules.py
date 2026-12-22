@@ -162,7 +162,7 @@ def check_length_groups(lengths: dict[str, float], groups: list[dict]) -> dict:
 
 def check_keepaway(tracks, rules: list[dict]) -> dict:
     """Parallel run (sampled) of a-net tracks within min_mm (edge-to-edge) of b-net tracks on the same layer."""
-    from ..constraints.engine import matches
+    from ..constraints.derive_rules import matches
     res, ok = [], True
     for r in rules:
         A = [t for t in tracks if matches(r["a"], t.net_name)]

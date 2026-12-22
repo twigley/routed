@@ -27,12 +27,12 @@ def _cmd_check_env(args) -> int:
 
 def _cmd_infer(args) -> int:
     import yaml
-    from .constraints import engine, infer
-    got = infer.infer(engine.board_facts(Path(args.board)))
+    from .constraints import derive_rules, infer
+    got = infer.infer(derive_rules.board_facts(Path(args.board)))
     out = Path(args.output or Path(args.board).with_name("constraints.inferred.yaml"))
     out.write_text("# inferred by pcbroute: review, edit, rename to constraints.yaml\n"
                    + yaml.safe_dump(got, sort_keys=False), encoding="utf-8")
-    low = [k for k, v in got.get("nets", {}).items() if v["confidence"] < engine.LOW_CONFIDENCE]
+    low = [k for k, v in got.get("nets", {}).items() if v["confidence"] < derive_rules.LOW_CONFIDENCE]
     res = {"output": str(out), "nets": len(got.get("nets", {})), "diff_pairs": len(got.get("diff_pairs", [])),
            "keepaway": len(got.get("keepaway", [])), "low_confidence": low}
     print(json.dumps(res, indent=2) if args.json else

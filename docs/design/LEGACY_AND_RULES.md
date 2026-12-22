@@ -8,7 +8,7 @@ the rule reader on one test board, and six KiCad 10.0.6 checks. We ran no routin
 This page uses these terms. DRC is KiCad's design rule check. A net class is a named group of nets in KiCad with
 shared sizes. The legacy router is the `portfolio` router. It drives KiCad 9's push-and-shove router through the
 PCBWorld engine. Paths are relative to the repository. The short names `cli.py`, `board.py`, `grid.py`, `escape.py` and
-`route.py` mean `pcbroute/cli.py` and the files in `pcbroute/router/`. `engine.py`, `infer.py`, `writeback.py` and
+`route.py` mean `pcbroute/cli.py` and the files in `pcbroute/router/`. `derive_rules.py`, `infer.py`, `writeback.py` and
 `impedance.py` are in `pcbroute/constraints/`. `critical.py` is in `pcbroute/verify/`.
 
 **Update, 2026-12-20, after this study.** The [impedance module](IMPEDANCE_SOURCES.md) was written again without KiCad
@@ -40,7 +40,7 @@ text describes the code at `7f7de94`. What changed:
 done. The other text still describes the code at `7f7de94`. What changed:
 
 - **Rules file.** The GPU router reads `-c` (`pcbroute/constraints/rules_file.py`). It uses the schema of
-  `engine.py` and the same derivation (`engine.derive`), so a file gives the same widths and clearances in both
+  `derive_rules.py` and the same derivation (`derive_rules.derive`), so a file gives the same widths and clearances in both
   routers. Each key is applied, mapped or refused by name. `width_mm`, `current_a`, `voltage_v`, `z0_ohm`,
   `diff_pairs`, `fab` and the length groups are applied. A length group gets bumps after routing (`_tune_groups`).
   A keep-away raises the clearance of the side with fewer nets against all nets, which is stricter than asked.
@@ -222,8 +222,8 @@ router now.
 
 - `router/necks.py` (the `via_necks` measure). The `executor/via_neck.py` shim is gone.
 - `router/guides.py` and `router/reroute.py`: `revise` with a guides file runs on the GPU router.
-- `constraints/engine.py`, `infer.py`, `impedance.py`, `ipc2221.py`, `standards.py` and `rules_file.py`: the rules file
-  and `infer-constraints` use them. `engine.py` keeps its name, but it no longer drives an engine.
+- `constraints/derive_rules.py`, `infer.py`, `impedance.py`, `ipc2221.py`, `standards.py` and `rules_file.py`: the rules file
+  and `infer-constraints` use them. The module was `engine.py` until 2026-12-22. It only derives rules, so it has a plain name now.
 - `verify/si_rules.py` (the SI checks that `rules_file.check_routed` runs) and `io/outputs.py`. `refuse_overwrite` moved
   there from `io/splice.py`.
 - `io/foreign.py` (board import), `bench/suite.py`, `paired.py`, `corpus.py`, `trial_move.py`, `pool.py` and
@@ -258,7 +258,7 @@ hand-routed nets.
 **B. Whose design rules are they?** Mostly the rules of your KiCad project. pcbroute adds the limits of the selected
 fab and some choices of its own, such as wider tracks for nets with supply names.
 
-- An external rules file is worth having, and most of the schema exists (`pcbroute/constraints/engine.py:3-11`).
+- An external rules file is worth having, and most of the schema exists (`pcbroute/constraints/derive_rules.py:3-11`).
 - The file must not be a second, hidden set of rules. pcbroute must write the result into the output project. Then
   KiCad shows and checks the same rules where it can.
 - The smallest useful first step is one setting: a track width for each net.
@@ -286,7 +286,7 @@ We imported each entry point in a new process and listed the pcbroute modules th
 | `agent/guides.py`, `schema_guides.json` | Legacy only | `planner_agent.py` and `render.py` are removed (2026-12-21) |
 | `grid/waypoint_astar.py` | Legacy only | 225 lines |
 | `grid/edt.py`, `sweep_torch.py`, `sweep_reference.py` | Benchmark only | 302 lines. The GPU router has its own code in `router/`. The root `sweep_reference.py` is an identical copy |
-| `constraints/standards.py`, `engine.py`, `infer.py` | Used by the GPU path | Fab limits, matching, stack-up, supply names. `engine.derive` runs only on the legacy path |
+| `constraints/standards.py`, `derive_rules.py`, `infer.py` | Used by the GPU path | Fab limits, matching, stack-up, supply names. `derive_rules.derive` runs only on the legacy path |
 | `constraints/impedance.py` | Shared | Used by `verify --critical-nets` (`pcbroute/verify/critical.py:11`) |
 | `constraints/ipc2221.py` | Legacy only now | Keep it: part B needs it |
 | `constraints/prepare.py`, `writeback.py` | Legacy only | 155 lines. They write a KiCad 9 copy. Reuse the net class writer. `cli.py:44` loads `prepare` on each command |
@@ -458,7 +458,7 @@ The git history has two author names, `tom` and `Tom Wigley`.
 This section describes the interface only. The writer of the replacement must not read the current `impedance.py`. The
 writer of this note read it, so another person or agent must do the work.
 
-**The router itself calls nothing in this file.** The module loads in each GPU run only because `engine.py:23` imports
+**The router itself calls nothing in this file.** The module loads in each GPU run only because `derive_rules.py:23` imports
 it, for the legacy `derive`. The only current caller outside the legacy path is `verify --critical-nets`
 (`critical.py:78-120`). All dimensions are in mm and all results are in ohm.
 
@@ -481,7 +481,7 @@ stage 6):
 
 | Function | Caller | Contract |
 |---|---|---|
-| `width_for_z0(z0, kind, h, t, er, gap=None)` | `engine.py:162`, `208` | `kind` is `microstrip`, `microstrip_diff`, `stripline` or `stripline_diff`. The `_diff` kinds need `gap`. For a stripline, `h` is the distance between the planes. Returns a dictionary with `width_mm` and `valid_range`, and raises `ValueError` if no width gives the target. `derive` also reads `kicad_deviation` for the `microstrip` kind |
+| `width_for_z0(z0, kind, h, t, er, gap=None)` | `derive_rules.py:162`, `208` | `kind` is `microstrip`, `microstrip_diff`, `stripline` or `stripline_diff`. The `_diff` kinds need `gap`. For a stripline, `h` is the distance between the planes. Returns a dictionary with `width_mm` and `valid_range`, and raises `ValueError` if no width gives the target. `derive` also reads `kicad_deviation` for the `microstrip` kind |
 | `microstrip_ipc(w, h, t, er)` | `si_rules.py:65` | Impedance of one outer track |
 | `solve_width`, `stripline_ipc`, `stripline_diff_ipc`, `stripline_kicad`, `valid_stripline` | Tests, and the file itself | No product caller |
 
@@ -503,7 +503,7 @@ track, and at most 5 % from an independent field solver where one is available. 
 No test checks the number for a differential pair against an independent value. Add at least three published or solver
 values for one track and for a pair before the replacement. Do not take the expected values from the old file.
 
-**Smallest change:** remove the import from `engine.py` together with `derive`, or move matching and stack-up to their
+**Smallest change:** remove the import from `derive_rules.py` together with `derive`, or move matching and stack-up to their
 own module. Put the three functions of the first table in a new file. Then delete `impedance.py`.
 
 ## Part B: design rules
@@ -596,12 +596,12 @@ diff_pairs:
 
 Change these points of the existing code before the GPU path uses it:
 
-- `load_intent` does not check the file (`engine.py:236-239`). A wrong key has no effect and no message. Add a JSON
+- `load_intent` does not check the file (`derive_rules.py:236-239`). A wrong key has no effect and no message. Add a JSON
   schema. `guides.py` already does this for guides.
-- `derive` keeps a wider KiCad class even when you give `width_mm` (`engine.py:172-175`). In version 2, `width_mm` wins.
-- `derive` sizes a current for outer layers only (`engine.py:156`). An inner layer needs about 2.6 times the width. Size
+- `derive` keeps a wider KiCad class even when you give `width_mm` (`derive_rules.py:172-175`). In version 2, `width_mm` wins.
+- `derive` sizes a current for outer layers only (`derive_rules.py:156`). An inner layer needs about 2.6 times the width. Size
   for the layers that the net can use, or keep the net on outer layers.
-- A current with no known copper thickness gives only a flag (`engine.py:152-153`). Make it an error.
+- A current with no known copper thickness gives only a flag (`derive_rules.py:152-153`). Make it an error.
 
 **A width does not make a net safe for its current.** Necks at pads and vias also limit the current, and a pour can
 carry most of it. The report must say this for each net with `current_a`.

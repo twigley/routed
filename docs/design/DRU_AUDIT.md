@@ -30,7 +30,7 @@ net, and "PNS" means the push-and-shove router of KiCad.
 |---|---|---|
 | Default netclass clearance | H | board.py:_rules 390 -> Rules.clearance; used grid.py/route.py kernels |
 | Other netclass clearance (per net) | H | board.py:286-291 _net_clearances, set at board.py:484 (net_clr); Rules.clr board.py:68; max of classes if net in several |
-| Netclass membership via patterns / assignments / class net list | H | board.py:269-283; wildcard+regex constraints/engine.py:29-40. Netclass `priority` ignored: net in several classes takes the LARGEST clearance/width, not KiCad's lowest-priority-number class |
+| Netclass membership via patterns / assignments / class net list | H | board.py:269-283; wildcard+regex constraints/derive_rules.py:29-40. Netclass `priority` ignored: net in several classes takes the LARGEST clearance/width, not KiCad's lowest-priority-number class |
 | Default netclass track width | R, capped | board.py:386-389: min(default width, 0.25) then raised to min_track_width. A 0.5 mm Default width is silently routed at 0.25 |
 | Non-Default netclass track width | H (partial) | board.py:486 net_width -> route.py:146 self.width; only if > board track. Narrower class widths are not applied (board uses 0.25 / neck); widths are "wherever it fits" (route.py:255, necking) so a net may be narrower than its class where it necks |
 | Power width heuristic | invented | route.py:146 nets named like supplies get 2x track (0.5-1.0 mm) with no rule behind it |

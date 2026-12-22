@@ -9,7 +9,7 @@ import numpy as np
 from matplotlib.path import Path as Polygon
 
 from ..constraints import impedance
-from ..constraints.engine import _stackup
+from ..constraints.derive_rules import _stackup
 from ..io import sexpr
 from ..router import board as bmod
 from ..router.quality import _copper, pair_lengths

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from .engine import base_netclass_value
+from .derive_rules import base_netclass_value
 
 # Supply-rail name test on a net leaf (hierarchy prefix stripped): a supply shape, and no signal marker token.
 _SUPPLY = re.compile(r"""^(?:
@@ -54,7 +54,7 @@ def infer(facts: dict) -> dict:
             out["nets"][n] = {"role": "aggressor", "confidence": 0.4, "source": "heuristic: switch-node name"}
         elif SENSITIVE.match(leaf):
             out["nets"][n] = {"role": "sensitive", "confidence": 0.4, "source": "heuristic: sensitive-signal name"}
-        if m := VOLTS.match(leaf):  # drives the IPC-2221B clearance (engine.derive)
+        if m := VOLTS.match(leaf):  # drives the IPC-2221B clearance (derive_rules.derive)
             out["nets"].setdefault(n, {"source": "net name"})["voltage_v"] = float(f"{m[1]}{m[2]}.{m[3] or 0}")
 
     netset = set(nets)

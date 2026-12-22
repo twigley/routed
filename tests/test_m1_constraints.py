@@ -4,23 +4,23 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.constraints import engine, infer, ipc2221
+from pcbroute.constraints import derive_rules, infer, ipc2221
 
 FIX = Path(__file__).parent / "fixtures"
 
 
 # --- pure ------------------------------------------------------------------------------------------
 def test_board_facts_k9_and_k10():
-    k9 = engine.board_facts(FIX / "ecc83/ecc83-pp.kicad_pcb")
-    k10 = engine.board_facts(FIX / "ecc83_k10/ecc83-pp.kicad_pcb")
+    k9 = derive_rules.board_facts(FIX / "ecc83/ecc83-pp.kicad_pcb")
+    k10 = derive_rules.board_facts(FIX / "ecc83_k10/ecc83-pp.kicad_pcb")
     assert set(k10["nets"]) <= set(k9["nets"]) and "GND" in k10["nets"]
     assert k9["stackup"]["copper_layers"] == 2 and k9["stackup"]["outer_copper_mm"] == pytest.approx(0.035)
 
 
 def test_base_netclass_resolution():
     pro = json.loads((FIX / "pic_programmer/pic_programmer.kicad_pro").read_text())
-    assert engine.base_netclass_value(pro, "GND", "track_width") == 0.8      # POWER via pattern
-    assert engine.base_netclass_value(pro, "/RB7", "track_width") == 0.5     # Default
+    assert derive_rules.base_netclass_value(pro, "GND", "track_width") == 0.8      # POWER via pattern
+    assert derive_rules.base_netclass_value(pro, "/RB7", "track_width") == 0.5     # Default
 
 
 def test_derive_current_impedance_voltage_and_flags():
@@ -29,7 +29,7 @@ def test_derive_current_impedance_voltage_and_flags():
                       "voltage_clearance_table": [[50, 0.6], [150, 1.5]]},
               "nets": {"VBUS": {"current_a": 3}, "CLK": {"z0_ohm": 50}, "HV": {"voltage_v": 120},
                        "NOPE*": {"current_a": 1}, "X": {"voltage_v": 500}}}
-    specs, rules, report = engine.derive(intent, facts)
+    specs, rules, report = derive_rules.derive(intent, facts)
     assert specs["VBUS"].width_mm == pytest.approx(ipc2221.width_mm(3, 10, 0.035), abs=1e-4)
     assert 0.3 < specs["CLK"].width_mm < 0.45 and "IPC-2141" in specs["CLK"].sources["width"]
     assert specs["HV"].clearance_mm == 1.5
@@ -41,7 +41,7 @@ def test_voltage_without_table_uses_ipc2221b():
     from pcbroute.constraints import standards
     assert [standards.ipc2221b_b2(v) for v in (5, 30, 48, -48, 400, 600)] == [0.1, 0.1, 0.6, 0.6, 2.5, 3.0]
     pro = {"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}}
-    specs, _, rep = engine.derive({"nets": {"HV": {"voltage_v": 400}, "LV": {"voltage_v": 24}}},
+    specs, _, rep = derive_rules.derive({"nets": {"HV": {"voltage_v": 400}, "LV": {"voltage_v": 24}}},
                                   {"nets": ["HV", "LV"], "pro": pro, "stackup": {}})
     assert specs["HV"].clearance_mm == 2.5 and "IPC-2221B" in specs["HV"].sources["clearance"]
     assert specs["LV"].clearance_mm is None  # the netclass's 0.2 mm already covers 24 V: never lowered
@@ -49,7 +49,7 @@ def test_voltage_without_table_uses_ipc2221b():
 
 def test_opposite_rails_are_spaced_for_their_difference():
     pro = {"net_settings": {"classes": [{"name": "Default", "clearance": 0.05}]}}
-    specs, _, _ = engine.derive({"nets": {"P": {"voltage_v": 24}, "N": {"voltage_v": -24}, "L": {"voltage_v": 5}}},
+    specs, _, _ = derive_rules.derive({"nets": {"P": {"voltage_v": 24}, "N": {"voltage_v": -24}, "L": {"voltage_v": 5}}},
                                 {"nets": ["P", "N", "L"], "pro": pro, "stackup": {}})
     assert [specs[n].clearance_mm for n in "PNL"] == [0.6, 0.6, 0.1]  # 48 V, 48 V; L's 5 V pairs carry the larger net
 
@@ -66,7 +66,7 @@ def test_infer_heuristics():
     facts = {"nets": ["VBUS", "+5V", "/usb/USB_D+", "/usb/USB_D-", "LVDS_P", "LVDS_N", "SW_NODE", "AUDIO_L", "MIC_IN", "Net-(R1-1)"],
              "pro": {"net_settings": {"classes": [{"name": "Default", "track_width": 0.25}]}}, "stackup": {}}
     got = infer.infer(facts)
-    assert got["nets"]["VBUS"]["role"] == "power" and got["nets"]["VBUS"]["confidence"] < engine.LOW_CONFIDENCE
+    assert got["nets"]["VBUS"]["role"] == "power" and got["nets"]["VBUS"]["confidence"] < derive_rules.LOW_CONFIDENCE
     assert "current_a" not in got["nets"]["VBUS"]  # never invented
     assert got["nets"]["+5V"]["voltage_v"] == 5.0 and "voltage_v" not in got["nets"]["VBUS"]  # only when named
     usb = next(d for d in got["diff_pairs"] if "USB" in d["p"])

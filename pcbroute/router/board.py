@@ -15,9 +15,9 @@ from pathlib import Path
 import numpy as np
 from matplotlib.path import Path as MplPath
 
-from ..constraints.engine import matches, wildcard
+from ..constraints.derive_rules import matches, wildcard
 from ..constraints import standards
-from ..constraints.engine import _stackup
+from ..constraints.derive_rules import _stackup
 from ..io import sexpr
 from ..place.footprints import _arc
 from ..place.placer import local_to_board
