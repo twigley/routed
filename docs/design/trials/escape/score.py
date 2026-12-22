@@ -44,18 +44,18 @@ def load(path: Path, keep: str = "all"):
 
 
 def fills(path: Path) -> list:
-    """The filled pours of a board: [(net, layer, outline (n, 2))]."""
+    """The filled pours of a board: [(net, layer, outline (n, 2), zone number)]."""
     root = sexpr.parse(Path(path).read_text(encoding="utf-8"))
     codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
     out = []
-    for z in root.children("zone"):
+    for number, z in enumerate(root.children("zone")):
         name = z.child("net_name")
         net = sexpr.unquote(name[1]) if name is not None and len(name) > 1 else bmod._net(z, codes)
         for f in z.children("filled_polygon"):
             lay = f.child("layer") or z.child("layer")
             pts = f.child("pts")
             if net and pts is not None:
-                out.append((net, sexpr.unquote(lay[1]), np.array([(float(p[1]), float(p[2])) for p in pts.children("xy")])))
+                out.append((net, sexpr.unquote(lay[1]), np.array([(float(p[1]), float(p[2])) for p in pts.children("xy")]), number))
     return out
 
 
@@ -96,11 +96,11 @@ def join(b, pours: list | None) -> Join:
                 if it.kind == "via" and hit(*it.pts[0], it.layers):
                     up.add(("g", g), node)
         return up
-    for n, (net, lay, poly) in enumerate(pours):
+    for n, (net, lay, poly, zone) in enumerate(pours):
         if len(poly) < 3:
             continue
-        for m, (net2, lay2, other) in enumerate(pours[:n]):  # two pours of a net that overlap or touch
-            if net2 == net and lay2 == lay and len(other) > 2 and (poly.min(0) <= other.max(0) + 1e-3).all() \
+        for m, (net2, lay2, other, zone2) in enumerate(pours[:n]):  # two pours of a net that overlap or touch
+            if zone2 != zone and net2 == net and lay2 == lay and len(other) > 2 and (poly.min(0) <= other.max(0) + 1e-3).all() \
                     and (other.min(0) <= poly.max(0) + 1e-3).all() and _touch(poly, other):
                 up.add(("pour", n), ("pour", m))
         node, area = ("pour", n), MplPath(poly)

@@ -185,9 +185,9 @@ rules. "Left to connect" is what the kept copper does not already complete.
 | `olimex-rp2350-pico2-xxl` | 295 | B | 1055 | 56 | 1073 (31 %) | 171 | 7 / 1 | 4 |
 | `olimex-rp2350-pico2-xxl` | 295 | C | 1172 | 62 | 1171 (34 %) | 144 | 4 / 0 | 5 |
 | `olimex-rp2350-pico2-xxl` | 295 | D | 227 | 36 | 211 (6 %) | 188 | 3 / 1 | 4 |
-| `olimex-gatemate-a1-evb` | - | B | 3627 | 315 | 5351 (29 %) | - | 52 / 10 | 50 |
-| `olimex-gatemate-a1-evb` | - | C | 4009 | 605 | 5560 (30 %) | - | 13 / 2 | 8 |
-| `olimex-gatemate-a1-evb` | - | D | 797 | 198 | 1509 (8 %) | - | 29 / 3 | 32 |
+| `olimex-gatemate-a1-evb` | 453 | B | 3627 | 315 | 5351 (29 %) | 206 | 52 / 10 | 50 |
+| `olimex-gatemate-a1-evb` | 453 | C | 4009 | 605 | 5560 (30 %) | 271 | 13 / 2 | 8 |
+| `olimex-gatemate-a1-evb` | 453 | D | 797 | 198 | 1509 (8 %) | 292 | 29 / 3 | 32 |
 | `starlighteye` | 340 | B | 356 | 58 | 265 (40 %) | 117 | 0 / 0 | 0 |
 | `starlighteye` | 340 | C | 200 | 19 | 293 (45 %) | 148 | 0 / 0 | 0 |
 | `starlighteye` | 340 | D | 37 | 45 | 28 (4 %) | 142 | 0 / 0 | 0 |
@@ -267,7 +267,7 @@ machine also to the folder of the Rust core that was built from that tree. The b
 5. Run the full form in the same way, with `--set full`. It uses the runs of the short form again.
 
 **Time.** From the wall times of the saved runs with a budget of 300 s: about 2.9 hours for the short form and about 17 hours
-for the full form, short form included. The present code can be faster or slower. The score of a board takes about a minute
+for the full form, short form included. The present code can be faster or slower. The score of a board takes 1 to 3 minutes
 on the CPU, in `summary.py`.
 
 **Repeats.** Runs of one version repeat almost exactly, so three plain runs are one sample. `perturbed.py` adds 0 to 1 %
