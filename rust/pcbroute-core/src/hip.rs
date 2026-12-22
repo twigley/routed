@@ -1,4 +1,4 @@
-//! The AMD driver layer: the HIP runtime (libamdhip64) and its run-time compiler (libhiprtc), with our own declarations,
+//! The AMD driver layer: the HIP runtime (amdhip64) and its run-time compiler (hiprtc), with our own declarations,
 //! so that the build needs no ROCm. UNTESTED on AMD hardware (docs/platforms/AMD_ROCM_PLAN.md).
 //!
 //! The declarations follow hip/hip_runtime_api.h and hip/hiprtc.h of ROCm 10.2.0 (HIP 7.17, package rocm-sdk-core 10.2.0).
@@ -6,6 +6,9 @@
 //!
 //! PyTorch has loaded libamdhip64 already, and its stream and memory belong to that copy. We only ever take that copy
 //! (RTLD_NOLOAD). A second HIP runtime in one process does not know PyTorch's handles.
+//!
+//! Windows has the same functions, in amdhip64_7.dll and hiprtc0717.dll (the names carry the version). PyTorch loads both from
+//! the package rocm-sdk-core at its import. The Adrenalin driver can have other copies in System32: we never load those.
 
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
@@ -49,23 +52,26 @@ fn text(p: *const c_char) -> String {
     if p.is_null() { "?".into() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
 }
 
+/// What the two libraries are called: the start of the file name.
+#[cfg(windows)]
+const NAMES: (&str, &str) = ("amdhip64", "hiprtc");
+#[cfg(not(windows))]
+const NAMES: (&str, &str) = ("libamdhip64.so", "libhiprtc.so");
+
+fn is_lib(path: &str, stem: &str) -> bool {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    file.starts_with(stem) && !file.contains("builtins") && (!cfg!(windows) || file.ends_with(".dll"))
+}
+
 #[cfg(target_os = "linux")]
 mod dl {
     use libloading::os::unix::{Library, RTLD_LOCAL, RTLD_NOW};
     const RTLD_NOLOAD: i32 = 4; // <bits/dlfcn.h>
 
-    /// The files mapped into this process whose name starts with `stem` ("libamdhip64.so"), each once.
-    pub fn mapped(stem: &str) -> Vec<String> {
-        let mut out: Vec<String> = vec![];
-        for line in std::fs::read_to_string("/proc/self/maps").unwrap_or_default().lines() {
-            if let Some(at) = line.find('/') {
-                let path = &line[at..];
-                if path.rsplit('/').next().unwrap_or("").starts_with(stem) && !out.iter().any(|p| p == path) {
-                    out.push(path.to_string());
-                }
-            }
-        }
-        out
+    /// All files that are mapped into this process.
+    pub fn loaded() -> Vec<String> {
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+        maps.lines().filter_map(|l| l.find('/').map(|at| l[at..].to_string())).collect()
     }
 
     pub fn open(path: &str, only_if_loaded: bool) -> Result<Library, String> {
@@ -78,26 +84,81 @@ mod dl {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 mod dl {
-    pub struct Lib;
-    pub fn mapped(_: &str) -> Vec<String> {
-        vec![]
+    use libloading::os::windows::{Library, LOAD_WITH_ALTERED_SEARCH_PATH};
+    use std::ffi::c_void;
+
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32EnumProcessModules(process: *mut c_void, modules: *mut *mut c_void, bytes: u32, needed: *mut u32) -> i32;
+        fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, chars: u32) -> u32;
     }
-    pub fn open(_: &str, _: bool) -> Result<Lib, String> {
-        Err("the HIP core runs on Linux only".into())
+
+    /// The files of all modules in this process.
+    pub fn loaded() -> Vec<String> {
+        let mut mods = vec![std::ptr::null_mut::<c_void>(); 4096];
+        let mut needed = 0u32;
+        let bytes = std::mem::size_of_val(&mods[..]) as u32;
+        if unsafe { K32EnumProcessModules(GetCurrentProcess(), mods.as_mut_ptr(), bytes, &mut needed) } == 0 {
+            return vec![];
+        }
+        mods.truncate(needed as usize / std::mem::size_of::<*mut c_void>());
+        mods.iter()
+            .map(|&m| {
+                let mut buf = [0u16; 2048];
+                let n = unsafe { GetModuleFileNameW(m, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+                String::from_utf16_lossy(&buf[..n.min(buf.len())])
+            })
+            .collect()
     }
-    pub fn sym<T: Copy>(_: &Lib, _: &str) -> Result<T, String> {
-        Err("the HIP core runs on Linux only".into())
+
+    pub fn open(path: &str, only_if_loaded: bool) -> Result<Library, String> {
+        // altered: a library finds the ones that it needs in its own folder (hiprtc needs amd_comgr)
+        let r = if only_if_loaded {
+            Library::open_already_loaded(path)
+        } else {
+            unsafe { Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH) }
+        };
+        r.map_err(|e| format!("{path}: {e}"))
+    }
+
+    pub fn sym<T: Copy>(lib: &Library, name: &str) -> Result<T, String> {
+        unsafe { lib.get::<T>(name.as_bytes()) }.map(|s| *s).map_err(|e| format!("{name}: {e}"))
     }
 }
 
-/// The path of the libamdhip64 that PyTorch loaded.
+#[cfg(not(any(target_os = "linux", windows)))]
+mod dl {
+    pub struct Lib;
+    pub fn loaded() -> Vec<String> {
+        vec![]
+    }
+    pub fn open(_: &str, _: bool) -> Result<Lib, String> {
+        Err("the HIP core runs on Linux and Windows only".into())
+    }
+    pub fn sym<T: Copy>(_: &Lib, _: &str) -> Result<T, String> {
+        Err("the HIP core runs on Linux and Windows only".into())
+    }
+}
+
+/// The loaded files of one library, each once.
+fn mapped(stem: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for path in dl::loaded() {
+        if is_lib(&path, stem) && !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// The path of the HIP runtime that PyTorch loaded.
 fn runtime_path() -> Result<String, String> {
-    let mut found = dl::mapped("libamdhip64.so");
+    let mut found = mapped(NAMES.0);
     match found.len() {
         1 => Ok(found.remove(0)),
-        0 => Err("PyTorch has loaded no libamdhip64".into()),
+        0 => Err(format!("PyTorch has loaded no {}", NAMES.0.trim_end_matches(".so"))),
         _ => Err(format!("this process has {} HIP runtimes: {}", found.len(), found.join(", "))),
     }
 }
@@ -119,17 +180,19 @@ fn load_api() -> Result<Api, String> {
     Ok(api)
 }
 
-/// hipRTC: the copy that is loaded, else the one beside the HIP runtime. Older ROCm has it inside libamdhip64.
+/// hipRTC: the copy that is loaded, else the one beside the HIP runtime. Older ROCm has it inside the runtime.
 fn load_rtc() -> Result<Rtc, String> {
-    let mut names = dl::mapped("libhiprtc.so");
+    let mut names = mapped(NAMES.1);
     let loaded = names.len();
     if loaded == 0 {
         let rt = runtime_path()?;
-        names = vec![rt.replace("libamdhip64.so", "libhiprtc.so"), rt];
-        if let Some(cut) = names[0].rfind("libhiprtc.so.").map(|at| at + "libhiprtc.so.".len()) {
-            let major: String = names[0][cut..].chars().take_while(|c| c.is_ascii_digit()).collect();
-            names.insert(1, format!("{}{major}", &names[0][..cut])); // libhiprtc.so.7 for libhiprtc.so.7.2.70204
+        let dir = std::path::Path::new(&rt).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        if let Ok(files) = std::fs::read_dir(dir) {
+            names = files.flatten().map(|f| f.path().to_string_lossy().into_owned()).filter(|f| is_lib(f, NAMES.1)).collect();
         }
+        names.sort();
+        names.reverse(); // the longest version first: libhiprtc.so.7.2, libhiprtc.so.7, libhiprtc.so
+        names.push(rt);
     }
     let mut why = vec![];
     for (k, name) in names.iter().enumerate() {

@@ -86,7 +86,8 @@ def _load_hip(torch):
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException as e:  # noqa: BLE001  (a Rust panic is a BaseException)
-        warnings.warn(f"the HIP core does not start, so the Triton scans run instead: {type(e).__name__}: {e}")
+        other = "a slower path runs" if sys.platform == "win32" else "the Triton scans run"  # (no Triton on Windows)
+        warnings.warn(f"the HIP core does not start, so {other} instead: {type(e).__name__}: {e}")
         return None
 
 

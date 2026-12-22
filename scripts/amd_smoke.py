@@ -69,6 +69,9 @@ def compare_routes(board, device, budget, drc=True):
             print("GPU unconnected/errors", gd["unconnected"], gd["errors"], "| CPU", cd["unconnected"], cd["errors"])
             check("unconnected GPU <= CPU", gd["unconnected"] <= cd["unconnected"])
             check("DRC errors GPU <= CPU", gd["errors"] <= cd["errors"])
+        elif not drc:  # KiCad is optional on a private PC
+            print("info, not a check: no KiCad here, so no design rule check")
+            check("open connections GPU <= CPU", g.report["unrouted"] <= c.report["unrouted"], f"{g.report['unrouted']} and {c.report['unrouted']}")
         else:
             print("no kicad_drc in report (kicad-cli missing?); GPU keys:", sorted(g.report)[:12])
             check("DRC available", False)

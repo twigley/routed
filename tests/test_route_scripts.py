@@ -180,3 +180,12 @@ def test_amd_session_takes_exit_2_as_a_complete_route_and_ignores_an_old_report(
     assert r["ok"] and r["open"] == 1 and r["ready_to_order"] is False and r["tracks"].startswith("1:")
     code = 1
     assert amd_session.child_route(a)["ok"] is False
+
+
+def test_smoke_without_kicad_compares_the_open_connections(monkeypatch, capsys):
+    from types import SimpleNamespace as N
+    for gpu, bad in ((0, []), (2, ["open connections GPU <= CPU"])):
+        m = _smoke()
+        monkeypatch.setattr(m, "route", lambda b, d, *_, n=gpu: N(report={"unrouted": 0 if d == "cpu" else n}, error=None, ready="ok"))
+        m.compare_routes("b", "cuda", 1, drc=False)
+        assert m.fails == bad and "no KiCad here" in capsys.readouterr().out
