@@ -509,7 +509,7 @@ def placement_blocker(error: dict) -> bool:
 def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_root: sexpr.Node | None = None,
                       stop: float | None = None) -> dict:
     """Refill the written board and retain the full error details. Open connections are expected before routing."""
-    from ..verify.drc_kicad import _arg_path, find_kicad_cli
+    from ..verify.drc_kicad import _arg_path, find_kicad_cli, quiet_env
     rep = board_path.with_suffix(".drc.json")
 
     def restore():  # a stopped check can leave half a report or half a board
@@ -525,7 +525,7 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_roo
         result = run_cli([cli, "pcb", "drc", "--refill-zones", "--save-board", "--schematic-parity",
                           "--format", "json", "--severity-all", "--units", "mm",
                           "-o", _arg_path(cli, rep), _arg_path(cli, board_path)], "check of the placed board", 300,
-                         undo=restore, stop=stop)
+                         undo=restore, stop=stop, env=quiet_env(cli, board_path))
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return {"status": "error", "error": f"Could not run kicad-cli DRC: {exc}"}
     if result.returncode or not rep.is_file():
@@ -568,7 +568,7 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_roo
                     item["placement_origin"] = "frame" if uid in frame_items else "movable" if ref else "generated"
                 else:
                     item["placement_origin"] = "unknown"
-    placement = ("courtyards_overlap", "lib_footprint_mismatch", "pth_inside_courtyard", "npth_inside_courtyard",
+    placement = ("courtyards_overlap", "pth_inside_courtyard", "npth_inside_courtyard",
                  "copper_edge_clearance", "silk_overlap", "silk_over_copper", "silk_edge_clearance", "text_height",
                  "via_dangling")
     blocking = [i for i, v in enumerate(errors) if placement_blocker(v)]

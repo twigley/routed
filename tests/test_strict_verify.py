@@ -74,7 +74,7 @@ def test_refilled_parity_snapshot(verify, tmp_path, monkeypatch, issues, expecte
 
     def drc(board, **kw):
         assert board != src and board.stem == "original"
-        assert kw == {"refill": True, "save": True, "parity": True}
+        assert kw == {"refill": True, "save": True, "parity": True, "libraries": True}
         assert (board.parent / "sub.kicad_sch").is_file()
         assert board.with_suffix(".kicad_dru").read_text() == "(version 1)"
         board.write_text("refilled")

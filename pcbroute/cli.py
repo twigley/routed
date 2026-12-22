@@ -510,8 +510,8 @@ def _cmd_verify(args) -> int:
         try:
             board = drc_kicad.stage_project(source, Path(td), schematic) if snapshot and have_cli else source
             if have_cli:
-                d = (drc_kicad.run_drc(board, save=True, parity=bool(schematic), refill=True)
-                     if snapshot else drc_kicad.run_drc(board))
+                d = (drc_kicad.run_drc(board, save=True, parity=bool(schematic), refill=True, libraries=True)
+                     if snapshot else drc_kicad.run_drc(board, libraries=True))
                 if snapshot and not all(isinstance(d.raw.get(k), list) for k in ("violations", "unconnected_items")):
                     raise ValueError("incomplete KiCad DRC result")
                 res["refilled"] = snapshot
