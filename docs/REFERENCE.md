@@ -434,4 +434,7 @@ guesses it uses the board's rules, its own supply widths and its own pair names.
 | `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first. With `--frame`, a symbol with an empty footprint field is accepted when the frame holds a placed part with the same reference: that part stays fixed. `frame_kept` in `placement.json` lists these parts |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
+| `The netlist that kicad-cli made of ... is not complete` | KiCad left out the parts that the message names, twice. It does this with no error when it cannot read a sheet file. Open the schematic in KiCad, make sure that each sheet opens, and try again |
+| `The schematic uses the sheet ..., but its file ... does not exist` | Put the sheet file back in the project folder, or correct the file name of the sheet in KiCad |
+| `kicad-cli did not finish the ... in 120 s` | `kicad-cli` stopped responding two times. Stop other `kicad-cli` processes, then try again |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |

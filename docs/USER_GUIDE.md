@@ -116,7 +116,8 @@ Use a new `-o` folder for each run. Then the earlier results stay.
 
 What happens during the run:
 
-1. pcbroute reads the schematic through `kicad-cli`. It places the parts of the pile around your parts and prints
+1. pcbroute reads the schematic through `kicad-cli`. It stops if a part or a sheet of the schematic is missing from
+   the result. It places the parts of the pile around your parts and prints
    `placed: <file> (W x H mm)`.
 2. The router runs on the GPU, or on the CPU if there is no GPU. It prints what it does: see
    [Read the progress lines](#read-the-progress-lines).
