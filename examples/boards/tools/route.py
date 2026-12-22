@@ -1,9 +1,11 @@
 """Route one example board with pcbroute and record the result. Run with the Python of the pcbroute environment:
 
-    python examples/boards/tools/route.py <name> [--budget 5m]
+    python examples/boards/tools/route.py <name> [--budget 5m] [--no-dru | --no-rules]
 
 The script copies the project to a temporary folder, runs `pcbroute auto`, copies the routed board to
-`<name>/routed/` and writes `<name>/result.json`. It does not change the unrouted project."""
+`<name>/routed/` and writes `<name>/result.json`. It does not change the unrouted project.
+`--no-dru` leaves the custom rules file out and writes `routed_no_dru/` and `result_no_dru.json`.
+`--no-rules` leaves `rules.yaml` out and writes `routed_no_rules/` and `result_no_rules.json`."""
 import json
 import re
 import shutil
@@ -17,7 +19,7 @@ HERE = Path(__file__).resolve().parent.parent
 REPO = HERE.parent.parent
 
 
-def main(name, budget=None, keep_open=True):
+def main(name, budget=None, no_dru=False, no_rules=False):
     src = HERE / name
     exp = (src / "expected.yaml").read_text(encoding="utf-8") if (src / "expected.yaml").exists() else ""
     m = re.search(r"^budget:\s*(\S+)", exp, re.M)
@@ -25,12 +27,13 @@ def main(name, budget=None, keep_open=True):
     tmp = Path(tempfile.mkdtemp(prefix=f"ex_{name}_"))
     work = tmp / name
     work.mkdir()
-    for ext in ("kicad_pcb", "kicad_pro", "kicad_dru"):
+    tag = "_no_dru" if no_dru else "_no_rules" if no_rules else ""
+    for ext in ("kicad_pcb", "kicad_pro") + (() if no_dru else ("kicad_dru",)):
         if (src / f"{name}.{ext}").exists():
             shutil.copy(src / f"{name}.{ext}", work)
     cmd = [sys.executable, "-m", "pcbroute.cli", "auto", str(work / f"{name}.kicad_pcb"), "-o", str(tmp / "out"),
            "--budget", budget]
-    if (src / "rules.yaml").exists():
+    if (src / "rules.yaml").exists() and not no_rules:
         cmd += ["-c", str(src / "rules.yaml")]
     t0 = time.time()
     r = subprocess.run(cmd, cwd=REPO, env=dict(__import__("os").environ, PYTHONPATH=str(REPO)),
@@ -56,18 +59,18 @@ def main(name, budget=None, keep_open=True):
                    rules_checks=(rep.get("rules_file") or {}).get("checks") if rep.get("rules_file") else None)
         best = tmp / "out" / "best"
         if (best / f"{name}.kicad_pcb").exists():
-            dst = src / "routed"
+            dst = src / f"routed{tag}"
             dst.mkdir(exist_ok=True)
             for f in best.glob(f"{name}.kicad_*"):
                 if f.suffix in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
                     shutil.copy(f, dst)
     else:
         res["message"] = "no report: " + log[-300:]
-    (src / "result.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+    (src / f"result{tag}.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(res, indent=1))
     print("log:", tmp / "log.txt")
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    main(a[0], a[a.index("--budget") + 1] if "--budget" in a else None)
+    main(a[0], a[a.index("--budget") + 1] if "--budget" in a else None, "--no-dru" in a, "--no-rules" in a)

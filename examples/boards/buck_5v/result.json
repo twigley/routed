@@ -1,0 +1,54 @@
+{
+  "board": "buck_5v",
+  "budget": "5m",
+  "seconds": 41,
+  "exit_code": 0,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "78189e4",
+  "pads": 42,
+  "nets": 9,
+  "connections": 29,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 2,
+    "silk_overlap": 5,
+    "silk_over_copper": 7
+  },
+  "message": "All connections routed, no design-rule errors from the routing.",
+  "skipped_rules": [
+    "narrower than the net class width: /SW 0.95 mm, /VIN 0.45 mm"
+  ],
+  "open_reasons": {},
+  "rules_checks": {
+    "impedance": {
+      "ok": true,
+      "segments": 0,
+      "out_of_tolerance": 0,
+      "worst": []
+    },
+    "diff_pairs": {
+      "ok": true,
+      "pairs": []
+    },
+    "length_groups": {
+      "ok": true,
+      "groups": []
+    },
+    "keepaway": {
+      "ok": true,
+      "rules": []
+    },
+    "reference": {
+      "ok": true
+    },
+    "via_stubs": {
+      "ok": true,
+      "note": "2-layer board: through vias have no stubs"
+    },
+    "ok": true
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "board": "macropad_4x4",
+  "budget": "5m",
+  "seconds": 193,
+  "exit_code": 0,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "78189e4",
+  "pads": 167,
+  "nets": 31,
+  "connections": 65,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {},
+  "message": "All connections routed, no design-rule errors from the routing.",
+  "skipped_rules": [
+    "a keepout forbids pads; the router does not enforce that"
+  ],
+  "open_reasons": {},
+  "rules_checks": null
+}
