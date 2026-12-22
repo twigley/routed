@@ -113,3 +113,13 @@ def test_rip_existing_with_keep_all_is_refused(board, stubs, tmp_path):
     with pytest.raises(SystemExit, match="contradict"):
         cli.main(["auto", str(board(TRACK)), "-o", str(tmp_path / "out"), "--rip-existing", "--keep-tracks", "all"])
     assert not stubs["gpu"] and not (tmp_path / "out").exists()
+
+
+
+def test_router_gpu_is_still_accepted(board, stubs, tmp_path):
+    """--router gpu from older scripts is accepted and ignored; the removed portfolio choice is refused."""
+    assert cli.main(["auto", str(board()), "-o", str(tmp_path / "out"), "-c", "none", "--router", "gpu"]) == 0
+    assert stubs["gpu"]
+    with pytest.raises(SystemExit) as e:
+        cli.main(["auto", str(board()), "-o", str(tmp_path / "out2"), "--router", "portfolio"])
+    assert e.value.code == 2

@@ -709,6 +709,8 @@ def main(argv: list[str] | None = None) -> int:
                                     "The command to use")
     p.add_argument("board", help=".kicad_pcb, a .kicad_sch to place and route, or a board of another tool "
                                  "(Altium, Eagle, PADS, Allegro, EasyEDA, gEDA), imported with kicad-cli first")
+    # --router gpu: accepted and ignored, so older scripts keep working (the GPU router is the only router)
+    p.add_argument("--router", choices=["gpu"], help=argparse.SUPPRESS)
     p.add_argument("--fab", choices=["jlcpcb", "pcbway", "none"],
                    help="the fab whose minimums the routing keeps and the board is checked against (default: fab.profile "
                         "of the rules file, else jlcpcb)")
