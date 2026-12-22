@@ -150,7 +150,7 @@ Windows laptop it routed the small board `si` in 3.1 s. The Intel GPU of that la
 
 pcbroute chooses the device in this order:
 
-1. `cuda` (Nvidia), if PyTorch can use it.
+1. `cuda` (Nvidia), if PyTorch can use it. On Windows without WSL, only if the compiled search core starts.
 2. `xpu` (Intel), but only if its fast Triton scans work or the CPU has no numba scans.
 3. `cpu`.
 
@@ -160,7 +160,7 @@ Use `--device cuda|xpu|cpu` or the variable `PCBROUTE_DEVICE` to choose the devi
 |---|---|
 | CPU with numba | Works on all platforms. The setup installs numba |
 | Nvidia (CUDA), WSL2 with the Windows Nvidia driver | Fastest. The setup installs CUDA torch and CuPy when `nvidia-smi` works |
-| Nvidia (CUDA), Windows without WSL | Not measured. Without Triton it uses a slower path, and it can be slower than the CPU. To try it, run `.\Start-pcbroute.cmd -Gpu`. It needs 15 GB of free disk space |
+| Nvidia (CUDA), Windows without WSL | New, and not yet run on a real card. The setup offers it when it sees a card, or run `.\Start-pcbroute.cmd -Gpu`. It needs driver 595 or newer, 2.4 GB of download, 5.4 GB of disk (10 GB free during the setup), and the ZIP file of a release, which has the compiled search core. If the core does not start, pcbroute uses the CPU. See [Native Windows](platforms/NATIVE_WINDOWS.md#gpu-facts) |
 | Intel GPU (PyTorch XPU), WSL2 or Linux | Works. Tested on one Lunar Lake iGPU (Arc 140V). Triton scans need `sudo apt install libze-dev` (Ubuntu). Use Intel compute runtime 26.40 or newer. Older versions return wrong results for four basic operations. pcbroute works around this, about 20 % slower. See [Intel XPU](platforms/INTEL_XPU.md) |
 | Intel GPU, Windows without WSL | No gain, unless you set up a compiler by hand. See [Native Windows](platforms/NATIVE_WINDOWS.md) |
 | Apple GPU (`--device mps`) | Opt-in. It was no faster than the CPU in one test. See [Apple GPU](platforms/APPLE_MPS.md) |

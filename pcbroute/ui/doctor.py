@@ -51,10 +51,24 @@ def _torch():
             xpu_present = bool(hasattr(torch, "xpu") and torch.xpu.is_available())
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
             gpu = gpu_info() if dev == "cuda" and is_hip() else None
+            nvidia = gpu_info() if torch.cuda.is_available() and not is_hip() else None
+            cuda_build = getattr(getattr(torch, "version", None), "cuda", None)
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
         again = "Close pcbroute, then double-click Start-pcbroute.cmd (it repairs PyTorch)." if is_windows() else \
             f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", again
+    if nvidia and is_windows() and nvidia["path"] == "plain relaxation (slow)":  # no Triton there, and the core does not start
+        what = f"PyTorch {torch.__version__}: {nvidia['name']} found, but the fast GPU path does not start"
+        from ..router import core
+        what += ", routing on the CPU" if dev == "cpu" else " (slow path)"
+        if "driver" in core.WHY:
+            return WARN, what, f"Reason: {core.WHY}. Then start pcbroute again. Until then routing works, without the GPU."
+        return WARN, what, (f"Reason: {core.WHY or 'unknown'}. To repair it, use the ZIP file of a pcbroute release (it has the folder "
+                            "wheels), and run Start-pcbroute.cmd -Gpu. Until then routing works, without the GPU.")
+    if cuda_build and not nvidia and dev == "cpu" and is_windows():
+        return WARN, f"PyTorch {torch.__version__} is the build for Nvidia cards, but it sees no card: routing on the CPU", \
+            ("Install or update the Nvidia driver (595 or newer): https://www.nvidia.com/drivers. No Nvidia card in this PC? Run "
+             "Start-pcbroute.cmd -Cpu for the smaller CPU build. Routing works in both cases.")
     amd = "AMD GPUs are untested so far: see docs/platforms/AMD_ROCM_PLAN.md."
     if gpu:
         msg = f"PyTorch {torch.__version__} on an AMD GPU: {gpu['name']} ({gpu['arch']}, {gpu['runtime']}), {gpu['path']}"
@@ -88,9 +102,8 @@ def _torch():
         return WARN, f"PyTorch {torch.__version__}, running on the CPU" + (" with numba scans" if fast else ""), \
             ("Works" + (", with numba scans." if fast else ", but slow without a GPU.") + " Nvidia: update the Windows driver (WSL2 needs no extra driver). Intel: see docs/platforms/INTEL_XPU.md." + hint)
     msg = f"PyTorch {torch.__version__} on {dev}: {name}"
-    if dev == "cuda" and is_windows() and importlib.util.find_spec("triton") is None:
-        return WARN, msg + " (no Triton: plain path)", \
-            "Works. The fast Triton scans need `pip install triton-windows` (community build, optional, not tested here); see docs/platforms/NATIVE_WINDOWS.md."
+    if nvidia:
+        return OK, f"{msg}, search path: {nvidia['path']}", ""
     if dev == "xpu" and is_windows():  # torch's wheel pulls triton-xpu; whether it builds needs MSVC + Level Zero SDK
         return OK, msg, ("Triton scans (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK here "
                          "(manual, see docs/platforms/INTEL_XPU.md); without them the plain path runs. The 'Level Zero Sysman' warning is harmless.")

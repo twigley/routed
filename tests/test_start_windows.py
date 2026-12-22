@@ -52,6 +52,9 @@ class Pc:
         (self.root / "scripts").mkdir(parents=True)
         shutil.copy(ROOT / "Start-pcbroute.cmd", self.root)
         shutil.copy(ROOT / "pyproject.toml", self.root)
+        (self.root / "wheels").mkdir()
+        self.wheel = self.root / "wheels" / "pcbroute_core-0.1.0-cp312-abi3-win_amd64.whl"
+        self.wheel.write_bytes(b"x")
         for f in ("start_windows.ps1", "env-lite.yml"):
             shutil.copy(ROOT / "scripts" / f, self.root / "scripts")
         (self.root / "scripts" / "setup_env.ps1").write_text(FAKE_SETUP)
@@ -74,9 +77,15 @@ class Pc:
         exe.write_text(f"@echo {version}\n")
         self.env["PCBROUTE_KICAD_CLI"] = str(exe)
 
-    def start(self, *args):
+    def nvidia(self, driver):  # a stand-in for the tool of the Nvidia driver
+        d = self.home.parent / "nv"
+        d.mkdir(exist_ok=True)
+        (d / "nvidia-smi.cmd").write_text(f"@echo NVIDIA GeForce RTX 3070 Ti Laptop GPU, {driver}\n")
+        self.env["PATH"] += os.pathsep + str(d)
+
+    def start(self, *args, typed=""):
         r = subprocess.run(["cmd.exe", "/c", str(self.root / "Start-pcbroute.cmd"), "-ShortcutFolder", str(self.desk), *args],
-                           capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL, timeout=120)
+                           capture_output=True, text=True, env=self.env, input=typed, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
     def setups(self):
@@ -138,7 +147,7 @@ def test_stops_before_download_on_a_full_disk(pc):
     code, out = pc.start("-Yes", "-FreeGB", "2")
     assert code == 1 and "Only 2.0 GB is free" in out and "PCBROUTE_WORK" in out and not pc.setups()
     code, out = pc.start("-Yes", "-FreeGB", "5", "-Gpu")
-    assert code == 1 and "needs 15 GB" in out and not pc.setups()
+    assert code == 1 and "needs 10 GB" in out and not pc.setups()
 
 
 @needs_ps
@@ -180,6 +189,50 @@ def test_gpu_is_remembered(pc):
     assert pc.start("-Yes", "-NoStart", "-FreeGB", "50", "-Gpu")[0] == 0
     assert "replace=True torch=" in pc.setups()[1]
     assert pc.start("-Yes", "-NoStart")[0] == 0 and len(pc.setups()) == 2
+
+
+@needs_ps
+def test_nvidia_card_offers_the_gpu_build_and_keeps_the_cpu_default(pc):
+    pc.nvidia("596.21")
+    code, out = pc.start("-NoStart", "-FreeGB", "50", typed="\n\n")
+    assert code == 0 and "RTX 3070 Ti" in out and "2.4 GB of download and 5.4 GB" in out and "Nobody has measured" in out
+    assert "torch=cpu" in pc.setups()[0] and "about 0.4 GB" in out
+    code, out = pc.start("-Yes", "-NoStart", "-FreeGB", "50", "-Gpu")  # later: the switch, and back
+    assert code == 0 and "replace=True torch= " in pc.setups()[1] and "about 5.4 GB" in out
+    assert pc.start("-Yes", "-NoStart", "-FreeGB", "50", "-Cpu")[0] == 0 and "replace=True torch=cpu" in pc.setups()[2]
+    assert pc.start("-Yes", "-NoStart")[0] == 0 and len(pc.setups()) == 3
+
+
+@needs_ps
+def test_gpu_build_by_one_key(pc):
+    pc.nvidia("596.21")
+    code, out = pc.start("-NoStart", "-FreeGB", "50", typed="g\n\n")
+    assert code == 0 and "replace=True torch= " in pc.setups()[0] and "10 GB needed" in out, out
+    assert pc.start("-Yes", "-NoStart")[0] == 0 and len(pc.setups()) == 1  # remembered
+
+
+@needs_ps
+def test_no_gpu_offer_with_an_old_driver_or_without_the_core(pc):
+    pc.nvidia("581.42")
+    code, out = pc.start("-NoStart", "-Yes")
+    assert code == 0 and "too old for the GPU build" in out and "type G" not in out and "torch=cpu" in pc.setups()[0]
+    pc.done.unlink()
+    pc.wheel.unlink()
+    assert "Nvidia card" not in pc.start("-NoStart", "-Yes")[1]
+
+
+@needs_ps
+def test_real_setup_dry_run_for_an_nvidia_card(tmp_path):
+    env = {**os.environ, "PCBROUTE_WORK": str(tmp_path / "w")}
+    whl = tmp_path / "pcbroute_core-0.1.0-cp312-abi3-win_amd64.whl"
+    whl.write_bytes(b"x")
+    card = '[{"Name":"NVIDIA GeForce RTX 3070 Ti Laptop GPU","DriverVersion":"32.0.15.9621"}]'.replace('"', '\\"')
+    cmd = f'"{PS}" -NoProfile -ExecutionPolicy Bypass -File "{ROOT / "scripts" / "setup_env.ps1"}" -DryRun -AdaptersJson "{card}"'
+    r = subprocess.run(f'{cmd} -CoreWheel "{whl}"', capture_output=True, text=True, env=env, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "torch==2.15.* --index-url https://download.pytorch.org/whl/cu132" in r.stdout and f"--force-reinstall {whl}" in r.stdout
+    if not list(ROOT.glob("pcbroute_core-*win_amd64.whl")) + list(ROOT.glob("wheels/*.whl")):
+        assert "routes on the CPU" in subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120).stdout
 
 
 @needs_ps

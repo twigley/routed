@@ -66,7 +66,7 @@ def _ps(*args):
 @pytest.mark.parametrize("adapters,extra,needle", [
     ([ARC], [], "Intel XPU wheels (https://download.pytorch.org/whl/xpu)"),
     ([AMD], [], "CPU wheels (https://download.pytorch.org/whl/cpu"),
-    ([IRIS, RTX], [], "CUDA wheels (https://download.pytorch.org/whl/cu128)"),
+    ([IRIS, RTX], [], "CUDA wheels (https://download.pytorch.org/whl/cu132)"),
     ([ARC], ["-NoXpu"], "-NoXpu given"),
     ([AMD], ["-Xpu"], "forced by -Xpu"),
     ([ARC], ["-TorchIndex", "cpu"], "CPU wheels (https://download.pytorch.org/whl/cpu"),
@@ -125,6 +125,7 @@ def test_pick_device_order_cuda_before_xpu(monkeypatch):
     t.xpu = types.SimpleNamespace(is_available=lambda: True)
     monkeypatch.setitem(sys.modules, "torch", t)
     monkeypatch.setattr(device, "_xpu_beats_cpu", lambda: True)  # fake torch: no real XPU to probe
+    monkeypatch.setattr(device, "_cuda_beats_cpu", lambda: True)
     assert device.pick_device() == "cuda"
     t.cuda = types.SimpleNamespace(is_available=lambda: False)
     assert device.pick_device() == "xpu"

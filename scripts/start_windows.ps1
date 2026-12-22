@@ -11,7 +11,9 @@
 .PARAMETER DryRun
   Run the checks and print the setup steps. Nothing is downloaded or changed.
 .PARAMETER Gpu
-  Install the PyTorch build for your GPU instead of the CPU build. This is a much larger download.
+  Install the PyTorch build for your GPU instead of the CPU build. For an Nvidia card: 2.4 GB of download, 5.4 GB on disk.
+.PARAMETER Cpu
+  Go back to the CPU build after -Gpu.
 .PARAMETER Yes
   Do not wait for Enter before the download.
 .PARAMETER NoShortcut
@@ -28,6 +30,7 @@ param(
     [switch]$CheckOnly,
     [switch]$DryRun,
     [switch]$Gpu,
+    [switch]$Cpu,
     [switch]$Yes,
     [switch]$NoShortcut,
     [string]$ShortcutFolder = '',
@@ -76,11 +79,24 @@ $DoneFile = Join-Path $Work 'setup-complete.txt'
 
 # The install is complete for this folder and these setup files. A new or moved pcbroute folder runs the setup again.
 # The setup skips the parts that are already there.
-$files = foreach ($f in 'scripts\setup_env.ps1', 'scripts\env-lite.yml', 'pyproject.toml') { (Get-FileHash (Join-Path $Root $f)).Hash }
+$files = @(foreach ($f in 'scripts\setup_env.ps1', 'scripts\env-lite.yml', 'pyproject.toml') { (Get-FileHash (Join-Path $Root $f)).Hash })
+$CoreWheel = @(Get-ChildItem -Path (Join-Path $Root 'wheels') -Filter 'pcbroute_core-*win_amd64.whl' -File -ErrorAction SilentlyContinue)
+if ($CoreWheel.Count -gt 0) { $files += (Get-FileHash $CoreWheel[0].FullName).Hash }
 $stamp = "$Root|$($files -join '|')"
 $done = @(); if (Test-Path $DoneFile) { $done = @(Get-Content $DoneFile -Encoding UTF8) }
 $hadGpu = $done -contains 'gpu'
-$wantGpu = [bool]($Gpu -or $hadGpu)
+$wantGpu = [bool](($Gpu -or $hadGpu) -and -not $Cpu)
+$switching = [bool](($Gpu -and -not $hadGpu) -or ($Cpu -and $hadGpu))     # the other PyTorch build is needed
+
+# Find-Nvidia: @(name, driver version) of the first Nvidia card, or an empty list. The driver installs nvidia-smi.
+function Find-Nvidia {
+    $smi = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue
+    if (-not $smi) { return @() }
+    $line = @((Read-Native $smi.Source @('--query-gpu=name,driver_version', '--format=csv,noheader')) -split "`n")[0]
+    $p = @($line -split ',' | ForEach-Object { $_.Trim() })
+    if ($p.Count -ge 2 -and $p[1] -match '^\d+\.\d+') { return $p }
+    return @()
+}
 
 function Find-KiCad {
     $c = @()
@@ -115,7 +131,8 @@ function Test-ThisPC {
     Good "KiCad $v"
 
     $haveEnv = Test-Path $Py
-    $needGB = if ($haveEnv -and -not ($Gpu -and -not $hadGpu)) { 1 } elseif ($wantGpu) { 15 } else { 4 }
+    # GPU build: 5.4 GB installed, and up to 4.2 GB for the download while it installs (measured 2026-12-22)
+    $needGB = if ($haveEnv -and -not $switching -and -not $script:chosenGpu) { 1 } elseif ($wantGpu) { 10 } else { 4 }
     $free = $FreeGB
     if ($free -lt 0) {
         try { $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Work)))).AvailableFreeSpace / 1GB } catch { $free = -1 }
@@ -143,7 +160,7 @@ function Test-ThisPC {
 
 # --- 1. already installed: open the page ------------------------------------------------------------------------------
 $ready = $false
-if (($done -contains $stamp) -and (-not $Gpu -or $hadGpu) -and (Test-Path $Py)) {
+if (($done -contains $stamp) -and -not $switching -and (Test-Path $Py)) {
     Push-Location $Root
     $ready = (Read-Native $Py @('-W', 'ignore', '-c', 'import torch, askiff, pcbroute; print(1)')).Trim() -eq '1'
     Pop-Location
@@ -156,14 +173,34 @@ if ($CheckOnly -or $DryRun -or -not $ready) {
     if ($CheckOnly) { Say ''; Say "Checks passed. Install folder: $Work"; exit 0 }
 
     $setupArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Setup)
+    if (-not $wantGpu -and -not $Cpu -and -not $DryRun) {     # an Nvidia card: offer the GPU build once, the CPU build stays the default
+        $nv = @(Find-Nvidia)
+        if ($nv.Count -ge 2 -and $CoreWheel.Count -gt 0) {
+            Say ''
+            Say "This PC has an Nvidia card: $($nv[0]), driver $($nv[1])."
+            Say '  pcbroute can use it. The GPU build needs 2.4 GB of download and 5.4 GB of disk space.'
+            Say '  The CPU build needs 0.4 GB of download and 2.6 GB of disk space.'
+            Say '  The GPU helps on large boards. Small boards take a few seconds on the CPU too.'
+            Say '  The GPU build is new on Windows without WSL. Nobody has measured its speed there yet.'
+            if ([version]([regex]::Match($nv[1], '^\d+\.\d+').Value) -lt [version]'595.0') {
+                Say '  Your driver is too old for the GPU build. It needs 595 or newer: https://www.nvidia.com/drivers'
+                Say '  After the update, run: Start-pcbroute.cmd -Gpu'
+            } elseif ($Yes) { Say '  To use the card, run: Start-pcbroute.cmd -Gpu' }
+            else {
+                $a = Read-Host 'Press Enter for the CPU build, or type G and press Enter for the GPU build'
+                if ("$a".Trim() -eq 'G') { $script:chosenGpu = $true; $wantGpu = $true; Test-ThisPC }
+            }
+        }
+    }
     if ($wantGpu) { $setupArgs += '-ReplaceTorch' } else { $setupArgs += @('-TorchIndex', 'cpu') }
+    if ($Cpu -and $hadGpu) { $setupArgs += '-ReplaceTorch' }
     if ($DryRun) {
         Invoke-Native $PowerShellExe ($setupArgs + '-DryRun')
         exit $script:Code
     }
     Say ''
     Say 'The first start sets up pcbroute. You do this only once.'
-    if ($wantGpu) { Say '  Download: up to 3 GB (with GPU support).' } else { Say '  Download: about 0.4 GB. Disk space used: about 2.6 GB.' }
+    if ($wantGpu) { Say '  Download: about 2.4 GB. Disk space used: about 5.4 GB (with GPU support).' } else { Say '  Download: about 0.4 GB. Disk space used: about 2.6 GB.' }
     Say "  Install folder: $Work"
     Say '  It changes no Windows settings. To remove pcbroute later, delete that folder.'
     Say '  You may see a warning about package scripts. It is normal: it comes from the package tool.'

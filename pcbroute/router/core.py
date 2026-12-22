@@ -16,11 +16,12 @@ import sys
 import warnings
 
 _CORE = False  # not tried yet
+WHY = ""  # after load() gave None on a CUDA build: the reason in words, for the doctor
 ABI = 2  # lib.rs abi()
 
 
 def load():
-    global _CORE
+    global _CORE, WHY
     if _CORE is False:
         _CORE = None
         try:
@@ -35,11 +36,12 @@ def load():
             pcbroute_core.arch()  # builds the kernels for this GPU, or raises
             _CORE = pcbroute_core
         except ImportError:
-            pass
+            WHY = "the package pcbroute_core is not installed"
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException as e:  # noqa: BLE001  (no GPU, no NVRTC: the Triton path; a Rust panic is a BaseException)
-            warnings.warn(f"pcbroute_core unavailable: {e}{_hint(str(e))}")
+            WHY = f"{e}{_hint(str(e))}"
+            warnings.warn(f"pcbroute_core unavailable: {WHY}")
     return _CORE
 
 

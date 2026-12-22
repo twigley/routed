@@ -8,7 +8,8 @@ would load the real ones, so the real Rust core runs on them with PCBROUTE_HIP_C
 
 PCBROUTE_FAKE_CUDA names a pretend Nvidia driver (nvcuda.dll or libcuda.so.1 from mock_hip.cpp). Then torch looks like a CUDA
 build with one RTX 3070 Ti, and the core compiles with torch's real NVRTC. With PCBROUTE_FAKE_DEVICE=1 each tensor says
-that it is on "cuda", so the router takes its GPU code: for whole boards, not for comparisons with the CPU."""
+that it is on "cuda", so the router takes its GPU code: for whole boards, not for comparisons with the CPU. "routes" does
+that only in the board runs of amd_session.py and gpu_test.py."""
 import ctypes
 import os
 import sys
@@ -32,7 +33,8 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
 
     LIBS = os.environ.get("PCBROUTE_FAKE_HIP_LIBS")
     IS_CUDA, DEVICE = torch.Tensor.is_cuda.__get__, torch.Tensor.device.__get__
-    SPOOF = os.environ.get("PCBROUTE_FAKE_DEVICE") == "1"
+    SPOOF = os.environ.get("PCBROUTE_FAKE_DEVICE") == "1" or \
+        os.environ.get("PCBROUTE_FAKE_DEVICE") == "routes" and "route" in sys.orig_argv and "cpu" not in sys.orig_argv
     ON_GPU = torch.device("cuda", 0)
 
     class _CudaIsCpu(TorchFunctionMode):

@@ -16,6 +16,12 @@ Status: draft, 2026-12-22. The owner decides the version, the date and the place
   `main.zip` now). Later versions: `0.1.x` for fixes, `0.2.0` for the next group of features, `1.0.0` after outside
   users have installed it and the clean-PC test passes.
 
+- **GPU search core.** The ZIP file must also hold the compiled Windows file, or Nvidia cards get no fast path on native
+  Windows ([GPU facts](../platforms/NATIVE_WINDOWS.md#gpu-facts)). Git does not track it. Add it when you make the ZIP file:
+
+      git archive --format=zip -o pcbroute-0.1.0.zip --prefix=pcbroute-0.1.0/wheels/ \
+          --add-file=wheels/pcbroute_core-0.1.0-cp312-abi3-win_amd64.whl --prefix=pcbroute-0.1.0/ v0.1.0
+
 ## What pcbroute is
 
 pcbroute turns a KiCad 10 schematic and your floorplan into a placed and routed KiCad board, or routes a board that you

@@ -1,8 +1,10 @@
 """Torch device selection: cuda -> xpu -> cpu (override with PCBROUTE_DEVICE, e.g. mps: opt-in). An Intel GPU without
-working Triton scans loses to the CPU with numba scans (docs/platforms/CPU_SCAN.md), so then the CPU is chosen."""
+working Triton scans loses to the CPU with numba scans (docs/platforms/CPU_SCAN.md), so then the CPU is chosen. So does an
+Nvidia GPU on native Windows without the Rust core."""
 from __future__ import annotations
 
 import os
+import sys
 import warnings
 from pathlib import Path
 
@@ -54,11 +56,21 @@ def pick_device(prefer: str | None = None) -> str:
         return want
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # "Can't initialize Level Zero Sysman" is harmless on WSL2
-        if torch.cuda.is_available():
+        if torch.cuda.is_available() and _cuda_beats_cpu():
             return "cuda"
         if hasattr(torch, "xpu") and torch.xpu.is_available() and _xpu_beats_cpu():
             return "xpu"
     return "cpu"
+
+
+def _cuda_beats_cpu() -> bool:
+    """False on native Windows when the Rust core does not start: there is no Triton, so an Nvidia GPU would run the slow
+    plain path, while the CPU has the numba scans."""
+    if sys.platform != "win32" or is_hip():
+        return True
+    import torch
+    from .router import cpu_scan, sweep
+    return bool(sweep.available(torch.zeros(1, device="cuda")) or not cpu_scan.available(torch.zeros(1)))
 
 
 def _xpu_beats_cpu() -> bool:

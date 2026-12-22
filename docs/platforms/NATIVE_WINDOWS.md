@@ -45,7 +45,7 @@ Windows side was deleted afterwards.
   - UTF-8 mode is off. `ctypes.RTLD_GLOBAL` exists.
   - Neither `triton` nor `pcbroute_core` can be imported. This is the expected state.
 - `winget search KiCad.KiCad` lists the id `KiCad.KiCad` (10.0.8).
-- `nvidia-smi` is not on the PATH of this host (no NVIDIA GPU). The CUDA branch of the setup script was never run.
+- `nvidia-smi` is not on the PATH of this host (no NVIDIA GPU). The CUDA branch of the setup script ran on 2026-12-22 without a card: it installs, and PyTorch sees no GPU.
 - Intel GPU detection (2026-12-09, real Windows PowerShell 5.1 started from WSL):
   - `Get-CimInstance Win32_VideoController` returns Name `Intel(R) Arc(TM) 140V GPU (16GB)`, DriverVersion
     `32.0.101.9175` and AdapterCompatibility `Intel Corporation`.
@@ -152,8 +152,7 @@ Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`,
 3. **Choose a GPU (optional).** The script decides from what Windows reports. `-DryRun` prints the decision and the
    exact pip command.
    - NVIDIA: install a current driver so that `nvidia-smi` works. The script then installs the CUDA build. The default
-     index is `cu128`. Use `-CudaIndex cu126` for an old driver. See the
-     [PyTorch selector](https://pytorch.org/get-started/locally/).
+     index is `cu132`. It needs driver 595 or newer. See [GPU facts](#gpu-facts).
    - Intel: the script looks for an adapter in `Get-CimInstance Win32_VideoController` whose name starts with
      `Intel(R)` and contains Arc, Graphics, Iris, UHD or Xe. It then installs the **XPU build** from
      `https://download.pytorch.org/whl/xpu`. Install the Intel graphics driver first. PyTorch names
@@ -192,26 +191,89 @@ Sources for the script:
   We read the archive listing on 2026-12-09.
 - PyTorch Windows wheels are at `https://download.pytorch.org/whl/<cpu|cu126|cu128|cu130|...>`. We read the index
   listing on 2026-12-09 and found cp312 win_amd64 wheels. The selector page needs JavaScript, so we could not read it.
-  The default `cu128` comes from the index and the published options of the selector.
+  On 2026-12-22 we read them again: PyTorch 2.15.0 is there for `cpu`, `cu132`, `cu134` and `xpu`. The default is `cu132`.
 
 ## GPU facts
 
-- **CUDA** works on Windows with the CUDA PyTorch wheels (the router path in `grid.py` and `device.pick_device`).
-- **Triton** is not an official Windows package. A community build exists: `triton-windows` on PyPI, now maintained
-  under `triton-lang/triton-windows`. Its releases are tied to specific PyTorch versions. We did not install or try it.
-  - The router does not need Triton. `router/sweep.py` does `try: import triton ... except ImportError: triton = None`
-    and defines its kernels only if the import works. `sweep.available()` returns False if Triton is missing, and also
-    after a failed trial launch (with a warning). Then `grid.search` keeps the plain relaxation (one cell per round
-    over shifted tensors).
-  - A missing package cannot make the import fail. Only a package that imports but then raises something other than
-    `ImportError` could. We have not seen this.
-  - The doctor shows a WARN row "no Triton: plain path" on Windows with CUDA.
-  - Cost: the Triton scans cover whole straight runs in one round. The plain path covers one cell. So CUDA on Windows
-    without Triton is slower than CUDA on Linux or WSL2. We did not measure how much.
-- **Rust core `pcbroute_core`** works with CUDA on Linux only. `router/core.py` loads it lazily. On Windows the
-  `libnvrtc.so.*` glob matches nothing and `import pcbroute_core` raises `ImportError`. The loader then returns None
-  and the callers use the Triton or plain path. This is the same as on a Linux machine without the module
-  (`tests/test_core_load.py`). We confirmed that `pcbroute_core` cannot be imported here.
+**Nobody has run the GPU path on native Windows with an Nvidia card yet.** The CPU build stays the default until the test below
+has passed.
+
+An Nvidia GPU has two fast search paths. Both do the same work and give the same tracks:
+
+- **Triton** is a compiler package for GPU code. PyTorch has it on Linux only. A community build for Windows exists
+  (`triton-windows`). We did not try it.
+- **The Rust core** (`pcbroute_core`) is our own compiled file. Since 2026-12-22 it also builds for Windows. It is the only
+  fast path that pcbroute offers there.
+
+Without both, the GPU runs the plain path: one cell in each round, not a whole straight run. That is slow, so pcbroute then
+chooses the CPU with numba (`pcbroute/device.py`). `--device cuda` still forces the card.
+
+### The GPU build
+
+| Item | Value |
+|---|---|
+| Command | `Start-pcbroute.cmd -Gpu`. The first start also offers it when it sees an Nvidia card. `-Cpu` goes back |
+| Download | 2.4 GB, of which PyTorch is 2.1 GB (CPU build: 0.4 GB) |
+| Disk | 5.4 GB, measured on 2026-12-22 (CPU build: 2.6 GB). The setup asks for 10 GB free, because the download needs space too |
+| Setup time | 212 s on the developer laptop |
+| PyTorch | `torch 2.15.0+cu132`. PyTorch 2.15 for Windows exists for CUDA 13.2 and 13.4 only |
+| Nvidia driver | 595 or newer. CUDA 13 starts at 580, but an older driver than 595 refuses the kernels of CUDA 13.2 |
+| Rust core | `wheels\pcbroute_core-...-win_amd64.whl`, 0.15 MB. The ZIP file of a release holds it. The setup never builds it |
+
+Until 2026-12-22 the setup used the index `cu128`. It has no PyTorch 2.15, so `-Gpu` could not install.
+
+How the core finds its libraries (`pcbroute/router/core.py`): the driver is `nvcuda.dll` in System32. The run-time compiler NVRTC
+is `torch\lib\nvrtc64_130_0.dll`, which the CUDA build of PyTorch brings. If one is missing or too old, `pcbroute doctor` says
+which, and what to do.
+
+### What is proved without a card
+
+A pretend `nvcuda.dll` (`tests/fake_hip/mock_hip.cpp`) runs our kernels on the CPU, behind the real Windows wheel and the real
+NVRTC of PyTorch 2.15.0+cu132. With it, on native Windows:
+
+- The core starts, and each failure of the driver gives one clear message.
+- NVRTC compiles all 16 kernels, with no fused multiply-add.
+- Each kernel gives the same bits as the CPU path. The board `si` gets the same tracks as on the CPU.
+
+Only a card can prove the speed, and that the real driver takes the kernels.
+
+### Test a PC with an Nvidia card
+
+1. On the development PC, put both wheels (`win_amd64` and `manylinux`) into the folder `wheels`. Then make the ZIP file:
+
+       python scripts/gpu_test.py --pack pcbroute-gpu-test.zip --corpus CORPUS
+
+2. On the test PC, install KiCad 10 and Nvidia driver 595 or newer. Extract the ZIP file into a short folder, for example `C:\pt`.
+   Connect the charger, and close other programs.
+3. If the PC has WSL2, run the Linux half first. In the WSL2 terminal, with a copy in the Linux home folder:
+
+       cp -r /mnt/c/pt/pcbroute-gpu-test ~/pt && cd ~/pt && bash scripts/setup_env.sh
+       .work/mamba/envs/pcbroute/bin/python scripts/gpu_test.py
+       cp gpu-test-results/wsl2/tracks.json /mnt/c/pt/wsl2-tracks.json
+
+4. In PowerShell, in the folder `C:\pt\pcbroute-gpu-test`:
+
+       powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_gpu_test.ps1 -Reference C:\pt\wsl2-tracks.json
+
+   Add `-Quick` for a first try with two small boards.
+5. Read the summary at the end. Send back the ZIP file that it names, and the one from WSL2.
+6. Delete `C:\pt` and `%USERPROFILE%\pcbroute-gpu-test`.
+
+The test routes each board with 3 fixed rounds: on the CPU, on the GPU without the core (small boards) and on the GPU with the core
+three times. It compares the tracks with each other, with `scripts/gpu_reference.json` (Linux) and with the WSL2 run.
+
+### Build the Windows wheel
+
+This is for developers. You need the Visual Studio Build Tools (C++) and Rust. Then:
+
+    cd rust\pcbroute-core
+    maturin build --release --locked
+    copy target\wheels\pcbroute_core-*-win_amd64.whl ..\..\wheels\
+
+One wheel works for Python 3.12 and newer. HIP (AMD) is for Linux only.
+
+### Other devices
+
 - **CPU** works. The doctor warns that it is slower.
 - **CuPy** is used only by `bench/gpu_kernels.py`. The setup script does not install it.
 
@@ -313,7 +375,7 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 | `cli.py:512-537`, `launcher.py` | shortcut is WSL `.cmd` or Linux `.desktop` | Windows `.cmd` (`platform_windows.cmd_text`, pure and tested); `pcbroute.cmd` run for real with a stub |
 | `launcher.py:70-90` | `cmd.exe`, `wslpath` | `platform_windows.desktop_dirs()` (registry, `%USERPROFILE%\Desktop`, OneDrive) |
 | `executor/engine_client.py:77-100` | `AF_UNIX` socket, `python3`, KiCad 9 `.so` | removed with the legacy router (2026-12-22) |
-| `router/core.py:19-34` | `libnvrtc.so`, `RTLD_GLOBAL` | degrades to None (see GPU facts) |
+| `router/core.py` | `libnvrtc.so`, `RTLD_GLOBAL` | loads `nvcuda.dll` and `torch\lib\nvrtc64_*_0.dll` (see GPU facts) |
 | `router/sweep.py:17-30` | `bin/gcc`, triton import | degrades (see GPU facts); the `CC` fixup only fires if `Prefix\bin\gcc` exists |
 | `bench/*` (`ProcessPoolExecutor`, `/proc/cpuinfo`, `Path(sys.executable).with_name("pcbroute")`, `java`) | Linux layout, fork | not ported; benchmarks are run on Linux (spawn needs `if __name__ == "__main__"` guards, `Scripts\pcbroute.exe` is not next to python) |
 | `scripts/*.sh` | bash | `setup_env.ps1` replaces `setup_env.sh`; `prepare_data.sh`, demo/bench scripts stay Linux/WSL only |
@@ -328,7 +390,7 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
   GPU did not (see "Not verified at all" above).
 - The older router (`--router portfolio`) is removed (2026-12-22). `-c` and `--guides` work on the GPU router.
 - There is no `.lnk` shortcut, no installer and no PowerShell 7 test.
-- CUDA without Triton is slower (not measured). `triton-windows` is optional and untried.
+- The Rust core with CUDA has never run on a real Nvidia card on native Windows. `triton-windows` is untried.
 - The setup script sets up Intel XPU on Windows, but pcbroute never routed on the Intel GPU there (torch sees it; the
   router runs on the CPU). AMD is not set up.
 

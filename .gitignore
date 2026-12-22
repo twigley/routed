@@ -1,5 +1,7 @@
 .work/
 amd-results/
+gpu-test-results/
+gpu-test-boards/
 pcbroute_core-*.whl
 out/
 __pycache__/

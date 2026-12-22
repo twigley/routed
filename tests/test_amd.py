@@ -80,6 +80,7 @@ def test_the_hip_core_is_opt_in_and_falls_back_with_one_warning(amd, monkeypatch
 def test_the_hip_switch_does_nothing_on_nvidia(nvidia, monkeypatch):
     m = _core(monkeypatch)
     m.init_hip = lambda *_: pytest.fail("HIP was started on Nvidia")
+    monkeypatch.setattr(core, "_load_nvrtc", lambda d: None)
     monkeypatch.setenv("PCBROUTE_HIP_CORE", "1")
     assert core.load() is m
 
@@ -87,6 +88,7 @@ def test_the_hip_switch_does_nothing_on_nvidia(nvidia, monkeypatch):
 @no_amd
 def test_nvidia_still_loads_the_core(nvidia, monkeypatch):
     m = _core(monkeypatch)
+    monkeypatch.setattr(core, "_load_nvrtc", lambda d: None)
     assert core.load() is m and not device.is_hip() and device.gpu_info()["path"] == "Rust core"
     assert device.gpu_info()["vendor"] == "NVIDIA" and device.gpu_info()["runtime"] == "CUDA 13.2"
 
@@ -146,9 +148,14 @@ def test_doctor_on_amd_without_triton_or_without_a_gpu(monkeypatch):
 
 
 @no_amd
-def test_doctor_on_nvidia_is_unchanged(nvidia, monkeypatch):
-    monkeypatch.setattr(doctor, "is_windows", lambda: False)
-    assert doctor._torch() == (doctor.OK, f"PyTorch {torch.__version__} on cuda: NVIDIA GeForce RTX 3070", "")
+def test_doctor_on_nvidia_names_the_search_path(nvidia, monkeypatch):
+    monkeypatch.setattr(device, "_cuda_beats_cpu", lambda: True)
+    monkeypatch.setitem(sys.modules, "pcbroute_core", None)  # (not installed: Triton)
+    assert doctor._torch() == (doctor.OK, f"PyTorch {torch.__version__} on cuda: NVIDIA GeForce RTX 3070, search path: Triton scans", "")
+    _core(monkeypatch)
+    monkeypatch.setattr(core, "_CORE", False)
+    monkeypatch.setattr(core, "_load_nvrtc", lambda d: None)
+    assert doctor._torch()[1].endswith("search path: Rust core")
 
 
 @no_amd

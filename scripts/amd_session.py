@@ -436,12 +436,26 @@ def child_core_stress(a) -> dict:
 
 
 def _tracks(board: Path) -> str:
-    """A fingerprint of the tracks and vias of a written board, without their ids."""
+    """A fingerprint of the tracks and vias of a written board: positions, sizes, layers and net names. It does not depend on
+    the order, the ids or the number format: KiCad writes the file again when the design rule check runs."""
     import hashlib
     import re
-    text = re.sub(r'\s*\((?:uuid|tstamp) [^)]*\)', "", board.read_text(encoding="utf-8"))
-    items = sorted(re.sub(r"\s+", " ", m) for m in re.findall(r"\n\s*\((?:segment|via|arc)\b.*?(?=\n\s*\((?:segment|via|arc|zone|footprint|gr_\w+|group|net|embedded_fonts)\b|\n\)\s*$)", text, re.S))
-    return f"{len(items)}:{hashlib.sha256(chr(10).join(items).encode()).hexdigest()[:12]}"
+    t = board.read_text(encoding="utf-8")
+    nets, items = dict(re.findall(r'\(net (\d+) "([^"]*)"\)', t)), []
+    for m in re.finditer(r"\((segment|via|arc)\s", t):
+        depth, end = 0, m.start()
+        while depth or end == m.start():  # (no brackets inside the strings of these items)
+            depth += (t[end] == "(") - (t[end] == ")")
+            end += 1
+        s = t[m.start():end]
+
+        def nums(key):
+            g = re.search(rf"\({key} ([-\d. ]+)\)", s)
+            return tuple(round(float(x), 4) + 0.0 for x in g[1].split()) if g else ()
+        n = re.search(r'\(net (?:(\d+)|"([^"]*)")', s)
+        items.append(repr((m[1], sorted((nums("start"), nums("end"))), [nums(k) for k in ("mid", "at", "width", "size", "drill")],
+                           sorted(re.findall(r'"([^"]*\.Cu)"', s)), n and nets.get(n[1], n[2] if n[1] is None else n[1]))))
+    return f"{len(items)}:{hashlib.sha256(chr(10).join(sorted(items)).encode()).hexdigest()[:12]}"
 
 
 def child_route(a) -> dict:
@@ -545,6 +559,8 @@ def _run(cmd, log: Path, limit: float, env=None) -> tuple[int | None, float]:
 
 
 def commit() -> str:
+    if (f := ROOT / "COMMIT.txt").is_file():  # (a ZIP from gpu_test.py --pack has no git folder)
+        return f.read_text().strip()
     try:
         p = subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "--short=9", "HEAD"], cwd=ROOT, capture_output=True, text=True)
         return p.stdout.strip() or "nogit"

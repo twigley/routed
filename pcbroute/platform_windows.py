@@ -205,7 +205,7 @@ def pick_gpu(adapters: list[dict], nvidia_smi_ok: bool) -> dict:
     return {"kind": "cpu", "name": "", "driver": ""}
 
 
-def torch_index(kind: str, cuda_index: str = "cu128", override: str | None = None) -> tuple[str, str]:
+def torch_index(kind: str, cuda_index: str = "cu132", override: str | None = None) -> tuple[str, str]:
     """(kind, index url). An override is a full URL or a suffix (xpu, cpu, cu126); its kind follows its name."""
     if override:
         url = override if override.startswith("http") else TORCH_INDEX + override

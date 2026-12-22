@@ -14,8 +14,11 @@
   Re-running is safe: finished steps are skipped.
   If scripts are blocked:  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_env.ps1
 .PARAMETER CudaIndex
-  PyTorch CUDA wheel index suffix, default cu128 (https://download.pytorch.org/whl/cu128). Change it if your driver is
-  too old (cu126) or to follow the selector on https://pytorch.org/get-started/locally/.
+  PyTorch CUDA wheel index suffix, default cu132 (https://download.pytorch.org/whl/cu132). PyTorch 2.15 for Windows exists
+  for CUDA 13.2 and 13.4 only. cu132 needs Nvidia driver 595 or newer.
+.PARAMETER CoreWheel
+  The compiled GPU search core, pcbroute_core-...-win_amd64.whl. Without it the script looks in the folder wheels, which the
+  ZIP file of a release has. The script never builds it.
 .PARAMETER Xpu
   Use the Intel XPU PyTorch build (https://download.pytorch.org/whl/xpu) even if no Intel GPU or an NVIDIA GPU is seen.
 .PARAMETER NoXpu
@@ -36,7 +39,8 @@ param(
     [switch]$ReplaceTorch,
     [string]$TorchIndex = '',
     [string]$AdaptersJson = '',
-    [string]$CudaIndex = 'cu128'
+    [string]$CoreWheel = '',
+    [string]$CudaIndex = 'cu132'
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is very slow with the progress bar (Windows PowerShell 5.1)
@@ -123,6 +127,7 @@ function Get-Out {
 # The GPU decision: NVIDIA (nvidia-smi works) -> cuda, else an Intel GPU Windows lists -> xpu, else cpu.
 # Mirrors pcbroute/platform_windows.py pick_gpu / torch_index (tests/test_windows_xpu.py checks both).
 $adapters = @()
+$smi = $null
 if ($AdaptersJson) {
     $adapters = @($AdaptersJson | ConvertFrom-Json)
     $smiOk = [bool]($adapters | Where-Object { $_.Name -match 'NVIDIA' })
@@ -160,7 +165,15 @@ $pipArgs = @('-m', 'pip', 'install', $TorchSpec, '--index-url', $indexUrl)
 
 Step 'PyTorch'
 switch ($kind) {
-    'cuda' { Write-Host "    decision: NVIDIA GPU (nvidia-smi works) -> CUDA wheels ($indexUrl)" }
+    'cuda' {
+        Write-Host "    decision: NVIDIA GPU (nvidia-smi works) -> CUDA wheels ($indexUrl)"
+        Write-Host '    download 2.1 GB, 3.2 GB on disk'
+        $drv = ''
+        if ($smi -and $smiOk) { $drv = [regex]::Match((Get-Out $smi.Source @('--query-gpu=driver_version', '--format=csv,noheader')), '\d+\.\d+').Value }
+        if ($drv -and [version]$drv -lt [version]'595.0') {
+            Write-Warning "Nvidia driver $drv is older than 595. The GPU search core needs 595 or newer: update the driver from https://www.nvidia.com/drivers"
+        }
+    }
     'xpu'  {
         $why = if ($gpuName) { "Intel GPU '$gpuName' (driver $gpuDriver)" } else { 'forced by -Xpu / -TorchIndex' }
         Write-Host "    decision: $why -> Intel XPU wheels ($indexUrl)"
@@ -179,8 +192,8 @@ if (Test-Path $Py) {
     $torchInfo = Get-Out $Py @('-W', 'ignore', '-c', "import torch; print(torch.__version__); print(int(hasattr(torch, 'xpu') and torch.xpu.is_available())); print(int(torch.cuda.is_available()))")
 }
 $ti = @($torchInfo -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-if ($ReplaceTorch -and $ti.Count -ge 3 -and $kind -ne 'cpu') {
-    $isKind = if ($kind -eq 'xpu') { $ti[0] -match '\+xpu' } else { $ti[0] -match '\+cu\d' }
+if ($ReplaceTorch -and $ti.Count -ge 3) {
+    $isKind = $ti[0] -match $(if ($kind -eq 'cuda') { '\+cu\d' } else { "\+$kind" })
     if (-not $isKind) {
         Write-Host "    replacing torch $($ti[0]) with the $kind build"
         Run-It $Py @('-m', 'pip', 'uninstall', '-y', 'torch')
@@ -231,6 +244,24 @@ if (-not $DryRun -and (Test-Quiet $Py @('-c', 'import numba'))) {
 } else {
     try { Run-It $Py @('-m', 'pip', 'install', '-q', 'numba') }
     catch { Write-Warning "numba could not be installed; routing on the CPU stays slow (optional: $Py -m pip install numba)" }
+}
+
+if ($kind -eq 'cuda') {
+    # On native Windows there is no Triton, so this compiled core is the only fast path on the GPU.
+    Step 'GPU search core (pcbroute_core, a ready-made file: nothing is built on this PC)'
+    $wheel = $CoreWheel
+    if (-not $wheel) {
+        foreach ($d in (Join-Path $Root 'wheels'), $Root) {
+            $w = @(Get-ChildItem -Path $d -Filter 'pcbroute_core-*win_amd64.whl' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+            if ($w.Count -gt 0) { $wheel = $w[0].FullName; break }
+        }
+    }
+    if ($wheel -and -not (Test-Path -LiteralPath $wheel -PathType Leaf)) { throw "the file $wheel does not exist" }
+    if ($wheel) {
+        Run-It $Py @('-m', 'pip', 'install', '-q', '--no-deps', '--force-reinstall', $wheel)
+    } else {
+        Write-Warning 'This folder has no file wheels\pcbroute_core-...-win_amd64.whl. Without it pcbroute routes on the CPU. The ZIP file of a pcbroute release has the file.'
+    }
 }
 
 if ($kind -eq 'xpu') {
