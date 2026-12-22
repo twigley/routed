@@ -3,6 +3,8 @@ and nothing on the GPU path loads removed code. Runs without a GPU."""
 import subprocess
 import sys
 
+from pathlib import Path
+
 import pytest
 
 from pcbroute import cli
@@ -37,6 +39,7 @@ def test_doctor_has_no_engine_row():
 def test_auto_rules_file_error_stops_before_work(tmp_path, capsys, name):
     """A wrong entry stops the run with its name, before placement."""
     path = _board(tmp_path) if name.endswith("pcb") else str(tmp_path / name)  # a schematic is never read here
+    Path(path).touch()
     (tmp_path / "rules.yaml").write_text("via_necks: [{net: A}]\n")
     assert cli.main(["auto", path, "-c", str(tmp_path / "rules.yaml"), "-o", str(tmp_path / "o")]) == 1
     assert "via_necks[0].min_mm" in capsys.readouterr().err

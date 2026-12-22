@@ -37,6 +37,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Native Windows](platforms/NATIVE_WINDOWS.md) | Setup script, GPU and Triton facts, known gaps | current; not tested on a real machine |
 | [Apple GPU (MPS)](platforms/APPLE_MPS.md) | Research and one smoke run on a Mac | design note (reference) |
 | [CPU scans with numba](platforms/CPU_SCAN.md) | Fast CPU scans: design and measurements | current (with measurements) |
+| [Test pcbroute on your AMD card](platforms/AMD_TEST.md) | Steps for a person who lends an AMD card for one test on Linux | guide |
 | [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | State, risks, and the steps to test on a rented AMD GPU; nothing run on AMD yet | design note (plan) |
 
 ## Design and decisions (`design/`)
