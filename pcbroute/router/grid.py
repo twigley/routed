@@ -62,6 +62,21 @@ def _claim(owner: np.ndarray, sl, mask: np.ndarray, k: int) -> None:
     o[clash] = BLOCKED
 
 
+def widen(cells: torch.Tensor, e: int) -> torch.Tensor:
+    """bool (..., h, w): the cells within e cells of `cells` on both axes. The same cells as max_pool2d with a kernel of
+    2 e + 1, which takes seconds for a whole board on the CPU."""
+    for d in (-2, -1):
+        n, r = cells.shape[d], 0  # r: how far it reaches so far; a step of at most r + 1 leaves no gap
+        while r < min(e, n - 1):
+            a, old = min(r + 1, e - r), cells
+            if a < n:
+                cells = old.clone()
+                cells.narrow(d, a, n - a).logical_or_(old.narrow(d, 0, n - a))
+                cells.narrow(d, 0, n - a).logical_or_(old.narrow(d, a, n - a))
+            r += a
+    return cells
+
+
 def _combine(owner: np.ndarray) -> np.ndarray:
     """Per-layer owners -> one owner for a through via (all layers must agree)."""
     blocked = (owner == BLOCKED).any(0)

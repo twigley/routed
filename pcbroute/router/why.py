@@ -76,7 +76,7 @@ class _Explain:
             others_t, others_v = r._others(k, w)
             taken = others_t > 0
             if m:
-                taken = torch.where(zone, taken, widen(taken, m))
+                taken = torch.where(zone, taken, gridmod.widen(taken, m))
             ok_t, ok_v = ok_t & ~taken, ok_v & (others_v <= 0)
             win, j["win"] = j["win"], w
             try:
@@ -379,21 +379,9 @@ class _Explain:
                 "layer": p.layers[0] if p and len(p.layers) == 1 else None, "x": round(x, 3), "y": round(y, 3)}
 
 
-def widen(cells: torch.Tensor, e: int) -> torch.Tensor:
-    """bool (..., h, w): the cells within e cells of `cells` on both axes. The max_pool2d that the search uses gives the
-    same, but takes seconds for a whole board on the CPU."""
-    for d in (-2, -1):
-        out, n = cells.clone(), cells.shape[d]
-        for a in range(1, min(e, n - 1) + 1):
-            out.narrow(d, a, n - a).logical_or_(cells.narrow(d, 0, n - a))
-            out.narrow(d, 0, n - a).logical_or_(cells.narrow(d, a, n - a))
-        cells = out
-    return cells
-
-
 def wide_ok(full: torch.Tensor, e: int) -> torch.Tensor:
     """Router._wide_ok: where a track e cells wider on each side still fits (beyond the window counts as not)."""
-    ok = ~widen(~full, e)
+    ok = ~gridmod.widen(~full, e)
     ok[..., :e, :] = ok[..., -e:, :] = ok[..., :, :e] = ok[..., :, -e:] = False
     return ok
 

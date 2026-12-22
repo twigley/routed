@@ -10,6 +10,7 @@ from pcbroute import cli
 from pcbroute.router import board as bmod
 from pcbroute.router import route as rmod
 from pcbroute.router import why
+from pcbroute.router.grid import widen
 from pcbroute.router.route import Router, outcome
 from pcbroute.verify.opens import REASONS, by_category, counts, describe
 
@@ -176,14 +177,13 @@ def test_the_shared_map_gives_the_same_answer_as_the_whole_board(tmp_path, monke
     assert fast == {r.b.nets[j["net"]]: y.way(j, 2, False)[0] for j in r.jobs}
 
 
-@pytest.mark.parametrize("e", [1, 2, 5])
-def test_widening_agrees_with_the_search(e):
+@pytest.mark.parametrize("e", [1, 2, 5, 22])
+def test_widening_agrees_with_max_pooling(e):
     gen = torch.Generator().manual_seed(e)
-    for h, w in ((30, 41), (4, 17)):
-        full = torch.rand((2, h, w), generator=gen) > 0.03
+    for h, w, share in ((30, 41, 0.03), (4, 17, 0.03), (90, 70, 0.0005), (1, 60, 0.03)):
+        full = torch.rand((2, h, w), generator=gen) > share
         assert torch.equal(why.wide_ok(full, e), Router._wide_ok(None, full, e))
-        cells = (~full).float()
-        assert torch.equal(why.widen(~full, e), torch.nn.functional.max_pool2d(cells, 2 * e + 1, 1, e) > 0)
+        assert torch.equal(widen(~full, e), torch.nn.functional.max_pool2d((~full).float(), 2 * e + 1, 1, e) > 0)
 
 
 def _kicad(net, *ends):
