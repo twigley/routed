@@ -2,6 +2,9 @@
 
 `load()` returns the `pcbroute_core` module, or None when it is not installed or has no GPU to build for; callers
 keep the Triton path then. Build: `cd rust/pcbroute-core && maturin build --release`, pip install the wheel.
+
+One wheel holds the CUDA and the HIP (AMD) back end. The HIP one has never run on an AMD GPU, so it is off by default:
+PCBROUTE_HIP_CORE=1 turns it on (docs/platforms/AMD_ROCM_PLAN.md). PCBROUTE_CORE=0 turns the core off on any GPU.
 """
 from __future__ import annotations
 
@@ -20,8 +23,9 @@ def load():
         _CORE = None
         try:
             import torch
-            if getattr(torch.version, "hip", None):  # AMD: the core is CUDA only, the Triton path takes over
-                return None
+            if getattr(torch.version, "hip", None):
+                _CORE = _load_hip(torch) if os.environ.get("PCBROUTE_HIP_CORE") == "1" else None
+                return _CORE
             # the core finds NVRTC as libnvrtc.so.13: load torch's copy first so that lookup resolves to it
             for lib in glob.glob(os.path.join(os.path.dirname(torch.__file__), "..", "nvidia", "cu*", "lib", "libnvrtc.so.*")):
                 if lib.rsplit(".so.", 1)[1].isdigit():
@@ -38,3 +42,37 @@ def load():
         except BaseException as e:  # noqa: BLE001  (no GPU, no NVRTC: the Triton path; a Rust panic is a BaseException)
             warnings.warn(f"pcbroute_core unavailable: {e}")
     return _CORE
+
+
+def _load_hip(torch):
+    """The core on AMD, after a small search with a known answer; on any failure one warning, and None (Triton)."""
+    try:
+        import pcbroute_core as pc
+        if getattr(pc, "abi", lambda: 1)() != ABI or not hasattr(pc, "init_hip"):
+            raise RuntimeError("an older build: rebuild it from rust/pcbroute-core")
+        torch.cuda.init()
+        dev = torch.cuda.current_device()
+        pc.init_hip(torch.cuda.get_device_properties(dev).gcnArchName, dev)
+        _self_test(torch, pc)
+        return pc
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException as e:  # noqa: BLE001  (a Rust panic is a BaseException)
+        warnings.warn(f"the HIP core does not start, so the Triton scans run instead: {type(e).__name__}: {e}")
+        return None
+
+
+def _self_test(torch, pc) -> None:
+    """Search an empty 2-layer window from one corner: the far corner of the other layer costs one via and the path."""
+    B, L, H, W = 1, 2, 40, 150
+    kw = dict(device="cuda")
+    D, C = torch.full((B, L, H, W), float("inf"), **kw), torch.ones((B, L, H, W), **kw)
+    D[0, 0, 0, 0] = 0.0
+    Ct, Dt, cv = torch.empty_like(C), torch.empty_like(D), torch.full((B, H, W), 2.0, **kw)
+    tgt, prev = torch.zeros((B, 1), dtype=torch.int64, **kw), torch.full((B,), float("nan"), **kw)
+    state = torch.zeros(5, dtype=torch.int32, **kw)
+    rounds = pc.relax(D.data_ptr(), C.data_ptr(), Ct.data_ptr(), Dt.data_ptr(), cv.data_ptr(), tgt.data_ptr(), prev.data_ptr(),
+                      state.data_ptr(), B, L, H, W, 0, 50, torch.cuda.current_stream().cuda_stream)
+    got, want = D[0, 1, H - 1, W - 1].item(), 2 + (H - 1) * 2 ** 0.5 + (W - H)
+    if not abs(got - want) < 1e-2 or not 2 <= rounds < 50:
+        raise RuntimeError(f"wrong result in the self-test: {got} after {rounds} rounds, expected {want:.3f}")

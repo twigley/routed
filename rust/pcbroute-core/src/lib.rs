@@ -1,104 +1,140 @@
-//! pcbroute's compiled core: the grid router's search kernels (kernels.cu, compiled by NVRTC for the GPU present)
-//! launched from Rust on PyTorch's own stream and memory. Tensors cross as raw device pointers (no copies);
-//! the stream is PyTorch's current one, so ordering with torch ops is kept.
+//! pcbroute's compiled core: the grid router's search kernels (kernels.cu, compiled for the GPU present by NVRTC on
+//! Nvidia, by hipRTC on AMD) launched from Rust on PyTorch's own stream and memory. Tensors cross as raw device
+//! pointers (no copies); the stream is PyTorch's current one, so ordering with torch ops is kept.
+//! The driver calls are in cuda.rs and hip.rs. CUDA starts at the first use; AMD needs a call of init_hip first.
 
-use std::ffi::{c_void, CString};
-use std::ptr::null_mut;
+mod cuda;
+mod hip;
+
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use cudarc::driver::sys as cu;
-use cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 const SRC: &str = include_str!("kernels.cu");
 const SCAN_BLOCK: u32 = 128; // lanes per block, as sweep.BLOCK
 const VIA_BLOCK: u32 = 1024;
 const TRACE_BLOCK: u32 = 64;
 
+type Function = *mut c_void; // CUfunction or hipFunction_t
+
+enum Driver {
+    Cuda(cuda::Cuda),
+    Hip(hip::Hip),
+}
+
+impl Driver {
+    fn function(&self, name: &str) -> Result<Function, String> {
+        match self {
+            Driver::Cuda(d) => d.function(name),
+            Driver::Hip(d) => d.function(name),
+        }
+    }
+    fn launch(&self, f: Function, g: [u32; 3], b: [u32; 3], stream: u64, args: &mut [*mut c_void]) -> Result<(), String> {
+        match self {
+            Driver::Cuda(d) => d.launch(f, g, b, stream, args),
+            Driver::Hip(d) => d.launch(f, g, b, stream, args),
+        }
+    }
+    fn read(&self, dst: *mut c_void, src: u64, n: usize, stream: u64) -> Result<(), String> {
+        match self {
+            Driver::Cuda(d) => d.read(dst, src, n, stream),
+            Driver::Hip(d) => d.read(dst, src, n, stream),
+        }
+    }
+}
+
 struct Core {
-    ctx: cu::CUcontext,
-    scans: [cu::CUfunction; 6], // (dy, dx): (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)
-    via: cu::CUfunction,
-    trace: cu::CUfunction,
-    transpose: cu::CUfunction,
-    targets: cu::CUfunction,
-    round_begin: cu::CUfunction,
-    round_end: cu::CUfunction,
-    own_mark: cu::CUfunction,
-    others: cu::CUfunction,
-    costs: [cu::CUfunction; 2], // owner maps int16, int32
+    driver: Driver,
+    scans: [Function; 6], // (dy, dx): (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)
+    via: Function,
+    trace: Function,
+    transpose: Function,
+    targets: Function,
+    round_begin: Function,
+    round_end: Function,
+    own_mark: Function,
+    others: Function,
+    costs: [Function; 2], // owner maps int16, int32
     arch: String,
 }
-// The handles are plain driver handles, valid from any thread once the context is current there.
+// The handles are plain driver handles, valid from any thread: each launch sets the context (CUDA) or device (HIP) there.
 unsafe impl Send for Core {}
 unsafe impl Sync for Core {}
 
 static CORE: OnceLock<Result<Core, String>> = OnceLock::new();
 
-fn ok(r: cu::CUresult, what: &str) -> Result<(), String> {
-    if r == cu::CUresult::CUDA_SUCCESS {
-        Ok(())
-    } else {
-        Err(format!("{what}: {r:?}"))
-    }
+fn build(driver: Driver, arch: String) -> Result<Core, String> {
+    let func = |name: &str| driver.function(name);
+    let scans = [func("scan_p0")?, func("scan_m0")?, func("scan_pp")?, func("scan_pm")?, func("scan_mp")?, func("scan_mm")?];
+    Ok(Core { scans, via: func("via")?, trace: func("trace")?, transpose: func("transpose")?,
+              targets: func("targets")?, round_begin: func("round_begin")?, round_end: func("round_end")?,
+              own_mark: func("own_mark")?, others: func("others")?, costs: [func("costs_i16")?, func("costs_i32")?],
+              arch, driver })
 }
 
-fn init() -> Result<Core, String> {
-    unsafe {
-        ok(cu::cuInit(0), "cuInit")?;
-        let mut dev: cu::CUdevice = 0;
-        ok(cu::cuDeviceGet(&mut dev, 0), "cuDeviceGet")?;
-        let (mut major, mut minor) = (0, 0);
-        ok(cu::cuDeviceGetAttribute(&mut major, cu::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev), "major")?;
-        ok(cu::cuDeviceGetAttribute(&mut minor, cu::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev), "minor")?;
-        let arch: &'static str = Box::leak(format!("sm_{major}{minor}").into_boxed_str());
-        // fmad off: the Triton build runs without fused multiply-add, and the sums must round the same way
-        let opts = CompileOptions { fmad: Some(false), arch: Some(arch), ..Default::default() };
-        let ptx = compile_ptx_with_opts(SRC, opts).map_err(|e| format!("NVRTC: {e:?}"))?;
-        let mut ctx: cu::CUcontext = null_mut();
-        ok(cu::cuDevicePrimaryCtxRetain(&mut ctx, dev), "cuDevicePrimaryCtxRetain")?; // torch's context
-        ok(cu::cuCtxSetCurrent(ctx), "cuCtxSetCurrent")?;
-        let image = CString::new(ptx.to_src()).map_err(|e| e.to_string())?;
-        let mut module: cu::CUmodule = null_mut();
-        ok(cu::cuModuleLoadData(&mut module, image.as_ptr() as *const c_void), "cuModuleLoadData")?;
-        let func = |name: &str| -> Result<cu::CUfunction, String> {
-            let mut f: cu::CUfunction = null_mut();
-            let n = CString::new(name).unwrap();
-            ok(cu::cuModuleGetFunction(&mut f, module, n.as_ptr()), name)?;
-            Ok(f)
-        };
-        let scans = [func("scan_p0")?, func("scan_m0")?, func("scan_pp")?, func("scan_pm")?, func("scan_mp")?, func("scan_mm")?];
-        Ok(Core { ctx, scans, via: func("via")?, trace: func("trace")?, transpose: func("transpose")?,
-                  targets: func("targets")?, round_begin: func("round_begin")?, round_end: func("round_end")?,
-                  own_mark: func("own_mark")?, others: func("others")?, costs: [func("costs_i16")?, func("costs_i32")?],
-                  arch: arch.to_string() })
-    }
+fn init_cuda() -> Result<Core, String> {
+    let (d, arch) = cuda::Cuda::new(SRC)?;
+    build(Driver::Cuda(d), arch)
 }
 
 fn core() -> PyResult<&'static Core> {
-    CORE.get_or_init(init).as_ref().map_err(|e| PyRuntimeError::new_err(e.clone()))
+    CORE.get_or_init(init_cuda).as_ref().map_err(|e| PyRuntimeError::new_err(e.clone()))
+}
+
+/// Start the core on AMD, before any other call: `arch` is torch's gcnArchName ("gfx942:sramecc+:xnack-"), `device` its
+/// GPU number. Returns the architecture, or raises (and then every later call raises the same error).
+#[pyfunction]
+fn init_hip(arch: String, device: i32) -> PyResult<String> {
+    let c = CORE.get_or_init(|| build(Driver::Hip(hip::Hip::new(SRC, &arch, device)?), arch.clone()));
+    c.as_ref().map(|c| c.arch.clone()).map_err(|e| PyRuntimeError::new_err(e.clone()))
+}
+
+/// Compile the kernels for an AMD architecture and return the code object. Needs hipRTC, but no GPU: for tests.
+#[pyfunction]
+fn compile_hip(py: Python<'_>, arch: String) -> PyResult<Py<PyBytes>> {
+    let code = hip::compile(SRC, &arch).map_err(PyRuntimeError::new_err)?;
+    Ok(PyBytes::new(py, &code).unbind())
+}
+
+/// FNV-1a over the source files, without carriage returns, computed by the compiler.
+#[allow(long_running_const_eval)]
+const SOURCE_HASH: u64 = {
+    let files = [include_bytes!("lib.rs").as_slice(), include_bytes!("cuda.rs"), include_bytes!("hip.rs"),
+                 include_bytes!("hip_prelude.h"), include_bytes!("kernels.cu")];
+    let (mut h, mut f) = (0xcbf29ce484222325u64, 0);
+    while f < files.len() {
+        let mut i = 0;
+        while i < files[f].len() {
+            if files[f][i] != b'\r' {
+                h = (h ^ files[f][i] as u64).wrapping_mul(0x100000001b3);
+            }
+            i += 1;
+        }
+        f += 1;
+    }
+    h
+};
+
+/// Identifies the source of this build: scripts/amd_session.py compares it with the files, to refuse an old wheel.
+#[pyfunction]
+fn source_hash() -> u64 {
+    SOURCE_HASH
 }
 
 /// Launch f with a 3-d grid and 2-d block (the tiled transpose).
-fn launch3(c: &Core, f: cu::CUfunction, grid: (u32, u32, u32), block: (u32, u32), stream: u64, args: &mut [*mut c_void]) -> PyResult<()> {
-    unsafe {
-        ok(cu::cuCtxSetCurrent(c.ctx), "cuCtxSetCurrent").map_err(PyRuntimeError::new_err)?;
-        let r = cu::cuLaunchKernel(f, grid.0, grid.1, grid.2, block.0, block.1, 1, 0, stream as cu::CUstream, args.as_mut_ptr(), null_mut());
-        ok(r, "cuLaunchKernel").map_err(PyRuntimeError::new_err)
-    }
+fn launch3(c: &Core, f: Function, grid: (u32, u32, u32), block: (u32, u32), stream: u64, args: &mut [*mut c_void]) -> PyResult<()> {
+    c.driver.launch(f, [grid.0, grid.1, grid.2], [block.0, block.1, 1], stream, args).map_err(PyRuntimeError::new_err)
 }
 
-/// Launch f on `stream` (a CUstream handle from torch); args are the kernel's parameters, in order.
-fn launch(c: &Core, f: cu::CUfunction, grid: (u32, u32), block: u32, stream: u64, args: &mut [*mut c_void]) -> PyResult<()> {
-    unsafe {
-        ok(cu::cuCtxSetCurrent(c.ctx), "cuCtxSetCurrent").map_err(PyRuntimeError::new_err)?;
-        let r = cu::cuLaunchKernel(f, grid.0, grid.1, 1, block, 1, 1, 0, stream as cu::CUstream, args.as_mut_ptr(), null_mut());
-        ok(r, "cuLaunchKernel").map_err(PyRuntimeError::new_err)
-    }
+/// Launch f on `stream` (a CUstream or hipStream_t handle from torch); args are the kernel's parameters, in order.
+fn launch(c: &Core, f: Function, grid: (u32, u32), block: u32, stream: u64, args: &mut [*mut c_void]) -> PyResult<()> {
+    c.driver.launch(f, [grid.0, grid.1, 1], [block, 1, 1], stream, args).map_err(PyRuntimeError::new_err)
 }
 
-fn scan_fn(c: &Core, dy: i32, dx: i32) -> PyResult<cu::CUfunction> {
+fn scan_fn(c: &Core, dy: i32, dx: i32) -> PyResult<Function> {
     let k = match (dy, dx) {
         (1, 0) => 0,
         (-1, 0) => 1,
@@ -172,7 +208,6 @@ fn relax(d: u64, c_: u64, ct: u64, dt: u64, cv: u64, tgt: u64, prev: u64, state:
          max_iter: i64, stream: u64) -> PyResult<i64> {
     let c = core()?;
     let planes = (b * l) as u32;
-    let err = |e: String| PyRuntimeError::new_err(e);
     transpose_planes(c, c_, ct, planes, h, w, state, stream)?; // the +-x scans walk the transposed costs
     let (blocks_v, blocks_h) = (((w + 127) / 128) as u32, ((h + 127) / 128) as u32);
     let one_round = || -> PyResult<()> {
@@ -209,10 +244,7 @@ fn relax(d: u64, c_: u64, ct: u64, dt: u64, cv: u64, tgt: u64, prev: u64, state:
             one_round()?;
         }
         queued += chunk.min(max_iter - queued);
-        unsafe {
-            ok(cu::cuMemcpyDtoHAsync_v2(host.as_mut_ptr() as *mut c_void, state, 20, stream as cu::CUstream), "copy").map_err(err)?;
-            ok(cu::cuStreamSynchronize(stream as cu::CUstream), "sync").map_err(err)?;
-        }
+        c.driver.read(host.as_mut_ptr() as *mut c_void, state, 20, stream).map_err(PyRuntimeError::new_err)?;
         if host[3] != 0 {
             break;
         }
@@ -262,6 +294,9 @@ fn abi() -> u32 {
 fn pcbroute_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(abi, m)?)?;
     m.add_function(wrap_pyfunction!(arch, m)?)?;
+    m.add_function(wrap_pyfunction!(init_hip, m)?)?;
+    m.add_function(wrap_pyfunction!(compile_hip, m)?)?;
+    m.add_function(wrap_pyfunction!(source_hash, m)?)?;
     m.add_function(wrap_pyfunction!(scan, m)?)?;
     m.add_function(wrap_pyfunction!(via, m)?)?;
     m.add_function(wrap_pyfunction!(trace, m)?)?;

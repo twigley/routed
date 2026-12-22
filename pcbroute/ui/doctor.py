@@ -57,7 +57,7 @@ def _torch():
     amd = "AMD GPUs are untested so far: see docs/platforms/AMD_ROCM_PLAN.md."
     if gpu:
         msg = f"PyTorch {torch.__version__} on an AMD GPU: {gpu['name']} ({gpu['arch']}, {gpu['runtime']}), {gpu['path']}"
-        return (OK, msg, amd) if gpu["path"] == "Triton scans" else \
+        return (OK, msg, amd) if gpu["path"] in ("Triton scans", "Rust core") else \
             (WARN, msg, "The Triton scans do not start. They need the package triton-rocm (or triton) and a C compiler (gcc). " + amd)
     if dev == "cpu" and is_hip():
         return WARN, f"PyTorch {torch.__version__} (ROCm build) sees no AMD GPU, running on the CPU", \

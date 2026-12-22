@@ -1,7 +1,11 @@
 """A pretend AMD machine for tests: put this folder on PYTHONPATH and torch looks like the ROCm build with one MI300X.
 
 The device "cuda" is the CPU in disguise, and the Triton kernels are their numba twins. This finds typing errors in
-the code that runs only on AMD. It proves nothing about a real AMD GPU."""
+the code that runs only on AMD. It proves nothing about a real AMD GPU.
+
+PCBROUTE_FAKE_HIP_LIBS names a folder with the pretend libamdhip64 and libhiprtc (mock_hip.cpp). They are loaded as PyTorch
+would load the real ones, so the real Rust core runs on them with PCBROUTE_HIP_CORE=1."""
+import ctypes
 import os
 import sys
 import types
@@ -21,8 +25,13 @@ if os.environ.get("PCBROUTE_FAKE_HIP") == "1" and "pip" not in sys.argv[0]:
             return torch.device("cpu")
         return x
 
+    LIBS = os.environ.get("PCBROUTE_FAKE_HIP_LIBS")
+    IS_CUDA = torch.Tensor.is_cuda.__get__
+
     class _CudaIsCpu(TorchFunctionMode):
         def __torch_function__(self, func, types_, args=(), kwargs=None):
+            if LIBS and func == IS_CUDA:
+                return True
             return func(*map(_cpu, args), **{k: _cpu(v) for k, v in (kwargs or {}).items()})
 
     _CudaIsCpu().__enter__()
@@ -46,6 +55,11 @@ if os.environ.get("PCBROUTE_FAKE_HIP") == "1" and "pip" not in sys.argv[0]:
     c.max_memory_allocated = c.max_memory_reserved = lambda *_: 0
     c.CUDAGraph = _Graph
     c.graph_pool_handle = lambda: 0
+
+    c.init = lambda: None
+    c.current_stream = lambda *_: types.SimpleNamespace(cuda_stream=0x57)
+    if LIBS:
+        ctypes.CDLL(os.path.join(LIBS, "libamdhip64.so.7"))
 
     from pcbroute.router import cpu_scan, sweep
     if cpu_scan.available(torch.zeros(1)):

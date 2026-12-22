@@ -1,0 +1,261 @@
+//! The AMD driver layer: the HIP runtime (libamdhip64) and its run-time compiler (libhiprtc), with our own declarations,
+//! so that the build needs no ROCm. UNTESTED on AMD hardware (docs/platforms/AMD_ROCM_PLAN.md).
+//!
+//! The declarations follow hip/hip_runtime_api.h and hip/hiprtc.h of ROCm 10.2.0 (HIP 7.17, package rocm-sdk-core 10.2.0).
+//! We use no HIP struct: hipDeviceProp_t has changed its layout, and the architecture name comes from PyTorch.
+//!
+//! PyTorch has loaded libamdhip64 already, and its stream and memory belong to that copy. We only ever take that copy
+//! (RTLD_NOLOAD). A second HIP runtime in one process does not know PyTorch's handles.
+
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ptr::{null, null_mut};
+
+type HipError = c_int; // enum hipError_t, 0 = hipSuccess
+type RtcResult = c_int; // enum hiprtcResult, 0 = HIPRTC_SUCCESS
+type P = *mut c_void; // hipStream_t, hipModule_t, hipFunction_t, hipDeviceptr_t, hiprtcProgram: all pointers
+
+const PRELUDE: &str = include_str!("hip_prelude.h");
+
+struct Rtc {
+    create: unsafe extern "C" fn(*mut P, *const c_char, *const c_char, c_int, *const *const c_char, *const *const c_char) -> RtcResult,
+    compile: unsafe extern "C" fn(P, c_int, *const *const c_char) -> RtcResult,
+    destroy: unsafe extern "C" fn(*mut P) -> RtcResult,
+    log_size: unsafe extern "C" fn(P, *mut usize) -> RtcResult,
+    log: unsafe extern "C" fn(P, *mut c_char) -> RtcResult,
+    code_size: unsafe extern "C" fn(P, *mut usize) -> RtcResult,
+    code: unsafe extern "C" fn(P, *mut c_char) -> RtcResult,
+    error: unsafe extern "C" fn(RtcResult) -> *const c_char,
+}
+
+struct Api {
+    init: unsafe extern "C" fn(c_uint) -> HipError,
+    version: unsafe extern "C" fn(*mut c_int) -> HipError,
+    set_device: unsafe extern "C" fn(c_int) -> HipError,
+    load: unsafe extern "C" fn(*mut P, *const c_void) -> HipError,
+    function: unsafe extern "C" fn(*mut P, P, *const c_char) -> HipError,
+    launch: unsafe extern "C" fn(P, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, P, *mut *mut c_void, *mut *mut c_void) -> HipError,
+    copy: unsafe extern "C" fn(*mut c_void, P, usize, P) -> HipError,
+    sync: unsafe extern "C" fn(P) -> HipError,
+    error: unsafe extern "C" fn(HipError) -> *const c_char,
+}
+
+pub struct Hip {
+    api: Api,
+    module: P,
+    device: c_int,
+}
+
+fn text(p: *const c_char) -> String {
+    if p.is_null() { "?".into() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+}
+
+#[cfg(target_os = "linux")]
+mod dl {
+    use libloading::os::unix::{Library, RTLD_LOCAL, RTLD_NOW};
+    const RTLD_NOLOAD: i32 = 4; // <bits/dlfcn.h>
+
+    /// The files mapped into this process whose name starts with `stem` ("libamdhip64.so"), each once.
+    pub fn mapped(stem: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for line in std::fs::read_to_string("/proc/self/maps").unwrap_or_default().lines() {
+            if let Some(at) = line.find('/') {
+                let path = &line[at..];
+                if path.rsplit('/').next().unwrap_or("").starts_with(stem) && !out.iter().any(|p| p == path) {
+                    out.push(path.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    pub fn open(path: &str, only_if_loaded: bool) -> Result<Library, String> {
+        let flags = RTLD_NOW | RTLD_LOCAL | if only_if_loaded { RTLD_NOLOAD } else { 0 };
+        unsafe { Library::open(Some(path), flags) }.map_err(|e| format!("{path}: {e}"))
+    }
+
+    pub fn sym<T: Copy>(lib: &Library, name: &str) -> Result<T, String> {
+        unsafe { lib.get::<T>(name.as_bytes()) }.map(|s| *s).map_err(|e| format!("{name}: {e}"))
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod dl {
+    pub struct Lib;
+    pub fn mapped(_: &str) -> Vec<String> {
+        vec![]
+    }
+    pub fn open(_: &str, _: bool) -> Result<Lib, String> {
+        Err("the HIP core runs on Linux only".into())
+    }
+    pub fn sym<T: Copy>(_: &Lib, _: &str) -> Result<T, String> {
+        Err("the HIP core runs on Linux only".into())
+    }
+}
+
+/// The path of the libamdhip64 that PyTorch loaded.
+fn runtime_path() -> Result<String, String> {
+    let mut found = dl::mapped("libamdhip64.so");
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err("PyTorch has loaded no libamdhip64".into()),
+        _ => Err(format!("this process has {} HIP runtimes: {}", found.len(), found.join(", "))),
+    }
+}
+
+fn load_api() -> Result<Api, String> {
+    let lib = dl::open(&runtime_path()?, true)?;
+    let api = Api {
+        init: dl::sym(&lib, "hipInit")?,
+        version: dl::sym(&lib, "hipRuntimeGetVersion")?,
+        set_device: dl::sym(&lib, "hipSetDevice")?,
+        load: dl::sym(&lib, "hipModuleLoadData")?,
+        function: dl::sym(&lib, "hipModuleGetFunction")?,
+        launch: dl::sym(&lib, "hipModuleLaunchKernel")?,
+        copy: dl::sym(&lib, "hipMemcpyDtoHAsync")?,
+        sync: dl::sym(&lib, "hipStreamSynchronize")?,
+        error: dl::sym(&lib, "hipGetErrorName")?,
+    };
+    std::mem::forget(lib); // stays loaded for the life of the process
+    Ok(api)
+}
+
+/// hipRTC: the copy that is loaded, else the one beside the HIP runtime. Older ROCm has it inside libamdhip64.
+fn load_rtc() -> Result<Rtc, String> {
+    let mut names = dl::mapped("libhiprtc.so");
+    let loaded = names.len();
+    if loaded == 0 {
+        let rt = runtime_path()?;
+        names = vec![rt.replace("libamdhip64.so", "libhiprtc.so"), rt];
+        if let Some(cut) = names[0].rfind("libhiprtc.so.").map(|at| at + "libhiprtc.so.".len()) {
+            let major: String = names[0][cut..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            names.insert(1, format!("{}{major}", &names[0][..cut])); // libhiprtc.so.7 for libhiprtc.so.7.2.70204
+        }
+    }
+    let mut why = vec![];
+    for (k, name) in names.iter().enumerate() {
+        let got = dl::open(name, k < loaded).and_then(|lib| {
+            let r = Rtc {
+                create: dl::sym(&lib, "hiprtcCreateProgram")?,
+                compile: dl::sym(&lib, "hiprtcCompileProgram")?,
+                destroy: dl::sym(&lib, "hiprtcDestroyProgram")?,
+                log_size: dl::sym(&lib, "hiprtcGetProgramLogSize")?,
+                log: dl::sym(&lib, "hiprtcGetProgramLog")?,
+                code_size: dl::sym(&lib, "hiprtcGetCodeSize")?,
+                code: dl::sym(&lib, "hiprtcGetCode")?,
+                error: dl::sym(&lib, "hiprtcGetErrorString")?,
+            };
+            std::mem::forget(lib);
+            Ok(r)
+        });
+        match got {
+            Ok(r) => return Ok(r),
+            Err(e) => why.push(e),
+        }
+    }
+    Err(format!("no usable hipRTC: {}", why.join("; ")))
+}
+
+/// The options for `arch`, a name such as "gfx942:sramecc+:xnack-" or "gfx1100".
+fn options(arch: &str) -> Result<Vec<String>, String> {
+    let gfx = arch.split(':').next().unwrap_or("");
+    let digits = gfx.strip_prefix("gfx").unwrap_or("");
+    if digits.len() < 3 || !arch.chars().all(|c| c.is_ascii_alphanumeric() || ":+-_".contains(c)) {
+        return Err(format!("unknown GPU architecture '{arch}'"));
+    }
+    let mut o = vec![format!("--offload-arch={arch}"), "-O3".into(), "-std=c++17".into(),
+                     "-ffp-contract=off".into()]; // no fused multiply-add: the sums must round as on the CPU
+    if digits.len() >= 4 {
+        o.push("-mno-wavefrontsize64".into()); // Radeon (gfx10 and newer): 32 threads in a wavefront. Instinct always has 64
+    }
+    Ok(o)
+}
+
+/// Compile the kernels to a code object. Needs hipRTC but no GPU.
+pub fn compile(src: &str, arch: &str) -> Result<Vec<u8>, String> {
+    let opts = options(arch)?;
+    let rtc = load_rtc()?;
+    let c = |s: &str| CString::new(s).map_err(|e| e.to_string());
+    let (full, name) = (c(&format!("{PRELUDE}{src}").replace('\r', ""))?, c("kernels.cu")?);
+    let copts = opts.iter().map(|o| c(o)).collect::<Result<Vec<_>, _>>()?;
+    let ptrs: Vec<*const c_char> = copts.iter().map(|o| o.as_ptr()).collect();
+    unsafe {
+        let ok = |r: RtcResult, what: &str| if r == 0 { Ok(()) } else { Err(format!("{what}: {}", text((rtc.error)(r)))) };
+        let mut prog: P = null_mut();
+        ok((rtc.create)(&mut prog, full.as_ptr(), name.as_ptr(), 0, null(), null()), "hiprtcCreateProgram")?;
+        let done = (|| {
+            let r = (rtc.compile)(prog, ptrs.len() as c_int, ptrs.as_ptr());
+            if r != 0 {
+                let mut n = 0usize;
+                let mut log = String::new();
+                if (rtc.log_size)(prog, &mut n) == 0 && n > 0 {
+                    let mut buf = vec![0u8; n + 1];
+                    if (rtc.log)(prog, buf.as_mut_ptr() as *mut c_char) == 0 {
+                        log = text(buf.as_ptr() as *const c_char).chars().take(2000).collect();
+                    }
+                }
+                return Err(format!("hiprtcCompileProgram for {arch}: {}\n{log}", text((rtc.error)(r))));
+            }
+            let mut n = 0usize;
+            ok((rtc.code_size)(prog, &mut n), "hiprtcGetCodeSize")?;
+            let mut code = vec![0u8; n];
+            ok((rtc.code)(prog, code.as_mut_ptr() as *mut c_char), "hiprtcGetCode")?;
+            if n == 0 { Err("hiprtcGetCode: empty".into()) } else { Ok(code) }
+        })();
+        (rtc.destroy)(&mut prog);
+        done
+    }
+}
+
+impl Hip {
+    /// Compile `src` for `arch` and load it on PyTorch's GPU number `device`.
+    pub fn new(src: &str, arch: &str, device: i32) -> Result<Hip, String> {
+        let mut h = Hip { api: load_api()?, module: null_mut(), device };
+        unsafe {
+            h.ok((h.api.init)(0), "hipInit")?;
+            let mut v = 0;
+            h.ok((h.api.version)(&mut v), "hipRuntimeGetVersion")?;
+            if v < 60_000_000 {
+                return Err(format!("HIP {}.{} is too old: 6.0 is the oldest that we accept", v / 10_000_000, v / 100_000 % 100));
+            }
+            h.ok((h.api.set_device)(device), "hipSetDevice")?;
+            let code = compile(src, arch)?;
+            let mut m: P = null_mut();
+            h.ok((h.api.load)(&mut m, code.as_ptr() as *const c_void), "hipModuleLoadData")?;
+            h.module = m;
+        }
+        Ok(h)
+    }
+
+    fn ok(&self, r: HipError, what: &str) -> Result<(), String> {
+        if r == 0 { Ok(()) } else { Err(format!("{what}: {}", text(unsafe { (self.api.error)(r) }))) }
+    }
+
+    pub fn function(&self, name: &str) -> Result<*mut c_void, String> {
+        let mut f: P = null_mut();
+        let n = CString::new(name).unwrap();
+        unsafe { self.ok((self.api.function)(&mut f, self.module, n.as_ptr()), &format!("hipModuleGetFunction {name}"))? };
+        Ok(f)
+    }
+
+    /// HIP has no contexts to switch: the current device of this host thread must be PyTorch's (stream 0 means its
+    /// default stream). The grid counts blocks, as in CUDA.
+    pub fn launch(&self, f: *mut c_void, g: [u32; 3], b: [u32; 3], stream: u64, args: &mut [*mut c_void]) -> Result<(), String> {
+        for k in 0..3 {
+            if g[k] as u64 * b[k] as u64 >= 1 << 32 {
+                return Err(format!("grid {g:?} of blocks {b:?}: HIP allows less than 2^32 threads in each direction"));
+            }
+        }
+        unsafe {
+            self.ok((self.api.set_device)(self.device), "hipSetDevice")?;
+            let r = (self.api.launch)(f, g[0], g[1], g[2], b[0], b[1], b[2], 0, stream as P, args.as_mut_ptr(), null_mut());
+            self.ok(r, "hipModuleLaunchKernel")
+        }
+    }
+
+    pub fn read(&self, dst: *mut c_void, src: u64, n: usize, stream: u64) -> Result<(), String> {
+        unsafe {
+            self.ok((self.api.copy)(dst, src as P, n, stream as P), "hipMemcpyDtoHAsync")?;
+            self.ok((self.api.sync)(stream as P), "hipStreamSynchronize")
+        }
+    }
+}

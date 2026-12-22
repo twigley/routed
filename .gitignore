@@ -1,5 +1,6 @@
 .work/
 amd-results/
+pcbroute_core-*.whl
 out/
 __pycache__/
 *.egg-info/

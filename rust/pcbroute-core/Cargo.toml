@@ -15,6 +15,8 @@ pyo3 = { version = "0.30", features = ["extension-module", "abi3-py312"] }
 # driver API + NVRTC, loaded at runtime (libcuda from the driver, libnvrtc from torch's nvidia wheels); CUDA 13.0
 # is the floor (the 3070 machine and the pods run 13.2, some hosts 13.0)
 cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "nvrtc", "fallback-dynamic-loading", "cuda-13000"] }
+# AMD: finds the HIP runtime that PyTorch has loaded (src/hip.rs). cudarc uses this crate already
+libloading = "0.9"
 
 [profile.release]
 opt-level = 3
