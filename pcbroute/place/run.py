@@ -744,7 +744,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
                      for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
         obstacles += [o for f in froot.children("footprint") if (o := _foreign(f, nl.parts))]
-        obstacles += [o for f in froot.children("footprint") if _foreign(f, nl.parts) for o in _foreign_texts(f)]
+        obstacles += [(side, pts, False) for f in froot.children("footprint") if _foreign(f, nl.parts)
+                      for _, side, _, pts in _foreign_texts(f)]  # (Problem takes (side, polygon, flag))
         obstacles.extend(_drawn_copper(froot))
     if not roles.blocks:  # the schematic's sheets are the designer's functional blocks
         roles.blocks = function.sheet_blocks(nl)
