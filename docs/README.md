@@ -17,6 +17,16 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Reference](REFERENCE.md) | Commands, options, output files, `report.json`, fab minimums, troubleshooting | current |
 | [Limitations](LIMITATIONS.md) | What the tool does not do well | current |
 
+## Release material (`release/`)
+
+| Document | Content | Status |
+|---|---|---|
+| [Release notes](release/RELEASE_NOTES.md) | Version proposal, what works, what does not | draft |
+| [Quick start](release/QUICK_START.md) | First board in 15 minutes, with a sample board | draft |
+| [Feedback form](release/FEEDBACK.md) | Questions for testers, and what to send and not to send | draft |
+| [Clean-PC test](release/CLEAN_PC_TEST.md) | Checklist of 15 to 20 minutes on a PC that never had pcbroute | draft |
+| [Package check](release/PACKAGE_CHECK.md) | What must not ship: paths, names, keys, large files, boards without a licence | draft |
+
 ## Platforms and hardware (`platforms/`)
 
 | Document | Content | Status |
