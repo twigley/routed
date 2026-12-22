@@ -9,8 +9,10 @@ The shapes come from the reader of the router (router/board.py), so both see the
 """
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..io import sexpr
 from . import board, geometry
@@ -85,6 +87,15 @@ def settings(root) -> tuple[float, float]:
     setup = root.child("setup")
     values = (setup.child(n) if setup is not None else None for n in ("pad_to_mask_clearance", "solder_mask_min_width"))
     return tuple(float(v[1]) if v is not None else 0.0 for v in values)
+
+
+def pads_checked(project: Path) -> bool:
+    """Whether a mask bridge is an error in the project (KiCad's default). The designer can turn the check off."""
+    try:
+        levels = json.loads(project.read_text(encoding="utf-8-sig"))["board"]["design_settings"]["rule_severities"]
+        return levels.get("solder_mask_bridge", "error") == "error"
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True
 
 
 def openings(root, placed_refs, parts, text_box, pour=None, renames=None) -> list[Opening]:

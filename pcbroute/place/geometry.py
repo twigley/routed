@@ -61,9 +61,11 @@ class PadGeometry:
 
 @dataclass(frozen=True, slots=True)
 class Aperture:
-    """The opening of a pad in the solder mask, without its margin."""
+    """A pad as the solder mask check of KiCad sees it, without its margin. A hole without copper counts when it is on
+    a copper layer, and a pad without an opening counts beside one that has it."""
     number: str
-    sides: int  # 1: front, 2: back
+    copper: int  # sides of the board. 1: front, 2: back
+    sides: int  # those of them with an opening
     shapes: tuple[Shape, ...]
     margin: float | None  # of the pad or its footprint. None: that of the board
     npth: bool
@@ -89,9 +91,9 @@ def _margin(node) -> float | None:
     return float(c[1]) if c is not None else None
 
 
-def _mask_sides(pad, bottom) -> int:
+def _sides(pad, kind, bottom) -> int:
     names = [sexpr.unquote(x) for x in (pad.child("layers") or [])[1:]]
-    front, back = ("*.Mask" in names or f"{s}.Mask" in names for s in "FB")
+    front, back = (any(f"{s}.{kind}" in names for s in ("*", "F&B", side)) for side in "FB")
     return (2 * front + back) if bottom else (front + 2 * back)
 
 
@@ -148,12 +150,13 @@ def at_pose(fp, rot, bottom) -> Geometry:
                 copper.append(_rect(w, h, min(p.rr, w / 2, h / 2), transform))
         hole = _rect(*p.hole, min(p.hole) / 2,
                      lambda x, y: transform(x, y, hx, hy)) if p.drill else None
-        sides = _mask_sides(node, bottom)
+        face = _sides(node, "Cu", bottom)
         drawn = tuple(copper) or ((_rect(p.w, p.h, min(p.w, p.h) / 2, transform),) if p.npth and p.w > 0 and p.h > 0
                                   else (hole,) if hole else ())
-        if sides and drawn:
+        if face and drawn:
             local = _margin(node)
-            apertures.append(Aperture(p.num, sides, drawn, own if local is None else local, p.npth))
+            apertures.append(Aperture(p.num, face, face & _sides(node, "Mask", bottom), drawn,
+                                      own if local is None else local, p.npth))
         boxes = [s.box for s in copper] + ([hole.box] if hole else [])
         if not boxes:
             continue
@@ -257,7 +260,7 @@ def mask_bridge(a, b, x, y, an, bn, expansion, web) -> bool:
     for p in a.apertures:
         p_net, p_margin = an.get(p.number), expansion if p.margin is None else p.margin
         for q in b.apertures:
-            if not p.sides & q.sides or p.npth and q.npth or p_net and p_net == bn.get(q.number):
+            if not (p.sides & q.copper or q.sides & p.copper) or p.npth and q.npth or p_net and p_net == bn.get(q.number):
                 continue
             gap = p_margin + (expansion if q.margin is None else q.margin) + web - TOL
             if gap > TOL and any(_close(s, t, x, y, gap) for s in p.shapes for t in q.shapes):

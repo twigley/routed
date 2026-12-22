@@ -150,6 +150,7 @@ def test_two_pads_need_both_expansions_and_the_web(exp, web):
 def test_a_pad_without_a_net_and_a_hole_without_copper_count():
     assert not _beside(1.3, nets=("", "B")) and not _beside(1.3, nets=("", ""))
     hole, wide = HOLE.format(1), HOLE.format(2)
+    assert _beside(1.3, nets=("", "B"), pads=(hole.replace('"*.Cu" ', ""), SMD))  # on the mask layers only
     assert not _beside(1.3, nets=("", "B"), pads=(hole, SMD)) and not _beside(1.3, nets=("", ""), pads=(hole, SMD))
     assert _beside(1.3, nets=("", ""), pads=(hole, hole))
     assert not _beside(1.8, nets=("", "B"), pads=(wide, SMD)) and _beside(2.0, nets=("", "B"), pads=(wide, SMD))
@@ -164,7 +165,8 @@ def test_the_margin_of_the_pad_or_of_its_footprint_replaces_that_of_the_board():
 
 def test_only_openings_on_one_side_of_the_board_meet():
     assert not _beside(1.3, bottom=(True, True)) and _beside(1.3, bottom=(True, False))
-    assert _beside(1.3, pads=(SMD.replace(' "F.Mask"', ""), SMD))
+    closed = SMD.replace(' "F.Mask"', "")
+    assert not _beside(1.3, pads=(closed, SMD)) and _beside(1.3, pads=(closed, closed))
 
 
 def test_the_rule_is_off_where_the_clearance_covers_it():
@@ -200,3 +202,11 @@ def test_the_holes_of_a_plane_count_for_the_routing_layers():
     zones = "".join(f'(zone (net "GND") (layer "In{k}.Cu") {RING})' for k in (1, 2))
     assert run.routing_layers(_root(zones), 4, (0, 0, 40, 20)) == 4  # the ring covers 28 %
     assert run.routing_layers(_root(zones.replace(RING, RING.split(" (polygon")[0])), 4, (0, 0, 40, 20)) == 2
+
+
+def test_a_project_that_ignores_mask_bridges_keeps_its_choice(tmp_path):
+    project = tmp_path / "a.kicad_pro"
+    assert mask.pads_checked(project)
+    for level, want in (("ignore", False), ("warning", False), ("error", True)):
+        project.write_text('{"board": {"design_settings": {"rule_severities": {"solder_mask_bridge": "%s"}}}}' % level)
+        assert mask.pads_checked(project) == want

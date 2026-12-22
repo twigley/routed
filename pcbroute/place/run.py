@@ -837,7 +837,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     open_edges = sum(math.dist(lp[0], lp[-1]) > 0.05 for lp in loops or [])
     res = _within_limit(open_edges, items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util,
                        shape=loops, deadline=deadline, stop=stop, openings=openings,
-                       mask=(mask.settings(froot) if frame else (0.0, 0.0)) if _on("MASK") else None,
+                       mask=(mask.settings(froot) if frame else (0.0, 0.0))
+                       if _on("MASK") and mask.pads_checked(pro) else None,
                        layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(pro) if _on("CONGESTION") else None, obstacles=obstacles, min_text=_min_text(pro),
                        escape=_via_ring(pro) if _on("ESCAPE") else 0.0, spread=spread, **clearances)
