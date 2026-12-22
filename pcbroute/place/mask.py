@@ -37,7 +37,7 @@ def _pieces(points, radius, filled) -> list:
 
 def _copper(root, foreign, pour, renames) -> list[tuple[bool, geometry.Shape, str]]:
     """(bottom, shape, net) of the outer copper that is no part of the schematic."""
-    from ..router.board import _pad
+    from ..router.board import _pad, _zone_outline
 
     names = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
     layers = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1]
@@ -54,14 +54,13 @@ def _copper(root, foreign, pour, renames) -> list[tuple[bool, geometry.Shape, st
     def add(on, points, radius, name):
         for bottom, layer in ((False, "F.Cu"), (True, "B.Cu")):
             if name and points and (layer in on or "*.Cu" in on or "F&B.Cu" in on):
-                out.append((bottom, geometry._shape(points, radius), name))
+                out.append((bottom, geometry._shape(points, radius, keep=True), name))
 
     pt = lambda n: (float(n[1]), float(n[2]))  # noqa: E731
     zones = [z for z in root.children("zone") if z.child("keepout") is None]
     for z in zones:
         on = [sexpr.unquote(x) for x in (z.child("layers") or z.child("layer") or [""])[1:]]
-        if z.child("polygon") is not None:
-            add(on, [pt(p) for p in z.child("polygon").child("pts").children("xy")], 0.0, net(z))
+        add(on, _zone_outline(z), 0.0, net(z))
     if not zones and pour and len(copper) == 2:  # board.write adds this pour
         x0, y0, x1, y1 = pour[1]
         add(["B.Cu"], [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0, pour[0])

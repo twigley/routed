@@ -173,3 +173,30 @@ def test_the_rule_is_off_where_the_clearance_covers_it():
     assert make((0.05, 0.1)) is None and make((0.0, 0.0)) is None and make(None) is None
     assert make((0.06, 0.1)) == (0.06, 0.1)
     assert mask.settings(_root("", 0.05, 0.1)) == (0.05, 0.1) and mask.settings(sexpr.parse("(kicad_pcb)")) == (0, 0)
+
+
+# --- a zone with holes: KiCad writes each hole as one more (polygon ...)
+RING = ('(polygon (pts (xy 0 0) (xy 40 0) (xy 40 20) (xy 0 20))) (polygon (pts (xy 2 2) (xy 38 2) (xy 38 18) (xy 2 18)))')
+
+
+def test_a_keepout_ring_blocks_the_ring_only():
+    # glasgow-revc3: a ring along the board edge, read without its hole, closed the whole board
+    ring = f'(zone (net 0) (layer "F.Cu") (keepout (tracks not_allowed) (footprints not_allowed)) {RING})'
+    (kind, side, _net, points), = run.frame_obstacles(_root(ring))
+    assert (kind, side) == ("keepout", False)
+    item = placer.Item("R1", _fp(), "passive", 20, 10)
+    p = placer.Problem([item], Netlist({}, {}), Roles(), (0, 0, 40, 20), obstacles=[(side, points, False)])
+    assert p._free(item, 20, 10, []) and p._free(item, 4, 4, [])
+    assert not p._free(item, 1.3, 10, []) and not p._free(item, 38, 10, [])
+
+
+def test_an_opening_in_the_hole_of_a_pour_does_not_have_its_net():
+    pour = f'(zone (net "GND") (layer "F.Cu") {RING})'
+    inside, outside = LINE, LINE.replace("30 10", "39 10")
+    assert [mask.openings(_root(pour + x), set(), {}, run._text_box)[0].nets for x in (inside, outside)] == [set(), {"GND"}]
+
+
+def test_the_holes_of_a_plane_count_for_the_routing_layers():
+    zones = "".join(f'(zone (net "GND") (layer "In{k}.Cu") {RING})' for k in (1, 2))
+    assert run.routing_layers(_root(zones), 4, (0, 0, 40, 20)) == 4  # the ring covers 28 %
+    assert run.routing_layers(_root(zones.replace(RING, RING.split(" (polygon")[0])), 4, (0, 0, 40, 20)) == 2

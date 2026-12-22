@@ -279,6 +279,7 @@ def frame_obstacles(root, mask_nets: bool = False) -> list[tuple]:
     sides), outer-layer tracks, outer-layer zone fills (caller exempts the ground pour), rule areas that forbid
     footprints. Pinned footprints are handled as fixed parts, not here. mask_nets: mask.openings handles the text and
     the outlines on the solder mask, by their nets."""
+    from ..router.board import _zone_outline
     from .footprints import _arc
     out = []
     net_of = lambda n: sexpr.unquote(n.child("net")[-1]) if n.child("net") is not None else None  # noqa: E731
@@ -327,7 +328,9 @@ def frame_obstacles(root, mask_nets: bool = False) -> list[tuple]:
                     continue  # (a part inside a track keep-out could not be reached on its own layer)
                 lay = g.child("layers") or g.child("layer")
                 side = _side([sexpr.unquote(x) for x in lay[1:]])
-                pts = [(float(p[1]), float(p[2])) for p in g.child("polygon").child("pts").children("xy")]
+                pts = _zone_outline(g)  # with its holes: glasgow-revc3 has a keep-out ring along the board edge
+                if not pts:
+                    continue
                 if side == "inner" and (fpk is None or fpk[1] != "not_allowed"):
                     continue  # a track keep-out on inner layers only says nothing about parts on the surface
                 kind = "keepout" if fpk is not None and fpk[1] == "not_allowed" else "track_keepout"
@@ -359,13 +362,13 @@ def _foreign(f, parts) -> tuple | None:
 def routing_layers(root, copper: int, outline) -> int:
     """Layers that carry tracks, for the congestion estimate: the outer two, plus each inner layer that zones cover
     less than half of (cm4: 6 layers, all 4 inner ones planes -> 2, not the 5 assumed before)."""
+    from ..router.board import _zone_outline
     area = (outline[2] - outline[0]) * (outline[3] - outline[1])
     cover: dict[str, float] = {}
     for z in root.children("zone"):
-        lay, poly = z.child("layer") or z.child("layers"), z.child("polygon")
-        if z.child("keepout") is not None or lay is None or poly is None or poly.child("pts") is None:
+        lay, pts = z.child("layer") or z.child("layers"), _zone_outline(z)
+        if z.child("keepout") is not None or lay is None or not pts:
             continue
-        pts = [(float(p[1]), float(p[2])) for p in poly.child("pts").children("xy")]
         a = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))) / 2
         for n in (sexpr.unquote(x) for x in lay[1:]):
             if n.startswith("In"):

@@ -36,8 +36,9 @@ class Shape:
     box: tuple
 
 
-def _shape(points, radius):
-    points = tuple(dict.fromkeys(points))
+def _shape(points, radius, keep=False):
+    """keep: also the repeated points, for an outline that a line there and back joins to its holes."""
+    points = tuple(points if keep else dict.fromkeys(points))
     xs, ys = zip(*points)
     return Shape(points, radius, (min(xs) - radius, min(ys) - radius, max(xs) + radius, max(ys) + radius))
 
