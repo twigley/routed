@@ -155,6 +155,9 @@ class Ruler:
         for q, p in enumerate(a.pads):
             if p.net and p.layers:
                 self.nets[p.net].append(q)
+        # a pad with no way out when nothing is kept is not a question of the escape: it counts as connected everywhere
+        shut = set(info.get("closed_pads", ()))
+        self.closed = [(q, min((x for x in qs if x not in shut), default=qs[0])) for qs in self.nets.values() for q in qs if q in shut]
         self.planes = bmod.planes(a)
         done = fills(self.folder / "A" / self.name)  # the designer's own pours
         self.given = {view: Join() for view in ("router", "kicad")}
@@ -184,6 +187,8 @@ class Ruler:
     def count(self, up: Join | None, view: str, given: Join | None = None) -> tuple[int, int]:
         """(open connections at the hard parts, the others) after the given joins and those of `up`."""
         both = Join()
+        for a, q in self.closed:
+            both.add(a, q)
         self._add(both, given if given is not None else self.given[view], view)
         if up is not None:
             self._add(both, up, view)

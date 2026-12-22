@@ -14,7 +14,9 @@ import heapq
 import json
 import shutil
 import sys
+import time
 from collections import Counter, defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +29,8 @@ from pcbroute.router import board as bmod  # noqa: E402
 from pcbroute.router.escape import _seg_segs  # noqa: E402
 from pcbroute.router.grid import pad_dist  # noqa: E402
 
+STEPS = (0.5, 1.5, 3.0)  # mm: how much farther out to cut a net whose end is closed (open_ends)
+WHOLE_PADS = 20    # a net with more pads is never kept as a whole
 VIA_WAY = 3.0  # mm: variant D keeps the way from a pad to its first via up to this length
 REACHES = (2.0, 3.0, 4.5, 7.0, 10.0, 15.0)  # mm around the parts of variant C: the first that gives enough copper
 RULES = ("track", "neck", "clearance", "via_d", "via_drill", "hole_clearance", "hole_to_hole", "net_clr", "net_width", "net_via")
@@ -116,6 +120,57 @@ def to_vias(cu: Copper, pieces, fps) -> list:
     return [p for p in pieces if id(p) in keep]
 
 
+def closed(cu: Copper, keep, pads: set | None = None) -> set:
+    """The nets with an end that the router cannot leave when `keep` is fixed: a pad or a free end of kept copper with no
+    way out of a box of 1.5 mm. The designer's bundles have no slack, so a cut end in one can have no legal grid cell.
+    pads: gets the index of each such pad."""
+    from static import route, why
+    b = replace(cu.b, kept=cu.b.kept + [p.kept() for p in keep])
+    r = route.Router(b, b.rules.pitch(), "cpu")
+    x, out = why._Explain(r, time.monotonic() + 1e6), set()
+    ends = [q for q in range(len(b.pads), len(r.where)) if not len(r.g.pad_cells[q])]
+    out |= {r.terminal_net[q - len(b.pads)] for q in ends}
+    seen: set = set()
+    n = int(1.5 / r.g.pitch)
+    for j in r.jobs:
+        for q, start, goal in ((j["pads"][0], j["src"], j["dst"]), (j["pads"][1], j["dst"], j["src"]))[:1 if j.get("via_end") else 2]:
+            if (q, j["net"]) in seen:
+                continue
+            lo, hi = start[:, 1:].min(0), start[:, 1:].max(0) + 1
+            box = (max(0, int(lo[0]) - n), min(r.g.H, int(hi[0]) + n), max(0, int(lo[1]) - n), min(r.g.W, int(hi[1]) + n))
+            lab, ok_v = x.look(j, box, 2, False, True)
+            got = why.region(lab, start - [0, box[0], box[2]])
+            if got[:, 0].any() or got[:, -1].any() or got[:, :, 0].any() or got[:, :, -1].any():
+                seen.add((q, j["net"]))
+            elif not x.meets(j, got, ok_v, goal, box, True):
+                out.add(b.nets[j["net"]])
+                if pads is not None and q < len(b.pads):
+                    pads.add(q)
+    return out
+
+
+def open_ends(cu: Copper, build, before: set, steps=STEPS) -> tuple[list, dict]:
+    """build(more, whole) -> the pieces to keep. Move the cut of each net with a closed end outwards by `steps` (mm), then
+    keep all copper of the net: a complete connection is out of the comparison. Returns (pieces, what was done).
+    before: the nets that are closed with nothing kept."""
+    count = Counter(p.net for p in cu.b.pads)
+    more, whole = {}, set()
+    first = None
+    for n in range(len(steps) + 3):
+        keep = build(more, whole)
+        shut = closed(cu, keep) - before
+        first = len(shut) if first is None else first
+        todo = {k for k in shut - whole if count[k] <= WHOLE_PADS}
+        if not todo:
+            break
+        for k in todo:
+            if n < len(steps):
+                more[k] = steps[n]
+            else:
+                whole.add(k)
+    return keep, {"closed_nets_first": first, "cut_moved": len(set(more) - whole), "kept_whole": len(whole), "closed_nets_left": sorted(shut)}
+
+
 def stats(cu: Copper, keep, total) -> dict:
     groups, _, ends = cu.joined(keep)
     size = Counter(groups)
@@ -132,15 +187,28 @@ def make(path: Path, out: Path, reach: float = 2.0, seed: int = 0) -> dict:
         raise SystemExit(f"{path.name}: no hard part")
     pieces = [p for p in cu.pieces if p.net and "stitch" not in p.tags and not p.locked]
     total = sum(p.length for p in cu.pieces)
-    ins, outs = cu.cut(pieces, Region(b, hard, reach))
-    B, reached = on_parts(cu, ins, set(hard))
-    D = to_vias(cu, B, set(hard))
+    field_, hardset = Region(b, hard, reach), set(hard)
+    shut: set = set()
+    before = closed(cu, [], shut)
+    of = lambda nets: [p for p in pieces if p.net in nets]  # noqa: E731
+
+    def build_b(more, whole):
+        part = [p for p in pieces if p.net not in whole]
+        return on_parts(cu, cu.cut(part, field_, more)[0], hardset)[0] + of(whole)
+    B, note_b = open_ends(cu, build_b, before)
+    ins, outs = cu.cut(pieces, field_)
+    plain = on_parts(cu, ins, hardset)[0]
+
+    def build_d(more, whole):
+        return to_vias(cu, [p for p in plain if p.net not in whole], hardset) + of(whole)
+    D, note_d = open_ends(cu, build_d, before, ())
+    reached = on_parts(cu, B, hardset)[1]
     # C: other parts in a random order, until their copper is as long as that of B
     goal, rng = sum(p.length for p in B), np.random.default_rng(seed)
     pads_of = Counter(p.fp for p in b.pads if p.net and p.fp >= 0)
     others = [f for f in pads_of if f not in hard and pads_of[f] >= 2]
     for r in REACHES:
-        order, C, fps = list(rng.permutation(others)), [], []
+        order = list(rng.permutation(others))
         full, _ = on_parts(cu, cu.cut(outs, Region(b, others, r))[0], set(others))
         if sum(p.length for p in full) < goal and r != REACHES[-1]:
             continue
@@ -150,9 +218,15 @@ def make(path: Path, out: Path, reach: float = 2.0, seed: int = 0) -> dict:
             fps = {int(f) for f in order[:n]}
             got = on_parts(cu, cu.cut(outs, Region(b, fps, r))[0], fps)[0]
             lo, hi = (lo, n) if sum(p.length for p in got) >= goal else (n + 1, hi)
-        fps = {int(f) for f in order[:lo]}
-        C, reached_c = on_parts(cu, cu.cut(outs, Region(b, fps, r))[0], fps)
         break
+    fps = {int(f) for f in order[:lo]}
+    ring = Region(b, fps, r)
+
+    def build_c(more, whole):
+        part = [p for p in outs if p.net not in whole]
+        return on_parts(cu, cu.cut(part, ring, more)[0], fps)[0] + of(whole)
+    C, note_c = open_ends(cu, build_c, before)
+    reached_c = on_parts(cu, C, fps)[1]
     info = dict(board=path.stem, hard=list(hard.values()), reach_mm=reach, seed=seed, designer_length_mm=round(total, 1),
                 designer_locked=sum(p.locked for p in cu.pieces), stitching_vias=len(b.kept_vias), pads=len(b.pads),
                 rules_from_copper=bool(b.rules.copper), variants={})
@@ -173,6 +247,9 @@ def make(path: Path, out: Path, reach: float = 2.0, seed: int = 0) -> dict:
         s["pairs_split"] = sum((x in nets) != (y in nets) for x, y in pairs)
         s["pairs_kept"] = sum(x in nets and y in nets for x, y in pairs)
     info["variants"]["B"]["pads_of_parts"], info["variants"]["C"]["pads_of_parts"] = reached, reached_c
+    for name, note in (("B", note_b), ("C", note_c), ("D", note_d)):
+        info["variants"][name].update(note)
+    info.update(closed_with_nothing_kept=sorted(before), closed_pads=sorted(shut))
     info["hard_pads"] = sum(p.fp in hard and bool(p.net) for p in b.pads)
     info["variants"]["C"].update(parts=len(fps), reach_mm=r)
     # the same rules in all four?

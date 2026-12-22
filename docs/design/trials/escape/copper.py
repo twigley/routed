@@ -81,12 +81,15 @@ class Copper:
                 p.length = _len(p.pts)
             self.pieces.append(p)
 
-    def cut(self, pieces, inside) -> tuple[list, list]:
+    def cut(self, pieces, inside, more: dict | None = None) -> tuple[list, list]:
         """Split tracks at the border of a region. inside: a Region (variants.py), points (n, 2) -> how far in each lies.
-        Returns (pieces in the region, pieces outside). A via goes by its centre."""
-        ins, outs = [], []
-        middle = inside(np.array([p.pts[len(p.pts) // 2] for p in pieces]).reshape(-1, 2), cache=True)
+        Returns (pieces in the region, pieces outside). A via goes by its centre. more: net -> mm added to the region."""
+        ins, outs, region, more = [], [], inside, more or {}
+        middle = region(np.array([p.pts[len(p.pts) // 2] for p in pieces]).reshape(-1, 2), cache=True)
         for p, m in zip(pieces, middle):
+            extra = more.get(p.net, 0.0)
+            m += extra
+            inside = (lambda pts, x=extra: region(pts) + x) if extra else region
             if p.kind == "via" or abs(m) > p.length + 1e-6:  # (the border is farther than the ends)
                 (ins if m >= 0 else outs).append(p)
                 continue
