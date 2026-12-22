@@ -173,6 +173,13 @@ def reference(footprint: Node) -> str:
         or next((sexpr.unquote(t[2]) for t in footprint.children("fp_text") if len(t) > 2 and t[1] == "reference"), "")
 
 
+def text_of(node: Node) -> str:
+    """The text of a gr_text, fp_text or property. `locked` / `unlocked` can stand before it as a bare word."""
+    words = [c for c in node[1:] if isinstance(c, str) and c not in ("locked", "unlocked")]
+    at = 0 if node.head == "gr_text" else 1
+    return sexpr.unquote(words[at]) if len(words) > at else ""
+
+
 def library_footprints(path: Path) -> dict[str, Node]:
     """fpid -> the footprint as its library has it, recovered from a board (undoes footprint_node: the angles back
     by the footprint's rotation, a bottom copy flipped back); a top-side copy where there is one. For a project

@@ -424,7 +424,7 @@ guesses it uses the board's rules, its own supply widths and its own pair names.
 | What you see | Cause and fix |
 |---|---|
 | `kicad-cli (KiCad 10) not found` | Install KiCad 10 on Windows in the default folder, or set `PCBROUTE_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
-| `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save |
+| `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save. Lines, arcs, circles, rectangles, polygons and Bezier curves count, on the board and in footprints. Text on that layer does not count |
 | `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
 | Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
 | `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a guides key that the router does not use. The line names the key. Correct the file |

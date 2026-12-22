@@ -39,34 +39,13 @@ def upgrade_frame(frame: Path, out_dir: Path) -> Path:
 
 
 def edge_loops(root) -> list[list[tuple[float, float]]]:
-    """Edge.Cuts drawings chained into closed loops (lines, arcs, rects, polygons, circles), largest first."""
-    from .footprints import _arc
+    """Edge.Cuts drawings chained into closed loops (all shapes of footprints.edge_points), largest first."""
     segs: list[list[tuple[float, float]]] = []
     for g in root.children():
         lay = g.child("layer")
-        if not (g.head and g.head.startswith("gr_") and lay is not None and sexpr.unquote(lay[1]) == "Edge.Cuts"):
-            continue
-        pt = {h: (float(c[1]), float(c[2])) for h in ("start", "end", "mid", "center") if (c := g.child(h)) is not None}
-        if g.head == "gr_line":
-            segs.append([pt["start"], pt["end"]])
-        elif g.head == "gr_arc" and "mid" in pt:
-            segs.append(_arc(pt["start"], pt["mid"], pt["end"]))
-        elif g.head == "gr_arc" and g.child("angle") is not None:  # KiCad 5: start = centre, end = first point
-            (cx, cy), (px, py), a = pt["start"], pt["end"], math.radians(float(g.child("angle")[1]))
-            rot = lambda t: (cx + (px - cx) * math.cos(t) - (py - cy) * math.sin(t),  # noqa: E731
-                             cy + (px - cx) * math.sin(t) + (py - cy) * math.cos(t))
-            segs.append(_arc((px, py), rot(a / 2), rot(a)))
-        elif g.head == "gr_rect":
-            (x0, y0), (x1, y1) = pt["start"], pt["end"]
-            segs.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
-        elif g.head == "gr_circle":
-            (cx, cy), (ex, ey) = pt["center"], pt["end"]
-            r = ((ex - cx) ** 2 + (ey - cy) ** 2) ** 0.5
-            segs.append([(cx + r * math.cos(2 * math.pi * k / 48), cy + r * math.sin(2 * math.pi * k / 48)) for k in range(49)])
-        elif g.head == "gr_poly" and g.child("pts") is not None:
-            ps = [(float(q[1]), float(q[2])) for q in g.child("pts").children("xy")]
-            if ps:  # (a polygon of arcs only has no xy points)
-                segs.append(ps + ps[:1])
+        if g.head and g.head.startswith("gr_") and lay is not None and sexpr.unquote(lay[1]) == "Edge.Cuts":
+            if points := footprints.edge_points(g, circle=48):
+                segs.append(points)
     loops = []
     close = lambda a, b: abs(a[0] - b[0]) < 0.05 and abs(a[1] - b[1]) < 0.05  # noqa: E731  (KiCad chains
     # small gaps too: funbox-v3 has a 0.009 mm one between a line and an arc)
@@ -128,6 +107,8 @@ def _edge_signature(root):
                 continue
             pose = () if container is root else (coords(container.child("at")), container.child("layer")[1])
             geom = tuple(coords(c) for c in g.children() if c.head in {"start", "mid", "end", "center", "pts", "angle"})
+            if not geom and g.child("at") is not None:  # text: KiCad does not count it as an edge, but it must stay
+                geom = (coords(g.child("at")), board.text_of(g))
             if not geom:
                 raise ValueError(f"Cannot check Edge.Cuts geometry for {g.head}")
             shapes.append((pose, g.head, geom))
