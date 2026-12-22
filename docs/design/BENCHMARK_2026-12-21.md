@@ -475,6 +475,33 @@ benchmark runs. The counts of the benchmark stay as measured.
   cell inside the hole clearance, and all 163 of `zynq-som-pinguz`. Now none has. The designers' tracks also stand too
   near to vias on `ottercast-audio-v2` (121 places) and `zynq-sdr-dongle` (641), but on `imu-array-sensor` nowhere. We
   have no complete route of these boards with the fix yet. Test: `tests/test_kept_via_holes.py`.
+- **`starved_thermal` errors.** KiCad wants two spokes from a pad to its pour. The repair (`thermal_spokes`) adds a
+  track from the pad into the pour, and it ran once. It could not help a pad on a pocket: an island of the pour that
+  holds no other pad, via or track. KiCad does not count spokes to a pocket. The router now joins a pocket to the other
+  copper of the net, most often with one via (`rejoin.pocket_vias`). The two repairs run in turn until neither helps.
+  The designer's own `funbox-v3` has 16 of these errors, and `pillzmod` has 2. An error that the input board has at the same
+  pad and layer does not count as a routing error.
+- **More open connections in KiCad than in the router.** The router counts a connection as done when it has a path.
+  The net can still be in pieces on the written board: tracks cut its pour, or a copper shape of the net has no track
+  to it (`V_MID` on `bread-modular-4mix`). The router now reads the filled board back, finds the pieces of such a net and
+  routes a track between them (`rejoin.jobs`). `report.json` gives the number of new connections in `rejoined`.
+
+  Each repair stays only if KiCad finds no more open connections and no more errors than before. A board without these
+  faults gets the same tracks as before. Tests: `tests/test_rejoin.py`.
+
+  We gave the same search result to the old and the new code, on CPU:
+
+  | Board | Old code | New code |
+  |---|---|---|
+  | `anthracite-anthracite-top` | 1 `starved_thermal` | 0 |
+  | `funbox-v3` | 4 `starved_thermal` | 0 |
+  | `pillzmod` | 2 `starved_thermal` | 0 |
+  | `sra-dev-board` | 2 `starved_thermal` | 0 |
+  | `sparkfun-ideal-diode` | 1 `starved_thermal` | 0 |
+  | `ukmarsbot-mainboard` | 2 `starved_thermal`, 1 open | 0, 1 open |
+  | `bread-modular-4mix` | 1 open | 0 open |
+
+  `pico-ice-rev3`, `machdyne-kolsch`, `machdyne-sechzig-mx2` and `opentendo-motherboard` are not tested with the repair.
 
 ## Next steps that the data supports
 
