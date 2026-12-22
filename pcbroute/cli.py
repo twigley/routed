@@ -386,10 +386,11 @@ class RouteStopped(RuntimeError):
 
 def _fab_of(args) -> str | None:
     """--fab, else fab.profile of the rules file; None: the router's default (jlcpcb)."""
-    if args.fab or args.constraints in (None, "none"):
-        return args.fab
+    fab, constraints = getattr(args, "fab", None), getattr(args, "constraints", None)  # (`place` has neither option)
+    if fab or constraints in (None, "none"):
+        return fab
     from .constraints import rules_file
-    return rules_file.fab_profile(rules_file.load(Path(args.constraints)))
+    return rules_file.fab_profile(rules_file.load(Path(constraints)))
 
 
 def _keep_mode(args) -> str:

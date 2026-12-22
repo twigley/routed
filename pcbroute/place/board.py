@@ -169,12 +169,15 @@ def library_footprints(path: Path) -> dict[str, Node]:
     """fpid -> the footprint as its library has it, recovered from a board (undoes footprint_node: the angles back
     by the footprint's rotation, a bottom copy flipped back); a top-side copy where there is one. For a project
     whose footprint libraries are not at hand (corpus repos: local and missing fp-lib-tables). Each copy is also
-    keyed "ref=<reference>", for a schematic whose footprint field names one the board does not have."""
+    keyed "ref=<reference>" (a KiCad 6 board keeps it as fp_text) and "name=<name without library>", for a schematic
+    whose footprint field names one the board does not have (no library nickname, or another library's)."""
     out: dict[str, Node] = {}
     for f in sexpr.parse(Path(path).read_text(encoding="utf-8")).children("footprint"):
         fpid, bottom = sexpr.unquote(f[1]), sexpr.unquote(f.child("layer")[1]) == "B.Cu"
         ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
-        keys = [k for k in (fpid, "ref=" + ref) if not (k in out and (bottom or not out[k][1]))]
+        ref = ref or next((sexpr.unquote(t[2]) for t in f.children("fp_text") if t[1] == "reference"), "")  # KiCad 6
+        keys = [k for k in (fpid, "name=" + fpid.rpartition(":")[2], "ref=" + ref)
+                if not (k in out and (bottom or not out[k][1]))]
         if not keys:
             continue
         n = copy.deepcopy(f)

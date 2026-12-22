@@ -750,7 +750,7 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         obstacles.extend(_drawn_copper(froot))
     if not roles.blocks:  # the schematic's sheets are the designer's functional blocks
         roles.blocks = function.sheet_blocks(nl)
-    items, skipped, kept = [], [], []
+    items, skipped, kept, missing = [], [], [], []
     for ref, p in sorted(nl.parts.items()):
         if not p.footprint:
             # A symbol with an empty Footprint field is not placed. If the frame holds a part with this reference on
@@ -761,9 +761,14 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         # The writer retains the actual fixed footprint, including local pad edits.
         # Another instance of the same library ID can have different copper.
         node = frame_copies.get("ref=" + ref) if ref in pinned and (not hint or ref in locked) else None
-        node = node or spare.get(p.footprint) or spare.get("ref=" + ref)
+        node = node or spare.get(p.footprint) or spare.get("name=" + p.footprint.rpartition(":")[2]) \
+            or spare.get("ref=" + ref)
         # (KiCad's ESP32-WROOM courtyard now spans the antenna keep-out, 48 x 41 mm against the designer's 20 x 20)
-        fp = footprints.info(p.footprint, node) if node is not None else footprints.load(p.footprint, libs)
+        try:
+            fp = footprints.info(p.footprint, node) if node is not None else footprints.load(p.footprint, libs)
+        except FileNotFoundError as exc:  # collect every missing footprint: the designer fixes them in one pass
+            missing.append((ref, p.footprint, str(exc)))
+            continue
         it = placer.Item(ref, fp, roles.kind[ref])
         it.may_flip = both_sides and not it.fp.tht and it.kind not in ("connector", "mount")
         if ref in pinned and hint and ref not in locked:  # locked and mechanical parts stay fixed even with hints
@@ -781,6 +786,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.x, it.y, it.rot, it.bottom = pinned[ref]
             it.fixed = True
         items.append(it)
+    if missing:
+        raise FileNotFoundError(footprints.missing_message(missing, bool(fp_board or frame)))
     # An overhanging mechanical drawing may be much larger than the pads. Never
     # discard an explicit courtyard, even for a connector mostly outside the board.
     for it in items:

@@ -200,3 +200,18 @@ def load(fpid: str, libs: dict[str, Path]) -> Footprint:
     if not f.exists():
         raise FileNotFoundError(f"footprint {fpid} not found: {f}")
     return info(fpid, sexpr.parse(f.read_text(encoding="utf-8")))
+
+
+def missing_message(missing: list[tuple[str, str, str]], have_board: bool) -> str:
+    """One message for every footprint that was found nowhere. missing: (reference, footprint id, reason)."""
+    libs: dict[str, dict[str, list[str]]] = {}  # library -> footprint name -> references
+    for ref, fpid, _ in missing:
+        lib, _, name = fpid.partition(":")
+        libs.setdefault(lib if name else "", {}).setdefault(name or lib, []).append(ref)
+    lines = [f"{len(missing)} part(s) have a footprint that is in no library and not on the designer's board:"]
+    for lib, names in sorted(libs.items()):
+        lines.append(f"  library {lib!r}:" if lib else "  no library name in the footprint field:")
+        lines += [f"    {name}: {', '.join(refs)}" for name, refs in sorted(names.items())]
+    lines.append("Add each library to the project fp-lib-table or the global fp-lib-table, or name the designer's "
+                 "board with --fp-board" + (" (it was given, but does not hold these footprints)." if have_board else "."))
+    return "\n".join(lines)
