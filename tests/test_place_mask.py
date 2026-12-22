@@ -210,3 +210,19 @@ def test_a_project_that_ignores_mask_bridges_keeps_its_choice(tmp_path):
     for level, want in (("ignore", False), ("warning", False), ("error", True)):
         project.write_text('{"board": {"design_settings": {"rule_severities": {"solder_mask_bridge": "%s"}}}}' % level)
         assert mask.pads_checked(project) == want
+
+
+def test_a_mounting_hole_that_only_the_board_has_counts():
+    # imu-array-sensor: H4 has a margin of 1.5 mm, and is not in the schematic
+    hole = ('(footprint "m:H" (layer "{}") (at 20 10 90) (property "Reference" "{}") (pad "" np_thru_hole circle '
+            '(at 3 0 90) (size 2 2) (drill 2) (layers "*.Cu" "*.Mask") (solder_mask_margin 1.5)))')
+    parts = {"R1": Part("R1", "", "t:t", "/1", pins={"1": ("A", "", "")})}
+    assert mask.board_pads(_root(hole.format("F.Cu", "R1")), parts) == []  # a part of the schematic
+    item = placer.Item("R1", _fp(), "passive", 5, 5)
+    for layer in ("F.Cu", "B.Cu"):  # the pad is 3 mm along the x axis of the footprint, turned by 90 degrees
+        pads = mask.board_pads(_root(hole.format(layer, "H4")), parts)
+        p = placer.Problem([item], Netlist(parts, {}), Roles(), (0, 0, 40, 20), mask=(0.0, 0.0), board_pads=pads)
+        assert not p._free(item, 20, 7 + 2.9, []) and p._free(item, 20, 7 + 3.1, []) and not p._free(item, 22.9, 7, [])
+        assert (20.0, 9.9) not in {(round(x, 6), round(y, 6)) for x, y in p._spots(item, 20, 9.9, 0.3, 0.1, [])}
+    pad = '(footprint "m:F" (layer "F.Cu") (at 20 10) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "X")))'
+    assert mask.board_pads(_root(pad), {}, {"X": "Y"})[0][3] == {"1": "Y"}

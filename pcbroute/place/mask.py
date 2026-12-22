@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..io import sexpr
-from . import board, geometry
+from . import board, footprints, geometry
 
 LAYERS = ("F.Mask", "B.Mask")
 
@@ -87,6 +87,24 @@ def settings(root) -> tuple[float, float]:
     setup = root.child("setup")
     values = (setup.child(n) if setup is not None else None for n in ("pad_to_mask_clearance", "solder_mask_min_width"))
     return tuple(float(v[1]) if v is not None else 0.0 for v in values)
+
+
+def board_pads(root, parts, renames=None) -> list[tuple]:
+    """The pads of the footprints that the schematic does not have (mounting holes, fiducials), for Problem.board_pads."""
+    from ..router.board import _net
+
+    codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    out = []
+    for f in root.children("footprint"):
+        if board.reference(f) in parts or not f.children("pad"):
+            continue
+        at = f.child("at")
+        angle = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
+        fp = footprints.info(sexpr.unquote(f[1]), board.library_copy(f))
+        nets = {sexpr.unquote(p[1]): (renames or {}).get(name, name) for p in f.children("pad") if (name := _net(p, codes))}
+        out.append((geometry.at_pose(fp, angle, sexpr.unquote(f.child("layer")[1]) == "B.Cu"), float(at[1]), float(at[2]),
+                    nets))
+    return out
 
 
 def pads_checked(project: Path) -> bool:

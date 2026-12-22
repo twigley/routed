@@ -158,7 +158,8 @@ class Problem:
                  clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
                  edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
                  regions: experiments.Regions | None = None,
-                 openings: list | None = None, mask: tuple[float, float] | None = None):
+                 openings: list | None = None, mask: tuple[float, float] | None = None,
+                 board_pads: list | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
         self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
         self.edge_clearance = edge_clearance
@@ -183,8 +184,10 @@ class Problem:
         # (mask expansion, minimum web) of the board, where two pads can keep the copper clearance and still be too near
         # for the solder mask (geometry.mask_bridge). None: the clearance covers it, on most boards
         self.mask = None
+        self.board_pads = board_pads or []  # of footprints that only the board has: (geometry, x, y, pad -> net)
         if mask:
-            reach = sorted(geometry.mask_reach(geometry.at_pose(it.fp, it.rot, it.bottom), mask[0]) for it in items)
+            reach = sorted(geometry.mask_reach(g, mask[0]) for g in
+                           [*(geometry.at_pose(it.fp, it.rot, it.bottom) for it in items), *(q[0] for q in self.board_pads)])
             if len(reach) > 1 and reach[-1] + reach[-2] + mask[1] > min(clearance, hole_clearance) + 1e-6:
                 self.mask = mask
         self.openings = openings or []  # solder mask openings (mask.Opening)
@@ -597,6 +600,9 @@ class Problem:
             # may overlap (faderbuddy's SMD parts sit under its fader)
             if q[6] and any(_hit(b, r) for r in q[6]) or mine and any(_hit(q, r) for r in mine):
                 return False
+        if self.mask and any(geometry.mask_bridge(geom, g, gx - x, gy - y, net, names, *self.mask)
+                             for g, gx, gy, names in self.board_pads):
+            return False
         if geom.pads:
             if not self._pads_in_board(geom, pbox, geometry.moved(b, 0, 0, m), x, y):
                 return False
@@ -1430,7 +1436,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
           assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, stop: float | None = None, *, openings: list | None = None,
-          mask: tuple[float, float] | None = None,
+          mask: tuple[float, float] | None = None, board_pads: list | None = None,
           clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
           edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
@@ -1455,7 +1461,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         pr = Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
                        hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
                        net_clearances=net_clearances, regions=regions, openings=openings,
-                       mask=mask)
+                       mask=mask, board_pads=board_pads)
         pr.stop = limit[0]
         return pr
 

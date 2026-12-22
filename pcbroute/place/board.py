@@ -180,6 +180,22 @@ def text_of(node: Node) -> str:
     return sexpr.unquote(words[at]) if len(words) > at else ""
 
 
+def library_copy(f: Node) -> Node:
+    """A footprint of a board as its library has it: at angle 0, and on the top side."""
+    n = copy.deepcopy(f)
+    at = n.child("at")
+    rot = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
+    n[:] = [c for c in n if not (isinstance(c, Node) and c.head in ("at", "uuid", "path", "sheetname", "sheetfile"))]
+    for c in n.children():
+        if c.head in ("property", "fp_text", "pad"):
+            _rotate_at(c, -rot)
+            if c.head == "pad":
+                c[:] = [x for x in c if not (isinstance(x, Node) and x.head == "uuid")]
+    if sexpr.unquote(f.child("layer")[1]) == "B.Cu":
+        _flip(n)
+    return n
+
+
 def library_footprints(path: Path) -> dict[str, Node]:
     """fpid -> the footprint as its library has it, recovered from a board (undoes footprint_node: the angles back
     by the footprint's rotation, a bottom copy flipped back); a top-side copy where there is one. For a project
@@ -194,17 +210,7 @@ def library_footprints(path: Path) -> dict[str, Node]:
                 if not (k in out and (bottom or not out[k][1]))]
         if not keys:
             continue
-        n = copy.deepcopy(f)
-        at = n.child("at")
-        rot = float(at[3]) if len(at) > 3 else 0.0
-        n[:] = [c for c in n if not (isinstance(c, Node) and c.head in ("at", "uuid", "path", "sheetname", "sheetfile"))]
-        for c in n.children():
-            if c.head in ("property", "fp_text", "pad"):
-                _rotate_at(c, -rot)
-                if c.head == "pad":
-                    c[:] = [x for x in c if not (isinstance(x, Node) and x.head == "uuid")]
-        if bottom:
-            _flip(n)
+        n = library_copy(f)
         for k in keys:
             out[k] = (n, bottom)
     return {k: v[0] for k, v in out.items()}
