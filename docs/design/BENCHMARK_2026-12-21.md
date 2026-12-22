@@ -466,6 +466,9 @@ benchmark runs. The counts of the benchmark stay as measured.
   - `antmicro-poe-usbc-pd` has text on `F.Cu`. The router estimates the length of a text, and the estimate ran over both
     pads of `R74`. Where the wide estimate reaches a pad and the plain one does not, the router now takes the plain one.
 
+  A CPU run of `rootthecause-dcdc` with the fixes has 0 open connections in KiCad and 0 routing errors (the benchmark had
+  4 open). We have no complete run of `antmicro-poe-usbc-pd`.
+
   Test: `tests/test_rule_reach.py`.
 - **`hole_clearance` errors** (`imu-array-sensor` 81, `zynq-som-pinguz` 199 or more, `ottercast-audio-v2` 11,
   `zynq-sdr-dongle` 9). They are the router's fault. The grid keeps other nets away from the design's vias in exposed
@@ -502,6 +505,7 @@ benchmark runs. The counts of the benchmark stay as measured.
   | `bread-modular-4mix` | 1 open | 0 open |
 
   `pico-ice-rev3`, `machdyne-kolsch`, `machdyne-sechzig-mx2` and `opentendo-motherboard` are not tested with the repair.
+  `anyshake-explorer` came out with 0 open connections in a CPU run, but the repair had nothing to do there.
 
 ## Next steps that the data supports
 
