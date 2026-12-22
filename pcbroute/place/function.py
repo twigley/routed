@@ -28,13 +28,10 @@ class Roles:
     pairs: list[tuple[str, str, str, str, float]] = field(default_factory=list)  # (a, pin, b, pin, weight)
     edge: set[str] = field(default_factory=set)
     corner: set[str] = field(default_factory=set)
-    apart: list[tuple[str, str, float]] = field(default_factory=list)   # (a, b, min centre distance mm)
     blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (schematic sheets)
-    escape: set[str] | None = None  # ICs needing fan-out room + clear pins; None = fine-pitch rule
     stack: dict[str, list[str]] = field(default_factory=dict)  # driver IC -> the switches it drives
     ground: set[str] = field(default_factory=set)
     power: set[str] = field(default_factory=set)
-    notes: list[str] = field(default_factory=list)
 
 
 def _prefix(ref: str) -> str:

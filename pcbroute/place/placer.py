@@ -321,7 +321,6 @@ class Problem:
                                    for a, _, b, _, _ in self.pairs], dtype=torch.bool)
         edge = torch.tensor([it.ref in self.roles.edge for it in self.items])
         corner = torch.tensor([it.ref in self.roles.corner for it in self.items])
-        ap = [(self.idx[a], self.idx[b], d) for a, b, d in self.roles.apart if a in self.idx and b in self.idx]
         iu = torch.triu_indices(n, n, 1)
         anc = torch.tensor([bool(it.anchor) and release and not it.hold for it in self.items])
         A = torch.tensor([it.anchor or (0.0, 0.0) for it in self.items], dtype=torch.float64)
@@ -370,9 +369,8 @@ class Problem:
             ed = (dist[edge].clamp(min=0).min(1).values).sum() if edge.any() else 0.0
             cn = (torch.minimum(lo_x, hi_x).clamp(min=0) + torch.minimum(lo_y, hi_y).clamp(min=0))[corner].sum() \
                 if corner.any() else 0.0
-            apart = sum(torch.relu(dd - torch.norm(p[a] - p[b])) ** 2 for a, b, dd in ap) if ap else 0.0
             hint = W_ANCHOR * torch.sqrt(((p - A)[anc] ** 2).sum(1) + 0.01).sum() if anc.any() else 0.0
-            loss = wl + lam * (ov + 10 * bnd) + 5 * (ed + cn) + 10 * apart + bottom_cost + hint
+            loss = wl + lam * (ov + 10 * bnd) + 5 * (ed + cn) + bottom_cost + hint
             if dens is not None:
                 loss = loss + max(lam, DENSITY_FLOOR) * W_DENSITY * dens(c, s if logit is not None else side)
             loss.backward()
@@ -1324,16 +1322,15 @@ LANE = 0.3  # every fine-pitch IC: half a track lane (0.2 track + 2 x 0.2 cleara
 # between a neighbour's pad and its row can get out (esp32_canbus: C15 0.575 mm off U1's row sealed USB D- in)
 
 
-def set_escape(items: list[Item], margin: float, clear_other: bool = True, only: set[str] | None = None,
-               skip: set[str] = frozenset(), more: dict[str, float] | None = None) -> list[str]:
+def set_escape(items: list[Item], margin: float, clear_other: bool = True, skip: set[str] = frozenset(),
+               more: dict[str, float] | None = None) -> list[str]:
     """Fan-out room around fine-pitch ICs on their side, and (clear_other) the other side kept clear above /
-    below them (escape vias go through the board: the dual_smd designer's own `above_check` rule). `only`: the
-    ICs that need it (Claude's call: an MCU does, a gate driver under its FETs does not); None = all fine-pitch."""
+    below them (escape vias go through the board: the dual_smd designer's own `above_check` rule). `skip`: the
+    ICs that need no room (a gate driver sits under its FETs)."""
     out = []
     for it in items:
-        fine = it.kind == "ic" and it.ref not in skip and (it.ref in only if only is not None else fine_pitch(it.fp))
-        lane = LANE if it.kind == "ic" and it.ref not in skip and fine_pitch(it.fp) else 0.0
-        it.escape, it.clear_other = (max(margin, lane) if fine else lane), (clear_other and fine)
+        fine = it.kind == "ic" and it.ref not in skip and fine_pitch(it.fp)
+        it.escape, it.clear_other = (max(margin, LANE) if fine else 0.0), (clear_other and fine)
         if more and it.ref in more and it.kind == "ic":  # `more`: ICs whose pins a route left open, and a factor
             it.escape = round(max(it.escape, margin, LANE) * more[it.ref], 3)
         if fine and (margin or clear_other):
@@ -1429,8 +1426,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def attempt(s: int) -> tuple[Problem, list[str]]:
         for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
             it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
-        set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack),  # each IC steps down on
-                   crowded if soft["room"] else None)                                    # its own in legalize
+        set_escape(items, escape * spread, bool(escape), set(roles.stack),  # each IC steps down on its own in
+                   crowded if soft["room"] else None)                       # legalize
         pr = problem(items)
         pr.solve(iters, seed=s, deadline=deadline)
         pr.choose_rotations()
@@ -1472,7 +1469,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             finish(pr, s)
         return pr, failed
 
-    escaped = set_escape(items, escape * spread, bool(escape), roles.escape, set(roles.stack), crowded)
+    escaped = set_escape(items, escape * spread, bool(escape), set(roles.stack), crowded)
     for tries in range(max_grow + 1):
         pr, failed = attempt(seed)
         if not failed or not auto or tries == max_grow or expired():
@@ -1500,18 +1497,13 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         best = min((c for c in cands if not c[3] and c[1] <= (1 + SEED_SLACK) * best[1]), key=lambda c: c[5])
     dropped = []
     if best[3]:  # every seed left parts unplaced: soft preferences must not make placement impossible
-        saved_apart = list(roles.apart)
-        for what in ("feedback room", "keep-apart pairs", "congestion spacing"):
+        for what in ("feedback room", "congestion spacing"):
             if expired():
                 break
             if what == "feedback room":  # (a fixed IC cannot step its own room down in legalize)
                 if not crowded:
                     continue
                 soft["room"] = False
-            elif what == "keep-apart pairs":
-                if not roles.apart:
-                    continue
-                roles.apart = []
             else:
                 soft["inflate"] = False
             dropped.append(what)
@@ -1522,7 +1514,6 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 best = min(best, (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), 0.0), key=lambda c: c[:2])
             if not best[3]:
                 break
-        roles.apart = saved_apart
     for it, (x, y, r, b) in zip(items, best[2]):
         it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
     pr = (problem(items) if "CAPACITY" in trials
