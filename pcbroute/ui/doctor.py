@@ -71,9 +71,9 @@ def _torch():
              "Start-pcbroute.cmd -Cpu for the smaller CPU build. Routing works in both cases.")
     if gpu is None and dev == "cpu" and is_hip() and is_windows() and torch.cuda.is_available():
         return WARN, f"PyTorch {torch.__version__}: AMD GPU {torch.cuda.get_device_name(0)} found, routing on the CPU", \
-            ("The compiled search core for AMD is new and has never run on a card, so it is off. To try it, set the variable "
+            ("The compiled search core for AMD has never run on Windows, so it is off. To try it, set the variable "
              "PCBROUTE_HIP_CORE=1. To test your card, run Test-AMD.cmd: see docs/platforms/AMD_TEST.md.")
-    amd = "AMD GPUs are untested so far: see docs/platforms/AMD_ROCM_PLAN.md."
+    amd = "Only one AMD card has been tested so far: see docs/platforms/AMD_ROCM_PLAN.md."
     if gpu:
         msg = f"PyTorch {torch.__version__} on an AMD GPU: {gpu['name']} ({gpu['arch']}, {gpu['runtime']}), {gpu['path']}"
         return (OK, msg, amd) if gpu["path"] in ("Triton scans", "Rust core") else \

@@ -1,4 +1,4 @@
-"""AMD ROCm smoke test (never run on AMD yet). Run from the repository root, about 5 minutes:
+"""AMD ROCm smoke test (first passed on a Radeon RX 6700 XT, 2026-12-22). Run from the repository root, about 5 minutes:
     python scripts/amd_smoke.py [board.kicad_pcb] [--budget SEC] [--device cpu]
 Prints the torch, HIP and device facts, a matmul, a Triton launch and the Rust core status. Then it routes a fixture board on
 the GPU and on the CPU (one process each) and compares unconnected / DRC errors. Exit 0 = all checks passed.

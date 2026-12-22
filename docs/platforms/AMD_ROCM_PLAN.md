@@ -1,16 +1,47 @@
 # AMD (ROCm) support: state, test plan and risks
 
-Status: 2026-12-22. **AMD is untested. Nothing in pcbroute has run on an AMD GPU yet.** The code is ready for a first test
-on a rented machine. Do not tell a user that AMD works until that test is done and its results are in this file.
+Status: 2026-12-22. **pcbroute works on one AMD card on Linux:** a Radeon RX 6700 XT, in a short test on small boards. No other
+AMD card, no large board and no run on Windows has been tested. See [the first run](#the-first-run-on-an-amd-card-2026-12-22).
 
-- AMD has two paths. Triton is the default. The HIP core is the compiled fast path, as the Rust core is on Nvidia. It is
-  off until it has passed on real hardware. `PCBROUTE_HIP_CORE=1` turns it on.
+- AMD has two paths. Triton is the default. The HIP core is the compiled path, as the Rust core is on Nvidia. It gives the same
+  tracks, but it was not faster in the first run, so it stays off on Linux. `PCBROUTE_HIP_CORE=1` turns it on.
 - To do the test, follow [Run the AMD test on a rented machine](#run-the-amd-test-on-a-rented-machine).
 - The first version of this page was an audit of 2026-12-09. Each claim below was checked against the code or the
   installed Triton on 2026-12-22, or is marked "unconfirmed".
 
 ROCm is AMD's GPU software. HIP is its programming interface, the counterpart of CUDA. The ROCm build of PyTorch reports an
 AMD GPU as the device `cuda`. It sets `torch.version.hip`, and `torch.version.cuda` is None.
+
+## The first run on an AMD card (2026-12-22)
+
+A person outside the project ran the short session of the branch `amd-test` (`d35a3e3`) on their own PC.
+
+| Item | Value |
+|---|---|
+| Card | Radeon RX 6700 XT, 12 GB (gfx1031, not on AMD's list for ROCm 10.2) |
+| PC | Ryzen 7 5800X, Linux Mint 22.3, kernel 7.0 |
+| Software | PyTorch 2.15.0+rocm10.2.0 with AMD's own files for gfx1031, Triton 3.8.0. No override, no Docker, no root |
+| Result | 24 of 25 steps passed. No hang, no crash |
+
+- **Right results.** Every Triton kernel and every kernel of the HIP core gave the same bits as the CPU. 200 repeats of three
+  searches gave one result each. Both paths gave the same tracks on all four boards, and `si` has the tracks of the Linux CPU.
+- **Boards.** Wall time of the router, without KiCad's check, because the PC has no KiCad:
+
+| Board | Connections | Open | Triton | HIP core |
+|---|---|---|---|---|
+| `si` | 8 | 0 | 1.3 to 1.6 s | 1.6 to 1.7 s |
+| `pic_programmer` | 125 | 0 | 11.5 s | 10.6 s |
+| `multichannel` | 200 | 16, all without a way: the parts lie outside the board | 17.6 s | 20.6 s |
+
+- **The HIP core is not faster on this card.** One big search took 94.2 ms with it and 63.9 ms with Triton. On `multichannel`, the
+  search took 10.7 s against 7.2 s. The cost map is faster in the core (0.2 s against 0.8 s). So Triton stays the default on Linux.
+  The core still matters for Windows, which has no Triton. We do not know the cause. One round of the core has up to 13 launches.
+- **The failed step** was `pytest`, with 4 of 148 tests. The variables of the test session changed what the set-up tests saw. It is a
+  fault of the tests, not of the card, and it is corrected.
+- **Graph capture** passed its two steps. It stays off, because one small board is not enough proof.
+
+**Not shown:** large and dense boards, memory use on them, KiCad's check of the result, other cards, Windows, and long sessions.
+A normal set-up still refuses the cards that are not on AMD's list. `PCBROUTE_AMD_TRY=1 bash scripts/setup_env.sh` takes them.
 
 ## Run the AMD test on a rented machine
 
@@ -236,8 +267,8 @@ is unofficial and can give wrong results.
 
 ## The HIP core
 
-**The HIP core is untested on AMD hardware.** Everything in this section comes from AMD's headers and compiler, and from a
-pretend GPU.
+**The HIP core has run on one card,** a Radeon RX 6700 XT ([the first run](#the-first-run-on-an-amd-card-2026-12-22)). The rest of this
+section comes from AMD's headers and compiler, and from a pretend GPU.
 
 One wheel holds both back ends. `lib.rs` has the search logic. `cuda.rs` makes the CUDA calls, as before. `hip.rs` makes the
 HIP calls. Both compile the same `kernels.cu` at the first use. AMD gets the small file `hip_prelude.h` in front of it, which

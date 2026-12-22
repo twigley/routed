@@ -263,7 +263,7 @@ def test_the_whole_session_on_a_pretend_card(mock, site, tmp_path):
 def test_without_a_card_it_stops_after_the_facts(tmp_path):
     r = subprocess.run([sys.executable, "-W", "ignore", str(ROOT / "scripts" / "amd_session.py"), "short", "--results", str(tmp_path)],
                        env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True, cwd=ROOT, timeout=400)
-    assert r.returncode == 1 and "no card to test" in r.stdout and "versions" in r.stdout and "route-" not in r.stdout, r.stdout + r.stderr
+    assert r.returncode in (1, 3) and "no card to test" in r.stdout and "versions" in r.stdout and "route-" not in r.stdout, r.stdout + r.stderr  # (3: no card)
     assert next(tmp_path.glob("amd-*.zip"))
 
 

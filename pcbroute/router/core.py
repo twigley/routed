@@ -4,7 +4,7 @@
 keep the Triton path then. Build: `cd rust/pcbroute-core && maturin build --release`, pip install the wheel. On native
 Windows there is no Triton, so the core is the only fast path on an Nvidia GPU (sweep.available).
 
-One wheel holds the CUDA and the HIP (AMD) back end. The HIP one has never run on an AMD GPU, so it is off by default:
+One wheel holds the CUDA and the HIP (AMD) back end. The HIP one was not faster than Triton on the one card tested, so it is off:
 PCBROUTE_HIP_CORE=1 turns it on (docs/platforms/AMD_ROCM_PLAN.md). PCBROUTE_CORE=0 turns the core off on any GPU.
 """
 from __future__ import annotations

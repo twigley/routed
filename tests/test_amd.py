@@ -132,12 +132,14 @@ def test_doctor_names_the_amd_card(amd):
     assert level == doctor.OK
     for word in ("AMD Instinct MI300X", "gfx942", "ROCm 10.2.0", "Triton scans"):
         assert word in what
-    assert "untested" in fix and "nvidia" not in (what + fix).lower() and "intel" not in (what + fix).lower()
+    assert "one AMD card" in fix and "nvidia" not in (what + fix).lower() and "intel" not in (what + fix).lower()
 
 
 @no_amd
 def test_doctor_on_amd_without_triton_or_without_a_gpu(monkeypatch):
     _gpu(monkeypatch, "10.2.0", None, "AMD Radeon RX 7900 XTX", "gfx1100", triton=False)
+    monkeypatch.setattr(doctor, "is_windows", lambda: False)  # (Linux; tests/test_windows_amd.py has the Windows texts)
+    monkeypatch.setattr(device, "_cuda_beats_cpu", lambda: True)
     level, what, fix = doctor._torch()
     assert level == doctor.WARN and "plain relaxation" in what and "gcc" in fix
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
@@ -180,7 +182,7 @@ def test_card_names_from_the_kernel_driver(tmp_path):
     assert device.amd_cards(str(tmp_path / "none")) == []
 
 
-def _setup_env(tmp_path, *versions, nvidia=False, image=False):
+def _setup_env(tmp_path, *versions, nvidia=False, image=False, session=()):
     b = tmp_path / "bin"
     b.mkdir()
     fakes = {"nvidia-smi": f"exit {0 if nvidia else 9}"}
@@ -189,7 +191,9 @@ def _setup_env(tmp_path, *versions, nvidia=False, image=False):
     for name, body in fakes.items():
         (b / name).write_text(f"#!/bin/sh\n{body}\n")
         (b / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work"),
+    # (without the settings of a test session around it: on the first real AMD card they changed what these tests saw)
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("PCBROUTE_") or k in session}
+    env = {**clean, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work"),
            "PCBROUTE_KFD_NODES": str(_kfd(tmp_path, *versions) if versions else tmp_path / "none")}
     env.pop("PCBROUTE_PYTHON", None)
     r = subprocess.run(["bash", str(ROOT / "scripts/setup_env.sh"), "--dry-run"], capture_output=True, text=True, env=env)
@@ -212,7 +216,7 @@ def test_setup_takes_an_unlisted_card_only_for_the_test(tmp_path, monkeypatch, v
     out = _setup_env(tmp_path / "a", version)
     assert "whl/xpu" in out and f"{gfx} is not on AMD's list" in out  # a normal install does not change
     monkeypatch.setenv("PCBROUTE_AMD_TRY", "1")
-    out = _setup_env(tmp_path / "b", 100306, version)  # with the graphics of a Ryzen before it
+    out = _setup_env(tmp_path / "b", 100306, version, session=("PCBROUTE_AMD_TRY",))  # with the graphics of a Ryzen before it
     assert f"torch[device-{gfx}]==2.15.0+rocm10.2.0" in out and "gfx1036" not in out
     assert out.index("install -q numba") < out.index("--no-deps triton==3.8.0")  # last: another pip step would bring 3.9 back
 

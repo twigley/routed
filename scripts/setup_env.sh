@@ -5,7 +5,7 @@
 #                                            #   the Intel XPU build), pcbroute, a kicad-cli check.
 #   bash scripts/setup_env.sh --dry-run      # print what each step would do; downloads and installs nothing
 #
-# AMD (untested, docs/platforms/AMD_ROCM_PLAN.md): with a supported AMD GPU and no NVIDIA GPU, the ROCm build of torch.
+# AMD (tested on one card, docs/platforms/AMD_ROCM_PLAN.md): with a supported AMD GPU and no NVIDIA GPU, the ROCm build of torch.
 # In an image that has a ROCm torch already (rocm/pytorch), the libraries go into that Python and its torch stays.
 # Re-running is safe: finished steps are skipped.
 set -euo pipefail
@@ -76,7 +76,7 @@ if [ -n "$AMD_GFX${PCBROUTE_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ] && [ "${PCBROUTE
         fi
     done
 fi
-if [ -n "$AMD_GFX" ]; then echo "AMD GPU: $AMD_GFX (AMD is untested so far)"; fi
+if [ -n "$AMD_GFX" ]; then echo "AMD GPU: $AMD_GFX (one AMD card is tested so far)"; fi
 if [ -n "$IMG_PY" ]; then
     PY="$IMG_PY"
     export PIP_BREAK_SYSTEM_PACKAGES=1   # the image's Python is ours to use; a venv ignores this
@@ -134,7 +134,7 @@ elif [ "$HAS_NV" = 1 ]; then
     do_ "$PY" -m pip install -q "$TORCH_SPEC" cupy-cuda12x
 elif [ -n "$AMD_GFX" ]; then
     # AMD's own index: PyTorch 2.15 for ROCm 10.2 with Triton, and the libraries for this one card only (about 1.6 GB). PyTorch's
-    # index has the files of all cards, and none for gfx1031 to gfx1036. No CuPy. Read on 2026-12-22; never run on AMD.
+    # index has the files of all cards, and none for gfx1031 to gfx1036. No CuPy. First run on a card: 2026-12-22, gfx1031.
     if [ -n "${PCBROUTE_ROCM_INDEX:-}" ]; then
         do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url "$PCBROUTE_ROCM_INDEX"
     else

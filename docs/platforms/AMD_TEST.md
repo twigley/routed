@@ -1,7 +1,7 @@
 # Test pcbroute on your AMD graphics card
 
-Thank you for your help. pcbroute places and routes circuit boards for KiCad on the graphics card. It has never run on an
-AMD card. This test shows if it works, if the results are right, and how fast it is. You need no KiCad knowledge.
+Thank you for your help. pcbroute places and routes circuit boards for KiCad on the graphics card. It has run
+on one AMD card so far, a Radeon RX 6700 XT on Linux. This test shows if it works on yours, if the results are right, and how fast it is. You need no KiCad knowledge.
 
 The test runs on Windows 11 or on Linux. Use the system that you have. On Windows you double-click one file.
 

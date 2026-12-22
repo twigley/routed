@@ -10,7 +10,7 @@
 # Else it finds a Python with a ROCm torch, or starts AMD's PyTorch container, installs what is missing (KiCad 10, libraries)
 # and starts scripts/amd_session.py. The session goes on when ssh drops. The same command again shows the running
 # session, or skips the steps that passed. More arguments go to amd_session.py (for example --fresh).
-# UNTESTED on AMD hardware (docs/platforms/AMD_ROCM_PLAN.md). It uploads nothing.
+# First passed on a Radeon RX 6700 XT, 2026-12-22 (docs/platforms/AMD_ROCM_PLAN.md). It uploads nothing.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${PCBROUTE_ROCM_IMAGE:-rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0}"

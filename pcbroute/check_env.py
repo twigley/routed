@@ -76,7 +76,7 @@ def check_torch() -> dict:
     if dev == "cuda":
         out["gpu"] = gpu_info()
     if is_hip():
-        out["note"] = "AMD (ROCm) build of PyTorch: untested so far, see docs/platforms/AMD_ROCM_PLAN.md"
+        out["note"] = "AMD (ROCm) build of PyTorch: tested on one card so far, see docs/platforms/AMD_ROCM_PLAN.md"
         if dev == "cpu":
             out["gpu_reason"] = ("this PyTorch sees no AMD GPU. The Linux driver reports: " + (", ".join(amd_cards()) or "none")
                                  + ". Check that /dev/kfd exists and that your user is in the groups render and video")

@@ -64,8 +64,8 @@ slow digital logic, microcontrollers and power parts that you place yourself or 
   edge parts in KiCad first.
 - **RF, fast memory, high-speed serial buses and high-current power stages.** Route these by hand.
 - **KiCad 10 only.** The boards and schematics must be KiCad 10 files (older boards are upgraded on a copy).
-- **Platforms.** Full runs exist for WSL2 and for native Windows on one laptop. macOS, native Linux and AMD GPUs have had
-  no full run.
+- **Platforms.** Full runs exist for WSL2 and for native Windows on one laptop. An AMD card (Radeon RX 6700 XT) passed a
+  short test on native Linux with small boards. macOS has had no run.
 
 **What the result words mean.**
 
