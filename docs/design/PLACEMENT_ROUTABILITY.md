@@ -427,6 +427,62 @@ Read these three limits before you use the recommendation below.
   to 6). Each value is one run.
 - **`PCBROUTE_PLACE_FEEDBACK` has not run from start to end** with a real list of open connections.
 
+## Trial on the GPU test machine (2026-12-22)
+
+The run of step 1 of [Runs for the GPU test machine](#runs-for-the-gpu-test-machine), on 8 development boards. Commit
+`c931508`, budget 300 s, `pcbroute.bench.suite`, arms `fixed`, `feedback`, `feedbackroom` and `oneroute`, seeds 0 and 4.
+That is 8 boards x 4 arms x 2 seeds = 64 runs.
+
+- The trial was stopped after 38 of the 64 runs.
+- All 8 boards have seed 0 (32 runs). Seed 4 has 6 runs, on 2 boards (`antmicro-m2-pcie-adapter`, 2 arms;
+  `machdyne-werkzeug`, 4 arms).
+- The held-out runs did not start.
+- Every one of the 38 runs made 2 attempts.
+
+The table shows the open connections of the result, and in brackets the open connections after the first attempt
+(`first` in `results.jsonl`). One run for each cell.
+
+| Board | Seed | `fixed` | `feedback` | `feedbackroom` | `oneroute` |
+|---|---|---|---|---|---|
+| am32-esc-development-board | 0 | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| antmicro-m2-pcie-adapter | 0 | 5 (5) | 8 (8) | 8 (8) | 6 (8) |
+| antmicro-m2-pcie-adapter | 4 | 9 (9) | 8 (9) | not run | not run |
+| bitaxe-ultra | 0 | 1 (1) | 1 (3) | 1 (2) | 1 (2) |
+| eurorack-pmod | 0 | 0 (0) | 2 (2) | 0 (0) | 0 (0) |
+| machdyne-werkzeug | 0 | 1 (1) | 1 (6) | 0 (7) | 0 (4) |
+| machdyne-werkzeug | 4 | 0 (8) | 0 (8) | 0 (5) | 2 (11) |
+| mushak-micromouse | 0 | 20 (20) | 20 (20) | 20 (20) | 20 (20) |
+| pico-ice-rev3 | 0 | 69 (69) | 58 (58) | 61 (61) | 64 (64) |
+| twistedfields-rp2040-debugger | 0 | 0 (13) | 1 (8) | 0 (12) | 0 (11) |
+| Sum of the 8 boards, seed 0 | 0 | 96 (109) | 91 (105) | 90 (110) | 91 (109) |
+
+What the rows show:
+
+- **The feedback acts only on the second attempt, but the first attempts already differ.** In the first attempt, the
+  configuration of all four arms is the same. Still, the first attempts of one board and seed differ by several
+  connections: `machdyne-werkzeug` seed 0 has 1, 6, 7 and 4 open connections. `twistedfields-rp2040-debugger` has 13, 8,
+  12 and 11. `machdyne-werkzeug` seed 4 has 8, 8, 5 and 11. `antmicro-m2-pcie-adapter` seed 0 has 5, 8, 8 and 8. The
+  rows do not say why. This spread is the noise of the trial.
+- **The arms are within this noise.** The sums over the 8 boards of seed 0 are 96, 91, 90 and 91 open connections for
+  the result. The differences between an arm and `fixed` in the result are of the same size as the differences between the
+  first attempts of the same board and seed. The trial does not rank the arms.
+- **`oneroute` never acted.** The rule gives all the remaining time to the first route. Each run made 2 attempts,
+  and the first routes of the arm took 50 to 146 s, as the first routes of the other arms. The
+  rows have no field for the rule. The attempt entries of `report.json` would show `one_route`, and we did not read
+  them.
+- **The feedback did not clearly help.** On `pico-ice-rev3`, `feedback` and `feedbackroom` end with 58 and 61 open
+  connections against 69, but their first attempts are 58 and 61 too, so the second attempt did not change the
+  result. On `antmicro-m2-pcie-adapter` seed 0 and `eurorack-pmod`, `feedback` ends worse than `fixed` (8 against 5,
+  2 against 0), again with the same first attempt.
+- **`mushak-micromouse` gives 20 in every arm.** The first attempt is the best, so no second attempt improved it.
+
+Not shown by the rows: any effect on the number of connected boards, any result on the held-out boards, any result
+for seed 4 beyond 2 boards.
+
+Decision: the owner keeps only features that have shown value. Neither switch has. We remove both
+(`PCBROUTE_PLACE_FEEDBACK` and `PCBROUTE_PLACE_ONE_ROUTE`). The last commit of the main development branch with the
+code is `c931508`.
+
 ## Recommendation
 
 1. **Merge the two fixes and the two speed-ups.** They change no placement (checked footprint by footprint on four
