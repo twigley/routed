@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..io import sexpr
 from . import board, footprints, function, netlist, placer
+from .kicad import message, run_cli
 
 
 def upgrade_frame(frame: Path, out_dir: Path) -> Path:
@@ -30,10 +31,10 @@ def upgrade_frame(frame: Path, out_dir: Path) -> Path:
         raise FileNotFoundError("kicad-cli (KiCad 10) is needed to upgrade an older frame board")
     dst = Path(tempfile.mkdtemp(prefix="frame-", dir=out_dir)) / frame.name
     shutil.copyfile(frame, dst)  # retain write access even when the source is read-only
-    result = subprocess.run([cli, "pcb", "upgrade", "--force", _arg_path(cli, dst)], capture_output=True,
-                            text=True, encoding="utf-8", errors="replace", timeout=300)
+    result = run_cli([cli, "pcb", "upgrade", "--force", _arg_path(cli, dst)], f"upgrade of {frame.name}", 120,
+                     undo=lambda: shutil.copyfile(frame, dst))  # a stopped upgrade can leave half a file
     if result.returncode or not dst.is_file() or (format_version(dst)[0] or 0) < int(board.K10_VERSION):
-        raise RuntimeError(f"KiCad 10 upgrade failed for {frame}: {result.stderr or result.stdout or 'invalid board version'}")
+        raise RuntimeError(f"KiCad 10 upgrade failed for {frame}: {message(result)}")
     return dst
 
 
@@ -524,16 +525,22 @@ def _refill_and_check(board_path: Path, drop_dangling: bool = True, *, frame_roo
     """Refill the written board and retain the full error details. Open connections are expected before routing."""
     from ..verify.drc_kicad import _arg_path, find_kicad_cli
     rep = board_path.with_suffix(".drc.json")
+
+    def restore():  # a stopped check can leave half a report or half a board
+        rep.unlink(missing_ok=True)
+        board_path.write_bytes(before)
+
     try:
         rep.unlink(missing_ok=True)
+        before = board_path.read_bytes()
         cli = find_kicad_cli()
         if not cli:
             return {"status": "unavailable", "skipped": "kicad-cli not found (pour not filled)"}
-        result = subprocess.run([cli, "pcb", "drc", "--refill-zones", "--save-board", "--schematic-parity",
-                                 "--format", "json", "--severity-all", "--units", "mm",
-                                 "-o", _arg_path(cli, rep), _arg_path(cli, board_path)], capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=600)
-    except (OSError, subprocess.SubprocessError) as exc:
+        result = run_cli([cli, "pcb", "drc", "--refill-zones", "--save-board", "--schematic-parity",
+                          "--format", "json", "--severity-all", "--units", "mm",
+                          "-o", _arg_path(cli, rep), _arg_path(cli, board_path)], "check of the placed board", 300,
+                         undo=restore)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return {"status": "error", "error": f"Could not run kicad-cli DRC: {exc}"}
     if result.returncode or not rep.is_file():
         detail = result.stderr.strip() or result.stdout.strip() or "no successful report produced"

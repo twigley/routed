@@ -133,3 +133,39 @@ def test_project_and_fab_clearances_are_applied(tmp_path):
     assert run._placement_clearances(project, "jlcpcb", 2) == {
         "clearance": 0.18, "hole_clearance": 0.28, "hole_to_hole": 0.45, "edge_clearance": 0.2,
     }
+
+
+def test_a_hanging_check_restores_the_board_and_runs_again(placed, monkeypatch):
+    monkeypatch.setattr(drc_kicad, "find_kicad_cli", lambda: "kicad-cli")
+    before, seen = placed.read_bytes(), []
+
+    def hang(cmd, timeout=None, **_):
+        seen.append(placed.read_bytes())
+        placed.write_text("(kicad_pcb half")
+        placed.with_suffix(".drc.json").write_text("{}")
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(run.subprocess, "run", hang)
+    check = run._refill_and_check(placed)
+    assert seen == [before, before] and placed.read_bytes() == before
+    assert check["status"] == "error" and "did not finish the check of the placed board in 300 s" in check["error"]
+    assert not placed.with_suffix(".drc.json").exists()
+
+
+def test_a_hanging_upgrade_starts_again_from_the_frame(tmp_path, monkeypatch):
+    monkeypatch.setattr(drc_kicad, "find_kicad_cli", lambda: "kicad-cli")
+    frame = tmp_path / "old.kicad_pcb"
+    frame.write_text("(kicad_pcb (version 20221018))")
+    seen = []
+
+    def upgrade(cmd, timeout=None, **_):
+        board = Path(cmd[-1])
+        seen.append(board.read_text())
+        board.write_text("(kicad_pcb half" if len(seen) == 1 else "(kicad_pcb (version 20260206))")
+        if len(seen) == 1:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(run.subprocess, "run", upgrade)
+    assert run.upgrade_frame(frame, tmp_path).read_text() == "(kicad_pcb (version 20260206))"
+    assert seen == [frame.read_text()] * 2
