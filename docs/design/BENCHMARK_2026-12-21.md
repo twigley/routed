@@ -445,6 +445,19 @@ budget of the benchmark. The counts of the benchmark stay as measured.
 What we did not verify: the effect on the 300-second GPU runs. To confirm, run the four boards again on RAZER with the
 call of this note and compare the `routing_by_type` of the reports.
 
+### Common small faults (2026-12-22)
+
+We looked for the cause of the faults that several boards share. The runs below are CPU runs on a laptop, not GPU
+benchmark runs. The counts of the benchmark stay as measured.
+
+- **`glasgow-revc3`: 784 of 798 connections had no way.** The board has a keep-out ring along its edge. KiCad writes the
+  hole of a zone as a second `(polygon ...)` item after the outline. The board loader read only the outline, so the
+  ring became a keep-out of the whole board on both outer layers. The loader now reads the holes of keep-outs and
+  pours (`_zone_outline`). Before the fix, no cell of the outer layers was free. After it, 58 % of `F.Cu` and 74 % of
+  `B.Cu` are free. A CPU run then settled 159 of 800 connections before its time limit, against 14. We have no
+  complete route yet. In the corpus, 12 boards have a zone with a hole, and in 3 of them it is a keep-out. Test:
+  `tests/test_zone_holes.py`.
+
 ## Next steps that the data supports
 
 1. Done: see [Follow-up fixes](#follow-up-fixes) for the crash of `stm32-quadcopter`, the 48 errors of

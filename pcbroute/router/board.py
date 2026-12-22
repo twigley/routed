@@ -166,6 +166,23 @@ def _pts(pts) -> list[tuple[float, float]]:
     return out
 
 
+def _zone_outline(z) -> list[tuple[float, float]] | None:
+    """A zone's outline. KiCad writes the holes of a zone as more (polygon ...) items after the outline: each one is
+    joined to it by a line there and back, so that the point-in-polygon tests and the area leave the hole out
+    (glasgow-revc3: a keep-out ring along the board edge, read as a keep-out of the whole board)."""
+    polys = [_pts(q.child("pts")) for q in z.children("polygon") if q.child("pts") is not None]
+    if not polys:
+        return None
+    turn = lambda q: sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(q, q[1:] + q[:1]))  # noqa: E731
+    out = polys[0]
+    for hole in (q for q in polys[1:] if len(q) >= 3 and len(out) >= 3):
+        if turn(hole) * turn(polys[0]) > 0:  # against the outline's direction: its area counts as negative
+            hole = hole[::-1]
+        _, i, j = min((math.dist(a, c), i, j) for i, a in enumerate(out) for j, c in enumerate(hole))
+        out = out[:i + 1] + hole[j:] + hole[:j + 1] + out[i:]
+    return out
+
+
 def _layers(node, copper: list[str]) -> tuple[str, ...]:
     if node is None:
         return ()
@@ -607,26 +624,24 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
         k = z.child("keepout")
         if k is None:
-            poly = z.child("polygon")
-            pts = poly.child("pts") if poly is not None else None
+            pts = _zone_outline(z)
             nn = z.child("net_name")
             net = sexpr.unquote(nn[1]) if nn is not None else _net(z, codes)
             if pts is not None and net:
                 zones.append((net, _layers(z.child("layer") or z.child("layers"), copper),
-                              _pts(pts), _f(z.child("priority"))))
+                              pts, _f(z.child("priority"))))
             continue
         no = {sexpr.unquote(c[0] if not isinstance(c, str) else c): (c[1] if len(c) > 1 else "") for c in k.children()}
-        poly = z.child("polygon")
-        pts = poly.child("pts") if poly is not None else None
+        pts = _zone_outline(z)
         if pts is None:
             continue
         for what in ("pads", "footprints"):
             if no.get(what) == "not_allowed":
                 ko_skipped.add(f"a keepout forbids {what}; the router does not enforce that")
         keepouts.append((_layers(z.child("layer") or z.child("layers"), copper), no.get("tracks") == "not_allowed",
-                         no.get("vias") == "not_allowed", _pts(pts)))
+                         no.get("vias") == "not_allowed", pts))
         if no.get("copperpour") == "not_allowed":
-            no_pour.append((_layers(z.child("layer") or z.child("layers"), copper), _pts(pts)))
+            no_pour.append((_layers(z.child("layer") or z.child("layers"), copper), pts))
     count: dict[str, int] = {}
     for p in pads:
         if p.net and p.layers:
