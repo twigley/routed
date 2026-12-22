@@ -127,7 +127,7 @@ Not done:
 | macOS | Not tested on a real machine | Tried on one Apple Silicon Mac, with no full end-to-end run ([macOS](platforms/MACOS.md)) |
 | Default device | `cuda`, else `xpu`, else `cpu` ([install guide](INSTALL.md#gpu-support)) | An Intel GPU without Triton scans loses to a CPU with numba scans (`pcbroute/device.py`). Windows now picks the CPU |
 | `dual_smd` example | The README said that the GPU router refuses a constraints file | Both routers read the file. The README is corrected (2026-12-21) |
-| Via size | One size for the whole board ([known gaps](design/GAPS.md), not yet updated) | The router follows the via size of a net class ([limitations](LIMITATIONS.md)) |
+| Via size | One size for the whole board (the [known gaps](design/GAPS.md) said so until 2026-12-22) | The router follows the via size of a net class ([limitations](LIMITATIONS.md)) |
 
 Native Windows is no longer "untested". See the runs above.
 
@@ -281,8 +281,8 @@ Open work that an agent can do:
 7. **Record why a connection fails** (`tried`, `last_reason`, `category` in `failures.json`). The GPU router does not
    keep them.
 8. **Clean up the code that the removals left.** Delete `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer.
-   They are always empty now. The module `constraints/engine.py` is now `constraints/derive_rules.py` (renamed 2026-12-22). Update
-   [known gaps](design/GAPS.md), which still describes the legacy router and the Claude pass.
+   They are always empty now. The module `constraints/engine.py` is now `constraints/derive_rules.py` (renamed 2026-12-22). The
+   [known gaps](design/GAPS.md) are up to date as of 2026-12-22.
 9. **Test the board import** on one real board of each format that `kicad-cli pcb import` reads.
 10. **Check the licence of the KiCad demo boards in `tests/fixtures/`** and of the pod image that contains KiCad. The
     owner decides what to do. This is not legal advice.
