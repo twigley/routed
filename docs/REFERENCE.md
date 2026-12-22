@@ -289,6 +289,22 @@ The router prints one line, for example `rules from the existing copper: track 0
 0.2 mm (5472 tracks, 928 vias)`. The same values are in `rules_from_copper` of `report.json`. Give
 `--rules-from-copper off` to use the router's defaults.
 
+The output board carries these rules. The router writes them into the `.kicad_pro` next to the output board, so that
+KiCad's design rule check (DRC) and anyone who opens the board use the same values. If the input has a `.kicad_pro`
+with only KiCad's defaults, the router changes a copy in the output folder and never the input file.
+
+- The Default net class, and each class that still holds a KiCad default, takes the track width, via size and
+  clearance.
+- The board minimums (`min_track_width`, `min_clearance`, `min_via_diameter`, `min_through_hole_diameter`,
+  `min_via_annular_width`) come down to the values that the router used. They never go up, and never below the fab
+  minimum. A minimum that is KiCad's own default is not taken as a choice of the designer: it does not limit the
+  inference.
+- The input board gets the same rules for its DRC, so that an old error is not counted as a routing error.
+- The `written` key of `rules_from_copper` in `report.json` lists what the router wrote.
+
+Without these rules, KiCad judges a board of 0.1 mm tracks against its own minimums (0.2 mm track, 0.5 mm via, 0.3 mm
+hole, 0.2 mm clearance) and reports an error on every track and via.
+
 ### Kept copper
 
 The GPU router can keep the tracks, arcs and vias that a placed board already has. "Kept copper" is the name for them.

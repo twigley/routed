@@ -195,7 +195,9 @@ The GPU router takes its rules from the first of these that applies:
    via size and the smallest gap that the designer used, and prints one line that says so.
 4. The router's own defaults: 0.2 mm clearance, 0.25 mm track, 0.6 mm via with a 0.3 mm hole.
 
-The fab minimums (`--fab`) are a floor for every value. Give `--rules-from-copper off` to skip step 3. The values are
+The fab minimums (`--fab`) are a floor for every value. Give `--rules-from-copper off` to skip step 3. In step 3, the
+output board carries the rules that the router used: it writes them into the `.kicad_pro` next to the output board. KiCad's
+design rule check and your own check in KiCad then use the same values. The router never changes your input file. The values are
 in `rules_from_copper` of `report.json`. The details are in
 [Rules from the existing copper](REFERENCE.md#rules-from-the-existing-copper).
 

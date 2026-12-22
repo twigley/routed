@@ -642,9 +642,10 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         from . import copper_rules as cr
         explicit = rules_file is not None and rules_name != rf.INFERRED  # a rules file given with -c wins
         if not explicit and cr.rules_are_default(pj, path.with_suffix(".kicad_dru").exists()):
-            mins = {k: max((pj.get("board", {}).get("design_settings", {}).get("rules", {}).get(k) or 0),
-                           (floors or {}).get(k, 0)) for k in ("min_track_width", "min_clearance", "min_via_diameter",
-                                                               "min_via_annular_width", "min_through_hole_diameter")}
+            own = pj.get("board", {}).get("design_settings", {}).get("rules", {})
+            # a minimum that is KiCad's own default is not a choice of the designer: only the fab floors the copper then
+            mins = {k: max((0 if abs((own.get(k) or 0) - cr.KICAD_MINIMUMS[k]) < 1e-6 else own.get(k) or 0),
+                           (floors or {}).get(k, 0)) for k in cr.KICAD_MINIMUMS}
             rules.copper = cr.infer(root, codes, copper, lambda n: _net(n, codes), rules, mins)
     rules.net_clr = _net_clearances(ns, member, rules.clearance)
     dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})

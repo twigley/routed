@@ -2699,18 +2699,21 @@ def main(argv=None) -> int:
     return 0 if rep["result"]["ok"] else 2
 
 
-def _input_drc(board: Path, applied: dict | None) -> list:
+def _input_drc(board: Path, applied: dict | None, copper: object = None) -> list:
     """KiCad DRC errors of the input board. With a rules file: of a copy with the same rules as the output, so that
     an old problem that only the file's rules show is not counted as a routing error."""
     from ..verify import drc_kicad
-    if applied is None:
+    if applied is None and copper is None:
         return drc_kicad.run_drc(board).errors
     with tempfile.TemporaryDirectory(prefix="pcbroute-input-") as td:
         copy = Path(td) / board.name
         for ext in (".kicad_pcb", *COMPANIONS):
             if board.with_suffix(ext).exists():
                 shutil.copy(board.with_suffix(ext), copy.with_suffix(ext))
-        rules_file.write_project(copy, applied)
+        if copper is not None:  # rules inferred from copper: the same project as the output (a copy, never the input)
+            copper_rules.write_project(copy, copper)
+        if applied is not None:
+            rules_file.write_project(copy, applied)
         return drc_kicad.run_drc(copy).errors
 
 
@@ -2763,6 +2766,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     for ext in COMPANIONS:
         if a.board.with_suffix(ext).exists():
             shutil.copy(a.board.with_suffix(ext), dst.with_suffix(ext))
+    if b.rules.copper:  # the rules that we routed with go into the output project, so KiCad's DRC judges by them
+        b.rules.copper["written"] = copper_rules.write_project(dst, b.rules)
     applied = b.rules.rules_file
     if applied is not None:  # the file's rules go into the output project, so KiCad shows and checks them too
         rep["rules_file"] = {"file": str(a.constraints) if a.constraints else name, **rules_file.write_project(dst, applied)}
@@ -2798,7 +2803,7 @@ def _route_board(a, dst: Path, progress) -> dict:
             d = drc_kicad.run_drc(dst, save=True)
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
-            was, checked = _input_drc(a.board, applied), True
+            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None), True
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")

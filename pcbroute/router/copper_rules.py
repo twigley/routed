@@ -12,12 +12,17 @@ them; a clearance only goes below the default, because a wide gap is not a rule.
 from __future__ import annotations
 
 from collections import Counter
+import json
 import math
+from pathlib import Path
 
 from ..io import sexpr
 
 # the values that KiCad writes into a new project: a project with only these has no design rules of its own
 KICAD_DEFAULTS = {"clearance": (0.2,), "track_width": (0.2,), "via_diameter": (0.6, 0.8), "via_drill": (0.3, 0.4)}
+# the board minimums that KiCad writes into a new project (the clearance and the ring are 0 / 0.1 mm there)
+KICAD_MINIMUMS = {"min_track_width": 0.2, "min_clearance": 0.0, "min_via_diameter": 0.5, "min_via_annular_width": 0.1,
+                  "min_through_hole_diameter": 0.3}
 LOW = 0.10          # percentile of track widths and via diameters: the narrowest common size, not the odd stub
 LOW_GAP = 0.05      # percentile of the nearest-gap of each item
 MIN_TRACKS, MIN_VIAS, MIN_GAPS = 20, 5, 30
@@ -169,3 +174,37 @@ def describe(info: dict) -> str:
         parts.append(f"via {a['via_diameter']:g} / {a['via_drill']:g} mm")
     return ("rules from the existing copper: " + ", ".join(parts) + f" ({info['samples']['tracks']} tracks, "
             f"{info['samples']['vias']} vias). Give --rules-from-copper off to use the defaults")
+
+
+def write_project(board: Path, rules) -> dict:
+    """Write the rules that the router used into the project next to `board` (a copy that we own, never the user's
+    file), so that KiCad's design rule check and anyone who opens the board use the same values. Without this, KiCad
+    judges a board of 0.1 mm tracks against its own minimums (0.2 mm track, 0.5 mm via, 0.3 mm drill, 0.2 mm clearance).
+
+    The Default class, and every class that still holds a KiCad default, takes the track width, via size and clearance.
+    The board minimums come down to what we used, never up, and never below the fab minimum (`rules` is already
+    raised to it). Returns what was written."""
+    board = Path(board)
+    pro_path = board.with_suffix(".kicad_pro")
+    pro = json.loads(pro_path.read_text(encoding="utf-8")) if pro_path.exists() else \
+        {"meta": {"filename": pro_path.name, "version": 3}}
+    ns = pro.setdefault("net_settings", {"meta": {"version": 4}})
+    classes = ns.setdefault("classes", [])
+    if not any(c.get("name") == "Default" for c in classes):
+        classes.insert(0, {"name": "Default", "priority": 2147483647})
+    used = {"clearance": rules.clearance, "track_width": rules.track, "via_diameter": rules.via_d, "via_drill": rules.via_drill}
+    for c in classes:
+        for key, val in used.items():
+            if c.get("name") == "Default" or c.get(key) is None or any(abs(c[key] - d) < 1e-6 for d in KICAD_DEFAULTS[key]):
+                c[key] = val
+    mins = pro.setdefault("board", {}).setdefault("design_settings", {}).setdefault("rules", {})
+    narrow = min(rules.track, rules.neck)
+    ring = (rules.via_d - rules.via_drill) / 2
+    want = {"min_clearance": rules.clearance, "min_track_width": narrow, "min_via_diameter": rules.via_d,
+            "min_through_hole_diameter": rules.via_drill, "min_via_annular_width": round(ring, 4)}
+    written = {}
+    for key, val in want.items():
+        if mins.get(key) is None or mins[key] > val + 1e-9:
+            mins[key] = written[key] = round(val, 4)
+    pro_path.write_text(json.dumps(pro, indent=2), encoding="utf-8")
+    return {"file": pro_path.name, "default_class": used, "board_minimums": written}

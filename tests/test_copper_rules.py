@@ -97,3 +97,59 @@ def test_a_given_rules_file_wins(tmp_path):
     p = _board(tmp_path)
     r = bmod.load(p, rules_file={"applied": [], "warnings": []}, rules_name="mine.yaml", copper_rules="auto")
     assert r.rules.copper is None
+
+
+def test_the_written_project_carries_the_rules_we_routed_with(tmp_path):
+    p = _board(tmp_path)
+    b = bmod.load(p, copper_rules="auto")
+    out = tmp_path / "out" / "t.kicad_pcb"
+    out.parent.mkdir()
+    info = cr.write_project(out, b.rules)
+    assert info["default_class"] == {"clearance": 0.12, "track_width": 0.1, "via_diameter": 0.4, "via_drill": 0.2}
+    pj = json.loads(out.with_suffix(".kicad_pro").read_text())
+    rules = pj["board"]["design_settings"]["rules"]
+    assert (rules["min_track_width"], rules["min_clearance"], rules["min_via_diameter"]) == (0.1, 0.12, 0.4)
+    assert (rules["min_through_hole_diameter"], rules["min_via_annular_width"]) == (0.2, 0.1)
+    out.write_text(p.read_text())
+    again = bmod.load(out, copper_rules="auto").rules  # read back: the written project is now the board's own
+    assert again.copper is None and (again.track, again.via_d, again.via_drill, again.clearance) == (0.1, 0.4, 0.2, 0.12)
+
+
+def test_a_default_project_is_updated_in_the_copy_only(tmp_path):
+    p = _board(tmp_path)
+    default = {"net_settings": {"classes": [
+        {"name": "Default", "clearance": 0.2, "track_width": 0.2, "via_diameter": 0.8, "via_drill": 0.4},
+        {"name": "Mine", "clearance": 0.2, "track_width": 0.2, "via_diameter": 0.6, "via_drill": 0.3}]},
+        "board": {"design_settings": {"rules": {"min_track_width": 0.2, "min_via_diameter": 0.5, "min_copper_edge_clearance": 0.5}}}}
+    p.with_suffix(".kicad_pro").write_text(json.dumps(default))
+    b = bmod.load(p, copper_rules="auto")
+    copy = tmp_path / "copy" / "t.kicad_pcb"
+    copy.parent.mkdir()
+    copy.with_suffix(".kicad_pro").write_text(json.dumps(default))
+    cr.write_project(copy, b.rules)
+    pj = json.loads(copy.with_suffix(".kicad_pro").read_text())
+    assert all((c["track_width"], c["via_drill"], c["clearance"]) == (0.1, 0.2, 0.12) for c in pj["net_settings"]["classes"])
+    rules = pj["board"]["design_settings"]["rules"]
+    assert rules["min_track_width"] == 0.1 and rules["min_via_diameter"] == 0.4
+    assert rules["min_copper_edge_clearance"] == 0.5  # not ours to change
+    assert json.loads(p.with_suffix(".kicad_pro").read_text()) == default  # the input is untouched
+
+
+def test_the_written_minimums_are_never_below_the_fab_minimum(tmp_path):
+    p = _board(tmp_path, width=0.05, pitch=0.12, vias=((0.2, 0.1),) * 8)
+    b = bmod.load(p, "jlcpcb", copper_rules="auto")
+    out = tmp_path / "out.kicad_pcb"
+    cr.write_project(out, b.rules)
+    rules = json.loads(out.with_suffix(".kicad_pro").read_text())["board"]["design_settings"]["rules"]
+    assert rules["min_track_width"] >= 0.1 and rules["min_clearance"] >= 0.1
+    assert rules["min_via_diameter"] >= 0.25 and rules["min_through_hole_diameter"] >= 0.15
+
+
+def test_a_lower_user_minimum_stays(tmp_path):
+    p = _board(tmp_path)
+    b = bmod.load(p, copper_rules="auto")
+    out = tmp_path / "out.kicad_pcb"
+    out.with_suffix(".kicad_pro").write_text(json.dumps({"board": {"design_settings": {"rules": {"min_track_width": 0.05}}}}))
+    info = cr.write_project(out, b.rules)
+    assert "min_track_width" not in info["board_minimums"]
+    assert json.loads(out.with_suffix(".kicad_pro").read_text())["board"]["design_settings"]["rules"]["min_track_width"] == 0.05
