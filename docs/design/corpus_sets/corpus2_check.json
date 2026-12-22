@@ -1,0 +1,44 @@
+{
+ "huaqiu-electronics-ecad-viewer-video": {
+  "slug": "huaqiu-electronics-ecad-viewer-video",
+  "opened": false,
+  "error": "timeout",
+  "seconds": 307.4
+ },
+ "unipicto-picdemo02-controller": {
+  "slug": "unipicto-picdemo02-controller",
+  "opened": true,
+  "parts_in_pos": 427,
+  "seconds": 282.2
+ },
+ "enkhbold470-neuromouse26-neuromouse26-v2": {
+  "slug": "enkhbold470-neuromouse26-neuromouse26-v2",
+  "opened": true,
+  "parts_in_pos": 137,
+  "seconds": 7.4
+ },
+ "remifm-usb-lidar-vl53l9-usb-lidar-vl53l9": {
+  "slug": "remifm-usb-lidar-vl53l9-usb-lidar-vl53l9",
+  "opened": true,
+  "parts_in_pos": 68,
+  "seconds": 3.7
+ },
+ "monstercameron-omarkeyboard-omar-mainboard": {
+  "slug": "monstercameron-omarkeyboard-omar-mainboard",
+  "opened": false,
+  "error": "timeout",
+  "seconds": 307.3
+ },
+ "tobycm-divine-light-divine-light": {
+  "slug": "tobycm-divine-light-divine-light",
+  "opened": true,
+  "parts_in_pos": 98,
+  "seconds": 273.7
+ },
+ "crem2y-rp2350a-main-board-rp2350a-main-board": {
+  "slug": "crem2y-rp2350a-main-board-rp2350a-main-board",
+  "opened": true,
+  "parts_in_pos": 75,
+  "seconds": 45.8
+ }
+}
