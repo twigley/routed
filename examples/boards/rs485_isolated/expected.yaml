@@ -3,7 +3,7 @@ board: rs485_isolated
 purpose: Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, surge diodes, termination.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 50
+connections: 50        # as pcbroute counts them, after the pours
 shows:
   - an isolation gap of 6 mm between two groups of nets (custom rules in the .kicad_dru file)
   - a slot in the board under the isolator
@@ -15,4 +15,4 @@ checks:
   - {id: no_cross, what: "No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right"}
 budget: 5m
 rules_file: none
-status: unknown
+status: known_hard

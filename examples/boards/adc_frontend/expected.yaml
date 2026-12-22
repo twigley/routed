@@ -3,7 +3,7 @@ board: adc_frontend
 purpose: Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 2.5 V reference, a filtered analogue supply.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 55
+connections: 47        # as pcbroute counts them, after the pours
 shows:
   - analogue and digital signals on one board with one ground pour
   - a keep-away between the SPI clock and the analogue nets (rules file)
@@ -17,4 +17,4 @@ checks:
   - {id: outline, what: "No copper is closer than 0.3 mm to the cut corner"}
 budget: 5m
 rules_file: rules.yaml
-status: unknown
+status: known_hard

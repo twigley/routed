@@ -3,7 +3,7 @@ board: macropad_4x4
 purpose: Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display header and a Raspberry Pi Pico.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 70
+connections: 65        # as pcbroute counts them, after the pours
 shows:
   - a repeated matrix, where rows and columns cross on two layers
   - parts on both sides (the diodes are on the bottom)
@@ -16,4 +16,4 @@ checks:
   - {id: edge, what: "No copper is closer than 0.3 mm to the round corners"}
 budget: 5m
 rules_file: none
-status: unknown
+status: routes_clean

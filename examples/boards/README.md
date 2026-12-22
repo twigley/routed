@@ -1,7 +1,7 @@
 # Example boards
 
 Status: current, 2026-12-22. Nine boards that we made for pcbroute. Each board is a complete KiCad 10 project with a
-schematic and a placed board that has no tracks. Most have a routed copy from pcbroute.
+schematic and a placed board that has no tracks. Seven have a routed copy from pcbroute.
 
 **Warning:** These boards are examples, not proven designs. Nobody built or tested them. The circuits follow the
 usual application circuits of their parts, but nobody checked them against the data sheets line by line. Do not order
@@ -65,12 +65,33 @@ pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/u
 | `rules.yaml` | Rules that KiCad does not hold: currents, impedances, pairs, equal lengths, keep-aways. Give it with `-c` |
 | `expected.yaml` | The purpose, the problems that the board shows, the checks that matter and the time budget. For people and test scripts. pcbroute does not read it |
 | `result.json` | What pcbroute did with the board on the date of the file |
-| `routed/` | The routed board from that run, with its project file |
+| `routed/` | The routed board from that run, with its project file. `routed_no_rules/` and `routed_no_dru/` are from a run without the rule that the router cannot keep |
+| `README.md`, `NOTES.md` | A short page for the board. `tools/board_readme.py` writes `README.md` from the other files |
+| `*.png` | Pictures from `kicad-cli pcb render` |
 | `make_board.py` | The script that wrote the project. It is the source of the board: change it, then run it again |
 
 ## Results
 
-RESULTS_TABLE
+pcbroute at commit `7f08f70`, 2026-12-22, on the CPU of one laptop (8 threads, no graphics card used). Other jobs
+ran on the laptop at the same time, so the times are upper values. "Connections" is the number that pcbroute counts
+after it reads the pours.
+
+| Board | Connections | Budget | Time | Open | KiCad DRC errors | Result |
+|---|---|---|---|---|---|---|
+| `sensor_node` | 50 | 3 min | 51 s | 0 | 0 | Clean |
+| `usbc_uart` | 55 | 5 min | 282 s | 0 | 0 | Clean. The USB pair is coupled on 37 % of its length |
+| `buck_5v` | 29 | 5 min | 41 s | 0 | 0 | Clean. With the keep-away of `rules_with_keepaway.yaml`: 2 open (known hard case) |
+| `motor_driver` | 44 | 5 min | 319 s | 0 | 0 | Routed. VM is too narrow for 13.8 mm. The fab check rejects the thermal vias of the library footprint |
+| `macropad_4x4` | 65 | 5 min | 193 s | 0 | 0 | Clean |
+| `rp2040_4layer` | 133 | 15 min | 215 s | 0 | 0 | Routed. The USB pair fails the checks of the rules file (coupling, impedance) |
+| `adc_frontend` | 47 | 5 min | 181 s | 1 | 0 | Known hard case: the keep-away leaves SCK open. Without the rules file: clean in 22 s (`routed_no_rules/`) |
+| `rs485_isolated` | 50 | 5 min | 697 s | 41 | 0 | Known hard case: the isolation rule. Without the `.kicad_dru` file: clean in 33 s (`routed_no_dru/`), and that board passes KiCad's DRC with the isolation rules |
+| `fpga_bga_6layer` | 209 | 20 min | 1291 s | 40 | 8 | Known hard case: not finished in the time. 8 skew errors of the LVDS pairs |
+
+After the runs, we checked each routed copy again with KiCad's DRC (`tools/check.py <folder> <routed board>`): no
+error and no open connection on the seven boards that have a routed copy. The details of each run are in
+`result.json` and in the `README.md` of each board. `result.json` holds the commit of this branch at the time of the
+run (`7f08f70`, `78189e4` or `b3aaf65`). The pcbroute code is the same in all three.
 
 ## Checks we ran, and checks for a person
 
@@ -85,7 +106,7 @@ The one accepted ERC error is in `usbc_uart`: "Pins of type Power output and Pow
 (V3) and U3 pin 5. The CH340C runs from 3.3 V here, and its data sheet then connects V3 to VCC. The KiCad symbol
 calls V3 a power output, so ERC reports it.
 
-ERC gives warnings on three boards where a strap pin connects to ground or to a supply (`sensor_node`,
+ERC gives warnings on two boards where a strap pin connects to ground or to a supply (`sensor_node`,
 `fpga_bga_6layer`). DRC gives warnings about silkscreen text that overlaps. We did not tidy the silkscreen.
 
 A person must still check these things by eye. No tool here checks them:
@@ -103,7 +124,43 @@ A person must still check these things by eye. No tool here checks them:
 
 ## Faults and limits that the boards showed in pcbroute
 
-FAULTS
+All runs used pcbroute at commit `7f08f70` on the CPU of one laptop (8 threads), while other jobs ran on the same
+laptop. The times are therefore upper values.
+
+1. **A keep-away raises the clearance of a net against all nets.** The user guide says so. On a pin with fine pitch
+   this leaves the pin without a way out. `buck_5v` with `rules_with_keepaway.yaml`: FB gets 1.0 mm, the pads of U1
+   are 0.95 mm apart, and FB and its neighbour EN stay open. `adc_frontend` with `rules.yaml`: SCK gets 1.0 mm, the
+   pads of U2 are 1.27 mm apart, and SCK stays open. A keep-away between two named nets must apply only between those
+   two nets, or at least not at the pads of the net.
+2. **A clearance rule between two net classes becomes a clearance against all nets.** `rs485_isolated` has the custom
+   rule `A.NetClass == 'Bus' && B.NetClass == 'Logic'` with 6 mm. The router prints "clearance approximated (scope:
+   nets)" and gives each `Bus` net 6.0 mm against all nets, also against the other `Bus` nets. 41 of 50 connections
+   stay open. This is the normal way to write an isolation gap in KiCad, so users will bring such boards.
+3. **The creepage constraint is ignored**, with a message. That is honest, and the clearance rule covers this board.
+4. **The run passed its time budget by far on `rs485_isolated`**: 697 s for a budget of 5 minutes. The last progress
+   lines say "Checking: running KiCad's design rule check", more than 10 minutes past the limit. KiCad's DRC is
+   slow on this board, probably because of the creepage rule, and the laptop was busy.
+5. **"BOARD CLEAN" with failed rule checks.** `rp2040_4layer` ends with "All connections routed, no design-rule
+   errors" and "BOARD CLEAN", but the same run reports that the impedance, pair, reference and via stub checks of
+   the rules file failed. The pairs are coupled on about one third of their length. The track width stays at the
+   0.2 mm of the net class (102 ohm) where the rules file asks for 90 ohm. `usbc_uart` shows the same for its pair
+   (37 % coupled). A user who reads only the last line does not see this.
+6. **Wide nets are necked over long distances.** `motor_driver`: VM (5 A in the rules file) is narrower than its
+   net class for 13.8 mm. The router reports it as a warning. For a current rule, a long neck is a fault of the
+   result, not a detail.
+7. **A power track to a small load takes the full width.** `buck_5v`: the branch of +5V to the LED D2 is as wide as
+   the 2 A output. This is correct by the rule and odd to look at. No action needed, but a person would not draw it.
+
+Three more things that we saw on the way, not faults of the router:
+
+- In the first run of `sensor_node`, the final KiCad check did not finish in 8 minutes, and we stopped it. That run
+  had the schematic next to the board and used the owner's full KiCad library tables. We did not find which of the
+  two was the cause. The runs here have no schematic in the folder and use a KiCad settings folder with empty
+  library tables. `sensor_node` then takes 51 s.
+- The fab check of `motor_driver` reports the thermal vias of the KiCad library footprint (annular ring 0.15 mm,
+  JLCPCB minimum 0.18 mm). The message is right, and it names "the input design".
+- `macropad_4x4` prints "a keepout forbids pads; the router does not enforce that". The rule area comes from the
+  library footprint of the Raspberry Pi Pico.
 
 ## Which board can replace which KiCad demo board in the tests
 
@@ -115,7 +172,7 @@ place of each. We did not change the tests.
 | `ecc83` (KiCad 9 file, routed) | `tests/test_m0_io.py` and `tests/test_m1_constraints.py` read a KiCad 9 file and compare it with the KiCad 10 copy. `tests/test_compare_versions.py` holds hashes of its routing stages. `scripts/cpu_scan_bench.py` and the platform notes use it as the small benchmark board | `sensor_node/routed` for the small routed board and the benchmark. No example is in KiCad 9 format: save one copy of `sensor_node/routed` with KiCad 9, or let the test use `tests/fixtures/si`, which is in KiCad 9 format. The hashes in `test_compare_versions.py` must be made again |
 | `ecc83_k10` (the same board, saved by KiCad 10) | `tests/test_m0_io.py` (format version 20260206, a DRC run, a copy with its project), `tests/test_keep_tracks.py` (locks each n-th track of a routed board), `pcbroute/check_env.py` (first board of the environment check) | `sensor_node/routed/sensor_node.kicad_pcb`: KiCad 10 format, routed, small, with a project file. `test_keep_tracks.py` needs a board with tracks: this one has them |
 | `pic_programmer` (KiCad 10 demo, 2 layers, larger, routed) | `tests/test_core.py`, `tests/test_rules_file.py` (`board_copper`: existing tracks and vias), `tests/test_rules_skipped.py`, `tests/test_m1_constraints.py` (net classes of the project), `pcbroute/check_env.py`, `scripts/amd_session.py` (routes it, also with a wide class) | `usbc_uart/routed` or `macropad_4x4/routed` for a routed 2-layer board with net classes. `buck_5v` or `motor_driver` where the test needs a class with a required width, a larger clearance and larger vias |
-| `multichannel` (unrouted, medium size, repeated channels) | `scripts/amd_session.py` (medium benchmark) and the design notes | `rp2040_4layer` (140 connections, 4 layers) as the medium board. `macropad_4x4` for the repeated structure. `fpga_bga_6layer` (230 connections) as the larger one |
+| `multichannel` (unrouted, medium size, repeated channels) | `scripts/amd_session.py` (medium benchmark) and the design notes | `rp2040_4layer` (133 connections, 4 layers) as the medium board. `macropad_4x4` for the repeated structure. `fpga_bga_6layer` (209 connections) as the larger one |
 
 The tests assert numbers of the demo boards (pads, nets, layer counts, rule values). The agent that replaces the
 fixtures must take the new numbers from `result.json` and from the board files.
