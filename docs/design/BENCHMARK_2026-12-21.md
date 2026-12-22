@@ -457,6 +457,16 @@ benchmark runs. The counts of the benchmark stay as measured.
   `B.Cu` are free. A CPU run then settled 159 of 800 connections before its time limit, against 14. We have no
   complete route yet. In the corpus, 12 boards have a zone with a hole, and in 3 of them it is a keep-out. Test:
   `tests/test_zone_holes.py`.
+- **Runs that stopped with time left** (`antmicro-poe-usbc-pd`, `rootthecause-dcdc`). More tries cannot help here: the
+  open connections had no way past the fixed obstacles, even on an empty board. Two obstacles were larger than they are
+  in KiCad:
+  - `rootthecause-dcdc` has a custom rule of 0.6 mm for `-HV_in` on the inner layers. The router applied it to the pads
+    on `B.Cu` too, which closed the pins of `U10` (0.65 mm pitch). A rule for inner layers only now leaves the
+    clearance to SMD pads as it was (`Rules.net_smd_clr`). Tracks and vias keep the larger clearance on every layer.
+  - `antmicro-poe-usbc-pd` has text on `F.Cu`. The router estimates the length of a text, and the estimate ran over both
+    pads of `R74`. Where the wide estimate reaches a pad and the plain one does not, the router now takes the plain one.
+
+  Test: `tests/test_rule_reach.py`.
 
 ## Next steps that the data supports
 
