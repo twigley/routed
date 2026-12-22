@@ -11,14 +11,14 @@ import argparse
 import json
 import platform
 import shutil
-import subprocess
 import sys
 import tempfile
-import time
 import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from _route_run import run_route  # noqa: E402
 BOARD = ROOT / "tests" / "fixtures" / "si" / "si.kicad_pcb"
 
 
@@ -58,15 +58,10 @@ def stock_probe() -> dict | None:
 
 
 def route(device: str, out_dir: Path, budget: float) -> dict:
-    cmd = [sys.executable, "-W", "ignore", "-m", "pcbroute.router.route", str(BOARD), str(out_dir), "--device", device,
-           "--no-drc", "--budget", str(budget)]
-    t0 = time.monotonic()
-    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    wall = round(time.monotonic() - t0, 1)
-    rep = out_dir / "report.json"
-    if r.returncode != 0 or not rep.exists():
-        return {"device": device, "ok": False, "wall_s": wall, "error": (r.stderr or r.stdout)[-1500:]}
-    j = json.loads(rep.read_text(encoding="utf-8"))
+    r = run_route(BOARD, out_dir, ["--device", device, "--no-drc"], budget=budget, python=["-W", "ignore"])
+    wall, j = round(r.wall_s, 1), r.report
+    if j is None:
+        return {"device": device, "ok": False, "wall_s": wall, "error": r.error}
     return {"device": device, "ok": True, "wall_s": wall, "route_s": j.get("seconds"), "negotiation_rounds": len(j.get("rounds") or []),
             "segments": j.get("segments"), "vias": j.get("vias"), "unrouted": j.get("unrouted"),
             "connections": j.get("connections"), "length_mm": (j.get("quality") or {}).get("length_mm")}

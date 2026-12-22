@@ -5,6 +5,8 @@
 #                                            #   the Intel XPU build), pcbroute, a kicad-cli check.
 #   bash scripts/setup_env.sh --dry-run      # print what each step would do; downloads and installs nothing
 #
+# AMD (untested, docs/platforms/AMD_ROCM_PLAN.md): with a supported AMD GPU and no NVIDIA GPU, the ROCm build of torch.
+# In an image that has a ROCm torch already (rocm/pytorch), the libraries go into that Python and its torch stays.
 # Re-running is safe: finished steps are skipped.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,7 +14,7 @@ DRY=0
 for a in "$@"; do
     case "$a" in
         --dry-run) DRY=1 ;;
-        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -39,11 +41,48 @@ do_() { if [ "$DRY" = 1 ]; then echo "    would run: $*"; else "$@"; fi; }
 skip() { echo "    skip: $*"; }
 if [ "$DRY" = 1 ]; then echo "(dry run: nothing is downloaded, installed or changed)"; fi
 
+# The GPU: NVIDIA first, then AMD. The AMD kernel driver lists its GPUs in sysfs (gfx_target_version 90402 = gfx942).
+NVSMI=""
+if [ "$OS" = Linux ]; then NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"; fi  # WSL: not on PATH
+HAS_NV=0
+if [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then HAS_NV=1; fi
+KFD_NODES="${PCBROUTE_KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"   # (the variable is for tests)
+AMD_GFX=""
+if [ "$OS" = Linux ] && [ "$HAS_NV" = 0 ]; then
+    for f in "$KFD_NODES"/*/properties; do
+        [ -r "$f" ] || continue
+        v="$(awk '$1 == "gfx_target_version" {print $2; exit}' "$f")"
+        case "$v" in ''|0|*[!0-9]*) continue ;; esac
+        g="$(printf 'gfx%d%d%x' $((v / 10000)) $((v / 100 % 100)) $((v % 100)))"
+        case "$g" in  # the cards that the ROCm wheels support; an integrated GPU keeps the CPU / Intel choice below
+            gfx90a|gfx942|gfx950|gfx1030|gfx1100|gfx1101|gfx1102|gfx1200|gfx1201) AMD_GFX="$g"; break ;;
+            *) echo "note: AMD GPU $g is not in the list of cards that we install ROCm for" ;;
+        esac
+    done
+fi
+IMG_PY=""   # a Python that has a ROCm torch already: keep both (PCBROUTE_PYTHON names it)
+if [ -n "$AMD_GFX${PCBROUTE_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ]; then
+    for c in "${PCBROUTE_PYTHON:-}" python3 python /opt/venv/bin/python; do
+        [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 || continue
+        if "$c" -c "import sys, torch; sys.exit(0 if sys.version_info >= (3, 12) and torch.version.hip else 1)" >/dev/null 2>&1; then
+            IMG_PY="$(command -v "$c")"; break
+        fi
+    done
+fi
+if [ -n "$AMD_GFX" ]; then echo "AMD GPU: $AMD_GFX (AMD is untested so far)"; fi
+if [ -n "$IMG_PY" ]; then
+    PY="$IMG_PY"
+    export PIP_BREAK_SYSTEM_PACKAGES=1   # the image's Python is ours to use; a venv ignores this
+    TORCH_WAS="$("$PY" -c "import torch; print(torch.__version__)")"
+fi
+
 step "work folder $WORK"
 do_ mkdir -p "$WORK"
 
 step "micromamba"
-if [ -x "$MM" ]; then
+if [ -n "$IMG_PY" ]; then
+    skip "using the Python of this image: $IMG_PY"
+elif [ -x "$MM" ]; then
     skip "already at $MM"
 elif [ "$DRY" = 1 ]; then
     echo "    would download micromamba ($MM_PLAT) from https://micro.mamba.pm/api/micromamba/$MM_PLAT/latest into $WORK/mm"
@@ -62,8 +101,10 @@ if [ "$DRY" != 1 ] && [ -f "$CREATING" ] && [ -d "$ENV_DIR" ]; then
     rm -rf "$ENV_DIR"
 fi
 MAKE_ENV=0
-if [ ! -d "$ENV_DIR" ] && [ "$DRY" != 1 ]; then MAKE_ENV=1; echo "setup in progress" > "$CREATING"; fi
-if [ -d "$ENV_DIR" ]; then
+if [ -z "$IMG_PY" ] && [ ! -d "$ENV_DIR" ] && [ "$DRY" != 1 ]; then MAKE_ENV=1; echo "setup in progress" > "$CREATING"; fi
+if [ -n "$IMG_PY" ]; then
+    do_ "$PY" -m pip install -q numpy scipy pyyaml pytest           # the list of scripts/env-lite.yml
+elif [ -d "$ENV_DIR" ]; then
     skip "already at $ENV_DIR"
 else
     do_ "$MM" create -y -f "$ROOT/scripts/env-lite.yml"         # Python + libraries only
@@ -71,9 +112,9 @@ fi
 if [ "$MAKE_ENV" = 1 ]; then rm -f "$CREATING"; fi
 
 step "PyTorch"
-NVSMI=""
-if [ "$OS" = Linux ]; then NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"; fi  # WSL: not on PATH
-if [ -x "$PY" ] && "$PY" -c "import torch" >/dev/null 2>&1; then
+if [ -n "$IMG_PY" ]; then
+    skip "keeping the torch of this image: $TORCH_WAS"
+elif [ -x "$PY" ] && "$PY" -c "import torch" >/dev/null 2>&1; then
     skip "torch is already importable in the environment"
 elif [ "$OS" = Darwin ] && [ -x "$PY" ] && "$PY" -m pip show torch >/dev/null 2>&1; then
     skip "torch is installed (on macOS its import is checked in the OpenMP step below)"
@@ -81,9 +122,13 @@ elif [ "$OS" = Darwin ]; then
     # macOS: the PyPI wheel (arm64: CPU + Apple MPS; no CUDA). Recent PyTorch has no Intel-Mac wheels: this may fail there.
     if [ "$MM_PLAT" = osx-64 ]; then echo "    WARNING: Intel Mac: PyTorch may have no wheel for it; this step can fail" >&2; fi
     do_ "$PY" -m pip install -q "$TORCH_SPEC"
-elif [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then
+elif [ "$HAS_NV" = 1 ]; then
     # NVIDIA (native Linux or WSL2 with the Windows NVIDIA driver): CUDA torch + CuPy (exact GPU EDT, PBA+)
     do_ "$PY" -m pip install -q "$TORCH_SPEC" cupy-cuda12x
+elif [ -n "$AMD_GFX" ]; then
+    # AMD: PyTorch's own ROCm wheels bring the ROCm libraries and triton-rocm. PyTorch 2.15 has them for ROCm 7.14 and 10.0
+    # (AMD's 10.2 build is on another index). No CuPy. Read on 2026-12-22; never run on AMD.
+    do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url "${PCBROUTE_ROCM_INDEX:-https://download.pytorch.org/whl/rocm10.0}"
 else
     do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url https://download.pytorch.org/whl/xpu   # Intel Arc / CPU fallback
 fi
@@ -113,6 +158,10 @@ else
     do_ "$PY" -m pip install -q 'askiff @ https://github.com/antmicro/askiff/archive/11f1820fa90761f1106159b62a0001d6d979ef99.zip' pytest matplotlib
 fi
 
+if [ -n "$AMD_GFX" ] && ! command -v gcc >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
+    echo "    WARNING: no C compiler (gcc). Triton needs one on AMD; without it routing is very slow. Ubuntu: apt install gcc" >&2
+fi
+
 step "pcbroute (editable install from $ROOT)"
 do_ "$PY" -m pip install -q -e "$ROOT"
 
@@ -134,6 +183,15 @@ else
     echo "    WARNING: kicad-cli not found. Install KiCad 10 (macOS: brew install --cask kicad, or https://www.kicad.org/download/macos/; WSL2: the Windows installer, default folder; native Ubuntu:" >&2
     echo "    sudo add-apt-repository ppa:kicad/kicad-10.0-releases, other distros: https://www.kicad.org/download/linux/)," >&2
     echo "    or set PCBROUTE_KICAD_CLI to the kicad-cli path. pcbroute needs it to read schematics and for the final check." >&2
+fi
+
+if [ -n "$IMG_PY" ] && [ "$DRY" != 1 ]; then
+    TORCH_IS="$("$PY" -c "import torch; print(torch.__version__)" 2>&1 | tail -1)"
+    if [ "$TORCH_IS" != "$TORCH_WAS" ]; then echo "ERROR: the torch of this image changed: $TORCH_WAS -> $TORCH_IS" >&2; exit 1; fi
+    echo
+    echo "installed into the Python of this image ($PY); torch $TORCH_IS is unchanged"
+    echo "check:  $PY -m pcbroute.cli check-env"
+    exit 0
 fi
 
 echo

@@ -9,12 +9,14 @@ import json
 import os
 import platform
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from _route_run import run_route  # noqa: E402
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--board", action="append", default=[], help="extra board(s); default: the si and ecc83 fixtures")
 ap.add_argument("--budget", type=float, default=300.0)
@@ -39,12 +41,10 @@ def routes(path):  # the output board's tracks and vias, without uuids (the rout
 
 def run(board, mode, cache, out):
     env = {**env0, "PCBROUTE_CPU_SCAN": mode, "NUMBA_CACHE_DIR": cache}
-    cmd = [sys.executable, "-m", "pcbroute.router.route", board, out, "--device", a.device, "--budget", str(a.budget)]
-    p = subprocess.run(cmd, env=env, capture_output=True, text=True, cwd=ROOT)
-    js = [ln for ln in p.stdout.splitlines() if ln.startswith('{"connections"')]
-    if p.returncode or not js:
-        sys.exit(f"route failed ({board}, scans={mode}):\n{p.stdout[-1500:]}\n{p.stderr[-1500:]}")
-    r = json.loads(js[-1])
+    p = run_route(board, out, ["--device", a.device], budget=a.budget, env=env)
+    r = p.report
+    if r is None:
+        sys.exit(f"route failed ({board}, scans={mode}):\n{p.error}")
     d = r.get("kicad_drc") or {}
     return dict(seconds=r["seconds"], segments=r["segments"], vias=r["vias"], unrouted=r["unrouted"],
                 relax_iters=r["profile"]["relax_iters"], drc_errors=d.get("errors"), routing_errors=d.get("routing_errors"),

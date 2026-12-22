@@ -249,7 +249,8 @@ def main(argv=None) -> int:
                     elif arg == "--fab" and i + 1 < len(args):
                         profile = args[i+1]
                 flags = {k: v for k, v in env.items() if k.startswith("PCBROUTE_") or k in
-                         {"OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "CUDA_VISIBLE_DEVICES"}}
+                         {"OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "CUDA_VISIBLE_DEVICES",
+                          "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES"}}
                 spec = dict(case=case["name"], variant=var["name"], seed=seed, split=case.get("split", "development"),
                             budget=case.get("budget", "15m"), input=inp, args=args, fab=profile, source=source,
                             files=_inputs(inp, args, extra), env_hash=_hash(flags), strict=cfg.get("strict", True),

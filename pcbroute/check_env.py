@@ -59,7 +59,7 @@ def check_torch() -> dict:
     import warnings
     import numpy as np
     import torch
-    from .device import pick_device
+    from .device import amd_cards, gpu_info, is_hip, pick_device
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         xpu = bool(hasattr(torch, "xpu") and torch.xpu.is_available())
@@ -73,7 +73,14 @@ def check_torch() -> dict:
     rel = float(np.abs(got - ref).max() / np.abs(ref).max())
     out = {"ok": rel < 1e-4, "torch": torch.__version__, "device": dev, "xpu_available": xpu,
            "xpu_device": name, "matmul_rel_err": rel}
-    if not xpu:
+    if dev == "cuda":
+        out["gpu"] = gpu_info()
+    if is_hip():
+        out["note"] = "AMD (ROCm) build of PyTorch: untested so far, see docs/platforms/AMD_ROCM_PLAN.md"
+        if dev == "cpu":
+            out["gpu_reason"] = ("this PyTorch sees no AMD GPU. The Linux driver reports: " + (", ".join(amd_cards()) or "none")
+                                 + ". Check that /dev/kfd exists and that your user is in the groups render and video")
+    elif not xpu:
         out["xpu_reason"] = ("torch build has no XPU support" if "+xpu" not in torch.__version__
                              else ("XPU build present but no device visible (update the Intel graphics driver: Windows "
                               "32.0.101.9175 or newer; on WSL2 also check /dev/dxg)"))
