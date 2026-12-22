@@ -47,6 +47,7 @@ W_ANCHOR = 3.0       # pull of a released designer's part back to its spot, per 
 FEEDBACK_NET = 2.0     # a net with an open connection weighs this many times max(its weight, 1)
 FEEDBACK_PINS = 2      # an IC with this many open pins or more gets more room
 FEEDBACK_ESCAPE = 1.6  # ... its fan-out margin times this (the value of the second attempt of `auto`, cli.FRAME_SPREADS)
+STRAY = 1e4            # mm of wire: what a part outside its region costs when the seeds compete (experiments.Regions)
 PLANE_PINS = 6         # a ground or supply net with more pads than this is left to a pour (net_weight)
 
 
@@ -156,10 +157,11 @@ class Problem:
                  both_sides: bool = False, shape: list | None = None, obstacles: list | None = None, *,
                  clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
                  edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
-                 net_boost: dict[str, float] | None = None):
+                 net_boost: dict[str, float] | None = None, regions: experiments.Regions | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
         self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
         self.edge_clearance = edge_clearance
+        self.regions = regions  # areas between the cut-outs, and the one each part belongs to
         self.pad_nets = {ref: {pin: data[0] for pin, data in p.pins.items()} for ref, p in nl.parts.items()}
         for net, nodes in nl.nets.items():
             for ref, pin in nodes:
@@ -212,6 +214,10 @@ class Problem:
         self.relaxed: dict[str, tuple[float, bool]] = {}  # IC -> (escape margin, other side clear) it ended with
         self._plain: dict[int, tuple] = {}   # item index -> (pose, courtyard box without margins), see _plain_box
         self._floor_rows: tuple = (None, {})  # the floors matrix of _spacing_ok and its rows as lists
+
+    def _margin(self, it: Item) -> float:
+        """The least distance from the board edge or a cut-out to the courtyard of a part."""
+        return 0.0 if self.regions and self.regions.small(it.ref) else EDGE_MARGIN
 
     # --- exact metrics
     def pin_xy(self, i: int, pin: str) -> tuple[float, float]:
@@ -519,11 +525,13 @@ class Problem:
     def _free(self, it: Item, x: float, y: float, others, pad_neighbors=None) -> bool:
         b = _box(it, x, y)
         X0, Y0, X1, Y1 = self.outline
-        if b[0] < X0 + EDGE_MARGIN - 1e-6 or b[1] < Y0 + EDGE_MARGIN - 1e-6 or \
-                b[2] > X1 - EDGE_MARGIN + 1e-6 or b[3] > Y1 - EDGE_MARGIN + 1e-6:
+        m = self._margin(it)
+        if b[0] < X0 + m - 1e-6 or b[1] < Y0 + m - 1e-6 or b[2] > X1 - m + 1e-6 or b[3] > Y1 - m + 1e-6:
             return False
         geom = geometry.at_pose(it.fp, it.rot, it.bottom)
         pbox = geometry.moved(geom.box, x, y)
+        if self.regions and not self.regions.accepts(it.ref, [p.box for p in geom.pads], (x, y)).all():
+            return False
         net = self.pad_nets.get(it.ref, {})
         clearance = self.part_clearances.get(it.ref, self.clearance)
         pads = None
@@ -576,7 +584,7 @@ class Problem:
             if q[6] and any(_hit(b, r) for r in q[6]) or mine and any(_hit(q, r) for r in mine):
                 return False
         if geom.pads:
-            if not self._pads_in_board(geom, pbox, b, x, y):
+            if not self._pads_in_board(geom, pbox, geometry.moved(b, 0, 0, m), x, y):
                 return False
             for q in others if pad_neighbors is None else pad_neighbors:
                 other = q[10]
@@ -588,12 +596,13 @@ class Problem:
                         geom, other, q[8] - x, q[9] - y, net, self.pad_nets.get(q[7], {}),
                         self.net_clearances, self.clearance, reach, self.hole_clearance, self.hole_to_hole):
                     return False
-        return self.shape is None or self._in_shape(b)  # (last: the dearest test)
+        return self.shape is None or self._in_shape(b, m)  # (last: the dearest test)
 
-    def _pads_in_board(self, geom, pbox, court, x, y) -> bool:
-        # Usually the already-checked courtyard covers the board-edge margin required by every pad and drill.
+    def _pads_in_board(self, geom, pbox, checked, x, y) -> bool:
+        # Usually the already-checked box (the courtyard and its margin) covers the board-edge margin required by
+        # every pad and drill.
         margin = max(self.edge_clearance, EDGE_MARGIN if geom.hole else 0.0)
-        if _contains(geometry.moved(court, 0, 0, EDGE_MARGIN), geometry.moved(pbox, 0, 0, margin)):
+        if _contains(checked, geometry.moved(pbox, 0, 0, margin)):
             return True
         for p in geom.pads:
             for s, m in [(s, self.edge_clearance) for s in p.copper] + ([(p.hole, margin)] if p.hole else []):
@@ -695,6 +704,7 @@ class Problem:
         whole batches of rings are screened with numpy (bounds, courtyard overlaps, pin-clear rule) and only the
         survivors get the exact shape / obstacle test."""
         X0, Y0, X1, Y1 = self.outline
+        m = self._margin(it)
         cx, cy, hw, hh = rect(it)
         P = np.array([q[:4] for q in placed]).reshape(-1, 4)
         # Reserve the union of the courtyard bounds on both faces for parts
@@ -759,8 +769,7 @@ class Problem:
             xy = np.concatenate(batch)
             b0, b1 = xy[:, 0] + cx - hw, xy[:, 1] + cy - hh
             b2, b3 = xy[:, 0] + cx + hw, xy[:, 1] + cy + hh
-            ok = (b0 >= X0 + EDGE_MARGIN - 1e-6) & (b1 >= Y0 + EDGE_MARGIN - 1e-6) & \
-                 (b2 <= X1 - EDGE_MARGIN + 1e-6) & (b3 <= Y1 - EDGE_MARGIN + 1e-6)
+            ok = (b0 >= X0 + m - 1e-6) & (b1 >= Y0 + m - 1e-6) & (b2 <= X1 - m + 1e-6) & (b3 <= Y1 - m + 1e-6)
             if band is not None:  # courtyard within `band` of some side of the outline box
                 ok &= np.minimum(np.minimum(b0 - X0, b1 - Y0), np.minimum(X1 - b2, Y1 - b3)) <= band
             if len(P) and ok.any():
@@ -795,9 +804,11 @@ class Problem:
                 ok = np.zeros(len(ok), bool)
                 ok[k] = True
             cand = np.nonzero(ok)[0]
+            if self.regions:
+                cand = cand[self.regions.accepts(it.ref, [p.box for p in geom.pads], xy[cand])]
             for part in (cand[:16], cand[16:]):  # the nearest few exactly, then the rest (a part that fits nowhere:
                 if self.shape is not None and len(part) > 16:  # a curved outline refuses thousands) shape-screened
-                    part = part[self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[part])]
+                    part = part[self._in_shape_many(np.stack([b0, b1, b2, b3], 1)[part], m)]
                 if len(pad_bounds):
                     pad_xy = xy[part]
                     a, b, c, d = geom.box
@@ -817,8 +828,9 @@ class Problem:
         cell; a ring is left out when no other cell lies within reach of it. The test is cautious (margins of
         1e-6 mm, the snap of 0.05 mm), so no passing point is left out."""
         X0, Y0, X1, Y1 = self.outline
-        lo_x, hi_x = X0 + EDGE_MARGIN - 1e-6 - cx + hw - 0.1, X1 - EDGE_MARGIN + 1e-6 - cx - hw + 0.1
-        lo_y, hi_y = Y0 + EDGE_MARGIN - 1e-6 - cy + hh - 0.1, Y1 - EDGE_MARGIN + 1e-6 - cy - hh + 0.1
+        m = self._margin(it)
+        lo_x, hi_x = X0 + m - 1e-6 - cx + hw - 0.1, X1 - m + 1e-6 - cx - hw + 0.1
+        lo_y, hi_y = Y0 + m - 1e-6 - cy + hh - 0.1, Y1 - m + 1e-6 - cy - hh + 0.1
         nr = int(rmax / step) + 4
         if lo_x > hi_x or lo_y > hi_y:
             return np.zeros(nr, bool), None
@@ -856,8 +868,10 @@ class Problem:
         home = [(it.x, it.y, it.bottom, it.escape, it.clear_other) for it in self.items]
         first: list[str] = []
         done: tuple | None = None  # the last full pass: poses, relaxations, failed refs
+        best: tuple | None = None  # with regions: the pass that keeps the most parts in their region
         for k in range(4):  # parts that found no room go first next time (a big part boxed in by edge parts)
             if k and deadline is not None and time.monotonic() >= deadline:
+                done = best or done
                 for it, (x, y, bot, esc, clr, rot) in zip(self.items, done[0]):
                     it.x, it.y, it.bottom, it.escape, it.clear_other, it.rot = x, y, bot, esc, clr, rot
                 self.relaxed = done[1]
@@ -868,7 +882,9 @@ class Problem:
                     it.escape, it.clear_other = esc, clr
             if k < 3:
                 self.relaxed = {}
+            regions, astray = self.regions, []
             order = sorted(self.items, key=lambda it: (not it.fixed, not it.anchor, it.ref not in first,
+                                                       not (regions and regions.small(it.ref)),
                                                        it.ref not in self.roles.edge | self.roles.corner, -it.fp.w * it.fp.h))
             placed: list[tuple] = []
             failed = []
@@ -884,17 +900,28 @@ class Problem:
                         it.clear_other = False
                     self.relaxed[it.ref] = (it.escape, it.clear_other)
                     spot = self._find(it, rmax, step, placed)
+                if spot is None and regions:  # its region is full: anywhere, and its nets stay open
+                    self.regions = None
+                    spot = self._find(it, rmax, step, placed)
+                    self.regions = regions
+                    astray += [it.ref] if spot else []
                 if spot is None:
                     failed.append(it.ref)
                     continue
                 it.x, it.y = spot
                 placed.append(_occ(it))
-            if not failed:
+            if not failed and not astray:
                 break
-            if deadline is not None:
+            if deadline is not None or regions:
                 done = ([(it.x, it.y, it.bottom, it.escape, it.clear_other, it.rot) for it in self.items],
-                        dict(self.relaxed), failed)
-            first = list(dict.fromkeys(first + failed))
+                        dict(self.relaxed), failed, len(astray))
+            if regions:  # the pass that keeps the most parts in their region stays
+                best = min(best or done, done, key=lambda d: (len(d[2]), d[3]))
+            first = list(dict.fromkeys(first + failed + astray))
+        if best and (failed or astray):
+            for it, (x, y, bot, esc, clr, rot) in zip(self.items, best[0]):
+                it.x, it.y, it.bottom, it.escape, it.clear_other, it.rot = x, y, bot, esc, clr, rot
+            self.relaxed, failed = best[1], best[2]
         return failed
 
     def _spacing_floors(self, cap: float) -> np.ndarray | None:
@@ -1401,7 +1428,8 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     box = outline or auto_outline(items, both_sides, util)
 
     peak = {}
-    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS") if experiments.enabled(key)]
+    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS", "NEAR_PINS", "REGIONS")
+              if experiments.enabled(key)]
     moves = {}
     soft = {"inflate": True, "room": True}  # "room": the extra fan-out room that the feedback asks for
 
@@ -1411,9 +1439,23 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def problem(parts):
         return Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
                        hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
-                       net_clearances=net_clearances, net_boost=boost)
+                       net_clearances=net_clearances, net_boost=boost, regions=regions)
 
+    regions = None
+    regions = experiments.regions(problem(items), pitch, PLANE_PINS)
     start = [(it.x, it.y, it.rot, it.bottom) for it in items]
+    near = "NEAR_PINS" in trials
+    from_netlist = dict(roles.owner), list(roles.pairs)
+
+    def pair_again(pr: Problem) -> Problem:
+        """NEAR_PINS: each capacitor and series part takes the nearest free pin at the poses of now."""
+        if near and not expired() and experiments.near_pins(pr):
+            return problem(items)
+        return pr
+
+    def length(pr: Problem) -> float:
+        """What the seeds compete on. A part outside its region leaves a net open: the fewest of them wins."""
+        return pr.hpwl(weighted=True) + (STRAY * len(regions.strays(items)) if regions else 0.0)
 
     def finish(pr: Problem, s: int):
         if not expired():
@@ -1426,10 +1468,13 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def attempt(s: int) -> tuple[Problem, list[str]]:
         for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
             it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
+        if near:
+            roles.owner, roles.pairs = dict(from_netlist[0]), list(from_netlist[1])
         set_escape(items, escape * spread, bool(escape), set(roles.stack),  # each IC steps down on its own in
                    crowded if soft["room"] else None)                       # legalize
         pr = problem(items)
         pr.solve(iters, seed=s, deadline=deadline)
+        pr = pair_again(pr)
         pr.choose_rotations()
         lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
         pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True, deadline=deadline)
@@ -1443,6 +1488,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             # the solve knows neither the board's shape nor frame obstacles: legalising everything at once moves ICs
             # 10-25 mm and strands their satellites (mushak +50 % wirelength). Legalise the big parts alone, hold
             # them, re-solve the rest round them.
+            pr = pair_again(pr)
             if MACRO_SEARCH:
                 pr.macro_search(held)
             sub = problem([it for it in items if it.fixed or it in held])
@@ -1452,20 +1498,22 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 for it in held:
                     it.fixed = True
                 try:
-                    pr = problem(items)
+                    pr = pair_again(problem(items))
                     pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, deadline=deadline)
                     failed = pr.legalize(deadline=deadline)
                 finally:
                     for it in held:
                         it.fixed = False
                 rel = {**sub.relaxed, **pr.relaxed}  # big parts relaxed in sub, the rest in the full legalise
-                pr = problem(items)
+                pr = problem(items) if failed else pair_again(problem(items))
                 pr.relaxed = rel
                 if not failed:
                     finish(pr, s)
                     return pr, failed
         failed = pr.legalize(deadline=deadline)
         if not failed:
+            relaxed, pr = pr.relaxed, pair_again(pr)
+            pr.relaxed = relaxed
             finish(pr, s)
         return pr, failed
 
@@ -1483,13 +1531,14 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             return 0.0
         r = pr.congestion(layers, pitch)[0]
         return float(np.percentile(r[r > 0], 95)) if (r > 0).any() else 0.0
-    best = (failed != [], pr.hpwl(weighted=True), snap(), failed, dict(pr.relaxed), rudy95(pr))
+    best = (failed != [], length(pr), snap(), failed, dict(pr.relaxed), rudy95(pr),
+            (roles.owner, roles.pairs))
     cands = [best]
     for s in range(seed + 1, seed + restarts if not failed else seed):
         if expired():
             break
         pr, f = attempt(s)
-        cand = (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), rudy95(pr))
+        cand = (f != [], length(pr), snap(), f, dict(pr.relaxed), rudy95(pr), (roles.owner, roles.pairs))
         cands.append(cand)
         best = min(best, cand, key=lambda c: c[:2])
     if SEED_SLACK and not best[3]:  # RUDY p95 tracks routing failures better than wirelength (corpus run 2,
@@ -1511,16 +1560,20 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 if expired():
                     break
                 pr, f = attempt(s)
-                best = min(best, (f != [], pr.hpwl(weighted=True), snap(), f, dict(pr.relaxed), 0.0), key=lambda c: c[:2])
+                best = min(best, (f != [], length(pr), snap(), f, dict(pr.relaxed), 0.0,
+                                  (roles.owner, roles.pairs)), key=lambda c: c[:2])
             if not best[3]:
                 break
     for it, (x, y, r, b) in zip(items, best[2]):
         it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
+    roles.owner, roles.pairs = best[6]
     pr = (problem(items) if "CAPACITY" in trials
           else Problem(items, nl, roles, box, both_sides))
     cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None
     return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
-            "experiments": {"enabled": trials, "moves_by_seed": moves},
+            "experiments": {"enabled": trials, "moves_by_seed": moves,
+                            **({"regions": {"count": regions.count, "outside": regions.strays(items)}}
+                               if regions else {})},
             "placement_limited": expired(),
             "grow_steps": tries, "refs_hidden": place_refs(items, box, min_h=min_text, shape=shape), "congestion_peak": cong,
             "dropped_to_fit": dropped, "assembly_gap_mm": assembly_gap,

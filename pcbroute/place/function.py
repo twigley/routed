@@ -29,6 +29,10 @@ class Roles:
     edge: set[str] = field(default_factory=set)
     corner: set[str] = field(default_factory=set)
     blocks: dict[str, list[str]] = field(default_factory=dict)          # functional groups (schematic sheets)
+    caps: dict[str, tuple[str, str, bool]] = field(default_factory=dict)  # decoupling cap -> (supply pin, net, bulk)
+    series: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)  # satellite with equal choices ->
+    # [(its pin, owner ref, owner pin)]
+    bucks: set[str] = field(default_factory=set)  # step-down converters: their caps and coils sit tight
     stack: dict[str, list[str]] = field(default_factory=dict)  # driver IC -> the switches it drives
     ground: set[str] = field(default_factory=set)
     power: set[str] = field(default_factory=set)
@@ -103,8 +107,9 @@ def derive(nl: Netlist) -> Roles:
         load[ic] += 1
         mine = next(k for k in p.pins if p.pins[k][0] == pw[0])
         bulk = "CP_" in p.footprint or _farads(p.value) >= 10e-6
+        r.caps[ref] = (mine, pw[0], bulk)
         r.owner[ref] = (ic, pin)
-        r.pairs.append((ref, mine, ic, pin, W_DECOUPLE / (4 if bulk else 1)))
+        r.pairs.append((ref, mine, ic, pin, cap_weight(bulk, False)))
 
     # crystals: to the IC on their pins; their load caps to the crystal
     for ref, p in nl.parts.items():
@@ -163,7 +168,7 @@ def derive(nl: Netlist) -> Roles:
     for ref, p in nl.parts.items():
         if r.kind[ref] != "passive" or ref in r.owner or len(p.pins) > 3:
             continue
-        best = None
+        best, choices = None, []
         for pin, (net, _, _) in p.pins.items():
             if net in r.ground or net in r.power:
                 continue
@@ -171,10 +176,14 @@ def derive(nl: Netlist) -> Roles:
             if len(hits) == 1 and len(nl.nets[net]) <= 4:
                 cand = (rank(hits[0][0]), len(nl.nets[net]), pin, hits[0])
                 best = min(best, cand) if best else cand
+                choices.append(cand)
         if best:
             _, _, pin, (ic, icpin) = best
             r.owner[ref] = (ic, icpin)
             r.pairs.append((ref, pin, ic, icpin, W_SATELLITE))
+            equal = [(c[2], *c[3]) for c in choices if c[0] == best[0]]
+            if len(equal) > 1:  # a series part between two ICs: the netlist does not say which one it sits at
+                r.series[ref] = equal
 
     # step-down converters (an IC pin whose small net carries an inductor): its input caps (the hot loop) and the
     # inductor (switch node) sit tight whatever their size (regulator layout notes; dual_smd's inductor had sat
@@ -182,9 +191,15 @@ def derive(nl: Netlist) -> Roles:
     coils = {ref for ref, p in nl.parts.items() if _prefix(ref) == "L" and len(p.pins) == 2}
     bucks = {ic for ic in ics if ic not in switches and any(
         small(n) and any(a in coils for a, _ in nl.nets[n]) for n, _, _ in nl.parts[ic].pins.values())}
+    r.bucks = bucks
     r.pairs = [(a, ap, b, bp, max(w, W_DECOUPLE)) if b in bucks and (a in coils or _prefix(a) == "C") else (a, ap, b, bp, w)
                for a, ap, b, bp, w in r.pairs]
     return r
+
+
+def cap_weight(bulk: bool, buck: bool) -> float:
+    """Pair weight of a decoupling capacitor: a bulk one may sit farther off, except at a step-down converter."""
+    return W_DECOUPLE if buck or not bulk else W_DECOUPLE / 4
 
 
 def _ohms(v: str) -> float:
