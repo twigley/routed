@@ -35,7 +35,7 @@ class NetlistError(RuntimeError):
     """The netlist does not hold all parts of the schematic, or a sheet file is missing."""
 
 
-def export(sch: Path, out: Path, cli: str | None = None) -> Path:
+def export(sch: Path, out: Path, cli: str | None = None, stop: float | None = None) -> Path:
     """Write the netlist of a schematic to `out`, and replace an older file there only when the export succeeds."""
     cli = cli or find_kicad_cli()
     if not cli:
@@ -43,7 +43,7 @@ def export(sch: Path, out: Path, cli: str | None = None) -> Path:
     fresh = Path(tempfile.mkdtemp(prefix="export-", dir=out.parent)) / out.name
     try:
         r = run_cli([cli, "sch", "export", "netlist", "--format", "kicadsexpr", "-o", _arg_path(cli, fresh),
-                     _arg_path(cli, sch)], "netlist export", 120)
+                     _arg_path(cli, sch)], "netlist export", 120, stop=stop)
         if r.returncode or not fresh.is_file() or not fresh.stat().st_size:
             raise RuntimeError(f"The netlist export of {sch} failed (kicad-cli exit code {r.returncode}): {message(r)}")
         fresh.replace(out)
@@ -158,7 +158,7 @@ def parse(path: Path) -> Netlist:
     return Netlist(parts, nets)
 
 
-def from_schematic(sch: Path, workdir: Path) -> Netlist:
+def from_schematic(sch: Path, workdir: Path, stop: float | None = None) -> Netlist:
     """The netlist of a schematic, compared with the schematic files. When KiCad cannot read a sheet, it leaves the
     sheet out, gives exit code 0 and prints nothing. A board without those parts must not follow."""
     sch, workdir = Path(sch), Path(workdir)
@@ -166,7 +166,7 @@ def from_schematic(sch: Path, workdir: Path) -> Netlist:
     want = references(sch) if sch.suffix == ".kicad_sch" else {}  # a KiCad 5 .sch has another format: not compared
     out = workdir / (sch.stem + ".net")
     for _ in range(2):
-        nl = parse(export(sch, out))
+        nl = parse(export(sch, out, stop=stop))
         lost = _lost(want, nl)
         if not lost:
             return nl

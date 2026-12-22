@@ -174,8 +174,8 @@ class Regions:
 
 def regions(problem, pitch, plane_pins):
     """The Regions of the board with a home for each free part, or None: PCBROUTE_PLACE_REGIONS=0, the board is one
-    region, or its edge is not a set of closed loops (then nobody can say what is inside: two boards of the corpus
-    gave regions that their designers route through). A neck is closed when two tracks do not fit side by side. With
+    region, or run.edge_loops could not read its edge as closed loops (then nobody can say what is inside: such
+    boards gave regions that their designers route through). A neck is closed when two tracks do not fit side by side. With
     room for one track only, a single net or pad blocks it (`mushak-micromouse` has two such necks, and the router
     found no way through them)."""
     if os.environ.get("PCBROUTE_PLACE_REGIONS") == "0" or not problem.shape or not pitch:

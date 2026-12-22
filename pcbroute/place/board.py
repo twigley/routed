@@ -64,7 +64,7 @@ def _flip(n: Node) -> None:
             if c.head == "at" and len(c) > 3 and c[3] not in ("unlocked", "locked"):
                 c[3] = f"{-float(c[3]):g}"
         elif c.head in ("layer", "layers"):
-            c[1:] = [_swap(a) for a in c[1:]]
+            c[1:] = [_swap(a) if isinstance(a, str) else a for a in c[1:]]  # (a layer can hold a node: knockout)
         elif c.head == "effects" and c.child("justify") is None:
             c.append(Node(["justify", "mirror"]))
         elif c.head == "effects":
@@ -171,6 +171,13 @@ def reference(footprint: Node) -> str:
     return next((sexpr.unquote(p[2]) for p in footprint.children("property")
                  if len(p) > 2 and sexpr.unquote(p[1]) == "Reference"), "") \
         or next((sexpr.unquote(t[2]) for t in footprint.children("fp_text") if len(t) > 2 and t[1] == "reference"), "")
+
+
+def text_of(node: Node) -> str:
+    """The text of a gr_text, fp_text or property. `locked` / `unlocked` can stand before it as a bare word."""
+    words = [c for c in node[1:] if isinstance(c, str) and c not in ("locked", "unlocked")]
+    at = 0 if node.head == "gr_text" else 1
+    return sexpr.unquote(words[at]) if len(words) > at else ""
 
 
 def library_footprints(path: Path) -> dict[str, Node]:

@@ -110,7 +110,7 @@ def test_placement_embeds_opt_in_diagnostic_with_schematic_rules(tmp_path, monke
         outline=(0, 0, 6, 6), hpwl_mm=0, refs_hidden=[], congestion_peak=0, assembly_gap_mm=0,
         escape_room={}, dropped_to_fit=[], failed=[]))
     monkeypatch.setattr(run.board, "write", lambda dst, *args, **kwargs: dst.write_bytes(sample.read_bytes()))
-    monkeypatch.setattr(run, "_refill_and_check", lambda p: {})
+    monkeypatch.setattr(run, "_refill_and_check", lambda *_, **kw: {})
     monkeypatch.delenv("PCBROUTE_PIN_ACCESS", raising=False)
     assert "pin_access" not in run.place_schematic(sch, out)
     assert (out / dru.name).read_bytes() == dru.read_bytes()

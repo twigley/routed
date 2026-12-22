@@ -706,10 +706,15 @@ of each project. The first version of the switch found regions on 5 boards. It d
 | zynq-sdr-dongle | 6 | 285 | 412 | True: a panel of four boards and two rails. One board has the parts |
 | bluescsi-v2-desktop | 2 | 108 | 134 | Mistake: 6 lines of the board edge do not close. No part is in the second region |
 | buspirate5-rev10 | 7 | 220 | 198 | Mistake: 11 edge lines do not close. The designer routes 7 nets through the "necks" |
-| corne-cherry-hotswap | 5 | 180 | 158 | Mistake: 37 edge lines do not close. The designer routes 47 nets through the "necks" |
+| corne-cherry-hotswap | 5 | 180 | 158 | Mistake: 37 edge lines did not close. The designer routes 47 nets through the "necks". The fault was ours, see the correction below |
 
 All five have a schematic, and `pcbroute` can place four of them from it.
 `corne-cherry-hotswap` did not finish on the laptop in 30 minutes, with the regions off or on
+
+Correction of the same day: the edge of `corne-cherry-hotswap` is correct, and KiCad accepts it. Our reader ignored its
+100 Bezier curves. So the edge looked open, most of the board counted as outside, and the placement could not end. The
+reader reads the curves now: the board has one region, and all parts get a place in 133 s
+([time limit](#the-hard-time-limit)). KiCad also accepts the edge of `bluescsi-v2-desktop`. We did not correct that.
 
 ### What changed
 
@@ -764,7 +769,7 @@ running). A placement takes 20 s or more.
 - A drawn line on the solder mask layer does not keep parts away (see above).
 - `corne-cherry-hotswap` is a held-out board. We looked at its edge and changed a rule because of it, so it is not a
   blind test of the placer any more.
-- A real divided board with an open edge line does not get the help. KiCad reports such an edge as an error.
+- A real divided board does not get the help when our reader finds an open edge line.
 - The rule does not act without a frame, and it does not warn when a fixed part is in the wrong region.
 
 ### Runs for the GPU test machine
@@ -778,3 +783,97 @@ python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-zynq -
 python -m pcbroute.bench.suite ~/bench_place/stage-zynq/paired.yaml ~/bench_place/trial-zynq \
     --variants noregions fixed --seeds 0 4
 ```
+
+### The hard time limit
+
+`corne-cherry-hotswap` also showed that the first legalisation pass had no limit. With a cutoff of 120 s, it still ran
+after 580 s. A part that fits nowhere scans the whole board, in each rotation and on both sides, in each of 4 passes.
+
+- Placement now has a hard limit: a sixth of the time left, at most 15 s, before the end of the budget. Then it stops
+  with an error. With `--budget 300s`, the run of that board ended after 285 s (before the reader was corrected).
+- After the first legal layout, the limit of the next seeds is the cutoff, so a later seed cannot lose that layout.
+- The search for spots of the big parts (`macro_search`) and the legalisation of these parts look at the cutoff too.
+- Each call of `kicad-cli` gets the time that is left, but at least 20 s.
+
+## Solder mask openings (2026-12-22)
+
+A line on the solder mask layer opens the mask. When copper of two nets meets one opening, solder can join them, and
+KiCad reports `solder_mask_bridge`. The placer knew only filled areas and text on the board. It did not know lines, so
+it put parts on the shield frame of `zynq-sdr-dongle`.
+
+### What KiCad reports
+
+Small boards, `kicad-cli` 10.0:
+
+| Case | Error |
+|---|---|
+| An opening over one pad, or over pads of one net | No |
+| An opening over pads of two nets, of one part or of two | Yes |
+| A pad without a net, alone or beside a pad with a net | No |
+| Only the courtyard over the opening | No |
+| A pad of net A, with a pour, track or via of another net under the opening | Yes |
+| The same, but the pour has the net of the pad (a part of the shield's own net) | No |
+| Two pads inside an outline that is not filled (rectangle, circle, polygon) | No: only its line is open |
+| Two pads inside a filled shape, or under text | Yes |
+| An opening of a footprint with `allow_soldermask_bridges` | No |
+
+The distance that counts, from the drawn edge to the copper of the pad, is two times the mask expansion plus the minimum
+web of the board setup. Measured for 0 and 0.05 mm expansion with 0 and 0.1 mm web: 0, 0.1, 0.1 and 0.2 mm.
+
+### The rule
+
+[`mask.py`](../../pcbroute/place/mask.py) reads the openings with the shape reader of the router
+(`router/board.py`), so both see the same drawings. For each opening it knows the nets of the copper under it. A spot is
+refused only when the pads of the part bring a second net to an opening.
+
+- It covers the drawings of the board and of the footprints that stay in the frame.
+- Text and outlines that are not filled no longer keep whole courtyards away.
+- A filled area drawn on the board still keeps whole parts away, as before. This was a decision of the owner for the
+  bare power copper of `am32-esc-development-board`.
+- Limits: the drawings in the footprint of a part that moves are not checked against its neighbours. A local mask margin
+  of a pad is not read.
+
+`PCBROUTE_PLACE_MASK=0` gives the old behaviour.
+
+### Off and on
+
+109 of the 282 boards of the corpus have a drawing on a mask layer, and 107 of them have a schematic. A quick placement
+of these (one candidate, laptop) gives:
+
+- 46 boards do not change: the rule refuses no spot, and the old rule kept nothing away.
+- 30 boards can change.
+- 21 have more than 260 free parts. We did not test them.
+- 10 do not place, for reasons other than this rule: no readable outline (4), the time limit (2), a symbol without a
+  definition (`arduinonmr`), and a crash on knockout text of a part on the bottom side (`thunderscope-rev53` and two
+  `nest-mini` boards). We corrected the crash. We also corrected one on the text of `adsbee`.
+
+The full comparison has 39 pairs (20 of the 30 boards, seeds 0 and 4 where both ended), with KiCad's check. Blocking errors, off
+to on, for the pairs where a drawing gives an error:
+
+| Board | Seed | Blocking errors | Wire length (HPWL) |
+|---|---|---|---|
+| zynq-sdr-dongle | 0 | 31 to 0 | +0.3 % |
+| zynq-sdr-dongle | 4 | 11 to 0 | -0.1 % |
+| mm32-clion-project | 0 | 44 to 0 | +0.7 % |
+| mm32-clion-project | 4 | 51 to 0 | +5.9 % |
+| sf-motion | 0 | 8 to 0 | +3.2 % |
+| sf-motion | 4 | 5 to 0 | +8.3 % |
+| am32-esc-development-board | 4 | 1 to 0 | +0.2 % |
+
+- After the change, no placed part has a mask error with a drawing on these boards.
+- Six more boards change with the same number of blocking errors: `antmicro-lpddr4-testbed`,
+  `antmicro-gmsl-serializer`, `axxsolder`, `eurorack-pmod`, `mm32-clion` and `pico-ice-rev3` (wire length -0.7 % to
+  +0.9 %). `aioc` changes too.
+- `aioc` seed 0 shows 58 to 64, but 18 of its parts fit nowhere, off and on. Each mask error of this board has one of
+  these parts.
+- The count of unplaced parts is the same in all pairs. The placement time is +3 % in sum. On
+  `bitaxe-ultra`, the check itself takes 3 s of 37 s for one candidate.
+- The other 9 boards give the same placement. So do four boards without drawings, seeds 0 and 4, against commit `c931508`.
+
+So the rule is on by default.
+
+### Not corrected
+
+`corne-cherry-hotswap` keeps 5 to 10 blocking mask errors without any drawing. Its mask expansion is 0.2 mm, so the
+openings of two *pads* meet when the pads are nearer than about 0.4 mm. The placer keeps the clearance (0.2 mm) only.
+To correct this changes boards without drawings, so it needs its own test.

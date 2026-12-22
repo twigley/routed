@@ -148,3 +148,22 @@ def test_a_hang_gets_one_more_try(sch, cli, tmp_path):
     with pytest.raises(RuntimeError, match="did not finish the netlist export in 120 s"):
         netlist.from_schematic(sch, tmp_path / "out")
     assert len(calls) == 2
+
+
+def test_a_call_gets_the_time_that_is_left_and_no_second_try_after_it(monkeypatch):
+    limits, clock = [], [100.0]
+
+    def run(cmd, timeout=None, **_):
+        limits.append(timeout)
+        clock[0] += timeout
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(kicad.subprocess, "run", run)
+    monkeypatch.setattr(kicad.time, "monotonic", lambda: clock[0])
+    with pytest.raises(RuntimeError, match="in 45 s, and the time budget is used up"):
+        kicad.run_cli(["kicad-cli"], "check", 300, stop=145)
+    with pytest.raises(RuntimeError, match="in 20 s, and the time budget"):  # each call gets a least time
+        kicad.run_cli(["kicad-cli"], "check", 300, stop=145)
+    with pytest.raises(RuntimeError, match="It had two tries"):
+        kicad.run_cli(["kicad-cli"], "check", 30, stop=10_000)
+    assert limits == [45, 20, 30, 30]

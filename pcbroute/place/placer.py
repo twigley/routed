@@ -148,15 +148,21 @@ SCOUT_FROM = 2.0  # mm: from this radius the spiral search first looks for the n
 SCOUT_CELL = 0.5  # mm: cell of that look-up grid
 
 
+class PlacementTimeout(RuntimeError):
+    """The hard time limit came before all parts had a legal spot."""
+
+
 class Problem:
     def __init__(self, items: list[Item], nl: Netlist, roles: Roles, outline: tuple[float, float, float, float],
                  both_sides: bool = False, shape: list | None = None, obstacles: list | None = None, *,
                  clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
                  edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
-                 regions: experiments.Regions | None = None):
+                 regions: experiments.Regions | None = None,
+                 openings: list | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
         self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
         self.edge_clearance = edge_clearance
+        self.stop: float | None = None  # hard limit (a monotonic time): `_search` then raises PlacementTimeout
         self.regions = regions  # areas between the cut-outs, and the one each part belongs to
         self.pad_nets = {ref: {pin: data[0] for pin, data in p.pins.items()} for ref, p in nl.parts.items()}
         for net, nodes in nl.nets.items():
@@ -174,6 +180,8 @@ class Problem:
         self.obst = [(o[0], MPath(list(o[1]) + [o[1][0]]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
                                           max(p[0] for p in o[1]), max(p[1] for p in o[1])), len(o) > 2 and o[2])
                      for o in obstacles or [] if len(o[1])]  # (a footprint with no outline: nothing to block)
+        self.openings = openings or []  # solder mask openings (mask.Opening)
+        self.open_box = np.array([o.box for o in self.openings]).reshape(-1, 4)
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
@@ -384,17 +392,20 @@ class Problem:
                     if logit is not None and bool(flip[k]):
                         it.bottom = float(torch.sigmoid(logit[k])) < 0.5
 
-    def macro_search(self, held: list[Item], sweeps: int = 2) -> None:
+    def macro_search(self, held: list[Item], sweeps: int = 2, deadline: float | None = None) -> None:
         """Discrete global move the smooth solve cannot make: each big part, with the small parts it owns carried
         along, tries a grid of legal spots (against fixed parts, obstacles and the shape; held parts placed so far)
         and keeps the cheapest weighted wirelength of its group's nets and pairs. A solve starts from one clump, so a
-        big IC tends to stay mid-board when its connectors want it at one side (mushak's U6)."""
+        big IC tends to stay mid-board when its connectors want it at one side (mushak's U6). After `deadline` the
+        rest of the big parts stay where they are."""
         X0, Y0, X1, Y1 = self.outline
         step = max(1.0, min(X1 - X0, Y1 - Y0) / 12)
         fixed = [_occ(q) for q in self.items if q.fixed]
         hi = {id(it) for it in held}
         for _ in range(sweeps):
             for it in held:
+                if deadline is not None and time.monotonic() >= deadline:
+                    return
                 if it.anchor:  # a designer's spot (or a held connector) is not the search's to move
                     continue
                 g = [self.idx[it.ref]] + [k for k, q in enumerate(self.items) if not q.fixed and id(q) not in hi
@@ -516,7 +527,7 @@ class Problem:
             best = min(best, (score, r)) if best else (score, r)
         return best[1]
 
-    def _free(self, it: Item, x: float, y: float, others, pad_neighbors=None) -> bool:
+    def _free(self, it: Item, x: float, y: float, others, pad_neighbors=None, around=None) -> bool:
         b = _box(it, x, y)
         X0, Y0, X1, Y1 = self.outline
         m = self._margin(it)
@@ -562,6 +573,8 @@ class Problem:
                     return False
             elif _hit(b, e) and path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
                 return False
+        if self.openings and self._bridges(geom, pbox, x, y, net, *(around or (others, {}))):
+            return False
         mine = _through(it, x, y)
         owner = self.roles.owner.get(it.ref, ("",))[0]
         for q in others:
@@ -591,6 +604,28 @@ class Problem:
                         self.net_clearances, self.clearance, reach, self.hole_clearance, self.hole_to_hole):
                     return False
         return self.shape is None or self._in_shape(b, m)  # (last: the dearest test)
+
+    def _bridges(self, geom, pbox, x, y, net, others, known: dict) -> bool:
+        """Whether the pads would bring a second net to a solder mask opening (see mask.py). others: the placed parts.
+        known: the nets that they and the frame have at each opening, filled on demand."""
+        b = self.open_box
+        for k in np.flatnonzero((b[:, 0] <= pbox[2]) & (b[:, 2] >= pbox[0]) & (b[:, 1] <= pbox[3]) & (b[:, 3] >= pbox[1])):
+            o = self.openings[k]
+            layer = geometry.LAYER_BITS["B.Cu" if o.bottom else "F.Cu"]
+
+            def nets(g, gx, gy, names):
+                return {n for p in g.pads if p.layers & layer and (n := names.get(p.number)) and
+                        geometry.hits(o.box, p.box, gx, gy) and any(o.meets(c, gx, gy) for c in p.copper)}
+
+            mine = nets(geom, x, y, net)
+            if not mine:
+                continue
+            if k not in known:
+                known[k] = set(o.nets).union(*(nets(q[10], q[8], q[9], self.pad_nets.get(q[7], {})) for q in others
+                                               if geometry.hits(o.box, q[10].box, q[8], q[9])))
+            if mine - known[k] and (known[k] or len(mine) > 1):
+                return True
+        return False
 
     def _pads_in_board(self, geom, pbox, checked, x, y) -> bool:
         # Usually the already-checked box (the courtyard and its margin) covers the board-edge margin required by
@@ -690,10 +725,10 @@ class Problem:
     def _search(self, it: Item, rmax: float, step: float, placed, rings: int = 8,
                 band: float | None = None) -> tuple[float, float] | None:
         """First legal spot on the spiral around the part, nearest first."""
-        return next(self._spots(it, it.x, it.y, rmax, step, placed, rings, band), None)
+        return next(self._spots(it, it.x, it.y, rmax, step, placed, rings, band, self.stop), None)
 
     def _spots(self, it: Item, ox: float, oy: float, rmax: float, step: float, placed, rings: int = 8,
-               band: float | None = None):
+               band: float | None = None, stop: float | None = None):
         """Legal spots on rings around (ox, oy) (0.05 mm snapped), nearest first: the points `_free` passes, but
         whole batches of rings are screened with numpy (bounds, courtyard overlaps, pin-clear rule) and only the
         survivors get the exact shape / obstacle test."""
@@ -738,8 +773,11 @@ class Problem:
                               kind="stable")
             Ph, Gh = Ph[near], Gh[near]
         home = self.regions.limits(it.ref, [p.box for p in geom.pads]) if self.regions else None
+        around = (placed, {})
         r, n, scouted, live, cells = 0.0, 0, False, None, None
         while True:
+            if stop is not None and time.monotonic() >= stop:
+                raise PlacementTimeout
             if not scouted and r >= SCOUT_FROM:  # no spot near: leave out the rings that no point can pass
                 scouted = True
                 live, cells = self._open_rings(it, ox, oy, Ph, Gh, hw, hh, cx, cy, step, rmax, home)
@@ -815,7 +853,7 @@ class Problem:
                     near = [()] * len(part)
                 for i, near_i in zip(part, near):
                     neighbors = (pad_neighbors[j] for j in np.flatnonzero(near_i)) if len(near_i) else ()
-                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors):
+                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors, around):
                         yield float(xy[i, 0]), float(xy[i, 1])
 
     def _open_rings(self, it: Item, ox: float, oy: float, Ph, Gh, hw, hh, cx, cy, step: float, rmax: float,
@@ -862,8 +900,9 @@ class Problem:
     def legalize(self, step: float = 0.25, deadline: float | None = None) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
         (spiral search; a fine-pitch IC that fits nowhere steps its own escape room down). Returns refs that
-        found no place. The first pass always runs to the end: it gives the legal layout. After `deadline` (a
-        monotonic time) no repeat pass starts, and the layout of the last full pass stays, with its failed refs."""
+        found no place. The first pass runs past `deadline` (a monotonic time), because it gives the legal layout,
+        but not past `self.stop` (PlacementTimeout). After `deadline` no repeat pass starts, and the layout of the
+        last full pass stays, with its failed refs."""
         X0, Y0, X1, Y1 = self.outline
         rmax = math.hypot(X1 - X0, Y1 - Y0)
         home = [(it.x, it.y, it.bottom, it.escape, it.clear_other) for it in self.items]
@@ -1377,7 +1416,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
-          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, *,
+          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, stop: float | None = None, *, openings: list | None = None,
           clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
           edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
@@ -1393,13 +1432,17 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     moves = {}
     soft = {"inflate": True}
 
+    limit = [stop]  # the hard limit of the attempt that runs
+
     def expired() -> bool:
         return deadline is not None and time.monotonic() >= deadline
 
     def problem(parts):
-        return Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
+        pr = Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
                        hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
-                       net_clearances=net_clearances, regions=regions)
+                       net_clearances=net_clearances, regions=regions, openings=openings)
+        pr.stop = limit[0]
+        return pr
 
     regions = None
     regions = experiments.regions(problem(items), pitch, PLANE_PINS)
@@ -1437,10 +1480,10 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             # 10-25 mm and strands their satellites (mushak +50 % wirelength). Legalise the big parts alone, hold
             # them, re-solve the rest round them.
             if MACRO_SEARCH:
-                pr.macro_search(held)
+                pr.macro_search(held, deadline=deadline)
             sub = problem([it for it in items if it.fixed or it in held])
             was = {it.ref: (it.x, it.y) for it in held}
-            if not sub.legalize():
+            if not sub.legalize(deadline=deadline):
                 carry(items, roles, was)
                 for it in held:
                     it.fixed = True
@@ -1478,10 +1521,15 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
         return float(np.percentile(r[r > 0], 95)) if (r > 0).any() else 0.0
     best = (failed != [], length(pr), snap(), failed, dict(pr.relaxed), rudy95(pr))
     cands = [best]
+    if not failed and deadline is not None:  # there is a legal layout: a later attempt must not run past the limit
+        limit[0] = deadline
     for s in range(seed + 1, seed + restarts if not failed else seed):
         if expired():
             break
-        pr, f = attempt(s)
+        try:
+            pr, f = attempt(s)
+        except PlacementTimeout:
+            break
         cand = (f != [], length(pr), snap(), f, dict(pr.relaxed), rudy95(pr))
         cands.append(cand)
         best = min(best, cand, key=lambda c: c[:2])
@@ -1496,7 +1544,10 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             for s in (seed, seed + 1):
                 if expired():
                     break
-                pr, f = attempt(s)
+                try:
+                    pr, f = attempt(s)
+                except PlacementTimeout:
+                    break
                 best = min(best, (f != [], length(pr), snap(), f, dict(pr.relaxed), 0.0), key=lambda c: c[:2])
     for it, (x, y, r, b) in zip(items, best[2]):
         it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0

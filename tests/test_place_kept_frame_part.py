@@ -21,7 +21,7 @@ def _place(tmp_path, monkeypatch, refs):
     parts = {ref: Part(ref, "MountingHole", "", f"/{ref}") for ref in refs}
     monkeypatch.setattr(run.netlist, "from_schematic", lambda *_: Netlist(parts, {}))
     monkeypatch.setattr(run.footprints, "lib_dirs", lambda *_: {})
-    monkeypatch.setattr(run, "upgrade_frame", lambda f, _out: f)
+    monkeypatch.setattr(run, "upgrade_frame", lambda f, *_: f)
     monkeypatch.setattr(run, "frame_parts", lambda _f: ({"H1": (5.0, 5.0, 0.0, False)}, (0, 0, 40, 30), 2, [], []))
     monkeypatch.setattr(run.placer, "place", lambda *a, **kw: dict(
         outline=(0, 0, 40, 30), hpwl_mm=0, refs_hidden=[], congestion_peak=0, assembly_gap_mm=0,
@@ -87,19 +87,24 @@ def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_pa
 
     def fake_place(*a, **kw):
         seen["obstacles"] = kw["obstacles"]
+        seen["openings"] = kw["openings"]
         return dict(outline=(0, 0, 40, 30), hpwl_mm=0, refs_hidden=[], congestion_peak=0, assembly_gap_mm=0,
                     escape_room={}, dropped_to_fit=[], failed=[])
     sch, frame, out = tmp_path / "t.kicad_sch", tmp_path / "frame.kicad_pcb", tmp_path / "placed"
     frame.write_text(text, encoding="utf-8")
     monkeypatch.setattr(run.netlist, "from_schematic", lambda *_: Netlist({}, {}))
     monkeypatch.setattr(run.footprints, "lib_dirs", lambda *_: {})
-    monkeypatch.setattr(run, "upgrade_frame", lambda f, _out: f)
+    monkeypatch.setattr(run, "upgrade_frame", lambda f, *_: f)
     monkeypatch.setattr(run, "frame_parts", lambda _f: ({}, (0, 0, 40, 30), 2, [], []))
     monkeypatch.setattr(run.placer, "place", fake_place)
     monkeypatch.setattr(run.board, "write", lambda dst, *a, **kw: dst.write_text(FRAME, encoding="utf-8"))
     monkeypatch.setattr(run, "_refill_and_check", lambda *a, **kw: {"status": "passed"})
     monkeypatch.setattr(run, "check_frame", lambda *a, **kw: None)
     run.place_schematic(sch, out, frame=frame)
+    assert [o.bottom for o in seen["openings"]] == [True]  # by its nets (mask.py)
+    monkeypatch.setenv("PCBROUTE_PLACE_MASK", "0")
+    run.place_schematic(sch, out, frame=frame)
+    assert seen["openings"] == []
     keepouts = [o for o in seen["obstacles"] if len(o) == 3 and o[0] is True and len(o[1]) == 4 and o[2] is False]
     assert keepouts, seen["obstacles"]
     placer.Problem([], Netlist({}, {}), Roles(), (0, 0, 40, 30), obstacles=seen["obstacles"])  # no TypeError
