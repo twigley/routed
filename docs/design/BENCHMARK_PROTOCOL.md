@@ -28,6 +28,25 @@ Omit the filters on the last command to run the full suite. Four seeds (see [See
 
 Each trial sets the other experiment switches to zero. The board regions are not an experiment any more: `fixed` and all other arms set `PCBROUTE_PLACE_REGIONS=1`, and only `noregions` sets 0. In a stage folder made before this change, `fixed` has the value 0 and the arm `regions` has 1. Do not pool the two. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
 
+## Standard sets (2026-12-22)
+
+The [corpus coverage note](CORPUS_COVERAGE.md) proposes new standard sets. The lists are in [`corpus_sets/`](corpus_sets/). Use them as follows.
+
+- **Old lists.** `old_development_43.txt` and `old_heldout_25.txt` are the lists of the benchmarks of 2026-12-20 and 2026-12-21. Keep them for comparison with old results. The old held-out boards have been scored twice and are no longer unseen.
+- **New development part** (`new_development.txt`, 85 boards). Tune and compare on these boards.
+- **New held-out part** (`new_heldout.txt`, 50 boards). No one has tuned on these boards: nothing in `docs/`, `tests/`, the code, the notes or the git log names them. Score them once for each milestone. Do not read their results before you fix a change. If a board is used to tune, move it to the development part and write down the date.
+- **Daily panel** (`daily_panel.txt`, 20 boards from the development part). About 0.9 hours on the RTX 3070 laptop with a 300 s search, one run each. Run it on each change.
+- **Weekly set** (`weekly_set.txt`, both parts, 135 boards). About 6.4 hours expected and up to 15 hours. Run it each week and before a release.
+
+`corpus_table.csv` shows the corpus of each board. Boards of `corpus` are in `.work/corpus`. Boards of `corpus2` are in `~/corpus2/boards` in WSL, outside the repository, with the same layout and a `manifest.json` of the same format. Stage each corpus on its own:
+
+```bash
+python -m pcbroute.bench.corpus .work/corpus .work/stage-a SLUG [SLUG ...] --budget 5m
+python -m pcbroute.bench.corpus ~/corpus2/boards .work/stage-b SLUG [SLUG ...] --budget 5m
+```
+
+Report the result of each part and each cell apart. Count boards and owners, not runs: boards of one owner are not independent. The draw is by cell and by seed 20261222; it never used a routing result. Regenerate the lists with `scripts/corpus_sets.py` only when the corpus changes, and keep the old lists.
+
 ## Seeds
 
 The default seeds are 0, 4, 8 and 12. The placer tries seeds s, s+1, s+2 and s+3 and keeps the best result. Two benchmark seeds that differ by less than 4 share candidates, so they are not independent samples. With seeds 0 and 1, the candidates 1, 2 and 3 are the same. The wide spacing gives four disjoint sets of candidates.
