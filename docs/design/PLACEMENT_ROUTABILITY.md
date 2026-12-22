@@ -877,3 +877,37 @@ So the rule is on by default.
 `corne-cherry-hotswap` keeps 5 to 10 blocking mask errors without any drawing. Its mask expansion is 0.2 mm, so the
 openings of two *pads* meet when the pads are nearer than about 0.4 mm. The placer keeps the clearance (0.2 mm) only.
 To correct this changes boards without drawings, so it needs its own test.
+
+## One reader of the board edge (2026-12-22)
+
+The placer and the router each had a reader of `Edge.Cuts`, and each missed something else:
+
+| Shape | Placer | Router |
+|---|---|---|
+| Bezier curve (`gr_curve`, `fp_curve`) | Ignored | Ignored |
+| Polygon with arcs in it | The arcs were ignored | Correct |
+| Arc of KiCad 5 (centre, first point, angle) | Correct | Wrong: read as an arc through (0, 0) |
+
+The test used boards of 40 x 20 mm with straight nets across the middle, routed on the CPU and checked by KiCad 10.
+With a cut-out of curves, a curved board edge, and a cut-out of curves in a footprint, the router drew its tracks
+straight through: 4, 3 and 4 `copper_edge_clearance` errors. Its own fab check uses the same edge, so it cannot see this.
+
+Now both use `footprints.edge_points`. The three boards route with 0 errors and 0 open connections. A curve is followed
+within 0.001 mm.
+
+Corpus boards with such edges (282 boards read, designer's board):
+
+| Board | Shape | Before |
+|---|---|---|
+| corne-cherry-hotswap | 100 curves | The router did not see them. The placer was corrected earlier the same day |
+| ip5328p-powerbank | 2 arcs of KiCad 5 | The router took a board of 65 x 25 mm for one of 351 x 372 mm |
+| zendeck | Polygon with arcs | The placer saw 48 mm of 88 mm width |
+| zendeck-rhs-pcb | Polygon with arcs | The placer saw 48.3 mm of 51.3 mm width |
+| glasgow-revd1 | Polygon with arcs | The placer saw no outline |
+
+The other 277 boards load to the same edge: identical in the router. In the placer, `l103-drv8313-as5600` and `msx-usb`
+differ by less than 1e-13 mm (rounding of a circle). The other readers (`verify/fab.py`, `router/grid.py`,
+`router/why.py`, `place/routability.py`, `bench/`, the demo scripts) take the edge from these two functions. The import
+check only looks if an edge exists. The web page does not read the edge.
+
+Also corrected: text on `Edge.Cuts` stopped the frame check with an error (`cm5-minima-rev2`, `bm-badge`).

@@ -19,7 +19,7 @@ from ..constraints.derive_rules import matches, wildcard
 from ..constraints import standards
 from ..constraints.derive_rules import _stackup
 from ..io import sexpr
-from ..place.footprints import _arc
+from ..place.footprints import _arc, edge_points
 from ..place.placer import local_to_board
 
 
@@ -255,30 +255,10 @@ def _pad(fp, p, codes, copper, ref) -> Pad | None:
 def _outline_segments(items, tf=lambda x, y: (x, y)) -> list[tuple[float, float, float, float]]:
     segs = []
     for g in items:
-        if g.head not in ("gr_line", "gr_arc", "gr_rect", "gr_circle", "gr_poly", "fp_line", "fp_arc", "fp_rect",
-                          "fp_circle", "fp_poly"):
-            continue
         lay = g.child("layer")
-        if lay is None or sexpr.unquote(lay[1]) != "Edge.Cuts":
+        if lay is None or sexpr.unquote(lay[1]) != "Edge.Cuts" or not g.head.startswith(("gr_", "fp_")):
             continue
-        pt = lambda k: (_f(g.child(k), 1), _f(g.child(k), 2))  # noqa: E731
-        kind = g.head[3:]
-        if kind == "line":
-            poly = [pt("start"), pt("end")]
-        elif kind == "arc":
-            poly = _arc(pt("start"), pt("mid"), pt("end"))
-        elif kind == "rect":
-            (x0, y0), (x1, y1) = pt("start"), pt("end")
-            poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
-        elif kind == "circle":
-            (cx, cy), (ex, ey) = pt("center"), pt("end")
-            r = math.hypot(ex - cx, ey - cy)
-            poly = [(cx + r * math.cos(a * math.pi / 32), cy + r * math.sin(a * math.pi / 32)) for a in range(65)]
-        else:
-            pts = g.child("pts")
-            poly = _pts(pts)
-            poly += poly[:1]
-        poly = [tf(x, y) for x, y in poly]
+        poly = [tf(x, y) for x, y in edge_points(g)]
         segs += [(a[0], a[1], b[0], b[1]) for a, b in zip(poly, poly[1:])]
     return segs
 

@@ -142,6 +142,53 @@ def _arc(a, m, b, n: int = 24) -> list[tuple[float, float]]:
     return [(ux + r * math.cos(t0 + span * k / n), uy + r * math.sin(t0 + span * k / n)) for k in range(n + 1)]
 
 
+def _bezier(p0, p1, p2, p3) -> list[tuple[float, float]]:
+    """Sample a cubic Bezier curve with enough chords that none is more than 1 um from it."""
+    bend = 6 * max(math.hypot(a[0] - 2 * b[0] + c[0], a[1] - 2 * b[1] + c[1]) for a, b, c in ((p0, p1, p2), (p1, p2, p3)))
+    n = min(1000, max(8, math.ceil(math.sqrt(bend / 0.008))))  # (a chord over 1 / n is at most bend / 8 / n^2 away)
+    out = []
+    for t in (k / n for k in range(1, n)):
+        w = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3
+        out.append(tuple(sum(c * p[k] for c, p in zip(w, (p0, p1, p2, p3))) for k in (0, 1)))
+    return [p0, *out, p3]
+
+
+def edge_points(g: sexpr.Node, circle: int = 64) -> list[tuple[float, float]]:
+    """The points of one drawn shape (gr_... or fp_...) as a line: the one reader of the board edge, for the placer
+    (run.edge_loops) and the router (router/board.py). Closed shapes end at their first point. [] for what draws no
+    line, for example text. circle: the chords of a full circle."""
+    pt = {h: (_num(c), _num(c, 2)) for h in ("start", "end", "mid", "center") if (c := g.child(h)) is not None}
+    kind = g.head[3:]
+    if kind == "line":
+        return [pt["start"], pt["end"]]
+    if kind == "arc" and "mid" in pt:
+        return _arc(pt["start"], pt["mid"], pt["end"])
+    if kind == "arc" and g.child("angle") is not None:  # KiCad 5: start = centre, end = first point
+        (cx, cy), (px, py), a = pt["start"], pt["end"], math.radians(_num(g.child("angle")))
+        rot = lambda t: (cx + (px - cx) * math.cos(t) - (py - cy) * math.sin(t),  # noqa: E731
+                         cy + (px - cx) * math.sin(t) + (py - cy) * math.cos(t))
+        return _arc((px, py), rot(a / 2), rot(a))
+    if kind == "rect":
+        (x0, y0), (x1, y1) = pt["start"], pt["end"]
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+    if kind == "circle":
+        (cx, cy), (ex, ey) = pt["center"], pt["end"]
+        r = math.hypot(ex - cx, ey - cy)
+        return [(cx + r * math.cos(2 * math.pi * k / circle), cy + r * math.sin(2 * math.pi * k / circle))
+                for k in range(circle + 1)]
+    if kind not in ("curve", "poly") or g.child("pts") is None:
+        return []
+    out = []
+    for c in g.child("pts").children():
+        if c.head == "xy":
+            out.append((_num(c), _num(c, 2)))
+        elif c.head == "arc":  # an outline of KiCad 7 and newer
+            out += _arc(*((_num(c.child(h)), _num(c.child(h), 2)) for h in ("start", "mid", "end")))
+    if kind == "curve":
+        return _bezier(*out) if len(out) == 4 else []
+    return out + out[:1]
+
+
 def info(fpid: str, node: sexpr.Node) -> Footprint:
     crt, fab, padpts, silk = [], [], [], []
     back_courtyard = False
