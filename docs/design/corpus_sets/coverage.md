@@ -117,9 +117,9 @@ Each cell shows boards, of which used (68 old set boards), then independent owne
 | function | boards | used | unused | owners (independent) | eligible owners |
 |---|---|---|---|---|---|
 | high-speed | 1 | 0 | 1 | 1 | 1 |
-| keyboard | 1 | 0 | 1 | 1 | 1 |
+| keyboard | 1 | 0 | 1 | 1 | 0 |
 | mcu-devboard | 1 | 0 | 1 | 1 | 1 |
-| other | 1 | 0 | 1 | 1 | 1 |
+| other | 1 | 0 | 1 | 1 | 0 |
 | rf-wireless | 1 | 0 | 1 | 1 | 1 |
 | robotics-drone | 1 | 0 | 1 | 1 | 1 |
 | usb | 1 | 0 | 1 | 1 | 1 |
@@ -147,14 +147,14 @@ Each cell shows boards, of which used (68 old set boards), then independent owne
 | 400-699 | 6+ | plain | 0 | 0 | no |
 | 400-699 | 6+ | BGA or fine | 0 | 0 | no |
 | 700-1000 | 2 | plain | 0 | 0 | yes |
-| 700-1000 | 2 | BGA or fine | 1 | 1 | yes |
+| 700-1000 | 2 | BGA or fine | 0 | 0 | yes |
 | 700-1000 | 4 | plain | 0 | 0 | yes |
 | 700-1000 | 4 | BGA or fine | 1 | 1 | yes |
 | 700-1000 | 6+ | plain | 0 | 0 | no |
 | 700-1000 | 6+ | BGA or fine | 0 | 0 | no |
 | >1000 | 2 | plain | 0 | 0 | yes |
 | >1000 | 2 | BGA or fine | 0 | 0 | yes |
-| >1000 | 4 | plain | 1 | 1 | yes |
+| >1000 | 4 | plain | 0 | 0 | yes |
 | >1000 | 4 | BGA or fine | 0 | 0 | yes |
 | >1000 | 6+ | plain | 0 | 0 | no |
 | >1000 | 6+ | BGA or fine | 0 | 0 | no |
@@ -166,10 +166,10 @@ Each cell shows boards, of which used (68 old set boards), then independent owne
 | audio-analog | 18 | 6 | 12 | 13 | 13 |
 | fpga | 9 | 6 | 3 | 7 | 6 |
 | high-speed | 12 | 4 | 8 | 7 | 7 |
-| keyboard | 20 | 4 | 16 | 17 | 17 |
+| keyboard | 20 | 4 | 16 | 17 | 16 |
 | mcu-devboard | 31 | 4 | 27 | 21 | 20 |
 | motor-driver | 16 | 6 | 10 | 14 | 14 |
-| other | 63 | 7 | 56 | 44 | 39 |
+| other | 63 | 7 | 56 | 44 | 38 |
 | power | 31 | 7 | 24 | 23 | 22 |
 | rf-wireless | 20 | 3 | 17 | 18 | 16 |
 | robotics-drone | 16 | 4 | 12 | 14 | 14 |
@@ -189,93 +189,95 @@ Each cell shows boards, of which used (68 old set boards), then independent owne
 | 400-699 | 2 | BGA or fine | 1 | 1 | yes |
 | 400-699 | 6+ | BGA or fine | 3 | 3 | no |
 | 700-1000 | 2 | plain | 1 | 1 | yes |
-| 700-1000 | 2 | BGA or fine | 2 | 2 | yes |
+| 700-1000 | 2 | BGA or fine | 1 | 1 | yes |
 | 700-1000 | 4 | plain | 2 | 2 | yes |
 | 700-1000 | 6+ | plain | 0 | 0 | no |
 | 700-1000 | 6+ | BGA or fine | 3 | 3 | no |
 | >1000 | 2 | plain | 0 | 0 | yes |
 | >1000 | 2 | BGA or fine | 0 | 0 | yes |
-| >1000 | 4 | plain | 3 | 3 | yes |
+| >1000 | 4 | plain | 2 | 2 | yes |
 | >1000 | 4 | BGA or fine | 4 | 4 | yes |
 | >1000 | 6+ | plain | 1 | 1 | no |
 
-#### New development part: 85 boards, 65 owners, 79 repositories
+#### New development part: 85 boards, 71 owners, 79 repositories
 
 Time, one run each: about 4.3 h expected, 9.8 h if every board took the slowest time seen in its band.
 
 | connections | 2 layers | 4 layers | 6+ layers |
 |---|---|---|---|
-| <200 | 11 (7 dense) | 10 (4 dense) | 0 |
-| 200-399 | 7 (4 dense) | 10 (6 dense) | 4 (3 dense) |
-| 400-699 | 5 (1 dense) | 12 (6 dense) | 7 (3 dense) |
-| 700-1000 | 2 (1 dense) | 7 (6 dense) | 3 (3 dense) |
-| >1000 | 0 | 4 (2 dense) | 3 (2 dense) |
+| <200 | 11 (6 dense) | 12 (6 dense) | 0 |
+| 200-399 | 12 (5 dense) | 10 (5 dense) | 1 (1 dense) |
+| 400-699 | 5 (1 dense) | 8 (4 dense) | 7 (2 dense) |
+| 700-1000 | 2 (1 dense) | 6 (5 dense) | 2 (2 dense) |
+| >1000 | 0 | 5 (3 dense) | 4 (3 dense) |
 
 | function | boards |
 |---|---|
 | audio-analog | 5 |
-| fpga | 6 |
-| high-speed | 2 |
-| keyboard | 8 |
-| mcu-devboard | 7 |
-| motor-driver | 8 |
-| other | 15 |
+| fpga | 5 |
+| high-speed | 1 |
+| keyboard | 7 |
+| mcu-devboard | 8 |
+| motor-driver | 6 |
+| other | 18 |
 | power | 8 |
-| rf-wireless | 2 |
-| robotics-drone | 5 |
-| sbc-carrier | 6 |
+| rf-wireless | 5 |
+| robotics-drone | 7 |
+| sbc-carrier | 2 |
 | sensor | 4 |
 | test-debug | 5 |
 | usb | 4 |
 
-#### New held-out part: 50 boards, 46 owners, 46 repositories
+#### New held-out part: 50 boards, 42 owners, 46 repositories
 
-Time, one run each: about 2.1 h expected, 5.4 h if every board took the slowest time seen in its band.
+Time, one run each: about 2.0 h expected, 5.2 h if every board took the slowest time seen in its band.
 
 | connections | 2 layers | 4 layers | 6+ layers |
 |---|---|---|---|
-| <200 | 7 (3 dense) | 10 (6 dense) | 0 |
-| 200-399 | 10 (3 dense) | 7 (3 dense) | 2 (1 dense) |
-| 400-699 | 2 (0 dense) | 4 (1 dense) | 0 |
-| 700-1000 | 1 (1 dense) | 2 (1 dense) | 0 |
-| >1000 | 0 | 3 (2 dense) | 2 (2 dense) |
+| <200 | 9 (4 dense) | 8 (4 dense) | 0 |
+| 200-399 | 5 (2 dense) | 10 (5 dense) | 3 (1 dense) |
+| 400-699 | 2 (0 dense) | 5 (1 dense) | 1 (1 dense) |
+| 700-1000 | 0 | 3 (2 dense) | 1 (1 dense) |
+| >1000 | 0 | 1 (1 dense) | 2 (2 dense) |
 
 | function | boards |
 |---|---|
-| audio-analog | 3 |
+| audio-analog | 2 |
 | fpga | 1 |
 | high-speed | 2 |
-| keyboard | 5 |
-| mcu-devboard | 5 |
-| motor-driver | 2 |
-| other | 13 |
-| power | 5 |
-| rf-wireless | 6 |
-| robotics-drone | 4 |
-| sensor | 2 |
-| test-debug | 1 |
+| keyboard | 3 |
+| mcu-devboard | 8 |
+| motor-driver | 4 |
+| other | 10 |
+| power | 7 |
+| rf-wireless | 3 |
+| robotics-drone | 3 |
+| sbc-carrier | 3 |
+| sensor | 1 |
+| test-debug | 2 |
 | usb | 1 |
 
-#### Daily panel: 20 boards, 20 owners, 20 repositories
+#### Daily panel: 20 boards, 19 owners, 19 repositories
 
-Time, one run each: about 0.9 h expected, 2.3 h if every board took the slowest time seen in its band.
+Time, one run each: about 0.8 h expected, 2.0 h if every board took the slowest time seen in its band.
 
 | connections | 2 layers | 4 layers | 6+ layers |
 |---|---|---|---|
-| <200 | 2 (2 dense) | 2 (1 dense) | 0 |
-| 200-399 | 1 (1 dense) | 2 (2 dense) | 1 (0 dense) |
-| 400-699 | 3 (1 dense) | 5 (2 dense) | 1 (0 dense) |
-| 700-1000 | 1 (0 dense) | 1 (1 dense) | 1 (1 dense) |
+| <200 | 3 (2 dense) | 4 (1 dense) | 0 |
+| 200-399 | 2 (1 dense) | 2 (1 dense) | 1 (1 dense) |
+| 400-699 | 1 (0 dense) | 2 (0 dense) | 1 (0 dense) |
+| 700-1000 | 1 (0 dense) | 2 (2 dense) | 1 (1 dense) |
 | >1000 | 0 | 0 | 0 |
 
 | function | boards |
 |---|---|
-| keyboard | 2 |
-| mcu-devboard | 1 |
-| motor-driver | 2 |
+| audio-analog | 1 |
+| keyboard | 1 |
+| mcu-devboard | 2 |
+| motor-driver | 1 |
 | other | 4 |
-| power | 2 |
+| power | 4 |
 | robotics-drone | 1 |
-| sensor | 3 |
-| test-debug | 2 |
-| usb | 3 |
+| sensor | 2 |
+| test-debug | 3 |
+| usb | 1 |

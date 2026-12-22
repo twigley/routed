@@ -6,7 +6,8 @@
 Reads the profile CSV of scripts/corpus_profile.py (one per corpus), the mention list of scripts/corpus_mentions.py,
 the old lists (old_development_43.txt, old_heldout_25.txt in the output folder) and draws the sets with a fixed seed.
 The draw never looks at how a board routes. Writes corpus_table.csv, coverage.md, new_development.txt,
-new_heldout.txt, daily_panel.txt and weekly_set.txt.
+new_heldout.txt, daily_panel.txt and weekly_set.txt. With --check, a board of the second corpus that did not open in
+kicad-cli is left out.
 """
 from __future__ import annotations
 
@@ -189,6 +190,7 @@ def main(argv=None) -> int:
     ap.add_argument("--corpus-names", nargs="+", required=True)
     ap.add_argument("--mentions", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--check", help="kicad-cli check of corpus2_check.py: a board of a second corpus counts only when it opened")
     ap.add_argument("--target", type=int, default=135)
     ap.add_argument("--held", type=int, default=50)
     a = ap.parse_args(argv)
@@ -197,6 +199,11 @@ def main(argv=None) -> int:
     held25 = set((out / "old_heldout_25.txt").read_text().split())
     mentions = json.loads(Path(a.mentions).read_text(encoding="utf-8"))
     rows = derive(load(a.profile, a.corpus_names, a.manifest), mentions, dev43, held25)
+    if a.check:
+        opened = {k for k, v in json.loads(Path(a.check).read_text(encoding="utf-8")).items() if v.get("opened")}
+        for r in rows:
+            if r["corpus"] != a.corpus_names[0] and r["slug"] not in opened:
+                r["error"] = "not confirmed in kicad-cli"
     # a corpus2 board is never named in our work
     ok = [r for r in rows if eligible(r)]
     # --- draw -------------------------------------------------------------------------------------------------------

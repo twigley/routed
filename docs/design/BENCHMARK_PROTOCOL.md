@@ -35,8 +35,8 @@ The [corpus coverage note](CORPUS_COVERAGE.md) proposes new standard sets. The l
 - **Old lists.** `old_development_43.txt` and `old_heldout_25.txt` are the lists of the benchmarks of 2026-12-20 and 2026-12-21. Keep them for comparison with old results. The old held-out boards have been scored twice and are no longer unseen.
 - **New development part** (`new_development.txt`, 85 boards). Tune and compare on these boards.
 - **New held-out part** (`new_heldout.txt`, 50 boards). No one has tuned on these boards: nothing in `docs/`, `tests/`, the code, the notes or the git log names them. Score them once for each milestone. Do not read their results before you fix a change. If a board is used to tune, move it to the development part and write down the date.
-- **Daily panel** (`daily_panel.txt`, 20 boards from the development part). About 0.9 hours on the RTX 3070 laptop with a 300 s search, one run each. Run it on each change.
-- **Weekly set** (`weekly_set.txt`, both parts, 135 boards). About 6.4 hours expected and up to 15 hours. Run it each week and before a release.
+- **Daily panel** (`daily_panel.txt`, 20 boards from the development part). About 0.8 hours on the RTX 3070 laptop with a 300 s search, one run each. Run it on each change.
+- **Weekly set** (`weekly_set.txt`, both parts, 135 boards). About 6.3 hours expected and up to 15 hours. Run it each week and before a release.
 
 `corpus_table.csv` shows the corpus of each board. Boards of `corpus` are in `.work/corpus`. Boards of `corpus2` are in `~/corpus2/boards` in WSL, outside the repository, with the same layout and a `manifest.json` of the same format. Stage each corpus on its own:
 

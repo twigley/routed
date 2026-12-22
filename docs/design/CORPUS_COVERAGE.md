@@ -8,8 +8,8 @@ The data and the scripts are in [`corpus_sets/`](corpus_sets/) and [`scripts/`](
 
 - The corpus in WSL (`~/routed/.work/corpus`) has 282 boards, not the 122 of its README. 160 were added on 2026-12-01 from the GitHub search with weaker checks.
 - We use 68 of them: 43 development boards and 25 held-out boards. They are not a fair sample of the 282. They are larger, they have more layers and they are denser (see [the 68 used boards](#the-68-used-boards)).
-- 142 of the 282 boards have fewer than 200 connections. Only 40 have 700 or more. The cells that matter most to a likely user have few boards at the large end. For a 2-layer board with 700 or more connections, we have 3 independent boards.
-- A search for new boards filled almost nothing. We added 7 boards in the time allowed (see [what we could not fill](#new-public-boards-corpus2)). The loss was mostly time: the shared machine was slow and the work stopped for about 75 minutes.
+- 142 of the 282 boards have fewer than 200 connections. Only 40 have 700 or more. The cells that matter most to a likely user have few boards at the large end. For a 2-layer board with 700 or more connections, we have 2 independent boards.
+- A search for new boards filled almost nothing. We added 5 boards that open in `kicad-cli` in the time allowed (see [what we could not fill](#new-public-boards-corpus2)). The loss was mostly time: the shared machine was slow and the work stopped for about 75 minutes.
 - The new standard sets have 85 development boards, 50 held-out boards and a daily panel of 20. The held-out part has only boards that nothing in docs, tests, notes or the git log names.
 
 ## How the profile counts
@@ -47,12 +47,12 @@ The likely user is a hobby or small-company designer with a placed board of 2 or
 |---|---|---|
 | 2 layers, 400 to 699, dense | 1 | 1 |
 | 2 layers, 700 to 1000, plain | 1 | 1 |
-| 2 layers, 700 to 1000, dense | 1 | 2 |
+| 2 layers, 700 to 1000, dense | 1 | 1 |
 | 2 layers, over 1000, any | 0 | 0 |
 | 4 layers, 700 to 1000, plain | 2 | 2 |
-| 4 layers, over 1000, plain | 2 | 3 |
+| 4 layers, over 1000, plain | 2 | 2 |
 | 4 layers, over 1000, dense | 4 | 4 |
-| 2 layers, 200 to 399, dense | 4 | 7 |
+| 2 layers, 200 to 399, dense | 4 | 7 (not thin now) |
 
 Cells of 6 or more layers are thin for most sizes. We list them in `coverage.md` but they matter less for the likely user. There is no board with 6 or more layers and under 200 connections.
 
@@ -76,7 +76,7 @@ Method of the run:
 3. `batch` fetched one board at a time (project and schematic present, board file of 1 to 30 MB), read its README for AI tools, profiled it, and kept it only when it filled a cell with fewer than 6 independent owners.
 4. `corpus2_check.py` opened each kept board with `kicad-cli pcb export pos`.
 
-What we got: 9 boards fetched and kept, 2 removed (a board made by a Python script, and a simulation project with an unclear origin), 7 left. They have MIT licences. We looked at about 75 boards. Most of the others were rejected because their cell was already full.
+What we got: 9 boards fetched and kept, 2 removed (a board made by a Python script, and a simulation project with an unclear origin), 7 left. They have MIT licences. We looked at about 75 boards. Most of the others were rejected because their cell was already full. 5 of the 7 opened in `kicad-cli`. Two large boards (`huaqiu-electronics-ecad-viewer-video` and `monstercameron-omarkeyboard-omar-mainboard`) did not finish in 300 s under load. They stay in `~/corpus2` but the sets leave them out until a check passes. The result is in [`corpus2_check.json`](corpus_sets/corpus2_check.json). The 5 boards are in the sets: 3 with 2 layers and 200 to 399 connections, 1 with 4 layers and 987 connections, and 1 with 6 layers and 215 connections.
 
 What we could not fill:
 
@@ -97,14 +97,14 @@ The script `scripts/corpus_sets.py` draws the sets with seed 20261222. It never 
 
 | Set | Boards | Owners | List |
 |---|---|---|---|
-| Development part | 85 | 65 | [`new_development.txt`](corpus_sets/new_development.txt) |
-| Held-out part | 50 | 46 | [`new_heldout.txt`](corpus_sets/new_heldout.txt) |
-| Daily panel (from the development part) | 20 | 20 | [`daily_panel.txt`](corpus_sets/daily_panel.txt) |
-| Weekly set (both parts) | 135 | 111 | [`weekly_set.txt`](corpus_sets/weekly_set.txt) |
+| Development part | 85 | 71 | [`new_development.txt`](corpus_sets/new_development.txt) |
+| Held-out part | 50 | 42 | [`new_heldout.txt`](corpus_sets/new_heldout.txt) |
+| Daily panel (from the development part) | 20 | 19 | [`daily_panel.txt`](corpus_sets/daily_panel.txt) |
+| Weekly set (both parts) | 135 | 113 | [`weekly_set.txt`](corpus_sets/weekly_set.txt) |
 
 The old lists stay as they are, for comparison with old results. The table `corpus_table.csv` marks each board with `used_set` (old list) and `new_set`.
 
-The held-out part has few large boards: 3 boards at 400 to 699 connections with 2 layers or 6 or more layers, and 3 boards at 700 to 1000. Do not read a pass rate for those cells from it. Use the weekly set for the large cells.
+The held-out part has few large boards: 3 boards at 400 to 699 connections with 2 or 6 or more layers, 4 boards at 700 to 1000, and 3 over 1000. Do not read a pass rate for those cells from it. Use the weekly set for the large cells.
 
 ### Time estimates
 
@@ -120,10 +120,10 @@ The time of one board comes from the 43 boards of the [benchmark of 2026-12-21](
 
 | Set | Expected | If every board is as slow as the slowest seen |
 |---|---|---|
-| Daily panel, 20 boards | about 0.9 h | about 2.3 h |
+| Daily panel, 20 boards | about 0.8 h | about 2.0 h |
 | Development part | about 4.3 h | about 9.8 h |
-| Held-out part | about 2.1 h | about 5.4 h |
-| Weekly set | about 6.4 h | about 15 h |
+| Held-out part | about 2.0 h | about 5.2 h |
+| Weekly set | about 6.3 h | about 15 h |
 
 The daily panel has no board over 1000 connections. We chose its boards so that the mean times, each multiplied by 1.6, add up to under 2 hours. The 700 to 1000 band has one measured board, so its time is a rough value. The times do not include a second run or four seeds. The RAZER machine may be faster or slower than this laptop; no run was made there.
 
