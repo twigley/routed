@@ -239,7 +239,8 @@ It shows nothing about AMD's caches, wavefront scheduling, driver or speed.
 
 ### Check that Nvidia has not changed
 
-`kernels.cu` and its compiler options are the same as before, and the CUDA calls moved to `cuda.rs`. To confirm this on an
+`kernels.cu`, its compiler options and the order of the CUDA calls are the same as before. The calls moved to `cuda.rs`, which
+now keeps the compiled image for the life of the process and copies to the host through its own buffer. To confirm this on an
 Nvidia machine, compare the old and the new wheel with the same Python code. `OLD` and `NEW` are folders with an unpacked
 wheel of each commit:
 

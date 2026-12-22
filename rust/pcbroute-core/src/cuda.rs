@@ -1,6 +1,6 @@
 //! The Nvidia driver layer: NVRTC and the CUDA driver API, through cudarc (libraries loaded at run time).
 
-use std::ffi::{c_void, CString};
+use std::ffi::{c_void, CStr, CString};
 use std::ptr::null_mut;
 
 use cudarc::driver::sys as cu;
@@ -36,7 +36,8 @@ impl Cuda {
             let mut ctx: cu::CUcontext = null_mut();
             ok(cu::cuDevicePrimaryCtxRetain(&mut ctx, dev), "cuDevicePrimaryCtxRetain")?; // torch's context
             ok(cu::cuCtxSetCurrent(ctx), "cuCtxSetCurrent")?;
-            let image = CString::new(ptx.to_src()).map_err(|e| e.to_string())?;
+            // the module is never unloaded: keep its image as long, whether or not the driver makes a copy (as in hip.rs)
+            let image: &'static CStr = Box::leak(CString::new(ptx.to_src()).map_err(|e| e.to_string())?.into_boxed_c_str());
             let mut module: cu::CUmodule = null_mut();
             ok(cu::cuModuleLoadData(&mut module, image.as_ptr() as *const c_void), "cuModuleLoadData")?;
             Ok((Cuda { ctx, module }, arch.to_string()))
@@ -59,11 +60,16 @@ impl Cuda {
         }
     }
 
-    /// Copy `n` bytes to the host and wait for everything queued on the stream.
+    /// Copy `n` bytes to the host and wait for everything queued on the stream. The buffer is our own, and an error leaks
+    /// it: the driver could still write to it later (as in hip.rs).
     pub fn read(&self, dst: *mut c_void, src: u64, n: usize, stream: u64) -> Result<(), String> {
+        let buf: *mut [u8] = Box::into_raw(vec![0u8; n].into_boxed_slice());
         unsafe {
-            ok(cu::cuMemcpyDtoHAsync_v2(dst, src, n, stream as cu::CUstream), "copy")?;
-            ok(cu::cuStreamSynchronize(stream as cu::CUstream), "sync")
+            ok(cu::cuMemcpyDtoHAsync_v2(buf as *mut c_void, src, n, stream as cu::CUstream), "copy")?;
+            ok(cu::cuStreamSynchronize(stream as cu::CUstream), "sync")?;
+            let done = Box::from_raw(buf); // the write is done: ours again, freed at the end
+            std::ptr::copy_nonoverlapping(done.as_ptr(), dst as *mut u8, n);
         }
+        Ok(())
     }
 }
