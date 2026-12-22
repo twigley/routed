@@ -36,3 +36,13 @@ def test_a_pour_with_a_hole_has_no_copper_in_it(tmp_path, ring):  # whichever wa
     (_, _, poly, _), = b.zones
     assert MplPath(poly).contains_points([(0.5, 5), (10, 5), (10, 9.5)]).tolist() == [True, False, True]
     assert _poly_area(poly) == pytest.approx(200 - 144)
+
+
+def test_the_plane_score_and_the_bus_rule_leave_the_hole_out(tmp_path):
+    from pcbroute.router import necks
+    from pcbroute.router.route import plane_fill
+    path = tmp_path / "n.kicad_pcb"
+    _board(path, f'(zone (net 1) (net_name "A") (layer "F.Cu") {RING})')
+    _, outlines, _ = necks.zone_fills(path, "A")
+    assert _poly_area(outlines["F.Cu"][0]) == pytest.approx(200 - 144)
+    assert isinstance(plane_fill(path), dict)

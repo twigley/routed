@@ -28,7 +28,7 @@ import numpy as np
 from matplotlib.path import Path as MPath
 
 from ..io import sexpr
-from .board import _net
+from .board import _net, _zone_outline
 
 STEP = 0.02
 REACH = 6.0  # mm searched each way for the bus band
@@ -64,10 +64,9 @@ def zone_fills(board: Path, net: str) -> tuple[dict, dict, float]:
         for fp in z.children("filled_polygon"):
             pts = [(float(p[1]), float(p[2])) for p in fp.child("pts").children("xy")]
             fills.setdefault(sexpr.unquote(fp.child("layer")[1]), []).append(pts)
-        poly = z.child("polygon")
+        pts = _zone_outline(z)  # with its holes left out
         lay = z.child("layer") or z.child("layers")
-        if poly is not None and poly.child("pts") is not None and lay is not None:
-            pts = [(float(p[1]), float(p[2])) for p in poly.child("pts").children("xy")]
+        if pts and lay is not None:
             for name in (sexpr.unquote(x) for x in lay[1:]):
                 outlines.setdefault(name, []).append(pts)
     return fills, outlines, clr

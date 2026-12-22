@@ -2558,9 +2558,9 @@ def plane_fill(board: Path) -> dict:
     codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
     best = {}  # (net, layer) -> (outline area, island areas) of the plane's largest zone
     for z in root.children("zone"):
-        nn, poly = z.child("net_name"), z.child("polygon")
+        nn, poly = z.child("net_name"), bmod._zone_outline(z)  # (without its holes)
         net = sexpr.unquote(nn[1]) if nn is not None else bmod._net(z, codes)
-        outline = area(bmod._pts(poly.child("pts"))) if poly is not None else 0.0
+        outline = area(poly) if poly else 0.0
         isl: dict = {}
         for f in z.children("filled_polygon"):
             isl.setdefault(sexpr.unquote(f.child("layer")[1]), []).append(area(bmod._pts(f.child("pts"))))
