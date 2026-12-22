@@ -342,7 +342,9 @@ def labels(rep: dict) -> dict:
     error on the whole board; None when kicad-cli did not run)."""
     k = rep.get("kicad_cli") or {}
     connected = k.get("unconnected", rep.get("unrouted")) == 0
-    return {"connected": connected, "router_clean": connected and not rep.get("drv"),
+    failed = rep.get("drc_error")  # the check did not finish: nobody can call the board clean
+    return {"connected": connected, "router_clean": connected and not rep.get("drv") and not failed,
+            **({"drc_error": failed} if failed else {}),
             "board_clean": (connected and k["errors"] == 0) if "errors" in k else None,
             "fab_ok": not (rep.get("fab") or {}).get("violations")}
 
@@ -352,6 +354,8 @@ def _status(lab: dict) -> str:
     fab = lab.get("checks", {}).get("fab")
     if not low and fab in ("disabled", "unavailable"):
         low = f"Fab check {fab}. "
+    if lab.get("drc_error"):
+        return low + ("CONNECTED" if lab["connected"] else "INCOMPLETE") + ", NOT CHECKED (KiCad's DRC did not finish)"
     return low + ("BOARD CLEAN" if lab["board_clean"] else "ROUTER CLEAN (board DRC has errors)" if lab["router_clean"]
             and lab["board_clean"] is False else "ROUTER CLEAN (board DRC not run)" if lab["router_clean"] else
             "CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE")
@@ -410,7 +414,8 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
     r = json.loads((out / "report.json").read_text())
     drc = r.get("kicad_drc", {})
     unrouted = drc.get("unconnected", r["unrouted"])
-    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
+    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors") and not r.get("drc_error"), "unrouted": unrouted,
+            **({"drc_error": r["drc_error"]} if r.get("drc_error") else {}),
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
             "open_connections": r.get("open_connections"), "open_reasons": r.get("open_reasons"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),

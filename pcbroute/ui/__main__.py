@@ -133,7 +133,7 @@ def compute_result(out: Path, seconds: float) -> dict:
     if "attempts" in rep and not best:
         reason = rep.get("reason") or "Nothing could be placed on your floorplan: see the log for why."
         return {**bad, "headline": reason, "report": str(rp)}
-    rep = {**rep, **{k: v for k, v in best.items() if k in ("unrouted", "drv", "kicad_cli", "fab", "result")}}
+    rep = {**rep, **{k: v for k, v in best.items() if k in ("unrouted", "drv", "kicad_cli", "fab", "result", "drc_error")}}
     lab = labels(rep)
     st = _status({**lab, "fab_ok": True})  # the fab verdict overrides the headline below
     verdict = "BOARD CLEAN" if st.startswith("BOARD") else "ROUTER CLEAN" if st.startswith("ROUTER") else \
@@ -146,6 +146,9 @@ def compute_result(out: Path, seconds: float) -> dict:
            "CONNECTED": ("warn", "Every connection is routed, but some tracks break the design rules: open the board in KiCad to see where."),
            "INCOMPLETE": ("bad", f"{unrouted if unrouted is not None else 'Some'} connection(s) could not be routed. "
                                  "Try a bigger outline, more time, or move parts apart in KiCad.")}[verdict]
+    if lab.get("drc_error"):
+        say = ("warn", (rep.get("result") or {}).get("message") or "KiCad's design rule check did not finish: open the "
+               "board in KiCad and run it before you order.")
     if not lab["fab_ok"]:
         say = ("bad", (rep.get("result") or {}).get("message") or "NOT READY TO ORDER: below the fab's minimums (see the report).")
     shown, hidden = listing(rep.get("open_connections") or best.get("open_connections"))

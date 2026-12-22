@@ -21,6 +21,7 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -2645,6 +2646,15 @@ def drc_new_and_routing(errors: list[dict], was: list[dict], kept_ids=frozenset(
     return new, routing
 
 
+def _drc_failure(e: Exception) -> str:
+    """One sentence on why KiCad's check has no result."""
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"kicad-cli did not finish in {e.timeout:g} s"
+    if isinstance(e, FileNotFoundError):
+        return "kicad-cli was not found"
+    return " ".join(str(e).split())[:300] or type(e).__name__
+
+
 def outcome(rep: dict) -> dict:
     """The run's result in plain words; ok = every connection routed and no routing error found."""
     k = rep.get("kicad_drc")
@@ -2660,12 +2670,19 @@ def outcome(rep: dict) -> dict:
     if bad:
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". Open the board in KiCad and run Inspect > Design Rules "
                "Checker to see where." + why)
+    elif rep.get("drc_error"):
+        msg = "All connections routed."
     elif not k:
         msg = "All connections routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
     else:
         msg = "All connections routed, no design-rule errors from the routing."
         if k["errors"]:
             msg += f" KiCad still reports {k['errors']} error(s) the input board already had: check them before ordering."
+    if rep.get("drc_error"):  # never ok without a check
+        bad.append("the design rule check did not finish")
+        msg = (f"NOT CHECKED: KiCad's design rule check did not finish ({rep['drc_error']}). The routed board is written. "
+               "Open it in KiCad, press B to fill the pours, and run Inspect > Design Rules Checker before you order."
+               + (f" {unrouted} connection(s) are missing, by the count of the router.{why}" if unrouted else ""))
     if changed := (rep.get("kept_copper") or {}).get("changed"):
         bad.insert(0, f"{len(changed)} kept track(s) / via(s) changed in the output")
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". This is a pcbroute error: compare the output with "
@@ -2840,7 +2857,12 @@ def _route_board(a, dst: Path, progress) -> dict:
         from ..verify import drc_kicad
         from ..verify.opens import open_connections
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
-        d = drc_kicad.run_drc(dst, save=True)
+        failed = OSError, RuntimeError, ValueError, subprocess.SubprocessError  # (a stopped check leaves the board as written)
+        try:
+            d = drc_kicad.run_drc(dst, save=True)
+        except failed as e:  # the routed board is there: the user gets it, with a report that says it is not checked
+            d, rep["drc_error"] = None, _drc_failure(e)
+    if not a.no_drc and d is not None:
         # a kept stitching or thermal via that KiCad finds open or dangling (a track of the input that held it is gone,
         # or our tracks cut it off its pour) connects nothing: take it out and check again
         drop = loose_kept_vias(kept, d)
@@ -2848,7 +2870,11 @@ def _route_board(a, dst: Path, progress) -> dict:
             kept = [v for v in kept if v not in drop]
             write(a.board, dst, segs, vias, b.rules, kept, b.kept)
             rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
-            d = drc_kicad.run_drc(dst, save=True)
+            try:
+                d = drc_kicad.run_drc(dst, save=True)
+            except failed as e:  # (the result so far is of the board with these vias)
+                d, rep["drc_error"] = None, _drc_failure(e)
+    if not a.no_drc and d is not None:
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
             was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None), True
@@ -2880,7 +2906,13 @@ def _route_board(a, dst: Path, progress) -> dict:
                 segs2 = segs2 + spokes
                 kept2 = rejoin.stitching(lambda v: stitching_that_fits(v, segs2, vias2, b.rules, r.g), kept)
             write(a.board, dst, segs2, vias2, b.rules, kept2, b.kept)
-            d2 = drc_kicad.run_drc(dst, save=True)
+            try:
+                d2 = drc_kicad.run_drc(dst, save=True)
+            except failed as e:  # keep the board that was checked
+                rejoin.drop(r, new)
+                dst.write_bytes(before)
+                print(f"warning: a repair was not checked, so it is left out: {_drc_failure(e)}")
+                break
             now, then = ((len(x.unconnected), fresh(x)) for x in (d2, d))
             # (a pocket with one spoke still counts one when it is joined: the track of the next turn is the second)
             if now == then and not pockets or now[0] > then[0] or now[1] > then[1]:
