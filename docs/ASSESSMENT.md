@@ -182,7 +182,7 @@ one's own boards, but no competing product or hosted service. GPLv3 cannot do th
 - The KiCad-derived code is removed as of 2026-12-22. It was the patch of the PCBWorld engine in
   `third_party/patches/`, which was GPL-3.0. Commit `938b28b` is the last version that has it. The
   licence itself did not change.
-- Not done: check the KiCad demo boards in `tests/fixtures/` (see the licence review). This is not legal advice.
+- The KiCad demo boards in `tests/fixtures/` are CC BY-SA 4.0. The notice is in [THIRD_PARTY](../THIRD_PARTY.md). This is not legal advice.
 
 ### Design rules
 
@@ -287,7 +287,7 @@ Open work that an agent can do:
    the placer (commit `4602d1d`, 2026-12-22). The module `constraints/engine.py` is now `constraints/derive_rules.py` (renamed 2026-12-22). The
    [known gaps](design/GAPS.md) are up to date as of 2026-12-22.
 9. **Test the board import** on one real board of each format that `kicad-cli pcb import` reads.
-10. **Check the licence of the KiCad demo boards in `tests/fixtures/`** and of the pod image that contains KiCad. The
+10. **Check the licence terms of the pod image** that contains KiCad. The KiCad demo boards are settled (CC BY-SA 4.0). The
     owner decides what to do. This is not legal advice.
 
 Work that needs the user or hardware. An agent cannot do these:

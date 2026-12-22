@@ -11,7 +11,7 @@ the state before the decision. Its recommendation to stay on the GPL did not con
 
 **Update 2026-12-22.** The patch of the PCBWorld engine (`third_party/patches/`), the last KiCad-derived code in the
 repository, is removed with the legacy router. Commit `938b28b` is the last version that has it. The
-KiCad demo boards in `tests/fixtures/` are still open.
+KiCad demo boards in `tests/fixtures/` are settled since 2026-12-22: KiCad's own `LICENSE.README` puts all demo files under CC BY-SA 4.0 (read on 2026-12-22), so they can stay with the notice in `THIRD_PARTY.md`.
 
 ## Answer
 
