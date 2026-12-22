@@ -185,9 +185,9 @@ rules. "Left to connect" is what the kept copper does not already complete.
 | `olimex-rp2350-pico2-xxl` | 295 | B | 1055 | 56 | 1073 (31 %) | 171 | 7 / 1 | 4 |
 | `olimex-rp2350-pico2-xxl` | 295 | C | 1172 | 62 | 1171 (34 %) | 144 | 4 / 0 | 5 |
 | `olimex-rp2350-pico2-xxl` | 295 | D | 227 | 36 | 211 (6 %) | 188 | 3 / 1 | 4 |
-| `olimex-gatemate-a1-evb` | 453 | B | 3627 | 315 | 5351 (29 %) | 206 | 52 / 10 | 50 |
-| `olimex-gatemate-a1-evb` | 453 | C | 4009 | 605 | 5560 (30 %) | 271 | 13 / 2 | 8 |
-| `olimex-gatemate-a1-evb` | 453 | D | 797 | 198 | 1509 (8 %) | 292 | 29 / 3 | 32 |
+| `olimex-gatemate-a1-evb` | 934 | B | 3627 | 315 | 5351 (29 %) | 437 | 52 / 10 | 50 |
+| `olimex-gatemate-a1-evb` | 934 | C | 4009 | 605 | 5560 (30 %) | 410 | 13 / 2 | 8 |
+| `olimex-gatemate-a1-evb` | 934 | D | 797 | 198 | 1509 (8 %) | 511 | 29 / 3 | 32 |
 | `starlighteye` | 340 | B | 356 | 58 | 265 (40 %) | 117 | 0 / 0 | 0 |
 | `starlighteye` | 340 | C | 200 | 19 | 293 (45 %) | 148 | 0 / 0 | 0 |
 | `starlighteye` | 340 | D | 37 | 45 | 28 (4 %) | 142 | 0 / 0 | 0 |
