@@ -3,7 +3,7 @@
 It runs KiCad's design rule check on the designer's board (variant A holds the same copper) and on the boards with the kept
 copper alone (only/B, C, D). "new" counts the errors of tracks and vias that the designer's board does not have. A cut
 changes the length of a track, so the lengths do not count. "other" are new errors with no track or via, for example a pad
-that lost a spoke of its pour because the other tracks are gone. KiCad stops at 199 errors of a type. If the designer's board
+that lost a spoke of its pour because the other tracks are gone. KiCad stops at 199 errors of a type (499 for clearance). If the designer's board
 reaches this limit, new errors of the type prove nothing, and "limit" counts them. Writes VARIANTS_DIR/legal.json."""
 from __future__ import annotations
 
