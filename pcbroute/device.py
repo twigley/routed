@@ -10,7 +10,7 @@ from pathlib import Path
 def is_hip() -> bool:
     """True on the ROCm build of PyTorch. It calls an AMD GPU "cuda" too, so code that means Nvidia must ask this."""
     import torch
-    return bool(getattr(torch.version, "hip", None))
+    return bool(getattr(getattr(torch, "version", None), "hip", None))
 
 
 def graphs_default() -> bool:

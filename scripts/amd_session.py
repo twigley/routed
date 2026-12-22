@@ -424,9 +424,9 @@ def plan(mode: str, dev: str) -> list[dict]:
          dict(id="smoke", cmd=[*py, "scripts/amd_smoke.py", "--budget", "60", *(["--device", "cpu"] if dev == "cpu" else [])], limit=600, gpu=True),
          dict(id="conv", child="conv", limit=240, gpu=True)]
 
-    def route(name, board, budget, n=1, device=dev):
+    def route(name, board, budget, n=1, device=dev, limit=None):
         S.append(dict(id=f"route-{name}{'-cpu' if device == 'cpu' != dev else ''}-{n}", child="route", board=str(board), budget=budget,
-                      device=device, limit=budget * 2 + 300, gpu=device != "cpu", route=name))
+                      device=device, limit=limit or budget * 2 + 300, gpu=device != "cpu", route=name))
     for n in (1, 2):  # twice: the same board must give the same tracks
         route("si", SMALL["si"], 60, n)
     route("si", SMALL["si"], 60, device="cpu") if dev != "cpu" else None
@@ -440,7 +440,7 @@ def plan(mode: str, dev: str) -> list[dict]:
         route("multichannel", MEDIUM["multichannel"], 900, 2)
         for n in (1, 2, 3):  # a full round of the benchmark boards first, then the repeats
             for slug, p in corpus_boards().items():
-                route(slug, p, 300, n)
+                route(slug, p, 300, n, limit=1800)  # (the slowest took 797 s on the Nvidia box)
     S.append(dict(id="graphs", child="graphs", limit=300, gpu=True, last=True, env={"PCBROUTE_GRAPHS": "1"}))
     S.append(dict(id="route-si-graphs", child="route", board=str(SMALL["si"]), budget=60, device=dev, limit=300, gpu=True, last=True,
                   env={"PCBROUTE_GRAPHS": "1"}))
