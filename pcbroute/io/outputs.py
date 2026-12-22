@@ -12,6 +12,13 @@ from ..platform_env import is_wsl
 COMPANIONS = (".kicad_pro", ".kicad_dru")
 
 
+def refuse_overwrite(board: Path, *dsts: Path) -> None:
+    """Exit if an output path is the input board itself: the original file is never written."""
+    for d in dsts:
+        if Path(d).exists() and Path(d).samefile(board):
+            sys.exit(f"pcbroute: the output would overwrite the input board {board}. Choose another output folder.")
+
+
 def write_summary(out: Path, summary: dict) -> None:
     """Replace a standalone report without writing through a previous result link."""
     with tempfile.TemporaryDirectory(dir=out) as td:

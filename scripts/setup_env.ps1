@@ -1,20 +1,17 @@
 <#
 .SYNOPSIS
-  Sudo-free (no administrator) lite setup of pcbroute on native Windows 10/11. The equivalent of scripts/setup_env.sh.
+  Sudo-free (no administrator) setup of pcbroute on native Windows 10/11. The equivalent of scripts/setup_env.sh.
 .DESCRIPTION
   Most users start Start-pcbroute.cmd, which checks the PC, calls this script and opens the page. ASCII only on purpose: Windows PowerShell 5.1
   reads a BOM-less file in the ANSI code page.
 
-    .\scripts\setup_env.ps1            LITE: micromamba env, PyTorch (CUDA build if nvidia-smi works, else the Intel XPU build
+    .\scripts\setup_env.ps1            micromamba env, PyTorch (CUDA build if nvidia-smi works, else the Intel XPU build
                                        if Windows lists an Intel GPU, else CPU), askiff, pcbroute, a kicad-cli check.
-                                       Enough for `pcbroute auto` with the GPU router.
     .\scripts\setup_env.ps1 -DryRun    print what each step would do (incl. the GPU decision and the exact pip command);
                                        downloads and installs nothing
     -Xpu / -NoXpu                      force / forbid the Intel XPU build; -TorchIndex xpu|cpu|cu126|<url> overrides the index
 
   Re-running is safe: finished steps are skipped.
-  -WithEngine is NOT supported on Windows: the KiCad 9 routing engine build is Linux-only (use WSL2 for the older
-  --router portfolio).
   If scripts are blocked:  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_env.ps1
 .PARAMETER CudaIndex
   PyTorch CUDA wheel index suffix, default cu128 (https://download.pytorch.org/whl/cu128). Change it if your driver is
@@ -34,7 +31,6 @@
 [CmdletBinding()]
 param(
     [switch]$DryRun,
-    [switch]$WithEngine,
     [switch]$Xpu,
     [switch]$NoXpu,
     [switch]$ReplaceTorch,
@@ -46,10 +42,6 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is very slow with the progress bar (Windows PowerShell 5.1)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 
-if ($WithEngine) {
-    Write-Error "-WithEngine is not supported on Windows: the KiCad 9 routing engine build is Linux-only. The GPU router (the default) does not need it. For the older --router portfolio use WSL2 (scripts/setup_env.sh --with-engine)."
-    exit 2
-}
 if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Error 'PowerShell 5.1 or newer is needed.'; exit 2 }
 
 $Root = Split-Path -Parent $PSScriptRoot
@@ -84,7 +76,6 @@ function Test-Quiet {
 }
 
 if ($DryRun) { Write-Host '(dry run: nothing is downloaded, installed or changed)' }
-Write-Host 'mode: lite (GPU router only; the KiCad 9 engine is not available on Windows)'
 
 Step "work folder $Work"
 if ($DryRun) { Write-Host "    would create $Work" } else { New-Item -ItemType Directory -Force -Path $Work | Out-Null }
@@ -280,6 +271,5 @@ if ($DryRun) {
     Write-Host "installed: micromamba env 'pcbroute' ($EnvDir), torch, askiff, pcbroute"
 }
 if ($kind -eq 'xpu') { Write-Host 'Triton scans on Intel (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK: manual, see docs/platforms/INTEL_XPU.md. Without them the plain path runs.' }
-Write-Host 'KiCad 9 routing engine: not available on Windows (only --router portfolio needs it; use WSL2 for that).'
 Write-Host "check:  & '$Py' -m pcbroute.cli check-env"
 Write-Host "run:    & '$Py' -m pcbroute.cli ui          (add --make-shortcut for a Desktop icon)"

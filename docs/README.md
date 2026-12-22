@@ -13,8 +13,8 @@ Status: current, 2026-12-11. Each document has one of three status words:
 |---|---|---|
 | [README](../README.md) | What pcbroute is, install, quick start, main options | current |
 | [User guide](USER_GUIDE.md) | Step by step for a new PCB designer: prepare in KiCad, run, read the result, finish by hand, check before you order | current |
-| [Install](INSTALL.md) | Requirements, lite install and engine, GPU support, other platforms | current |
-| [Reference](REFERENCE.md) | Commands, options, output files, `report.json`, fab minimums, legacy router, troubleshooting | current |
+| [Install](INSTALL.md) | Requirements, install, GPU support, other platforms | current |
+| [Reference](REFERENCE.md) | Commands, options, output files, `report.json`, fab minimums, troubleshooting | current |
 | [Limitations](LIMITATIONS.md) | What the tool does not do well | current |
 
 ## Platforms and hardware (`platforms/`)
@@ -49,7 +49,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Confirmation runs of 2026-12-21](design/CONFIRM_2026-12-21.md) | GPU runs of the fixes: dual_smd, held-out boards, pairs, placement, baseline seeds 2 and 3, rules from the copper | design note (2026-12-21) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
-| [Legacy router and rules file](design/LEGACY_AND_RULES.md) | Can the legacy router go, where each design rule comes from, and a proposed external rules file | design note (plan) |
+| [Legacy router and rules file](design/LEGACY_AND_RULES.md) | The removal of the legacy router (done 2026-12-22): what was ported and what was dropped. Where each design rule comes from, and the external rules file | design note (done) |
 | [Integration options](design/INTEGRATION_OPTIONS.md) | Input and output for other PCB tools: what works, what is lost, what to build first | design note (plan) |
 | [Setup review](design/SETUP_REVIEW.md) | The path of a new user from KiCad to the first routed board, and further options | design note |
 | [Licence review](design/LICENCE_REVIEW.md) | What the GPL meant for pcbroute, the options, and the decision | design note |
@@ -78,7 +78,7 @@ All documents in this table have the status **history**. They are records of dec
 | [M0](history/M0_REPORT.md) | Platform proof, engine build, KiCad 10 bridge (R1). R1 is still how KiCad 10 boards reach the engine |
 | [M1](history/M1_REPORT.md), [M2](history/M2_REPORT.md), [M3](history/M3_REPORT.md) | Constraints; baseline executor; portfolio and selection |
 | [M4](history/M4_REPORT.md), [M5](history/M5_REPORT.md), [M6](history/M6_REPORT.md), [M7](history/M7_REPORT.md) | Differentiable planner; scripted revision; autonomous agent loop; electrical constraints |
-| [M8 benchmarks](../pcbroute/bench/RESULTS.md) | GPU kernel benchmarks |
+| M8 benchmarks | GPU kernel benchmarks of the legacy planner. The file and the code are removed: see the git tag `legacy-router-final` |
 | [M9](history/M9_REPORT.md) | Schematic in: function-aware placement, A/B results, v5 baseline |
 | [M10](history/M10_REPORT.md) | Our GPU router: design, pilot results, error analysis |
 | [M9 review](history/M9_REVIEW.md) and the briefs [1](history/M9_REVIEW_BRIEF.md), [5](history/M9_REVIEW5_BRIEF.md), [6](history/M9_REVIEW6_BRIEF.md) | Outside reviews of placement and routing direction, with our checks |

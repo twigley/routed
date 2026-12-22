@@ -252,8 +252,8 @@ rules. The report has the details in `rule_audit.rules_file` and `rules_file`.
 Without `-c`, the router reads one rule from your net names: a voltage. A net named `+48V` gets the clearance that
 IPC-2221B table B2 gives for 48 V (0.6 mm), if its KiCad net class gives less. The router prints a line for each such
 net, for example `rule from the net name: +48V gets 0.6 mm clearance`, and writes the rule into the output project as
-above. Give `-c none` to use only the KiCad rules. The legacy router guesses more from names (power widths, pairs,
-keep-aways). To see all of its guesses, run `pcbroute infer-constraints board.kicad_pcb`. Check the file that it writes,
+above. Give `-c none` to use only the KiCad rules. `infer-constraints` guesses more from names (power widths, pairs,
+keep-aways). To see all the guesses, run `pcbroute infer-constraints board.kicad_pcb`. Check the file that it writes,
 then give it with `-c`.
 
 #### Via necks

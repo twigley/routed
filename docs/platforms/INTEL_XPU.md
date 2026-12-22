@@ -15,7 +15,7 @@ triton 3.9.0.
 
 ## Run
 
-Normal use: `pcbroute auto board.kicad_sch --frame board.kicad_pcb --router gpu -o out` (see the
+Normal use: `pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out` (see the
 [README](../../README.md)). The router chooses the device itself.
 
 To run the router alone on a placed board:

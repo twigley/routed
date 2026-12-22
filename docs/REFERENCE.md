@@ -16,20 +16,19 @@ pcbroute ui                                                     # local web page
 ```
 
 `pcbroute auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
-The GPU router is the default. `auto` uses the legacy router only with `--router portfolio`. The GPU router also takes a
-rules file (`-c rules.yaml`) and a guides file (`--guides guides.yaml`). See
+`auto` routes with the GPU router. It is the only router. It takes a rules file (`-c rules.yaml`) and a guides file
+(`--guides guides.yaml`). See
 [Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It reads
 `via_necks` in a rules file ([Via necks](USER_GUIDE.md#via-necks)). It refuses, by name, the guides keys that it does
-not use (`mode_pref`, `anchors`, `weights`). It never switches to the legacy router.
-Without `-c`, the GPU router takes one kind of rule from net names: a net whose name states a voltage (`+48V`, `-12V`)
+not use (`mode_pref`, `anchors`, `weights`).
+Without `-c`, the router takes one kind of rule from net names: a net whose name states a voltage (`+48V`, `-12V`)
 gets the IPC-2221B clearance for it, where that is more than its KiCad net class gives. The router prints each such
 rule and lists it in `rule_audit.rules_file`. `-c none` turns this off.
-`auto` and `route` also take a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
+`auto` also takes a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
 `kicad-cli pcb import` into `<output>/import/` and print warnings about missing rules, outline or nets. The import needs
 KiCad 10 or newer and stops with a message when `kicad-cli` is too old or missing. `pcbroute import` does only the import
 and the check. The rules that KiCad writes (`.kicad_pro`, `.kicad_dru`) are copied next to the imported board. If it
 writes none, pcbroute uses its defaults and says so. See [Start from a board of another tool](USER_GUIDE.md#start-from-a-board-of-another-tool).
-`pcbroute route` otherwise takes only a placed `.kicad_pcb`. If you give it a schematic, it stops and tells you to use `auto`.
 
 | Option | Meaning |
 |---|---|
@@ -37,14 +36,13 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--hint` | With `--frame`, allow unlocked parts to move. Lock parts with strict mechanical requirements in KiCad. The outline stays fixed by default |
 | `--allow-outline-growth` | Requires schematic `auto` with `--frame --hint`. Try 10% and 20% enlargement on free sides of eligible rectangular frames. Review `outline_delta_mm` |
 | `--fp-board` | Use this board as a footprint source for schematic placement before consulting libraries |
-| `--budget 30m` | Time budget for `auto` (default 30m). Placement uses part of the budget. The GPU router accepts less than 60 seconds |
+| `--budget 30m` | Time budget for `auto` (default 30m). Placement uses part of the budget. The router accepts less than 60 seconds |
 | `--json` | For `auto`, write one JSON result to stdout and progress to stderr |
 | `--layers N`, `--both-sides` | Schematic without a frame: copper layers (default 2), and parts allowed on the bottom |
 | `--fab` | See "Fab minimums" below |
-| `--keep-tracks all\|locked` | Placed board, GPU router: the existing tracks, arcs and vias to keep. `all` (the default) keeps every one. `locked` keeps only the items that are locked in KiCad, and replaces the others. See "Kept copper" below |
-| `--rules-from-copper auto\|off` | GPU router: where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
-| `--rip-existing` | Placed board: remove the existing tracks first. The GPU router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
-| `--router gpu\|portfolio` | `gpu` is the default |
+| `--keep-tracks all\|locked` | Placed board: the existing tracks, arcs and vias to keep. `all` (the default) keeps every one. `locked` keeps only the items that are locked in KiCad, and replaces the others. See "Kept copper" below |
+| `--rules-from-copper auto\|off` | Where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
+| `--rip-existing` | Placed board: remove the existing tracks first. The router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 
 The time budget is approximate. Placement in progress, router setup and final checks can finish after the deadline.
 If time runs out between attempts, `auto` keeps the best completed route.
@@ -92,15 +90,12 @@ The default profile is JLCPCB. The JSON field `ok` follows the command exit code
 
 | Exit | Meaning with `--strict` |
 |---|---|
-| 0 | Whole-board KiCad DRC and the selected fab check passed. The optional engine also passed if installed. |
+| 0 | Whole-board KiCad DRC and the selected fab check passed. |
 | 1 | A required check could not run or its result was missing. Check the diagnostic on stderr. |
 | 2 | A check failed or you disabled the fab check with `--fab none`. |
 
-`checks.kicad_cli`, `checks.fab` and `checks.engine` show the status of each check. An absent optional engine
-is `unavailable`. The engine adds no finding that the other checks miss: `copper` gives the track segments, vias and
-track length from pcbroute's own board reader, and KiCad DRC gives the errors and open connections. On the four test
-boards with tracks, these numbers were the same as the engine's, except one open connection more in the engine's count
-on `multichannel` (148 against 147). Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
+`checks.kicad_cli` and `checks.fab` show the status of each check. `copper` gives the track segments, vias and track
+length from pcbroute's own board reader, and KiCad DRC gives the errors and open connections. Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
 The limits cover only the selected fabrication profile. They cannot establish product compliance.
 
 Strict verification stages a writable copy with the board's project and custom rules. KiCad refills zones
@@ -192,7 +187,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `board_clean` | The board is connected and KiCad finds no DRC error on the whole board. `null` if `kicad-cli` did not run |
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
-| `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections). The legacy router does not write it |
+| `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections) |
 | `unplaced` | Parts that did not fit inside the outline (that attempt is not routed) |
 | `no_footprint` | Schematic references missing footprint assignments |
 | `frame_kept` | Symbols with an empty footprint field whose part stays as drawn in the frame (a mounting hole). Not an error |
@@ -227,7 +222,6 @@ The field is missing or `null` if KiCad did not check the board.
 | `description` | KiCad's own text |
 
 `pcbroute report` and the web page show the first 20 rows in plain words and the number of hidden rows.
-A `pcbroute route` report, and other runs of the legacy router, list `failures` instead.
 
 `out/best/report.json` adds:
 
@@ -331,38 +325,27 @@ the kept items are locked) and `changed`.
 The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
 them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).
 
-## The legacy router (portfolio)
+## The legacy router (removed)
 
-These commands need the engine (`bash scripts/setup_env.sh --with-engine`). `infer-constraints`, `constraints`,
-`report` and `verify` run without it (`verify` then runs only the kicad-cli check and the practice checks).
+The legacy router was KiCad's push-and-shove router, driven through the PCBWorld engine. It is not in the program
+since 2026-12-22: the `--router` option, the `route`, `constraints` and `bench` commands, the engine set-up and the
+engine DRC in `verify` are gone. The GPU router is the only router. The git tag `legacy-router-final` marks the last
+version that has the legacy router. See [what was ported and what was dropped](design/LEGACY_AND_RULES.md).
 
-- `pcbroute route board.kicad_pcb -c constraints.yaml -o out/`, and `auto --router portfolio`, use the legacy
-  portfolio router. It is KiCad's push-and-shove router, driven through the PCBWorld engine.
-- It keeps existing copper locked unless you pass `--rip-existing`. It accepts `-c` rules and `--guides`. Only this
-  router reads `mode_pref` in guides.
-- `revise` on the output of a portfolio run routes its guided nets again with this router. `bench` (PCBWorld benchmark
-  splits) belongs to this path. `revise` on the output of a GPU run needs no engine.
-- KiCad 10 boards are converted down to KiCad 9 for the engine. The router splices the routed copper back into your
-  original file ([M0 report](history/M0_REPORT.md), R1).
-- Fab profiles and IPC-2221B voltage clearance (`pcbroute/constraints/standards.py`) apply on this path through
-  `constraints.yaml` (`fab: {profile: ...}`). The GPU router reads the same file (`-c`).
-- Without `-c`, this router infers rules from net names (`infer-constraints`). The GPU router takes only the voltage
-  clearances from them (see [Commands](#commands)). For the other guesses it uses the board's rules, its own supply
-  widths and its own pair names. To use all of them, run `infer-constraints`, check the file, and give it with `-c`.
+Without `-c`, the router takes only the voltage clearances from net names (see [Commands](#commands)). For the other
+guesses it uses the board's rules, its own supply widths and its own pair names. To use all of the guesses, run
+`pcbroute infer-constraints`, check the file, and give it with `-c`.
 
 ## Troubleshooting
 
 | What you see | Cause and fix |
 |---|---|
-| `pcbroute route needs a board (.kicad_pcb), but ... is a schematic` | You gave `route` a `.kicad_sch`. Use `pcbroute auto board.kicad_sch --frame board.kicad_pcb` |
 | `kicad-cli (KiCad 10) not found` | Install KiCad 10 on Windows in the default folder, or set `PCBROUTE_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
 | `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save |
 | `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
 | Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
-| `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a guides key that the GPU router does not use. The line names the key. Correct the file, or use `--router portfolio` for `mode_pref` |
+| `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a guides key that the router does not use. The line names the key. Correct the file |
 | `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first. With `--frame`, a symbol with an empty footprint field is accepted when the frame holds a placed part with the same reference: that part stays fixed. `frame_kept` in `placement.json` lists these parts |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
 | WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
-| `... needs the KiCad 9 routing engine, which is not installed (this is the lite install)` | You asked for `--router portfolio`, `route`, `revise` of a portfolio run, or `bench`. Add the engine: `bash scripts/setup_env.sh --with-engine`. Or drop those options to use the GPU router |
-| `ok: False` for `engine_route` in `check-env` | The engine build failed or did not finish. Run `bash scripts/setup_env.sh --with-engine` again |

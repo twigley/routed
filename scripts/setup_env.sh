@@ -1,24 +1,18 @@
 #!/usr/bin/env bash
 # Reproducible, sudo-free setup for pcbroute on Linux / WSL2 (tested: WSL2 Ubuntu 24.04) and macOS (untested).
 #
-#   bash scripts/setup_env.sh                # LITE (default): micromamba env, torch (CUDA + CuPy if an NVIDIA GPU is
-#                                            #   visible, else the Intel XPU build), pcbroute, a kicad-cli check.
-#                                            #   Enough for `pcbroute auto` with the GPU router (the default).
-#   bash scripts/setup_env.sh --with-engine  # also the KiCad 9 routing engine (PCBWorld engine at a pinned commit +
-#                                            #   our patches: C++ toolchain, KiCad 9.0.8 build). Only needed for
-#                                            #   --router portfolio. This is the hour-long, 2.2 GB step.
+#   bash scripts/setup_env.sh                # micromamba env, torch (CUDA + CuPy if an NVIDIA GPU is visible, else
+#                                            #   the Intel XPU build), pcbroute, a kicad-cli check.
 #   bash scripts/setup_env.sh --dry-run      # print what each step would do; downloads and installs nothing
 #
-# Re-running is safe: finished steps are skipped. Adding --with-engine to a lite install adds only the engine.
+# Re-running is safe: finished steps are skipped.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WITH_ENGINE=0
 DRY=0
 for a in "$@"; do
     case "$a" in
-        --with-engine) WITH_ENGINE=1 ;;
         --dry-run) DRY=1 ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
         *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -31,18 +25,12 @@ case "$OS/$(uname -m)" in
     Darwin/x86_64) MM_PLAT=osx-64 ;;
     *) echo "unsupported platform: $OS/$(uname -m)" >&2; exit 2 ;;
 esac
-if [ "$OS" = Darwin ] && [ "$WITH_ENGINE" = 1 ]; then
-    echo "--with-engine is Linux-only (the KiCad 9 engine build is not supported on macOS). Use the default lite install." >&2
-    exit 2
-fi
 WORK="${PCBROUTE_WORK:-$ROOT/.work}"
 export MAMBA_ROOT_PREFIX="$WORK/mamba"
 MM="$WORK/mm/bin/micromamba"
 ENV_DIR="$MAMBA_ROOT_PREFIX/envs/pcbroute"
 PY="$ENV_DIR/bin/python"
-ENG="$WORK/engine"
 TORCH_SPEC="torch==2.15.*"   # pinned: 2.16.0 failed to load on Windows (2026-12-20). Raise it after a test.
-ENGINE_COMMIT=eb7d598c5da6ca569466d07b3ad784d0cdbc44e5          # PCBWorld-Engine (GPLv3), KiCad 9.0.8
 CREATING="$WORK/env-creating.txt"                              # exists only while the environment is being made
 
 # step: announce a step. do_ cmd...: run it, or with --dry-run only print it. skip: a step that is already done.
@@ -50,7 +38,6 @@ step() { echo "==> $*"; }
 do_() { if [ "$DRY" = 1 ]; then echo "    would run: $*"; else "$@"; fi; }
 skip() { echo "    skip: $*"; }
 if [ "$DRY" = 1 ]; then echo "(dry run: nothing is downloaded, installed or changed)"; fi
-if [ "$WITH_ENGINE" = 1 ]; then echo "mode: lite + KiCad 9 engine"; else echo "mode: lite (GPU router only; add the engine later with --with-engine)"; fi
 
 step "work folder $WORK"
 do_ mkdir -p "$WORK"
@@ -78,8 +65,6 @@ MAKE_ENV=0
 if [ ! -d "$ENV_DIR" ] && [ "$DRY" != 1 ]; then MAKE_ENV=1; echo "setup in progress" > "$CREATING"; fi
 if [ -d "$ENV_DIR" ]; then
     skip "already at $ENV_DIR"
-elif [ "$WITH_ENGINE" = 1 ]; then
-    do_ "$MM" create -y -f "$ROOT/scripts/env-engine.yml"       # Python + libraries + the C++ toolchain and KiCad build deps
 else
     do_ "$MM" create -y -f "$ROOT/scripts/env-lite.yml"         # Python + libraries only
 fi
@@ -151,59 +136,10 @@ else
     echo "    or set PCBROUTE_KICAD_CLI to the kicad-cli path. pcbroute needs it to read schematics and for the final check." >&2
 fi
 
-if [ "$WITH_ENGINE" = 1 ]; then
-    step "KiCad 9 routing engine: build tools in the environment"
-    if [ -x "$ENV_DIR/bin/cmake" ]; then
-        skip "C++ toolchain already in the environment"
-    else
-        do_ "$MM" install -y -n pcbroute -f "$ROOT/scripts/env-engine.yml"   # lite install: adds the toolchain only
-    fi
-
-    step "KiCad 9 routing engine: source at the pinned commit"
-    if [ -d "$ENG/.git" ]; then
-        skip "already cloned at $ENG"
-    elif [ "$DRY" = 1 ]; then
-        echo "    would git clone PCBWorld-Engine into $ENG, check out $ENGINE_COMMIT, fetch the KiCad 9.0.8 source (~700 MB)"
-    else
-        git clone -q https://github.com/LGAI-Research/PCBWorld-Engine.git "$ENG"
-        git -C "$ENG" checkout -q "$ENGINE_COMMIT"
-        git -C "$ENG" submodule update --init --depth 1 kicad-python
-        git -C "$ENG/kicad-python" submodule update --init --depth 1 kicad          # KiCad 9.0.8 source, ~700 MB
-    fi
-
-    step "KiCad 9 routing engine: our patches"
-    if [ "$DRY" = 1 ]; then
-        echo "    would apply the third_party/patches/pcbworld-engine-*.patch files that are not applied yet"
-    else
-        # our engine fixes (router loads .kicad_dru; stale max-clearance cache); skipped if already applied
-        for p in "$ROOT"/third_party/patches/pcbworld-engine-*.patch; do
-            if git -C "$ENG" apply --check "$p" 2>/dev/null; then git -C "$ENG" apply "$p"; fi
-        done
-    fi
-
-    step "KiCad 9 routing engine: build (the hour-long step)"
-    if [ "$DRY" = 1 ]; then
-        echo "    would build kicad_rl_router + kicad-cli 9 + pcbnew with ninja -j${PCBROUTE_BUILD_JOBS:-6}"
-    else
-        # ninja defaults to nproc+2 jobs; KiCad TUs need ~1-2 GB each, so cap jobs for 16 GB machines.
-        mkdir -p "$WORK/shim"
-        printf '#!/bin/sh\nexec "$CONDA_PREFIX/bin/ninja" -j%s "$@"\n' "${PCBROUTE_BUILD_JOBS:-6}" > "$WORK/shim/ninja"
-        chmod +x "$WORK/shim/ninja"
-        "$MM" run -n pcbroute bash -c "export PATH='$WORK/shim':\$PATH; cd '$ENG' && BUILD_CLI=1 BUILD_PCBNEW=1 bash build_rl_router.sh --conda"
-    fi
-fi
-
 echo
 if [ "$DRY" = 1 ]; then
     echo "dry run finished: nothing was changed."
 else
     echo "installed: micromamba env 'pcbroute' ($ENV_DIR), torch, askiff, pcbroute"
-    if [ -f "$ENG/build_rl/pcbnew/python/rl/kicad_rl_router.so" ]; then
-        echo "KiCad 9 routing engine: installed (for --router portfolio)"
-    else
-        echo "KiCad 9 routing engine: not installed (only needed for --router portfolio, -c, --guides, existing tracks)."
-        echo "  add it later (the hour-long build):  bash scripts/setup_env.sh --with-engine"
-    fi
 fi
 echo "check:  $ENV_DIR/bin/pcbroute check-env"
-echo "benchmark data (optional, ~1 h): bash scripts/prepare_data.sh"

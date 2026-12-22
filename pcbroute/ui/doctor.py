@@ -1,6 +1,6 @@
 """`python -m pcbroute.ui.doctor`: look at the machine, say in plain words what works and how to fix what does not.
 
-Cheap and read-only (no routing, no engine start). Each check returns (level, what, fix): level is ok / warn / fail.
+Cheap and read-only (no routing). Each check returns (level, what, fix): level is ok / warn / fail.
 """
 from __future__ import annotations
 
@@ -100,23 +100,7 @@ def _kicad_cli():
     return OK, f"kicad-cli {ver}, {kind}", ""
 
 
-def _engine():
-    try:
-        from ..executor.engine_client import engine_installed
-        built = engine_installed()
-    except Exception:  # noqa: BLE001
-        built = False
-    if built:
-        return OK, "KiCad 9 routing engine is installed (optional)", ""
-    if is_windows():
-        return OK, "KiCad 9 routing engine: not available on Windows (optional)", \
-            "Only the older --router portfolio needs it, and its build is Linux-only. The GPU router, the default, does not need it."
-    return OK, "KiCad 9 routing engine: not installed (optional)", \
-        "Only needed for --router portfolio (rules files, guides, keeping existing tracks). The GPU router, the default, does not need it. Add it later: bash scripts/setup_env.sh --with-engine (the hour-long build)."
-
-
-CHECKS = [("Python", _python), ("Platform", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli),
-          ("Routing engine", _engine)]
+CHECKS = [("Python", _python), ("Platform", _wsl), ("GPU / PyTorch", _torch), ("kicad-cli", _kicad_cli)]
 
 
 def run() -> list[dict]:

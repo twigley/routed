@@ -90,12 +90,11 @@ It checks Python, the platform, the GPU and `kicad-cli` (the command-line progra
 problem. A line marked `FAIL` must be fixed. A line marked `WARN` is for information.
 
 `pcbroute check-env` is a deeper test for developers. `overall: OK` needs the platform and the KiCad design rule check
-(DRC). If the engine is installed, it also needs the askiff round-trip and the engine route.
+(DRC). The askiff round-trip is advisory: a failure shows as `WARN`.
 
 ## Windows with WSL2
 
-Use WSL2 only if you already work in it, or if you need an Nvidia GPU at full speed or the
-[KiCad 9 engine](#optional-the-kicad-9-engine). You need Ubuntu 24.04 in WSL2, `git`, `curl`, and KiCad 10 installed on
+Use WSL2 only if you already work in it, or if you need an Nvidia GPU at full speed. You need Ubuntu 24.04 in WSL2, `git`, `curl`, and KiCad 10 installed on
 Windows in its default folder.
 
 1. Get the code and run the setup script in a WSL terminal. It needs no `sudo`. You can run it again at any time.
@@ -130,7 +129,7 @@ Tried on one Apple Silicon Mac, with no full run from start to end. The router r
 2. Get the code and run `bash scripts/setup_env.sh`, as in step 1 for WSL2.
 3. Run `.work/mamba/envs/pcbroute/bin/pcbroute ui --make-shortcut`. It puts `pcbroute.command` on the Desktop.
 
-See [macOS](platforms/MACOS.md) for details. The KiCad 9 engine is not available.
+See [macOS](platforms/MACOS.md) for details.
 
 ## Native Linux
 
@@ -168,18 +167,12 @@ Use `--device cuda|xpu|cpu` or the variable `PCBROUTE_DEVICE` to choose the devi
 On WSL2 and Linux, the setup installs the Intel XPU build of PyTorch when it sees no Nvidia GPU. That build also runs
 on the CPU.
 
-## Optional: the KiCad 9 engine
+## No routing engine
 
-You do not need the engine for normal use. The default install has all that `pcbroute auto` needs.
-
-You need the engine only for these cases: `--router portfolio`, a rules file (`-c`), `--guides`, existing tracks that you
-want to keep, and the commands `plan`, `revise` and `bench`. A command that needs the engine stops at once and says so.
-The build works only on Linux and WSL2. It takes about one hour and 2.2 GB (planned figures, not measured).
+pcbroute has one router, the GPU router. It needs no routing engine and no compiler. The default install has all that
+`pcbroute auto` needs. Earlier versions could also build the KiCad 9 engine for a legacy router (`--with-engine`). That
+router and its set-up are removed. The git tag `legacy-router-final` marks the last version that has them.
 
 ```bash
-bash scripts/setup_env.sh --with-engine   # builds the engine: the one-hour step
-bash scripts/setup_env.sh --dry-run       # prints what each step does (add --with-engine to see the engine steps)
+bash scripts/setup_env.sh --dry-run       # prints what each step does
 ```
-
-Without the engine, `check-env` shows `SKIP` or `WARN` for the askiff and engine lines. The overall result can still be
-OK.

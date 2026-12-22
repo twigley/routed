@@ -44,8 +44,8 @@ Tested only as far as the status line says: follow them in order and run the che
    - AMD: a plan only, [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md). Without a supported GPU the router runs on the CPU, slower.
 4. **pcbroute.** `git clone <this repository> ~/pcbroute`, `cd ~/pcbroute`, then `bash scripts/setup_env.sh --dry-run`
    to see what it will do, then `bash scripts/setup_env.sh` (no sudo; it installs a private Python environment under
-   `.work/` inside the repository). The default is the lite install; the KiCad 9 routing engine is optional
-   (`--with-engine`, only for the older router).
+   `.work/` inside the repository). There is one install; the KiCad 9 routing engine and its `--with-engine` option
+   are removed (2026-12-22).
 5. **Check.** `export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"` (add it to your shell profile to keep it), then
    `pcbroute check-env` (look for `overall: OK`) and `python -m pcbroute.ui.doctor` (each problem comes with its fix).
 6. **Run.** `pcbroute ui` opens the web page in your browser (via `xdg-open`). `pcbroute ui --make-shortcut` adds a

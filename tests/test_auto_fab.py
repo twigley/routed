@@ -1,4 +1,4 @@
-"""Fab violations affect auto success and attempt selection on both backends."""
+"""Fab violations affect auto success and attempt selection."""
 import json
 from pathlib import Path
 
@@ -8,10 +8,8 @@ from pcbroute import cli
 from pcbroute.ui.__main__ import compute_result
 
 
-@pytest.fixture(params=["gpu", "portfolio"])
-def run_auto(request, tmp_path, monkeypatch):
-    router = request.param
-    monkeypatch.setattr("pcbroute.executor.engine_client.engine_installed", lambda: True)
+@pytest.fixture
+def run_auto(tmp_path, monkeypatch):
     monkeypatch.setattr("pcbroute.ui.__main__.win_path", str)
     calls = []
 
@@ -35,19 +33,15 @@ def run_auto(request, tmp_path, monkeypatch):
             if bad:
                 rep["fab"] = {"profile": fab, "violations": [
                     {"source": "input", "rule": "drill", "mm": 0.1, "limit": 0.2, "count": 1}]}
-                if router == "gpu":
-                    rep["result"] = {"ok": False, "message": "NOT READY TO ORDER"}
-            if router == "portfolio":
-                (folder.parent / "report.json").write_text(json.dumps(rep))
+                rep["result"] = {"ok": False, "message": "NOT READY TO ORDER"}
             return rep
 
         monkeypatch.setattr(cli, "_place", place)
         monkeypatch.setattr(cli, "_route_gpu", lambda b, out, budget, fab, *_, **__: route(b, out, fab))
-        monkeypatch.setattr("pcbroute.auto.run_auto", lambda b, out, **kw: route(b, out / "best", kw["fab"]))
         src = tmp_path / f"board.kicad_{ext}"
         src.write_text("(kicad_pcb)")
         out = tmp_path / "out"
-        rc = cli.main(["auto", str(src), "-o", str(out), "--router", router, "--fab", fab])
+        rc = cli.main(["auto", str(src), "-o", str(out), "--fab", fab])
         rep = json.loads((out / "report.json").read_text())
         return rc, rep, compute_result(out, 1), len(calls)
 

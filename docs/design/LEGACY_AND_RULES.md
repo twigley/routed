@@ -1,7 +1,9 @@
 # The legacy router and an external rules file
 
-Status: design note, 2026-12-20, at commit `7f7de94`. Nothing here is implemented. We read the code and ran small
-probes: an import trace, the rule reader on one test board, and six KiCad 10.0.6 checks. We ran no routing trials.
+Status: design note, 2026-12-20, at commit `7f7de94`. The legacy router is removed since 2026-12-22: see the
+[removal update](#update-2026-12-22-the-legacy-router-is-removed). The text below describes the code before that
+change, and the git tag `legacy-router-final` marks that code. We read the code and ran small probes: an import trace,
+the rule reader on one test board, and six KiCad 10.0.6 checks. We ran no routing trials.
 
 This page uses these terms. DRC is KiCad's design rule check. A net class is a named group of nets in KiCad with
 shared sizes. The legacy router is the `portfolio` router. It drives KiCad 9's push-and-shove router through the
@@ -186,8 +188,57 @@ Legacy-only capabilities after this change:
 | Failure reasons per connection (`tried`, `last_reason`, `category` in `failures.json`) | Missing | The GPU router does not record why a connection failed. The rounds give the corridor and the nets in it instead |
 | Engine DRC (second opinion in `verify`) | Dropped on purpose | KiCad 10 DRC is the referee. The engine DRC can fail a board that KiCad passes |
 | `bench` (PCBWorld splits), FreeRouting comparison | Dropped on purpose | `bench/suite.py` and KiCad 10 DRC replace them |
-| Web page choice "Older router" | Still there | Remove it with the router (decision d) |
-| Evidence on dual_smd at a legacy-like budget on CUDA | Missing | Needs a run on the Nvidia machine (commands in the task report) |
+| Web page choice "Older router" | Removed | Removed with the router (2026-12-22) |
+| Evidence on dual_smd at a legacy-like budget on CUDA | Done | 2 connections open after 701 s, against 58 after 28 min 44 s ([confirmation runs](CONFIRM_2026-12-21.md)) |
+
+## Update 2026-12-22: the legacy router is removed
+
+The owner approved the removal after the GPU router passed the last gate: `dual_smd` on CUDA left 2 connections open
+after 701 s, and the legacy router left 58 open after 28 min 44 s ([confirmation runs](CONFIRM_2026-12-21.md)). The git
+tag `legacy-router-final` (`938b28b`) marks the last version that has the legacy router. The GPU router is the only
+router now.
+
+**Removed:**
+
+- **Options and commands.** `auto --router` (both choices), `--workers`, `-k` and `--no-planner`. The commands `route`,
+  `constraints` and `bench`. The `--workers` option of `revise`. `_pick_router` and the fall-back logic.
+- **Router code.** `portfolio.py`, `auto.py`, the whole `executor/` folder (engine client, worker, SI router, the
+  `via_neck.py` shim), `planner/`, `revise/`, `select/`, `grid/` (the waypoint search and the kernel references),
+  `agent/guides.py` and `agent/schema_guides.json`, `constraints/prepare.py` and `writeback.py`, `io/downconvert.py`,
+  `splice_copper` in `io/splice.py`, `si_plan` and `si_report` in `verify/si_rules.py`, and the root
+  `sweep_reference.py`.
+- **Benchmarks.** `bench/pcbworld_bench.py`, `freerouting_runner.py`, `ses_to_kicadpcb.py`, `gpu_kernels.py`,
+  `RESULTS.md` and `splits/`.
+- **Checks.** The engine DRC in `verify` (and `checks.engine`), the engine rows of `check-env` and of the web page
+  doctor, and the "Older router" choice of the web page.
+- **Set-up.** `--with-engine` in `setup_env.sh`, `-WithEngine` in `setup_env.ps1`, `scripts/env-engine.yml`,
+  `scripts/prepare_data.sh`, `PCBROUTE_ENGINE_DIR` and the engine notes. The `jsonschema` dependency left with the
+  guides schema.
+- **Tests.** The test files that only covered this code (`test_m0_engine`, `test_m0_k10bridge`, `test_m2_astar`,
+  `test_m2_executor`, `test_m3_select`, `test_m4_planner`, `test_m5_revise`, `test_m6_auto`, `test_m6_guides`,
+  `test_m8_kernels`). Other test files lost only their legacy cases.
+
+**Kept, and why:**
+
+- `router/necks.py` (the `via_necks` measure). The `executor/via_neck.py` shim is gone.
+- `router/guides.py` and `router/reroute.py`: `revise` with a guides file runs on the GPU router.
+- `constraints/engine.py`, `infer.py`, `impedance.py`, `ipc2221.py`, `standards.py` and `rules_file.py`: the rules file
+  and `infer-constraints` use them. `engine.py` keeps its name, but it no longer drives an engine.
+- `verify/si_rules.py` (the SI checks that `rules_file.check_routed` runs) and `io/outputs.py`. `refuse_overwrite` moved
+  there from `io/splice.py`.
+- `io/foreign.py` (board import), `bench/suite.py`, `paired.py`, `corpus.py`, `trial_move.py`, `pool.py` and
+  `heldout.txt`: the benchmark tools of the GPU router.
+
+**Not ported, as decided earlier:** `mode_pref`, `anchors` and `weights` of the guides, the candidate portfolio,
+scripted revision rounds, the differentiable planner, the failure reasons of each connection, and the other inferred
+rules. See the table above.
+
+**Licence.** The only KiCad-derived code left in the repository was the patch
+`third_party/patches/pcbworld-engine-0001-router-rules.patch`. It is GPL-3.0, because it changed GPL-3.0 code. It is
+removed together with the set-up that applied it. The KiCad-derived code is gone as of this change, and
+`legacy-router-final` is the last version that has it. The licence itself did not change. The
+[GPL ties](#gpl-ties) section describes the state before the removal. What it still lists as open: the KiCad demo boards
+in `tests/fixtures/`, which carry no stated licence, and the pod image, which contains KiCad.
 
 ## Answers
 

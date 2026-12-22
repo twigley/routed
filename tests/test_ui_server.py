@@ -53,7 +53,7 @@ def server(tmp_path, monkeypatch):
     fake = tmp_path / "fake.py"
     fake.write_text(FAKE)
     mode = {"m": "fast"}
-    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, router, budget, keep=None, fab="jlcpcb":
+    monkeypatch.setattr(ui, "build_cmd", lambda sch, frame, out, budget, keep=None, fab="jlcpcb":
                         [sys.executable, str(fake), out, mode["m"]])
     monkeypatch.setattr(ui, "_render", lambda *a: None)
     ui.JOB.clear()
@@ -158,14 +158,6 @@ def test_run_refusals(server, tmp_path):
     assert ".git" in server("POST", "/api/run", {"path": str(tmp_path / "a"), "out": str(tmp_path / ".git" / "o")})[1]["error"]
 
 
-def test_portfolio_without_engine_refused(server, tmp_path, monkeypatch):
-    import pcbroute.executor.engine_client as ec
-    monkeypatch.setattr(ec, "engine_installed", lambda: False)
-    make_project(tmp_path / "a")
-    r = server("POST", "/api/run", {"path": str(tmp_path / "a"), "router": "portfolio"})[1]
-    assert not r["ok"] and "engine" in r["error"] and r["warnings"]
-
-
 def test_frame_with_tracks_warns(server, tmp_path):
     make_project(tmp_path / "a", tracks=True)
     r = server("POST", "/api/run", {"path": str(tmp_path / "a")})[1]
@@ -185,9 +177,9 @@ def test_board_with_tracks_passes_keep_tracks(server, tmp_path, monkeypatch):
 
 def test_build_cmd_uses_keep_tracks():
     cmd = ui.__dict__["build_cmd"]
-    args = cmd("b.kicad_pcb", None, "o", "gpu", "1m", "locked")
+    args = cmd("b.kicad_pcb", None, "o", "1m", "locked")
     assert args[args.index("--keep-tracks") + 1] == "locked" and "--rip-existing" not in args
-    assert "--keep-tracks" not in cmd("b.kicad_pcb", None, "o", "gpu", "1m")
+    assert "--keep-tracks" not in cmd("b.kicad_pcb", None, "o", "1m")
 
 
 def test_keep_tracks_warning_and_errors(server, tmp_path):

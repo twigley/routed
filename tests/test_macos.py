@@ -131,9 +131,9 @@ def test_setup_dry_run_platform(tmp_path, s, m, plat):
 
 
 @needs_posix_shell
-def test_setup_refuses_engine_and_unknown_platform(tmp_path):
+def test_setup_refuses_an_unknown_platform_and_option(tmp_path):
     r = _setup(_fake_uname(tmp_path, "Darwin", "arm64"), "--with-engine")
-    assert r.returncode == 2 and "Linux-only" in r.stderr
+    assert r.returncode == 2 and "unknown option" in r.stderr
     (tmp_path / "x").mkdir()
     r = _setup(_fake_uname(tmp_path / "x", "FreeBSD", "amd64"))
     assert r.returncode == 2 and "unsupported platform" in r.stderr

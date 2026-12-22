@@ -1,6 +1,6 @@
 """Public KiCad designs (a corpus folder with manifest.json, see GAPS "Broad corpus") as benchmark cases.
 
-    python -m pcbroute.bench.corpus <corpus dir> <out dir> slug [slug ...] [--budget 10m] [--workers 7]
+    python -m pcbroute.bench.corpus <corpus dir> <out dir> slug [slug ...] [--budget 10m]
     python -m pcbroute.bench.suite <out dir>/corpus.yaml <results dir>
 
 Per board, two cases (router tests first in the yaml):
@@ -135,11 +135,11 @@ def make_frame(board: Path, dst: Path, ics: bool = False, replay: bool = False) 
     return {"pinned": pins, "both_sides": bottom}
 
 
-def build(corpus: Path, out: Path, slugs: list[str], budget: str = "10m", workers: int = 7) -> Path:
+def build(corpus: Path, out: Path, slugs: list[str], budget: str = "10m") -> Path:
     man = {e["slug"]: e for e in json.loads((corpus / "manifest.json").read_text())}
     out.mkdir(parents=True, exist_ok=True)
     route, place, info = [], [], {}
-    common = ["-c", "none", "--workers", str(workers)]
+    common = ["-c", "none"]
     for s in slugs:
         board = (corpus / s / man[s]["local_pcb"]).resolve()
         sch = board.with_suffix(".kicad_sch")
@@ -162,9 +162,8 @@ def main(argv=None) -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("slugs", nargs="+")
     ap.add_argument("--budget", default="10m")
-    ap.add_argument("--workers", type=int, default=7)
     a = ap.parse_args(argv)
-    print(build(a.corpus, a.out, a.slugs, a.budget, a.workers))
+    print(build(a.corpus, a.out, a.slugs, a.budget))
     return 0
 
 

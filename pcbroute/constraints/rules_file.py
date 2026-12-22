@@ -1,17 +1,17 @@
 """The rules file (`-c rules.yaml`) for our GPU router.
 
-The file has the schema of `constraints/engine.py`, which the older router also reads. This module checks the file,
+The file has the schema of `constraints/engine.py`. This module checks the file,
 applies it to the router's rules (`router/board.py` calls `apply`), writes the rules into the output project, and
 checks the routed board. Each key is used, mapped to a router mechanism, or refused with a message that names it:
 
-  fab.profile                 the fab, if `--fab` is not given (as in the older router)
+  fab.profile                 the fab, if `--fab` is not given
   fab.temp_rise_c, outer_copper_mm, inner_copper_mm, dielectric_h_mm, er, voltage_clearance_table
                               inputs of the widths and clearances below
-  nets.<pattern>.width_mm     the net's track width (a wider KiCad net class wins, as in the older router)
+  nets.<pattern>.width_mm     the net's track width (a wider KiCad net class wins)
   nets.<pattern>.current_a    a width from IPC-2221: outer layers, and inner layers if the board has them
   nets.<pattern>.voltage_v    a clearance from IPC-2221B table B2, or from fab.voltage_clearance_table
   nets.<pattern>.z0_ohm       a width from the impedance formulas (outer layer)
-  nets.<pattern>.role         recorded only: it changes no routing, in either router
+  nets.<pattern>.role         recorded only: it changes no routing
   diff_pairs (p, n, gap_mm, zdiff_ohm)
                               the two nets route as a pair; gap_mm sets the gap, zdiff_ohm the width
   length_groups (name, nets, max_skew_mm)
@@ -60,8 +60,7 @@ def _number(v, positive: bool = True) -> bool:
 
 
 def problems(intent, name: str = "rules file") -> list[str]:
-    """Problems that the file has without a board: unknown keys, keys that only the older router reads, wrong
-    types. An empty list means that the GPU router can use the file."""
+    """Problems that the file has without a board: unknown keys and wrong types. An empty list means that the GPU router can use the file."""
     if not isinstance(intent, dict):
         return [f"{name}: expected a mapping of keys (fab, nets, diff_pairs, length_groups, keepaway, via_necks)"]
     out = []
@@ -190,7 +189,7 @@ def fab_profile(intent: dict) -> str | None:
 
 # --- the file against a board -------------------------------------------------------------------------
 def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
-    """The file's rules for each net of the board, with the same derivation as the older router (engine.derive),
+    """The file's rules for each net of the board, from `engine.derive`,
     plus inner-layer widths for currents. Raises RulesFileError if a rule cannot be applied.
     Returns {"specs": {net: RouteSpec}, "rules": [...], "report": [...], "warnings": [...], "facts": {...}}."""
     facts = engine.board_facts(Path(board))
@@ -199,8 +198,6 @@ def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
     stop = ("matches no net", "no copper thickness", "stackup unknown", "above table", "net missing")
     for row in report:
         for f in row["flags"]:
-            if "PNS does not tune length" in f:  # the older router's note; the GPU router's is in `apply`
-                continue
             text = f"{name}: {row['rule']} {row['target']}: {f}"
             (errors if any(s in f for s in stop) else warnings).append(text)
     for n, spec in sorted(specs.items()):  # (a flag without a derived value has no report row)
@@ -368,7 +365,7 @@ def write_project(board: Path, applied: dict) -> dict:
 
 
 def check_routed(board: Path, applied: dict) -> dict:
-    """The SI checks of the older router (verify/si_rules.py) on the routed board, read from the file."""
+    """The SI checks (verify/si_rules.py) on the routed board, read from the file."""
     from ..verify import si_rules
     specs = engine.specs_json(applied["specs"])
     tracks, vias, layers = si_rules.board_copper(Path(board))

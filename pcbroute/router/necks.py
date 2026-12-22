@@ -1,5 +1,5 @@
 """Via necks (`via_necks` in a rules file): a via of another net may hole a bus pour only where enough of the bus
-copper is left across it. Both routers use this module (the older one through executor/via_neck.py).
+copper is left across it. The router and the rules file checks use this module.
 
 Rule (one entry per bus net):
   net: M1_LS                        # the pour's net
@@ -38,7 +38,7 @@ V = namedtuple("V", "x_mm y_mm diameter_mm net_name")
 
 
 def _via(v) -> V:
-    """A via from the engine (diameter_mm), from verify.si_rules (width_mm) or a tuple (x, y, diameter, net)."""
+    """A via with diameter_mm, one from verify.si_rules (width_mm) or a tuple (x, y, diameter, net)."""
     if hasattr(v, "diameter_mm"):
         return V(v.x_mm, v.y_mm, v.diameter_mm, v.net_name)
     if hasattr(v, "width_mm"):

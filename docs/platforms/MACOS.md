@@ -29,7 +29,7 @@ check-env only call it.
 | Open browser / folder | xdg-open ... | `open` (then Python's `webbrowser`) |
 | UI start folder | `~/Documents/KiCad` else `~` | same (KiCad's default project folder on macOS is also `~/Documents/KiCad`) |
 | `pcbroute ui --make-shortcut` | `.desktop` / `.cmd` | `~/Desktop/pcbroute.command` (`chmod 755`; double-click opens Terminal); `--remove-shortcut` deletes it; `--dest DIR` overrides |
-| `setup_env.sh` | linux-64 | `uname -s/-m` picks micromamba `osx-arm64` / `osx-64` (also `linux-aarch64`); torch from PyPI; no CUDA/XPU probing; `--with-engine` refused |
+| `setup_env.sh` | linux-64 | `uname -s/-m` picks micromamba `osx-arm64` / `osx-64` (also `linux-aarch64`); torch from PyPI; no CUDA/XPU probing |
 | check-env / doctor `platform` | | passes, shows macOS version, arch and the GPU note |
 
 ## Install steps (macOS)
@@ -83,21 +83,21 @@ check-env only call it.
 | `scripts/setup_env.sh` micromamba step | URL `linux-64` hard-coded | `uname -s/-m` case -> `MM_PLAT` (osx-arm64, osx-64, linux-64, linux-aarch64); unknown platform exits 2 |
 | `scripts/setup_env.sh` micromamba step | `tar --one-top-level=mm` is GNU-only (BSD tar has no such flag) | `mkdir -p $WORK/mm` + `tar -xj -C $WORK/mm bin/micromamba`; same result on Linux |
 | `scripts/setup_env.sh` PyTorch step | `nvidia-smi` probe, `/usr/lib/wsl/lib`, CUDA/CuPy, XPU index | probed only when `uname -s` is Linux; Darwin gets `pip install torch` (PyPI) |
-| `scripts/setup_env.sh` `--with-engine` | KiCad 9 engine build is Linux-only | refused on Darwin, exit 2, clear message |
+| `scripts/setup_env.sh` `--with-engine` | KiCad 9 engine build is Linux-only | refused on Darwin (the option is removed since 2026-12-22: "unknown option", exit 2) |
 | `scripts/setup_env.sh` git check, kicad warning | `sudo apt install git`, Linux install hints | macOS hints added (`xcode-select --install`, brew cask, download page) |
 | `scripts/setup_env.sh`, `scripts/pcbroute-ui.sh` | bashisms for macOS's bash 3.2 | audited: none (no `[[`, arrays, `${v,,}`, `mapfile`, `sed -i`, `readlink -f`, `date -d`, `stat -c`, `nproc`, `grep -P`); a test greps for them. `sed -n`, `command -v`, `printf`, `case` are fine |
 | `pcbroute/platform_env.py` | Linux-only candidate dirs, openers, hint | dispatch to `platform_macos` |
 | `pcbroute/platform_env.py:is_wsl` | reads `/proc/sys/...` | harmless on macOS (path absent, kernel release has no "microsoft"); short-circuited on macOS anyway |
 | `pcbroute/launcher.py` | `.desktop` / `.cmd` only | `~/Desktop/pcbroute.command`, executable |
 | `pcbroute/cli.py` (`--make-shortcut` message) | "application menu" wording | Desktop wording on macOS |
-| `pcbroute/cli.py:_default_workers` | reads Linux sysfs for physical cores | falls back to `os.cpu_count()`; Apple Silicon has no SMT, so equal to cores. Only the legacy engine path uses it. Left as is |
+| `pcbroute/cli.py:_default_workers` | reads Linux sysfs for physical cores | falls back to `os.cpu_count()`; Apple Silicon has no SMT, so equal to cores. The function is removed with the legacy router (2026-12-22) |
 | `pcbroute/check_env.py:check_platform` | `ok` only on `sys.platform == "linux"`; `/etc/os-release` | ok on macOS, adds `macos`, `arch`, GPU note; os-release read is guarded by `exists()` |
 | `pcbroute/ui/doctor.py:_wsl` | "unsupported platform" for non-Linux | macOS row; torch-on-CPU row says expected |
 | `pcbroute/ui/doctor.py:_kicad_cli` | none | already warns when version is not 10.x; hint from `kicad_install_hint()` |
 | `pcbroute/bench/gpu_kernels.py:33` | `/proc/cpuinfo` | guarded by `exists()`, falls back to `platform.processor()` ("arm" on Apple Silicon). Benchmark label only |
 | `pcbroute/ui/__main__.py:91,200` | `start_new_session`, `os.killpg` | fine on macOS (POSIX) |
 | `pcbroute/ui/projects.py` | file kinds matched by exact lower-case suffix | APFS is case-insensitive but case-preserving; KiCad writes lower-case; `.KICAD_PCB` would be missed (unchanged, low risk) |
-| `pcbroute/executor/engine_client.py` | KiCad 9 engine | Linux-only; not installed on macOS, so `portfolio` router, `-c`, `--guides`, existing tracks are unavailable (the doctor already shows the engine as optional) |
+| `pcbroute/executor/engine_client.py` | KiCad 9 engine | Removed with the legacy router (2026-12-22). It was Linux-only. `-c`, `--guides` and existing tracks work on the GPU router |
 | `pcbroute/device.py` | xpu -> cuda -> mps -> cpu | mps removed from the default (2026-12-09): opt-in with `PCBROUTE_DEVICE=mps` |
 | temp files | `tempfile` only; no `/tmp` literals | fine (macOS `$TMPDIR` is a per-user folder) |
 
@@ -160,8 +160,7 @@ to the one of conda. To undo it, run `bash scripts/omp_fix.sh undo-symlink`.
 ## Known gaps
 
 - The Apple GPU is opt-in (`--device mps`) and not fully tested. The CPU is the default.
-- The KiCad 9 engine is not available (`--with-engine` is refused). The older `portfolio` router and its options do
-  not exist on macOS.
+- There is no routing engine and no legacy router any more (removed 2026-12-22).
 - Intel Macs: PyTorch can have no wheel. Not tested.
 - Not tested: a full end-to-end run on a Mac, the `.command` launcher, Rosetta terminals, and KiCad from the dmg
   compared with the cask.

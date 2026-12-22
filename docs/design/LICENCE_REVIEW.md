@@ -9,6 +9,10 @@ for your own boards, and no competing product or hosted service by others. The [
 was written again without KiCad code. Versions published before the change stay GPL-3.0-or-later. The text below describes
 the state before the decision. Its recommendation to stay on the GPL did not consider this aim.
 
+**Update 2026-12-22.** The patch of the PCBWorld engine (`third_party/patches/`), the last KiCad-derived code in the
+repository, is removed with the legacy router. The git tag `legacy-router-final` marks the last version that has it. The
+KiCad demo boards in `tests/fixtures/` are still open.
+
 ## Answer
 
 GPLv3 is not an insufficiency. It does not stop anyone from running pcbroute or from selling the boards it routes. It

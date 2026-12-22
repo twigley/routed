@@ -1,4 +1,4 @@
-"""The rules file (-c) and the guides (--guides) in our GPU router, and the SI checks without the routing engine.
+"""The rules file (-c) and the guides (--guides) in our GPU router, and the SI checks.
 Runs on CPU. The routing test also needs kicad-cli."""
 import json
 import math
@@ -152,7 +152,7 @@ def test_guides_steer_the_router(si_board):
     assert on_b > 0.6 * sum(math.dist(s[:2], s[2:4]) for s in segs)
 
 
-# --- SI checks from the board file (no engine)
+# --- SI checks from the board file
 def test_board_copper_reads_tracks_vias_and_arcs(tmp_path):
     t, v, n = si_rules.board_copper(FIX / "pic_programmer" / "pic_programmer.kicad_pcb")
     assert (len(t), len(v), n) == (370, 6, 2) and all((x.top_layer, x.bottom_layer) == (0, 2) for x in v)
@@ -167,16 +167,18 @@ def test_board_copper_reads_tracks_vias_and_arcs(tmp_path):
     assert (v[0].top_layer, v[0].bottom_layer) == (0, 4)
 
 
-def test_si_report_reads_the_board_file(si_board):
-    from pcbroute.constraints.prepare import prepare
-    _, rep = prepare(si_board, str(si_board.parent / "constraints.yaml"), si_board.parent / "work")
-    si = si_rules.si_report(si_board, rep, rep["stackup"])  # unrouted: pairs and groups fail, nothing raises
+def test_the_si_checks_read_the_board_file(si_board):
+    intent = rf.load(si_board.parent / "constraints.yaml")
+    d = rf.derive(intent, si_board)
+    applied = {"specs": d["specs"], "rules": d["rules"],
+               "stackup": {**d["facts"].get("stackup", {}), **(intent.get("fab") or {})}}
+    si = rf.check_routed(si_board, applied)  # unrouted: pairs and groups fail, nothing raises
     assert not si["ok"] and not si["diff_pairs"]["ok"] and not si["length_groups"]["ok"]
 
 
 @pytest.mark.skipif(not drc_kicad.find_kicad_cli(), reason="kicad-cli not installed")
 def test_route_with_the_rules_file(si_board, monkeypatch):
-    """The SI fixture of the older router, on our router: the length group is tuned, the file's rules are in the
+    """The SI fixture: the length group is tuned, the file's rules are in the
     output project, KiCad finds no routing error with them, and the input files do not change."""
     from pcbroute.router import route
     before = {f.name: f.read_bytes() for f in si_board.parent.glob("si.kicad_*")}

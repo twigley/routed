@@ -37,7 +37,7 @@ Each trial sets the other experiment switches to zero. Check that the tested rev
 
 ## Smoke evidence
 
-On the development machine, the PCBench case `0003_kitspace_grove_adaptor` routed from the unrouted KiCad board with pcbroute XPU and from the matching DSN with the existing [FreeRouting runner](../../pcbroute/bench/freerouting_runner.py) using FreeRouting 2.1.0 and ten passes. Both had a 60-second router allowance and passed KiCad, optional engine and JLCPCB checks. The same engine measured 15.974 mm and 16.828 mm respectively, with zero vias each. This single case checks interoperability. The timed portions differ, so the results do not establish a speed advantage.
+On the development machine, the PCBench case `0003_kitspace_grove_adaptor` routed from the unrouted KiCad board with pcbroute XPU and from the matching DSN with the existing FreeRouting runner (`pcbroute/bench/freerouting_runner.py`, removed on 2026-12-22, see the git tag `legacy-router-final`) using FreeRouting 2.1.0 and ten passes. Both had a 60-second router allowance and passed KiCad, optional engine and JLCPCB checks. The same engine measured 15.974 mm and 16.828 mm respectively, with zero vias each. This single case checks interoperability. The timed portions differ, so the results do not establish a speed advantage.
 
 A 90-second designer replay pilot on `machdyne-werkzeug` left seven unconnected items on both internal attempts. KiCad reported zero error-severity violations. The JLCPCB check flagged nine plated pad rings, worst 0.15 mm against 0.18 mm. The CLI took 118.49 seconds plus 26.11 seconds for independent verification during concurrent work. Treat this as evidence of failure handling. The historical run used different conditions.
 

@@ -1,7 +1,5 @@
 """Route a board again with guides (`pcbroute revise`): take the unlocked copper of the guided nets out of the last
 result. The rest of the copper stays (--keep-tracks all).
-
-Nothing here needs the KiCad engine.
 """
 from __future__ import annotations
 

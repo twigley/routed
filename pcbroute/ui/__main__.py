@@ -37,10 +37,10 @@ IDLE = {"state": "idle", "proc": None, "log": [], "warnings": [], "project": Non
 JOB: dict = dict(IDLE)
 
 
-def build_cmd(sch_or_pcb: str, frame: str | None, out: str, router: str, budget: str,
+def build_cmd(sch_or_pcb: str, frame: str | None, out: str, budget: str,
               keep_tracks: str | None = None, fab: str = "jlcpcb") -> list[str]:
     cmd = [sys.executable, "-W", "ignore", "-u", "-m", "pcbroute.cli", "auto", sch_or_pcb, "-o", out,
-           "--budget", budget, "--router", router, "--fab", fab]
+           "--budget", budget, "--fab", fab]
     return cmd + (["--frame", frame] if frame else []) + (["--keep-tracks", keep_tracks] if keep_tracks else [])
 
 
@@ -48,31 +48,24 @@ def start_job(d: dict) -> dict:
     proj, err = resolve(str(d.get("path") or ""))
     if err:
         return {"ok": False, "error": err}
-    router = "portfolio" if d.get("router") == "portfolio" else "gpu"
     budget = str(d.get("budget") or "10m").strip().lower()
     if not re.fullmatch(r"\d+(\.\d+)?[smh]?", budget):
         return {"ok": False, "error": "The time budget should look like 10m, 90s or 1h."}
-    if router == "portfolio":
-        from ..executor.engine_client import ENGINE_INSTALL, engine_installed
-        if not engine_installed():
-            return {"ok": False, "warnings": ["The portfolio router needs the KiCad 9 routing engine, which is not installed."],
-                    "error": f"The portfolio router needs the KiCad 9 routing engine, which is not installed. "
-                             f"Add it once with: {ENGINE_INSTALL} (or choose the GPU router, the default)."}
     fab = str(d.get("fab") or "jlcpcb")
     if fab not in ("jlcpcb", "pcbway", "none"):
         return {"ok": False, "error": "The fab should be jlcpcb, pcbway or none."}
     sch, pcb = proj["sch"], proj["pcb"]
     warnings = []
-    if sch and pcb and router == "gpu" and (w := _copper_warning(pcb)):
+    if sch and pcb and (w := _copper_warning(pcb)):
         warnings.append(w)
     keep = str(d.get("keep_tracks") or "all")
     if keep not in ("all", "locked"):
         return {"ok": False, "error": "Keep tracks should be all or locked."}
     keep_tracks = None
-    if not sch and router == "gpu" and pcb and has_tracks(Path(pcb)):
+    if not sch and pcb and has_tracks(Path(pcb)):
         keep_tracks = keep
-        warnings.append("This board already has tracks. The GPU router keeps all of them and routes the rest." if keep == "all" else
-                        "This board already has tracks. The GPU router keeps the locked ones, removes all others and routes again.")
+        warnings.append("This board already has tracks. The router keeps all of them and routes the rest." if keep == "all" else
+                        "This board already has tracks. The router keeps the locked ones, removes all others and routes again.")
     if d.get("out"):
         out = Path(to_wsl_path(str(d["out"])))
         if out.exists() and any(out.iterdir() if out.is_dir() else [1]):
@@ -81,7 +74,7 @@ def start_job(d: dict) -> dict:
         out = Path(proj["dir"]) / "pcbroute-out" / f"{proj['name']}-{datetime.now():%Y%m%d-%H%M%S}"
     if ".git" in out.parts:
         return {"ok": False, "error": "I will not write results inside a .git folder. Choose another output folder."}
-    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), router, budget, keep_tracks, fab)
+    cmd = build_cmd(sch or pcb, pcb if sch else None, str(out), budget, keep_tracks, fab)
     with LOCK:
         if JOB["state"] == "running":
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}
@@ -307,8 +300,7 @@ class Handler(BaseHTTPRequestHandler):
 def doctor() -> dict:
     from .doctor import run
     rows = [{"name": r["name"], "status": r["level"], "detail": r["what"], "fix": r["fix"]} for r in run()]
-    from ..executor.engine_client import engine_installed
-    return {"rows": rows, "ready": not any(r["status"] == "fail" for r in rows), "engine": engine_installed()}
+    return {"rows": rows, "ready": not any(r["status"] == "fail" for r in rows)}
 
 
 def open_browser(url: str) -> None:

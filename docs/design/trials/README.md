@@ -47,7 +47,7 @@ On a disposable PMW3360 fixed placement, the [trial probe](../../../pcbroute/ben
 
 ### Independent router comparison
 
-Two consecutive PCBench cases following the [Grove pilot](../BENCHMARK_PROTOCOL.md) were tested with the original unrouted KiCad boards for pcbroute and matching DSNs for FreeRouting 2.1.0. The [existing runner](../../../pcbroute/bench/freerouting_runner.py) used ten passes and imported each SES into the corresponding board. Both routers had a 60 s allowance. The timers cover different operations, so this comparison makes no speed claim.
+Two consecutive PCBench cases following the [Grove pilot](../BENCHMARK_PROTOCOL.md) were tested with the original unrouted KiCad boards for pcbroute and matching DSNs for FreeRouting 2.1.0. The existing runner (`pcbroute/bench/freerouting_runner.py`, removed on 2026-12-22, see the git tag `legacy-router-final`) used ten passes and imported each SES into the corresponding board. Both routers had a 60 s allowance. The timers cover different operations, so this comparison makes no speed claim.
 
 | PCBench ID | pcbroute mm | FreeRouting mm | pcbroute reduction |
 |---|---:|---:|---:|
@@ -75,7 +75,7 @@ For each row of routes.csv, set CASE and ARM to the first two fields. Use a fres
 
 ```bash
 python -m pcbroute.cli auto screen/"$CASE"/"$ARM"/*.kicad_pcb --seed 0 --budget 20s \
-  --router gpu --fab jlcpcb --rip-existing -o "routed/$CASE/$ARM"
+  --fab jlcpcb --rip-existing -o "routed/$CASE/$ARM"
 python -m pcbroute.cli verify routed/"$CASE"/"$ARM"/best/*.kicad_pcb --strict --fab jlcpcb
 ```
 

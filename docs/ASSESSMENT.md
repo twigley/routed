@@ -68,7 +68,7 @@ These are three boards on one machine. They do not change the 11 of 56 baseline.
 ### 3. Evidence
 
 - Net class widths, via sizes and pair gaps changed on 2026-12-14 and 2026-12-15. We found no corpus run after that.
-- The GitHub tests run on Ubuntu without KiCad, the engine or a GPU. Tests that need them skip there.
+- The GitHub tests run on Ubuntu without KiCad or a GPU. Tests that need them skip there.
 - macOS and native Linux have no full run. Native Windows has the runs above, on one machine.
 
 ### 4. Installation is still a gap
@@ -109,7 +109,7 @@ Native Windows is no longer "untested". See the runs above.
 | Native Linux is not tested | Detection was simulated on WSL2 ([native Linux](platforms/NATIVE_LINUX.md)). No full run |
 | Large FPGA, SoC and BGA boards are not qualified | See gap 2 |
 | Installation is complex | See gap 4. Real for an average user |
-| No examples for rules and guides files | One small rules file exists in `examples/`. Both file types apply only to the legacy router |
+| No examples for rules and guides files | One small rules file exists in `examples/`. Both file types work with the GPU router |
 
 ### Agree in part
 
@@ -129,8 +129,8 @@ Native Windows is no longer "untested". See the runs above.
 | Only basic DRC is done | KiCad DRC checks the whole board and the fab limits. `verify --strict` can add schematic parity |
 | No support for multi-layer boards | The benchmark has 4-layer boards, and the [real-board example](../examples/openesc_dual_smd/README.md) has 6 layers. Size and density are the limit |
 | Full automation needs Claude | pcbroute has no Claude or AI step. Placement and the GPU router use rules only |
-| KiCad 9 engine against KiCad 10 boards is an open risk | The default router does not use the engine |
-| Worker start-up cost is a problem | Only the legacy router starts engine workers |
+| KiCad 9 engine against KiCad 10 boards is an open risk | The engine is removed with the legacy router |
+| Worker start-up cost is a problem | Only the legacy router started engine workers. It is removed |
 | The build uses `setup.py` | There is no `setup.py`. The project uses `pyproject.toml` |
 | Error messages give no next step | The troubleshooting table, the fab findings and `doctor` give a fix. Report specific bad messages as bugs |
 
@@ -145,8 +145,10 @@ one's own boards, but no competing product or hosted service. GPLv3 cannot do th
 - The KiCad-derived impedance code was replaced by a first-principles field solution
   ([impedance sources](design/IMPEDANCE_SOURCES.md)).
 - KiCad's official plugin list is not available under this licence. The owner accepted that.
-- Not done: check the KiCad demo boards in `tests/fixtures/` and the engine patch in `third_party/patches/`
-  (see the licence review). This is not legal advice.
+- The KiCad-derived code is removed as of 2026-12-22. It was the patch of the PCBWorld engine in
+  `third_party/patches/`, which was GPL-3.0. The git tag `legacy-router-final` marks the last version that has it. The
+  licence itself did not change.
+- Not done: check the KiCad demo boards in `tests/fixtures/` (see the licence review). This is not legal advice.
 
 ### Design rules
 
@@ -160,10 +162,13 @@ The owner asked whose rules these are, and whether an external file is possible
 
 ### Legacy router
 
-The owner asked whether it can be removed ([part A](design/LEGACY_AND_RULES.md#part-a-the-legacy-router)).
+Removed on 2026-12-22. The git tag `legacy-router-final` marks the last version that has it. See
+[the removal update](design/LEGACY_AND_RULES.md#update-2026-12-22-the-legacy-router-is-removed).
 
-- In principle yes. The GPU router was as good or better on all 16 comparison boards.
-- Delete it after the GPU router can keep complete hand-routed nets. Only the legacy router does that now.
+- The GPU router now keeps hand-routed tracks, reads a rules file and keeps via necks. It was as good or better on all
+  16 comparison boards.
+- The last open point was the dual_smd board. The GPU router on CUDA left 2 connections open after 701 s. The legacy
+  router left 58 open after 28 min 44 s ([confirmation runs](design/CONFIRM_2026-12-21.md)).
 
 ### Integration
 
@@ -203,8 +208,8 @@ an RTX 3070 Laptop GPU.
 
 1. **Fix the memory use and the stall after the search, and find the cause of the `zynq-som` loss.** 3 of the 43
    benchmark boards give no result because of memory or time after the search.
-2. **Let the GPU router keep locked and hand-routed tracks** as fixed copper, then remove the legacy router. 8 of the
-   43 benchmark boards give no result because their copper is locked.
+2. **Let the GPU router keep locked and hand-routed tracks** as fixed copper, then remove the legacy router. Done: the
+   router keeps tracks (`--keep-tracks`), and the legacy router is removed (2026-12-22).
 3. **Run the schematic baseline and the unseen set** with the [benchmark protocol](design/BENCHMARK_PROTOCOL.md). Then
    improve placement against that baseline. Keep an experiment off until it wins on unseen boards.
    This and the dense boards that stop improving are [research targets](design/RESEARCH_TARGETS.md).
@@ -221,4 +226,4 @@ an RTX 3070 Laptop GPU.
   one or two connections ([known gaps](design/GAPS.md)). Do not add it again without new evidence.
 - **A writer for each tool's native format.** See [Integration](#integration).
 - **A signed installer or a KiCad plugin now.** Do the clean-PC test first ([setup review](design/SETUP_REVIEW.md)).
-- **Tutorials for rules and guides files.** The default router does not accept these files.
+- **Tutorials for rules and guides files.** Wait until the files have more users.
