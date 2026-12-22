@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from pcbroute import cli
+from pcbroute.io import sexpr
 from pcbroute.place import run
 from pcbroute.place.netlist import Netlist, Part
 
@@ -53,7 +54,6 @@ def _poly(obstacles, x, y):
 def test_mirrored_copper_text_reserves_its_full_ink(tmp_path):
     # Bitaxe: "204", 2 mm with 0.3 mm strokes, bottom-left justified and mirrored on B.Cu. The ink reaches 2.5 mm
     # above the baseline, and C20 pad 2 (top edge y = 82.71) came within 0.134 mm of it.
-    from pcbroute.io import sexpr
     root = sexpr.parse('(kicad_pcb (gr_text "204" (at 90.95 85.35) (layer "B.Cu") '
                        '(effects (font (size 2 2) (thickness 0.3)) (justify left bottom mirror))))')
     (kind, side, _net, pts), = run.frame_obstacles(root)
@@ -65,7 +65,6 @@ def test_mirrored_copper_text_reserves_its_full_ink(tmp_path):
 def test_hidden_mask_text_of_a_frame_footprint_is_a_keepout(tmp_path):
     # Bitaxe: the logo footprint (180 degrees) has a hidden "LOGO" on B.Mask, 3.17 / 9.735 mm from its origin.
     # KiCad counts it as a mask opening and reported a bridge to a pad of C21.
-    from pcbroute.io import sexpr
     f = sexpr.parse('(footprint "bitaxe:logo" (layer "B.Cu") (at 105.131305 89.685804 180) '
                     '(fp_text value "LOGO" (at -3.17 -9.735) (layer "B.Mask") hide '
                     '(effects (font (size 1.5 1.5) (thickness 0.3)) (justify mirror))))')
@@ -104,3 +103,13 @@ def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_pa
     keepouts = [o for o in seen["obstacles"] if len(o) == 3 and o[0] is True and len(o[1]) == 4 and o[2] is False]
     assert keepouts, seen["obstacles"]
     placer.Problem([], Netlist({}, {}), Roles(), (0, 0, 40, 30), obstacles=seen["obstacles"])  # no TypeError
+
+
+def test_the_reference_of_an_old_footprint_is_its_fp_text():
+    old = '(footprint "R" (layer "B.Cu") (uuid "u1") (at 3 4 90) (fp_text value "10k" (at 0 0)) ' \
+          '(fp_text reference "R7" (at 0 0)) (pad "1" (uuid "u2")))'
+    new = '(footprint "R" locked (layer "F.Cu") (at 1 2) (property "Reference" "R8") (fp_text user "x" (at 0 0)))'
+    root = sexpr.parse(f"(kicad_pcb {old} {new} {old.replace('(layer', 'locked (layer').replace('R7', 'R9')})")
+    assert run.poses(root) == {"R7": (3, 4, 90, True), "R8": (1, 2, 0, False), "R9": (3, 4, 90, True)}
+    assert run._locked_refs(root) == {"R8", "R9"}
+    assert run._drc_items(sexpr.parse(f"(kicad_pcb {old})")) == {"u1": "R7", "u2": "R7"}

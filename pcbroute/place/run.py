@@ -140,8 +140,8 @@ def _locked_refs(root):
         locked = fp.child("locked")
         if ("locked" in fp or (locked is not None and "no" not in locked)
                 or any(_edge(g) for g in fp.children())):
-            refs.update(sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference")
-    return refs
+            refs.add(board.reference(fp))
+    return refs - {""}
 
 
 def check_frame(frame: Path, result: Path, hint: bool) -> None:
@@ -358,7 +358,7 @@ def _foreign(f, parts) -> tuple | None:
     """A frame footprint the schematic does not have (a mounting hole, a logo; several may share "REF**"): it stays
     and blocks its courtyard, as (side, polygon). None for a schematic part (placed as an item); a schematic part
     with no footprint field is not placed, so the frame's copy stays (eurorack-pmod's mounting holes)."""
-    ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+    ref = board.reference(f)
     if ref in parts and getattr(parts[ref], "footprint", True):
         return None
     fp = footprints.info("", f)  # (a board's footprint graphics are stored flipped already: no mirror)
@@ -400,7 +400,7 @@ def poses(root, box=None) -> dict:
     """ref -> (x, y, rot, bottom) of a board's footprints (with box: only those placed on it)."""
     out = {}
     for f in root.children("footprint"):
-        ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+        ref = board.reference(f)
         at = f.child("at")
         if box is not None and _unplaced(f, box):
             continue
@@ -487,8 +487,7 @@ def _drc_items(root: sexpr.Node) -> dict[str, str | None]:
 
     def visit(node, ref=None):
         if node.head == "footprint":
-            ref = next((sexpr.unquote(p[2]) for p in node.children("property")
-                        if len(p) > 2 and sexpr.unquote(p[1]) == "Reference"), None)
+            ref = board.reference(node) or None
         uid = node.child("uuid") or node.child("tstamp")
         if uid and len(uid) > 1:
             items[sexpr.unquote(uid[1])] = ref

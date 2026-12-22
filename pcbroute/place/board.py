@@ -165,6 +165,14 @@ def footprint_node(it: Item, part: Part) -> Node:
     return n
 
 
+def reference(footprint: Node) -> str:
+    """The reference of a footprint on a board, or "". A KiCad 6 footprint has it as fp_text, not as a property. So
+    has a footprint that the placer wrote from an old library, also in a KiCad 10 board."""
+    return next((sexpr.unquote(p[2]) for p in footprint.children("property")
+                 if len(p) > 2 and sexpr.unquote(p[1]) == "Reference"), "") \
+        or next((sexpr.unquote(t[2]) for t in footprint.children("fp_text") if len(t) > 2 and t[1] == "reference"), "")
+
+
 def library_footprints(path: Path) -> dict[str, Node]:
     """fpid -> the footprint as its library has it, recovered from a board (undoes footprint_node: the angles back
     by the footprint's rotation, a bottom copy flipped back); a top-side copy where there is one. For a project
@@ -174,8 +182,7 @@ def library_footprints(path: Path) -> dict[str, Node]:
     out: dict[str, Node] = {}
     for f in sexpr.parse(Path(path).read_text(encoding="utf-8")).children("footprint"):
         fpid, bottom = sexpr.unquote(f[1]), sexpr.unquote(f.child("layer")[1]) == "B.Cu"
-        ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
-        ref = ref or next((sexpr.unquote(t[2]) for t in f.children("fp_text") if t[1] == "reference"), "")  # KiCad 6
+        ref = reference(f)
         keys = [k for k in (fpid, "name=" + fpid.rpartition(":")[2], "ref=" + ref)
                 if not (k in out and (bottom or not out[k][1]))]
         if not keys:
@@ -226,7 +233,7 @@ def frame_net_map(root: Node, parts: dict[str, Part]) -> dict[str, str]:
     (a frame drawn by hand or by script may name nets differently, e.g. "M1_LS" vs "Net-(U103-IN+)")."""
     out: dict[str, str] = {}
     for fpn in root.children("footprint"):
-        ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+        ref = reference(fpn)
         if ref not in parts:
             continue
         for pad in fpn.children("pad"):
@@ -248,7 +255,7 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
         keep = {it.ref for it in items if it.fixed}
         rename = frame_net_map(root, parts)
         for fpn in list(root.children("footprint")):
-            ref = next((sexpr.unquote(p[2]) for p in fpn.children("property") if sexpr.unquote(p[1]) == "Reference"), "")
+            ref = reference(fpn)
             if ref in keep or ref in parts and not parts[ref].footprint:  # pinned parts stay exactly as drawn
                 _link(fpn, parts[ref])  # (custom silk etc.; a symbol with no footprint field: the frame's copy is it)
             elif ref in parts:  # a frame part the placer moved (--move-passives): written below at its new place
