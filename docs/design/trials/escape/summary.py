@@ -84,7 +84,10 @@ def main() -> int:
     for r in runs:
         f = a.runs / f"{r['board']}.{r['variant']}.{r['seed']}.score.json"
         if f.exists():
-            got[r["board"]][r["variant"]].append((r, json.loads(f.read_text())))
+            got[r["board"]][r["variant"]].append((r, s := json.loads(f.read_text())))
+            k = r.get("kicad")
+            if k is not None and k < 499 and abs(k - s["kicad"]["raw"]) > max(5, 0.1 * k):
+                print(f"warning: {f.name}: the ruler finds {s['kicad']['raw']} open connections and KiCad {k}", file=sys.stderr)
     mid = lambda xs: median(xs) if xs else None  # noqa: E731
     rows, checked = {}, {}
     print("| Board | Variant | Runs | Open (router / KiCad) | Comparable open, own ruler: this / A (KiCad) | (router) | "

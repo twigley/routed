@@ -41,7 +41,10 @@ def main() -> int:
     a = ap.parse_args()
     todo = jobs(a.which)
     boards = {}
-    for b in dict.fromkeys(b for b, _, _ in todo):
+    names = list(dict.fromkeys(b for b, _, _ in todo))
+    if missing := [b for b in names if not (a.variants / b / "variants.json").exists()]:
+        raise SystemExit(f"make these variants first (variants.py): {', '.join(missing)}")
+    for b in names:
         info = json.loads((a.variants / b / "variants.json").read_text())
         if not info["same_rules"]:
             raise SystemExit(f"{b}: the variants do not have the same rules")

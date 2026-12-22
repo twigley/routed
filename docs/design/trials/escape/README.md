@@ -185,6 +185,9 @@ rules. "Left to connect" is what the kept copper does not already complete.
 | `olimex-rp2350-pico2-xxl` | 295 | B | 1055 | 56 | 1073 (31 %) | 171 | 7 / 1 | 4 |
 | `olimex-rp2350-pico2-xxl` | 295 | C | 1172 | 62 | 1171 (34 %) | 144 | 4 / 0 | 5 |
 | `olimex-rp2350-pico2-xxl` | 295 | D | 227 | 36 | 211 (6 %) | 188 | 3 / 1 | 4 |
+| `olimex-gatemate-a1-evb` | - | B | 3627 | 315 | 5351 (29 %) | - | 52 / 10 | 50 |
+| `olimex-gatemate-a1-evb` | - | C | 4009 | 605 | 5560 (30 %) | - | 13 / 2 | 8 |
+| `olimex-gatemate-a1-evb` | - | D | 797 | 198 | 1509 (8 %) | - | 29 / 3 | 32 |
 | `starlighteye` | 340 | B | 356 | 58 | 265 (40 %) | 117 | 0 / 0 | 0 |
 | `starlighteye` | 340 | C | 200 | 19 | 293 (45 %) | 148 | 0 / 0 | 0 |
 | `starlighteye` | 340 | D | 37 | 45 | 28 (4 %) | 142 | 0 / 0 | 0 |
@@ -195,6 +198,12 @@ rules. "Left to connect" is what the kept copper does not already complete.
 
 D holds more copper than its name says where many nets are kept whole. If D does well on such a board, look at
 `kept_whole` before you decide for the choice of vias.
+
+**Copper that the designer locked.** All variants keep it, A too, as a normal run does. On `olimex-gatemate-a1-evb` it
+reaches 28 of the 410 pads of hard parts, on `ottercast-audio-v2` 4 of 332, and on `olimex-rp2350-pico2-xxl` 11 of 110.
+
+**Still to make** (2026-12-22): `zynq-som-pinguz` and `butterstick` for the short form, and the other boards of the full
+form. `run_queue.py` names the boards that are missing and does not start without them.
 
 ## Checks on the laptop
 
@@ -209,6 +218,15 @@ D holds more copper than its name says where many nets are kept whole. If D does
 | `olimex-rp2350-pico2-xxl` | 0, 13 | 0, 0, 0 |
 | `starlighteye` | 0, 12 | 0, 0, 0 |
 <!-- /LEGAL -->
+
+On `ottercast-audio-v2`, KiCad finds 38 (B) and 20 (C) hole clearance errors that its list for the designer's board does not
+have. That list has 219 errors, near KiCad's limit of 199 for each type, so it is probably cut short. This is not
+proved. Run `legal.py` again on this board: it now separates such errors. The kept copper is a part of the
+designer's copper, so it can hold no new gap. `olimex-gatemate-a1-evb` has no result yet.
+
+On Windows, `kicad-cli` can stop for minutes when several calls run at once. Set `KICAD_CONFIG_HOME`, `KICAD_CACHE_HOME`
+and `KICAD_DOCUMENTS_HOME` to folders of your own, with empty library tables, and run one call at a time. With a
+fully empty `KICAD_CONFIG_HOME`, KiCad 10.0.6 crashed here (exit code 139) and wrote no report.
 
 **The ruler.** Two tests show that `score.py` counts as KiCad does:
 
@@ -226,7 +244,7 @@ rounds of A from 7 to 9, so the perturbation has an effect. This board says noth
 The scripts change nothing in `pcbroute/`. All commands need `PYTHONPATH` set to the tree under test, and on the GPU test
 machine also to the folder of the Rust core that was built from that tree. The boards come from the corpus.
 
-1. Make the variants once, on any machine (about 1 to 10 minutes for each board):
+1. Make the variants once, on any machine (about 2 to 25 minutes for each board):
 
    ```sh
    python -P docs/design/trials/escape/variants.py CORPUS/cynthion/cynthion.kicad_pcb VARIANTS/cynthion
