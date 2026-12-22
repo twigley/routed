@@ -225,4 +225,7 @@ def test_a_mounting_hole_that_only_the_board_has_counts():
         assert not p._free(item, 20, 7 + 2.9, []) and p._free(item, 20, 7 + 3.1, []) and not p._free(item, 22.9, 7, [])
         assert (20.0, 9.9) not in {(round(x, 6), round(y, 6)) for x, y in p._spots(item, 20, 9.9, 0.3, 0.1, [])}
     pad = '(footprint "m:F" (layer "F.Cu") (at 20 10) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "X")))'
-    assert mask.board_pads(_root(pad), {}, {"X": "Y"})[0][3] == {"1": "Y"}
+    assert mask.board_pads(_root(pad), {}, (), {"X": "Y"})[0][3] == {"1": "Y"}
+    twice = _root(hole.format("F.Cu", "R1") + hole.format("F.Cu", "R1").replace("20 10 90", "30 10 90"))
+    assert [q[1] for q in mask.board_pads(twice, parts, {"R1"})] == [20.0, 30.0]
+    assert mask.board_pads(twice, parts) == []

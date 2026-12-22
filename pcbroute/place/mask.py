@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,21 +90,24 @@ def settings(root) -> tuple[float, float]:
     return tuple(float(v[1]) if v is not None else 0.0 for v in values)
 
 
-def board_pads(root, parts, renames=None) -> list[tuple]:
-    """The pads of the footprints that the schematic does not have (mounting holes, fiducials), for Problem.board_pads."""
+def board_pads(root, parts, fixed=(), renames=None) -> list[tuple]:
+    """The pads of the footprints that the schematic does not have (mounting holes, fiducials), for Problem.board_pads.
+    fixed: the references of the parts that the placer keeps in place. When the board has one of them twice, all copies
+    count as drawn: the placer knows one of them only (imu-array-sensor has two H4, with different margins)."""
     from ..router.board import _net
 
     codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
-    out = []
+    out, count = [], Counter(board.reference(f) for f in root.children("footprint"))
     for f in root.children("footprint"):
-        if board.reference(f) in parts or not f.children("pad"):
+        ref, at = board.reference(f), f.child("at")
+        x, y = float(at[1]), float(at[2])
+        if ref in parts and not (ref in fixed and count[ref] > 1) or not f.children("pad"):
             continue
-        at = f.child("at")
         angle = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
         fp = footprints.info(sexpr.unquote(f[1]), board.library_copy(f))
-        nets = {sexpr.unquote(p[1]): (renames or {}).get(name, name) for p in f.children("pad") if (name := _net(p, codes))}
-        out.append((geometry.at_pose(fp, angle, sexpr.unquote(f.child("layer")[1]) == "B.Cu"), float(at[1]), float(at[2]),
-                    nets))
+        nets = {sexpr.unquote(p[1]): (renames or {}).get(name, name)
+                for p in f.children("pad") if (name := _net(p, codes))}
+        out.append((geometry.at_pose(fp, angle, sexpr.unquote(f.child("layer")[1]) == "B.Cu"), x, y, nets))
     return out
 
 

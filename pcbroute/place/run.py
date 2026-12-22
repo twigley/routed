@@ -835,7 +835,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
     openings = mask.openings(froot, {it.ref for it in items if it.fixed}, nl.parts, _text_box, gnd and (gnd, outline),
                              renames) if frame and _on("MASK") else []
     pad_mask = (mask.settings(froot) if frame else (0.0, 0.0)) if _on("MASK") and mask.pads_checked(pro) else None
-    board_pads = mask.board_pads(froot, nl.parts, renames) if frame and pad_mask else []
+    board_pads = mask.board_pads(froot, nl.parts, {it.ref for it in items if it.fixed},
+                                 renames) if frame and pad_mask else []
     open_edges = sum(math.dist(lp[0], lp[-1]) > 0.05 for lp in loops or [])
     res = _within_limit(open_edges, items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util,
                        shape=loops, deadline=deadline, stop=stop, openings=openings,
