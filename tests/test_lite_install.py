@@ -43,7 +43,7 @@ def test_auto_rules_file_error_stops_before_work(tmp_path, capsys, name):
 
 
 def test_removed_commands_and_options_are_gone(capsys):
-    for argv in (["route", "x"], ["bench", "--split", "D2-A"], ["constraints", "x"], ["auto", "x", "--router", "gpu"]):
+    for argv in (["route", "x"], ["bench", "--split", "D2-A"], ["constraints", "x"], ["auto", "x", "--router", "portfolio"]):
         with pytest.raises(SystemExit) as e:
             cli.main(argv)
         assert e.value.code == 2
