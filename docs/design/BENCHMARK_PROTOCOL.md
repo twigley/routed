@@ -24,9 +24,9 @@ Omit the filters on the last command to run the full suite. Four seeds (see [See
 | capacity | Fixed frame with `PCBROUTE_PLACE_CAPACITY=1` |
 | align | Fixed frame with `PCBROUTE_PLACE_ALIGN=1` |
 | power | Fixed frame with `PCBROUTE_PLACE_POWER_ANCHORS=1` |
-| regions | Fixed frame with `PCBROUTE_PLACE_REGIONS=1`: parts stay in the board region of their nets (see the [routability note](PLACEMENT_ROUTABILITY.md)) |
+| noregions | Fixed frame with `PCBROUTE_PLACE_REGIONS=0`: the placer ignores that cut-outs divide the board (see the [routability note](PLACEMENT_ROUTABILITY.md#on-by-default-2026-12-22)) |
 
-Each trial sets the other experiment switches to zero. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
+Each trial sets the other experiment switches to zero. The board regions are not an experiment any more: `fixed` and all other arms set `PCBROUTE_PLACE_REGIONS=1`, and only `noregions` sets 0. In a stage folder made before this change, `fixed` has the value 0 and the arm `regions` has 1. Do not pool the two. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
 
 ## Seeds
 

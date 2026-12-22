@@ -1389,7 +1389,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     box = outline or auto_outline(items, both_sides, util)
 
     peak = {}
-    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS", "REGIONS") if experiments.enabled(key)]
+    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS") if experiments.enabled(key)]
     moves = {}
     soft = {"inflate": True}
 
@@ -1504,9 +1504,10 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           else Problem(items, nl, roles, box, both_sides))
     cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None
     return {"outline": box, "failed": best[3], "hpwl_mm": round(pr.hpwl(), 1), "auto_outline": auto,
-            "experiments": {"enabled": trials, "moves_by_seed": moves,
-                            **({"regions": {"count": regions.count, "outside": regions.strays(items)}}
-                               if regions else {})},
+            "experiments": {"enabled": trials, "moves_by_seed": moves},
+            "regions": regions and {"count": regions.count, "outside": regions.strays(items),
+                                    "in_small": sorted(it.ref for it in items
+                                                       if not it.fixed and regions.small(it.ref))},
             "placement_limited": expired(),
             "grow_steps": tries, "refs_hidden": place_refs(items, box, min_h=min_text, shape=shape), "congestion_peak": cong,
             "dropped_to_fit": dropped, "assembly_gap_mm": assembly_gap,

@@ -4,7 +4,8 @@ Status: design note, 2026-12-21. Work on [research target 1](RESEARCH_TARGETS.md
 "Placement from a schematic". The two switches of this note, the feedback and one route, did not show value in the
 [trial on the GPU test machine](#trial-on-the-gpu-test-machine-2026-12-22). They are removed from the code. The last
 main development commit with them is `c931508`. A
-[follow-up of 2026-12-22](#follow-up-of-2026-12-22-pair-assignment-and-board-regions) adds two experiments. The routing
+[follow-up of 2026-12-22](#follow-up-of-2026-12-22-pair-assignment-and-board-regions) adds two experiments. The
+board regions are [on by default](#on-by-default-2026-12-22) since then. The routing
 measurements in this note come from a laptop, not from the GPU test machine. Read
 [What the data does not show](#what-the-data-does-not-show) before you use a number from this note.
 
@@ -402,12 +403,12 @@ twistedfields-driver-module olimex-rp2350-pico2-xxl piantor-left sparkfun-hstx-d
 python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-dev --budget 300s --timeout 1500
 python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-held --budget 300s --timeout 1500 \
     --boards $HELD
-# 1. the baseline again and the switch of the regions, development boards: 14 boards x 2 arms x 2 seeds = 56 runs
+# 1. the baseline again and the regions (now on in `fixed`), development boards: 14 boards x 2 arms x 2 seeds = 56 runs
 python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
-    --variants fixed regions --seeds 0 4
+    --variants fixed noregions --seeds 0 4
 # 2. the same on the held-out boards, seed 0 first: 23 boards x 2 arms = 46 runs
 python -m pcbroute.bench.suite ~/bench_place/stage-held/paired.yaml ~/bench_place/trial-held \
-    --variants fixed regions --seeds 0
+    --variants fixed noregions --seeds 0
 # 3. only if time is left: the three earlier experiments on the development boards
 python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
     --variants capacity align power --seeds 0 4
@@ -629,7 +630,7 @@ What we ruled out first, by the total HPWL of the nets inside the sensor sheet (
 
 ### Regions
 
-`PCBROUTE_PLACE_REGIONS=1`:
+`PCBROUTE_PLACE_REGIONS=1` (the state of that day; [later changes](#what-changed)):
 
 1. The placer computes the regions from the outline, the cut-outs and the edge clearance. A neck counts as closed when
    two tracks of the project do not fit side by side. With one region, the switch does nothing.
@@ -676,21 +677,104 @@ Read these limits with the table:
 
 ### Runs and recommendation
 
-The arm `regions` is new in `pcbroute.bench.paired`, so stage again first. The arm can
-change `mushak-micromouse` only.
-
-```bash
-python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-pairs --budget 300s --timeout 1500
-# regions: 1 board x 2 arms x 4 seeds = 8 runs, about 40 min
-python -m pcbroute.bench.suite ~/bench_place/stage-pairs/paired.yaml ~/bench_place/trial-pairs \
-    --cases mushak-micromouse --variants fixed regions --seeds 0 4 8 12
-```
-
-Recommendation:
-
-1. **Run the commands above for `PCBROUTE_PLACE_REGIONS`.** If it confirms the laptop result, make it the default: a board with one
-   region places as before.
-2. **Test the switch on other boards with cut-outs or narrow necks.** The development boards have no second one.
+The runs on the GPU test machine are done, and the switch is on by default now. See the
+[next section](#on-by-default-2026-12-22).
 
 To repeat the capacitor distances and the refused spots, run [`spots.py`](trials/routability/spots.py). To place with a
-switch, run [`place_variant.py`](trials/routability/place_variant.py) with `--env PCBROUTE_PLACE_REGIONS=1`.
+switch, run [`place_variant.py`](trials/routability/place_variant.py) with `--env PCBROUTE_PLACE_REGIONS=0` or `=1`.
+
+## On by default (2026-12-22)
+
+The GPU test machine confirms the board regions on `mushak-micromouse` (300 s, commit `a44fe2b`, open connections by
+KiCad's count, 0 routing errors):
+
+| Arm | Seed 0 | Seed 4 | Seed 8 |
+|---|---|---|---|
+| Regions off | 20 | 21 | 29 |
+| Regions on | 0 | 0 | 0 |
+
+The switch was made for this board. So before it became the default, we looked for harm on all boards of the corpus.
+
+### Which boards have regions
+
+[`regions_scan.py`](trials/routability/regions_scan.py) reads the designer's board of all 282 projects, with the rules
+of each project. The first version of the switch found regions on 5 boards. It does nothing on the other 277.
+
+| Board | Regions | Parts | Nets | What they are |
+|---|---|---|---|---|
+| mushak-micromouse | 5 | 117 | 128 | True: four sensor channels |
+| zynq-sdr-dongle | 6 | 285 | 412 | True: a panel of four boards and two rails. One board has the parts |
+| bluescsi-v2-desktop | 2 | 108 | 134 | Mistake: 6 lines of the board edge do not close. No part is in the second region |
+| buspirate5-rev10 | 7 | 220 | 198 | Mistake: 11 edge lines do not close. The designer routes 7 nets through the "necks" |
+| corne-cherry-hotswap | 5 | 180 | 158 | Mistake: 37 edge lines do not close. The designer routes 47 nets through the "necks" |
+
+All five have a schematic, and `pcbroute` can place four of them from it.
+`corne-cherry-hotswap` did not finish on the laptop in 30 minutes, with the regions off or on
+
+### What changed
+
+1. **An edge that does not close gives no regions.** The placer then does not know what is inside the board. This
+   removes the three mistakes.
+2. **The main region is the one with the fixed parts**, not the largest one. On `zynq-sdr-dongle`, an empty board of the
+   panel is 1 mm2 larger than the board with the parts. A region with less than half the area of the largest cannot be
+   the main one.
+3. **The fixed parts can show that a neck is in use.** When one net (not a pour net) has pads of fixed parts in two
+   regions, a track must pass, so the two become one region.
+4. **A free part between two regions can go anywhere**, for example an optocoupler over an isolation slot. So
+   can a part with no connection: the designer of `zynq-sdr-dongle` has 8 fiducials (camera marks) on the rails.
+
+With these rules, 2 of 282 boards have regions, and no designer routes through a neck that the placer calls closed. The
+limit has room: with necks closed up to a width of three tracks, still no designer does (267 boards with a closed edge).
+At four tracks, one does (`e-paper-climate-logger`).
+
+### Off and on, on the unseen boards
+
+`zynq-sdr-dongle` is the only unseen board where the regions act. Placement only, with KiCad's check, on the laptop,
+five placements at a time:
+
+| Measure | Seed 0: off / on | Seed 4: off / on |
+|---|---|---|
+| Free parts on a wrong board of the panel, of 255 | 112 / 0 | 107 / 0 |
+| Signal nets that go from one board of the panel to another | 51 / 0 | 53 / 0 |
+| Unplaced parts | 0 / 0 | 0 / 0 |
+| Wire length (HPWL, mm) | 4336 / 4343 | 4355 / 4419 |
+| KiCad errors, all | 344 / 370 | 342 / 350 |
+| KiCad errors that block (all are solder mask bridges) | 5 / 31 | 3 / 11 |
+| Placement time (s) | 949 / 915 | 910 / 873 |
+
+- **Off, the placement of this board cannot work.** The placer puts 4 of 10 free parts on the empty boards of the panel.
+  The first version of the switch also put 106 parts on an empty board, because it took the wrong main region.
+- **The extra solder mask errors have another cause.** The frame has lines on the solder mask layer, for an RF shield.
+  The placer does not keep parts away from such lines, only from drawn areas and text. With all parts on one board,
+  more of them meet a line. The correction would move parts on other boards too, so it is not part of this change.
+- `buspirate5-rev10` (seed 0) and `bluescsi-v2-desktop` (seed 0): the new default gives exactly the placement with the
+  regions off.
+- `mushak-micromouse` (seeds 0 and 4) keeps the placement of the first version. Five development boards with one region
+  (seed 0) keep the placement of commit `c931508`.
+
+### Cost
+
+The check takes a median of 0.2 s, less than 1.3 s on 99 % of the boards, and 2.1 s at most (laptop, with other work
+running). A placement takes 20 s or more.
+
+### Limits
+
+- **The gain in routed connections is proven on one board.** On `zynq-sdr-dongle`, only the placement is measured, and
+  we did not route it.
+- A drawn line on the solder mask layer does not keep parts away (see above).
+- `corne-cherry-hotswap` is a held-out board. We looked at its edge and changed a rule because of it, so it is not a
+  blind test of the placer any more.
+- A real divided board with an open edge line does not get the help. KiCad reports such an edge as an error.
+- The rule does not act without a frame, and it does not warn when a fixed part is in the wrong region.
+
+### Runs for the GPU test machine
+
+Only `zynq-sdr-dongle` can change among the unseen boards. It has 285 parts and a slow placement, so it needs a budget
+of 900 s. 1 board x 2 arms x 2 seeds = 4 runs, at most about 70 minutes:
+
+```bash
+python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-zynq --boards zynq-sdr-dongle \
+    --budget 900s --timeout 2400
+python -m pcbroute.bench.suite ~/bench_place/stage-zynq/paired.yaml ~/bench_place/trial-zynq \
+    --variants noregions fixed --seeds 0 4
+```

@@ -708,6 +708,19 @@ def _placement_rules(sch: Path, frame: Path | None, out_dir: Path) -> Path | Non
     return dru
 
 
+def _regions_note(regions: dict) -> str:
+    """What the placer did on a board that cut-outs divide (experiments.Regions), in plain words."""
+    n, out = len(regions["in_small"]), regions["outside"]
+    text = (f"Cut-outs divide this board into {regions['count']} areas, and the gaps between them are too narrow for "
+            "two tracks. The placer kept "
+            + (f"each part in the area of its connections ({n} part{'s' * (n != 1)} in the smaller areas)." if n else
+               "all connected parts in the area that holds the fixed parts."))
+    if out:
+        text += (f" No room there for {', '.join(out)}: placed in another area, so some of the connections can stay "
+                 "open. Make more room in that area, or move a part to the other side.")
+    return text
+
+
 def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper: int = 2, both_sides: bool = False,
                     seed: int = 0, iters: int = 1500,
                     util: float = 0.5, spread: float = 1.0, hint: bool = False, fp_board: Path | None = None,
@@ -844,6 +857,8 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
                       "anchors": sorted(it.ref for it in items if it.anchor or it.hold),
                       "blocks": roles.blocks},
                seconds=round(time.monotonic() - t0, 1))
+    if res.get("regions"):
+        log["regions"] = {**res["regions"], "note": _regions_note(res["regions"])}
     if res.get("experiments", {}).get("enabled"):
         log["experiments"] = res["experiments"]
     (out_dir / "placement.json").write_text(json.dumps(log, indent=2))

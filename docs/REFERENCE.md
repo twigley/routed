@@ -129,18 +129,29 @@ reference layer targets, supplier assumptions, and advisory mask and assembly ch
 Three optional experiments test shared routing capacity, pad alignment and power anchors.
 See the [benchmark protocol](design/BENCHMARK_PROTOCOL.md) for independent switches and comparisons.
 
-Two more experiments change how `pcbroute auto` uses its attempts on a schematic. Both are off by default.
-The [placement and routability note](design/PLACEMENT_ROUTABILITY.md) gives the reasons and the measurements.
+### Boards that cut-outs divide
 
-| Variable | Effect |
+Cut-outs and slots can divide a board into areas with only narrow gaps between them. When two tracks do not fit side
+by side through a gap, the placer keeps each part in the area of its connections. In a small area, the courtyard (the
+area reserved for a part) can reach the cut-out. The pads and holes keep their clearance. All other boards place as
+before. The [placement and routability note](design/PLACEMENT_ROUTABILITY.md#on-by-default-2026-12-22) gives the
+measurements.
+
+When this rule acts, `pcbroute place` and `pcbroute auto` print a sentence, and `placement.json` (for `auto`, also the
+attempt in `report.json`) has the field `regions`:
+
+| Field | Meaning |
 |---|---|
+| `count` | The number of areas |
+| `in_small` | The parts that belong to an area other than the main one |
+| `outside` | The parts that did not fit in their area. The placer put them elsewhere, so some of their connections can stay open |
+| `note` | The same in one or two sentences |
 
-One more experiment changes the placement itself. It is off by default
-([measurements](design/PLACEMENT_ROUTABILITY.md#follow-up-of-2026-12-22-pair-assignment-and-board-regions)).
+The rule reads the areas from the parts that are fixed in the frame, for example connectors. It does not act when no
+frame is given, when a line of the board edge does not close, or when the connections of the fixed parts already pass
+the gap. To turn it off, set `PCBROUTE_PLACE_REGIONS=0`.
 
-| Variable | Effect |
-|---|---|
-| `PCBROUTE_PLACE_REGIONS=1` | For a board that cut-outs divide into regions, where the necks between them are too narrow for two tracks. Each part stays in the region of its nets. In a small region, the courtyard (the area reserved for a part) can reach the cut-out. `placement.json` names each part that did not fit in `experiments.regions.outside`. A board with one region places as before |
+### Compare two placements
 
 To compare two placements of one design before you route them, print their measures (wire length of the spanning
 trees, crossings, track demand):

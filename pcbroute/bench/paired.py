@@ -18,7 +18,10 @@ DEVELOPMENT = """machdyne-werkzeug pmw3360-breakout stereo-hat antmicro-m2-pcie-
 am32-esc-development-board twistedfields-rp2040-debugger bitaxe-ultra mushak-micromouse
 twistedfields-rp2040-base ottercast-audio-v2 pico-ice-rev3 pocketmage-v36-keyboard cm4-baseboard""".split()
 SWITCHES = {"capacity": "PCBROUTE_PLACE_CAPACITY", "align": "PCBROUTE_PLACE_ALIGN",
-            "power": "PCBROUTE_PLACE_POWER_ANCHORS", "regions": "PCBROUTE_PLACE_REGIONS"}
+            "power": "PCBROUTE_PLACE_POWER_ANCHORS"}
+# On by default in the placer. Each arm says its value, so that an old and a new code revision compare alike: `fixed`
+# and all other arms have 1, `noregions` has 0.
+REGIONS = "PCBROUTE_PLACE_REGIONS"
 # The placer tries seeds s, s+1, s+2, s+3 (placer.place: restarts=4) and keeps the best. Benchmark seeds 0 and 1 would
 # share three of four candidates. Space them by the restart count so that no two benchmark seeds share a candidate.
 SEED_STRIDE = 4
@@ -58,15 +61,16 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
         args = ["--fp-board", str(pcb), "--fab", "jlcpcb"]
         if info["both_sides"]:
             args.append("--both-sides")
-        arm = {name: ["--frame", str(frame)] for name in ("fixed", *SWITCHES)}
+        arm = {name: ["--frame", str(frame)] for name in ("fixed", "noregions", *SWITCHES)}
         arm.update(replay=["--frame", str(replay)], hint=["--frame", str(replay), "--hint"])
         files = [str(p) for p in sorted(project.rglob("*")) if p.suffix in
                  {".kicad_sch", ".kicad_mod", ".kicad_sym", ".kicad_pro", ".kicad_dru"}]
         cases.append(dict(name=slug, split="holdout" if slug in held else "development",
                           input=str(pcb.with_suffix(".kicad_sch")), args=args, budget=budget,
-                          variant_args=arm, files=files, env={k: "0" for k in SWITCHES.values()}))
+                          variant_args=arm, files=files, env={**{k: "0" for k in SWITCHES.values()}, REGIONS: "1"}))
     variants = [dict(name="replay", seeds=[0]), dict(name="fixed"), dict(name="hint")]
     variants += [dict(name=name, env={key: "1"}) for name, key in SWITCHES.items()]
+    variants.append(dict(name="noregions", env={REGIONS: "0"}))
     cfg = out / "paired.yaml"
     cfg.write_text(yaml.safe_dump(dict(seeds=SEEDS, timeout=timeout, strict=True,
                                        cases=cases, variants=variants), sort_keys=False))

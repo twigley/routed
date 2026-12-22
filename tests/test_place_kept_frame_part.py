@@ -113,3 +113,22 @@ def test_the_reference_of_an_old_footprint_is_its_fp_text():
     assert run.poses(root) == {"R7": (3, 4, 90, True), "R8": (1, 2, 0, False), "R9": (3, 4, 90, True)}
     assert run._locked_refs(root) == {"R8", "R9"}
     assert run._drc_items(sexpr.parse(f"(kicad_pcb {old})")) == {"u1": "R7", "u2": "R7"}
+
+
+def test_the_log_and_the_text_say_when_cut_outs_divide_the_board(tmp_path, monkeypatch, capsys):
+    log = _place(tmp_path, monkeypatch, ["H1"])
+    assert "regions" not in log
+    cli._report_placement(log)
+    assert capsys.readouterr().err == ""
+    place = run.placer.place
+
+    def divided(items, nl, *a, **kw):
+        return {**place(), "regions": {"count": 5, "in_small": ["C6", "R11"], "outside": ["R11"]}}
+
+    monkeypatch.setattr(run.placer, "place", divided)
+    sch, frame = tmp_path / "t.kicad_sch", tmp_path / "frame.kicad_pcb"
+    log = run.place_schematic(sch, tmp_path / "again", frame=frame)
+    assert log["regions"]["count"] == 5 and log["regions"]["outside"] == ["R11"]
+    cli._report_placement(log)
+    text = capsys.readouterr().err
+    assert "Cut-outs divide this board into 5 areas" in text and "No room there for R11" in text

@@ -145,7 +145,9 @@ def _placement_problem(log: dict) -> str | None:
     return ". ".join(problems) or None
 
 
-def _report_other_drc(log: dict) -> None:
+def _report_placement(log: dict) -> None:
+    if note := (log.get("regions") or {}).get("note"):
+        print(note, file=sys.stderr)
     counts = (log.get("kicad_check") or {}).get("nonblocking_error_counts")
     if counts:
         detail = ", ".join(f"{k}={n}" for k, n in sorted(counts.items()))
@@ -210,10 +212,10 @@ def _auto_schematic(args, result_stream=None) -> int:
                  "outline_delta_mm": delta or [0.0, 0.0], "placement_s": round(time.monotonic() - attempt_start, 3),
                  "placement_limited": log.get("placement_limited", False),
                  "unplaced": log["unplaced"], "no_footprint": log.get("no_footprint", []),
-                 "kicad_check": log.get("kicad_check")}
+                 "kicad_check": log.get("kicad_check"), **({"regions": log["regions"]} if log.get("regions") else {})}
         tries.append(entry)
         print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
-        _report_other_drc(log)
+        _report_placement(log)
         if problem := _placement_problem(log):
             entry["placement_error"] = problem
             print(problem, file=sys.stderr)
@@ -416,7 +418,7 @@ def _cmd_place(args) -> int:
         print(f"pcbroute place: {exc}", file=sys.stderr)
         return 1
     problem = _placement_problem(log)
-    _report_other_drc(log)
+    _report_placement(log)
     print(json.dumps(log, indent=2) if args.json else
           f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm, {log['parts']} parts, "
           f"{len(log['bottom'])} on the bottom, wirelength estimate {log['hpwl_mm']} mm"

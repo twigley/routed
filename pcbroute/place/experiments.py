@@ -50,7 +50,8 @@ class Regions:
                 at = np.argwhere(label == k)[0] * u + self.origin
                 if loops[0].contains_point(at) and not any(h.contains_point(at) for h in loops[1:]):
                     keep.append(k)
-        self.main = max(keep, key=lambda k: size[k], default=0)
+        self.main = max(keep, key=lambda k: size[k], default=0)  # until `assign` knows where the fixed parts are
+        self.area = {k: float(size[k]) for k in keep}  # mm^2
         self.count = len(keep)
         if self.count > 1:  # each point belongs to its nearest region
             i, j = ndimage.distance_transform_edt(~np.isin(label, keep), return_distances=False, return_indices=True)
@@ -68,11 +69,49 @@ class Regions:
         n, m = self.label.shape
         return self.label[np.clip(i, 0, n - 1), np.clip(j, 0, m - 1)]
 
+    def _join(self, groups):
+        """Make one region of the regions in each group."""
+        to = {k: k for k in self.area}
+        for group in groups:
+            old = {to[k] for k in group}
+            to.update({k: min(old) for k, r in to.items() if r in old})
+        if all(k == r for k, r in to.items()):
+            return
+        table = np.arange(self.label.max() + 1)
+        area, span = {}, {}
+        for k, r in to.items():
+            table[k] = r
+            area[r] = area.get(r, 0.0) + self.area[k]
+            a, b = span.get(r, self.span[k]), self.span[k]
+            span[r] = min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
+        self.label, self.area, self.span, self.count = table[self.label], area, span, len(area)
+        self.main = to[self.main]
+
     def assign(self, problem, plane_pins):
-        """Set `home`: from the nets with pads of fixed parts to their free parts, then on through the nets of
-        those. A ground or supply net with more than `plane_pins` pads tells nothing. A part with no such net
-        belongs to the largest region."""
+        """Set `main` and `home` from the pads of the fixed parts. `main` is the region with the most of them, out of
+        those with at least half the area of the largest: on a panel, another board can be a little larger. The home
+        of a free part comes from the nets that it shares with fixed parts, then on through the nets of the parts
+        that have a home. A ground or supply net with more than
+        `plane_pins` pads tells nothing. A part with no such net belongs to the main region.
+
+        Where the fixed parts put one net, or one part, into two regions, a track must pass the neck: the two are
+        one region. A free part whose own nets lead to two regions stands between them (an optocoupler over a
+        slot): its home is None, and it can go anywhere. So can a part with no connection (a fiducial on the rail of
+        a panel)."""
         items, roles = problem.items, problem.roles
+        pads, groups = {}, {}  # region -> pads of fixed parts; net or part -> its regions
+        for net, nodes in problem.nl.nets.items():
+            plane = (net in roles.ground or net in roles.power) and len(nodes) > plane_pins
+            for r, p in nodes:
+                if r in problem.idx and items[problem.idx[r]].fixed:
+                    region = int(self.at(*problem.pin_xy(problem.idx[r], p)))
+                    pads[region] = pads.get(region, 0) + 1
+                    groups.setdefault(("part", r), set()).add(region)
+                    if not plane:
+                        groups.setdefault(("net", net), set()).add(region)
+        large = [k for k, a in self.area.items() if a >= max(self.area.values()) / 2]
+        self.main = max(large, key=lambda k: (pads.get(k, 0), self.area[k]))
+        self._join(groups.values())
         votes = {}  # net -> {region: pads there}
         nets = {}
         for net, nodes in problem.nl.nets.items():
@@ -92,21 +131,22 @@ class Regions:
                     if not items[i].fixed and items[i].ref not in self.home:
                         part = found.setdefault(items[i].ref, {})
                         part[most(count)] = part.get(most(count), 0) + 1
-            self.home.update({ref: most(count) for ref, count in found.items()})
+            self.home.update({ref: most(count) if len(count) == 1 else None for ref, count in found.items()})
             votes = {}
             for net, pins in nets.items():
                 for i, _ in pins:
-                    if items[i].ref in found:
+                    if items[i].ref in found and self.home[items[i].ref] is not None:
                         count = votes.setdefault(net, {})
                         count[self.home[items[i].ref]] = count.get(self.home[items[i].ref], 0) + 1
+        wired = {r for nodes in problem.nl.nets.values() if len({r for r, _ in nodes}) > 1 for r, _ in nodes}
         for it in items:
             if not it.fixed:
-                self.home.setdefault(it.ref, self.main)
+                self.home.setdefault(it.ref, self.main if it.ref in wired else None)
 
     def small(self, ref):
-        """Whether the part belongs to a region other than the largest. There is little room, so its courtyard can
+        """Whether the part belongs to a region other than the main one. There is little room, so its courtyard can
         reach the edge. Its pads and holes keep their own clearance to the edge (Problem._pads_in_board)."""
-        return self.home.get(ref, self.main) != self.main
+        return self.home.get(ref, self.main) not in (None, self.main)
 
     def strays(self, items):
         """The free parts with a pad outside their region: a net of each stays open."""
@@ -124,7 +164,7 @@ class Regions:
 
     def limits(self, ref, boxes):
         """A box (x0, y0, x1, y1) that holds every position of the part that `accepts` can pass, or None for a part
-        of the largest region: there the box does not leave out much."""
+        of the main region: there the box does not leave out much."""
         if not self.small(ref) or not boxes:
             return None
         b, (x0, y0, x1, y1) = np.asarray(boxes), self.span[self.home[ref]]
@@ -133,17 +173,21 @@ class Regions:
 
 
 def regions(problem, pitch, plane_pins):
-    """The Regions of the board with a home for each free part, or None: the switch is off or the board is one
-    region. A neck is closed when two tracks do not fit side by side. With room for one track only, a single net
-    or pad blocks it (`mushak-micromouse` has two such necks, and the router found no way through them)."""
-    if not enabled("REGIONS") or not problem.shape or not pitch:
+    """The Regions of the board with a home for each free part, or None: PCBROUTE_PLACE_REGIONS=0, the board is one
+    region, or its edge is not a set of closed loops (then nobody can say what is inside: two boards of the corpus
+    gave regions that their designers route through). A neck is closed when two tracks do not fit side by side. With
+    room for one track only, a single net or pad blocks it (`mushak-micromouse` has two such necks, and the router
+    found no way through them)."""
+    if os.environ.get("PCBROUTE_PLACE_REGIONS") == "0" or not problem.shape or not pitch:
+        return None
+    if any(math.dist(p.vertices[0], p.vertices[-1]) > 0.05 for p in problem.shape):  # as run.edge_loops chains them
         return None
     # two tracks and the clearance between them are 2 x pitch - clearance wide
     found = Regions([p.vertices for p in problem.shape], problem.edge_clearance + pitch - problem.clearance / 2)
     if found.count < 2:
         return None
     found.assign(problem, plane_pins)
-    return found
+    return found if found.count > 1 else None
 
 
 def capacity(problem, shape, step, layers, pitch):
