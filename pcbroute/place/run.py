@@ -761,14 +761,18 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         # The writer retains the actual fixed footprint, including local pad edits.
         # Another instance of the same library ID can have different copper.
         node = frame_copies.get("ref=" + ref) if ref in pinned and (not hint or ref in locked) else None
-        node = node or spare.get(p.footprint) or spare.get("name=" + p.footprint.rpartition(":")[2]) \
-            or spare.get("ref=" + ref)
+        node = node or spare.get(p.footprint) or spare.get("ref=" + ref)
         # (KiCad's ESP32-WROOM courtyard now spans the antenna keep-out, 48 x 41 mm against the designer's 20 x 20)
         try:
             fp = footprints.info(p.footprint, node) if node is not None else footprints.load(p.footprint, libs)
-        except FileNotFoundError as exc:  # collect every missing footprint: the designer fixes them in one pass
-            missing.append((ref, p.footprint, str(exc)))
-            continue
+        except FileNotFoundError as exc:
+            # Last resort: a footprint of the same name from the board. The user's own library comes first, because
+            # another library can have a different footprint with this name.
+            node = spare.get("name=" + p.footprint.rpartition(":")[2])
+            if node is None:  # collect every missing footprint: the designer fixes them in one pass
+                missing.append((ref, p.footprint, str(exc)))
+                continue
+            fp = footprints.info(p.footprint, node)
         it = placer.Item(ref, fp, roles.kind[ref])
         it.may_flip = both_sides and not it.fp.tht and it.kind not in ("connector", "mount")
         if ref in pinned and hint and ref not in locked:  # locked and mechanical parts stay fixed even with hints

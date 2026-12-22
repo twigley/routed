@@ -69,3 +69,28 @@ def test_every_missing_footprint_is_named_in_one_message(tmp_path, monkeypatch):
 def test_missing_message_without_a_board():
     msg = footprints.missing_message([("C1", "L:C", "x")], False)
     assert "library 'L'" in msg and "C: C1" in msg and "(it was given" not in msg
+
+
+def test_the_library_comes_before_a_board_footprint_of_the_same_name(tmp_path, monkeypatch):
+    """The board holds footprints:CAPAE830X1050N. A schematic that names mylib:CAPAE830X1050N gets mylib's."""
+    brd = tmp_path / "old.kicad_pcb"
+    brd.write_text(OLD_BOARD, encoding="utf-8")
+    own = footprints.info("mylib:CAPAE830X1050N", board.library_footprints(brd)["keyswitches:Kailh_socket"])
+    asked = []
+    monkeypatch.setattr(run.footprints, "load", lambda fpid, _libs: asked.append(fpid) or own)
+    _place(tmp_path, monkeypatch, {"C9": Part("C9", "C", "mylib:CAPAE830X1050N", "/c9")}, brd)
+    assert asked == ["mylib:CAPAE830X1050N"]
+
+
+def test_the_place_command_runs(tmp_path, monkeypatch, capsys):
+    """`pcbroute place` has no --fab and no -c option: it stopped with an AttributeError before it placed a part."""
+    from pcbroute import cli
+    seen = {}
+
+    def fake(sch, out, **kw):
+        seen.update(kw)
+        return dict(board="b.kicad_pcb", outline_mm=[40, 30], parts=1, bottom=[], hpwl_mm=0, unplaced=[],
+                    kicad_check={"status": "passed"})
+    monkeypatch.setattr(run, "place_schematic", fake)
+    assert cli.main(["place", str(tmp_path / "t.kicad_sch"), "-o", str(tmp_path / "out")]) == 0
+    assert seen["fab"] == "jlcpcb" and "placed:" in capsys.readouterr().out
