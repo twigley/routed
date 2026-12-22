@@ -1,0 +1,19 @@
+# What this board is for and what a good result looks like. pcbroute does not read this file.
+board: usbc_uart
+purpose: USB-C to 3.3 V UART adapter. CH340C, ESD protection on the data pair, polyfuse, 3.3 V regulator.
+layers: 2
+stackup: 1.6 mm FR4, 35 um copper
+connections: 52
+shows:
+  - a USB 2.0 differential pair that passes through the pads of an ESD part
+  - a USB-C connector with 0.5 mm pad pitch and two pads for each data line
+checks:
+  - {id: all_routed, what: "All connections are routed and KiCad DRC has no error"}
+  - {id: pair_coupled, what: "USB_D+ and USB_D- run side by side with a 0.2 mm gap from U1 to U2, with equal length within 1 mm"}
+  - {id: pair_through_esd, what: "The pair enters U1 at pins 1 and 3 and leaves at pins 6 and 4. There is no stub to U1"}
+  - {id: pair_reference, what: "The ground pour on B.Cu is whole under the pair"}
+  - {id: power_width, what: "VBUS, +5V and +3V3 are 0.4 mm wide"}
+budget: 5m
+rules_file: rules.yaml
+erc_accepted: [pin_to_pin]
+status: unknown

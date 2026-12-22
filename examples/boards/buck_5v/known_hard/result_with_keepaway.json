@@ -1,0 +1,64 @@
+{
+  "board": "buck_5v",
+  "budget": "5m",
+  "seconds": 222,
+  "exit_code": 2,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "7f08f70",
+  "pads": 42,
+  "nets": 9,
+  "connections": 29,
+  "unrouted": 2,
+  "board_clean": false,
+  "kicad_unconnected": 2,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 2,
+    "silk_overlap": 5,
+    "silk_over_copper": 7
+  },
+  "message": "NOT READY TO ORDER: 2 connection(s) are missing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 2 no way past the fixed obstacles.",
+  "skipped_rules": [
+    "narrower than the net class width: +5V 0.79 mm, /SW 0.95 mm, /VIN 0.16 mm"
+  ],
+  "open_reasons": {
+    "no_way": 2
+  },
+  "rules_checks": {
+    "impedance": {
+      "ok": true,
+      "segments": 0,
+      "out_of_tolerance": 0,
+      "worst": []
+    },
+    "diff_pairs": {
+      "ok": true,
+      "pairs": []
+    },
+    "length_groups": {
+      "ok": true,
+      "groups": []
+    },
+    "keepaway": {
+      "ok": true,
+      "rules": [
+        {
+          "a": "/FB",
+          "b": "/SW",
+          "min_mm": 1.0,
+          "violating_run_mm": 0.0,
+          "ok": true
+        }
+      ]
+    },
+    "reference": {
+      "ok": true
+    },
+    "via_stubs": {
+      "ok": true,
+      "note": "2-layer board: through vias have no stubs"
+    },
+    "ok": true
+  }
+}

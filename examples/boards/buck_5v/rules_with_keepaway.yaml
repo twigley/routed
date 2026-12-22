@@ -1,0 +1,9 @@
+# The same rules plus a keep-away. With it, pcbroute at 7f08f70 leaves EN and FB open at U1 (see README.md).
+fab: {outer_copper_mm: 0.035}
+nets:
+  "/VIN": {current_a: 2}
+  "/VIN_RAW": {current_a: 2}
+  "+5V": {current_a: 2}
+  "/SW": {current_a: 2}
+keepaway:
+  - {a: /FB, b: /SW, min_mm: 1.0}

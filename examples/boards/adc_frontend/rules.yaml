@@ -1,0 +1,5 @@
+# Rules that KiCad does not hold: the SPI clock stays away from the analogue nets.
+keepaway:
+  - {a: /SCK, b: /ADC_A, min_mm: 1.0}
+  - {a: /SCK, b: /ADC_B, min_mm: 1.0}
+  - {a: /SCK, b: /VREF, min_mm: 1.0}

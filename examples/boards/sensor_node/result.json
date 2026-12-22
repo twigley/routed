@@ -1,0 +1,27 @@
+{
+  "board": "sensor_node",
+  "budget": "3m",
+  "seconds": 51,
+  "exit_code": 0,
+  "device": "cpu (laptop, 8 threads)",
+  "pcbroute_commit": "7f08f70",
+  "pads": 71,
+  "nets": 17,
+  "connections": 50,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
+  "kicad_errors": 0,
+  "kicad_routing_errors": 0,
+  "kicad_by_type": {
+    "silk_edge_clearance": 2,
+    "silk_overlap": 5,
+    "silk_over_copper": 10
+  },
+  "message": "All connections routed, no design-rule errors from the routing.",
+  "skipped_rules": [
+    "narrower than the net class width: +3V3 3.43 mm"
+  ],
+  "open_reasons": {},
+  "rules_checks": null
+}

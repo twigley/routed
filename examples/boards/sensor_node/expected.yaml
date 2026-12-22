@@ -1,0 +1,18 @@
+# What this board is for and what a good result looks like. pcbroute does not read this file.
+board: sensor_node
+purpose: Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, two headers.
+layers: 2
+stackup: 1.6 mm FR4, 35 um copper
+connections: 50
+shows:
+  - a small board that routes completely in about one minute
+  - a wider net class for the supply nets
+  - a ground pour on the bottom layer
+checks:
+  - {id: all_routed, what: "All 50 connections are routed and KiCad DRC has no error"}
+  - {id: power_width, what: "VIN, VIN_P and +3V3 are 0.4 mm wide, except short necks at fine pads"}
+  - {id: pour_whole, what: "The ground pour on B.Cu is one piece. Long tracks on B.Cu do not cut it into islands"}
+  - {id: decoupling, what: "C3 connects to U1 pins 1 and 14 with short tracks. C4 and C5 are close to U3"}
+budget: 3m
+rules_file: none
+status: routes_clean

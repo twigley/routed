@@ -1,0 +1,19 @@
+# What this board is for and what a good result looks like. pcbroute does not read this file.
+board: macropad_4x4
+purpose: Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display header and a Raspberry Pi Pico.
+layers: 2
+stackup: 1.6 mm FR4, 35 um copper
+connections: 70
+shows:
+  - a repeated matrix, where rows and columns cross on two layers
+  - parts on both sides (the diodes are on the bottom)
+  - through-hole pads and large holes that block both layers
+  - a board outline with round corners
+checks:
+  - {id: all_routed, what: "All connections are routed and KiCad DRC has no error"}
+  - {id: regular, what: "The four rows look alike and the four columns look alike. A row runs on one layer, a column on the other"}
+  - {id: short_links, what: "Each key connects to its diode with a track shorter than 15 mm"}
+  - {id: edge, what: "No copper is closer than 0.3 mm to the round corners"}
+budget: 5m
+rules_file: none
+status: unknown
