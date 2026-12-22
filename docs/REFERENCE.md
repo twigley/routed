@@ -150,8 +150,15 @@ attempt in `report.json`) has the field `regions`:
 | `note` | The same in one or two sentences |
 
 The rule reads the areas from the parts that are fixed in the frame, for example connectors. It does not act when no
-frame is given, when a line of the board edge does not close, or when the connections of the fixed parts already pass
+frame is given, when pcbroute cannot read the board edge as closed lines, or when the connections of the fixed parts already pass
 the gap. To turn it off, set `PCBROUTE_PLACE_REGIONS=0`.
+
+### Openings in the solder mask
+
+The placer keeps a pad away from an opening drawn on the solder mask (`F.Mask`, `B.Mask`) when the pad would bring a
+second net to it. KiCad reports that as `solder_mask_bridge`. An opening over pads of one net does not keep a part away.
+A filled rectangle or polygon that is drawn on the board keeps whole parts away. To use the older, simpler rule, set
+`PCBROUTE_PLACE_MASK=0`. See the [measurements](design/PLACEMENT_ROUTABILITY.md#solder-mask-openings-2026-12-22).
 
 ### Compare two placements
 

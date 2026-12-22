@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from ..io import sexpr
-from . import board, footprints, function, netlist, placer
+from . import board, footprints, function, mask, netlist, placer
 from .kicad import message, run_cli
 
 
@@ -290,7 +290,7 @@ def _foreign_texts(f) -> list[tuple]:
         layer, at = sexpr.unquote(t.child("layer")[1]), t.child("at")
         if not layer.endswith(".Mask") or at is None:
             continue
-        txt = sexpr.unquote(t[2]) if t.head == "property" or sexpr.unquote(t[1]) != "user" else sexpr.unquote(t[3])
+        txt = board.text_of(t)
         if not txt:
             continue
         dx, dy = placer.local_to_board(float(at[1]), float(at[2]), frot, False)
@@ -299,10 +299,11 @@ def _foreign_texts(f) -> list[tuple]:
     return out
 
 
-def frame_obstacles(root) -> list[tuple]:
+def frame_obstacles(root, mask_nets: bool = False) -> list[tuple]:
     """Copper and keep-outs already in a frame, as (kind, side, net or None, polygon) for the placer: vias (both
     sides), outer-layer tracks, outer-layer zone fills (caller exempts the ground pour), rule areas that forbid
-    footprints. Pinned footprints are handled as fixed parts, not here."""
+    footprints. Pinned footprints are handled as fixed parts, not here. mask_nets: mask.openings handles the text and
+    the outlines on the solder mask, by their nets."""
     from .footprints import _arc
     out = []
     net_of = lambda n: sexpr.unquote(n.child("net")[-1]) if n.child("net") is not None else None  # noqa: E731
@@ -325,6 +326,8 @@ def frame_obstacles(root) -> list[tuple]:
                 sexpr.unquote(g.child("layer")[1]) in ("F.SilkS", "B.SilkS", "F.Mask", "B.Mask", "F.Cu", "B.Cu"):
             # Text on a mask layer is an aperture and can bridge exposed pads.
             layer = sexpr.unquote(g.child("layer")[1])
+            if mask_nets and layer.endswith(".Mask"):
+                continue
             at, txt = g.child("at"), sexpr.unquote(g[1])
             box = _text_box(layer, float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 else 0.0, txt,
                             g.child("effects"))
@@ -333,6 +336,8 @@ def frame_obstacles(root) -> list[tuple]:
                 sexpr.unquote(g.child("layer")[1]) in ("F.Mask", "B.Mask"):
             # a drawn solder-mask opening: bare copper on purpose (am32's power / phase copper, left open for heat
             # and extra solder); a part there would short to it
+            if mask_nets and g.child("fill") is not None and g.child("fill")[1] in ("no", "none"):
+                continue  # only the line is open
             if g.head == "gr_rect":
                 (x0, y0), (x1, y1) = [(float(g.child(k)[1]), float(g.child(k)[2])) for k in ("start", "end")]
                 pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
@@ -439,7 +444,7 @@ def frame_parts(frame: Path) -> tuple[dict, tuple[float, float, float, float], i
     """Pinned parts (ref -> x, y, rot, bottom), outline bbox, copper layer count and outline loops of a frame."""
     root = sexpr.parse(Path(frame).read_text(encoding="utf-8"))
     loops = edge_loops(root)
-    obstacles = frame_obstacles(root)
+    obstacles = frame_obstacles(root, mask_nets=_on("MASK"))
     if not loops:
         raise ValueError(f"{frame}: no Edge.Cuts outline")
     xs, ys = [p[0] for p in loops[0]], [p[1] for p in loops[0]]
@@ -788,8 +793,9 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
         obstacles = [(side, pts, True if kind == "via" else "poly" if kind in ("zone", "track_keepout") else False)
                      for kind, side, net, pts in obstacles if not (kind == "zone" and net in roles.ground)]
         obstacles += [o for f in froot.children("footprint") if (o := _foreign(f, nl.parts))]
-        obstacles += [(side, pts, False) for f in froot.children("footprint") if _foreign(f, nl.parts)
-                      for _, side, _, pts in _foreign_texts(f)]  # (Problem takes (side, polygon, flag))
+        if not _on("MASK"):
+            obstacles += [(side, pts, False) for f in froot.children("footprint") if _foreign(f, nl.parts)
+                          for _, side, _, pts in _foreign_texts(f)]  # (Problem takes (side, polygon, flag))
         obstacles.extend(_drawn_copper(froot))
     if not roles.blocks:  # the schematic's sheets are the designer's functional blocks
         roles.blocks = function.sheet_blocks(nl)
@@ -847,14 +853,16 @@ def place_schematic(sch: Path, out_dir: Path, frame: Path | None = None, copper:
             it.bottom, it.may_flip = fixed_side[o], False
     pro = sch.with_suffix(".kicad_pro")
     clearances = _placement_clearances(pro, fab, copper, froot if frame else None, nets=nl.nets)
+    gnd = max(roles.ground, key=lambda n: len(nl.nets[n]), default=None)
+    openings = mask.openings(froot, {it.ref for it in items if it.fixed}, nl.parts, _text_box, gnd and (gnd, outline),
+                             renames) if frame and _on("MASK") else []
     open_edges = sum(math.dist(lp[0], lp[-1]) > 0.05 for lp in loops or [])
     res = _within_limit(open_edges, items, nl, roles, outline, both_sides, seed=seed, iters=iters, util=util,
-                       shape=loops, deadline=deadline, stop=stop,
+                       shape=loops, deadline=deadline, stop=stop, openings=openings,
                        layers=routing_layers(froot, copper, outline) if frame else copper - (1 if copper >= 4 else 0),
                        pitch=_pitch(pro) if _on("CONGESTION") else None, obstacles=obstacles, min_text=_min_text(pro),
                        escape=_via_ring(pro) if _on("ESCAPE") else 0.0, spread=spread, **clearances)
     dst = out_dir / (sch.stem + ".kicad_pcb")
-    gnd = max(roles.ground, key=lambda n: len(nl.nets[n]), default=None)
     board.write(dst, items, nl.parts, res["outline"], copper, frame, pour_net=gnd)
     if pro.exists():
         _copy_project(pro, dst.with_suffix(".kicad_pro"), fab, copper)

@@ -157,7 +157,8 @@ class Problem:
                  both_sides: bool = False, shape: list | None = None, obstacles: list | None = None, *,
                  clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
                  edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None,
-                 regions: experiments.Regions | None = None):
+                 regions: experiments.Regions | None = None,
+                 openings: list | None = None):
         self.items, self.nl, self.roles, self.outline, self.both = items, nl, roles, outline, both_sides
         self.clearance, self.hole_clearance, self.hole_to_hole = clearance, hole_clearance, hole_to_hole
         self.edge_clearance = edge_clearance
@@ -179,6 +180,8 @@ class Problem:
         self.obst = [(o[0], MPath(list(o[1]) + [o[1][0]]), (min(p[0] for p in o[1]), min(p[1] for p in o[1]),
                                           max(p[0] for p in o[1]), max(p[1] for p in o[1])), len(o) > 2 and o[2])
                      for o in obstacles or [] if len(o[1])]  # (a footprint with no outline: nothing to block)
+        self.openings = openings or []  # solder mask openings (mask.Opening)
+        self.open_box = np.array([o.box for o in self.openings]).reshape(-1, 4)
         # shape: outline loops (largest = board, others = cut-outs); None = the outline rectangle
         self.shape = [MPath(lp) for lp in shape] if shape else None
         self.verts = np.array([p for lp in shape for p in lp]) if shape else None
@@ -524,7 +527,7 @@ class Problem:
             best = min(best, (score, r)) if best else (score, r)
         return best[1]
 
-    def _free(self, it: Item, x: float, y: float, others, pad_neighbors=None) -> bool:
+    def _free(self, it: Item, x: float, y: float, others, pad_neighbors=None, around=None) -> bool:
         b = _box(it, x, y)
         X0, Y0, X1, Y1 = self.outline
         m = self._margin(it)
@@ -570,6 +573,8 @@ class Problem:
                     return False
             elif _hit(b, e) and path.intersects_bbox(Bbox([[b[0], b[1]], [b[2], b[3]]]), filled=True):
                 return False
+        if self.openings and self._bridges(geom, pbox, x, y, net, *(around or (others, {}))):
+            return False
         mine = _through(it, x, y)
         owner = self.roles.owner.get(it.ref, ("",))[0]
         for q in others:
@@ -599,6 +604,28 @@ class Problem:
                         self.net_clearances, self.clearance, reach, self.hole_clearance, self.hole_to_hole):
                     return False
         return self.shape is None or self._in_shape(b, m)  # (last: the dearest test)
+
+    def _bridges(self, geom, pbox, x, y, net, others, known: dict) -> bool:
+        """Whether the pads would bring a second net to a solder mask opening (see mask.py). others: the placed parts.
+        known: the nets that they and the frame have at each opening, filled on demand."""
+        b = self.open_box
+        for k in np.flatnonzero((b[:, 0] <= pbox[2]) & (b[:, 2] >= pbox[0]) & (b[:, 1] <= pbox[3]) & (b[:, 3] >= pbox[1])):
+            o = self.openings[k]
+            layer = geometry.LAYER_BITS["B.Cu" if o.bottom else "F.Cu"]
+
+            def nets(g, gx, gy, names):
+                return {n for p in g.pads if p.layers & layer and (n := names.get(p.number)) and
+                        geometry.hits(o.box, p.box, gx, gy) and any(o.meets(c, gx, gy) for c in p.copper)}
+
+            mine = nets(geom, x, y, net)
+            if not mine:
+                continue
+            if k not in known:
+                known[k] = set(o.nets).union(*(nets(q[10], q[8], q[9], self.pad_nets.get(q[7], {})) for q in others
+                                               if geometry.hits(o.box, q[10].box, q[8], q[9])))
+            if mine - known[k] and (known[k] or len(mine) > 1):
+                return True
+        return False
 
     def _pads_in_board(self, geom, pbox, checked, x, y) -> bool:
         # Usually the already-checked box (the courtyard and its margin) covers the board-edge margin required by
@@ -746,6 +773,7 @@ class Problem:
                               kind="stable")
             Ph, Gh = Ph[near], Gh[near]
         home = self.regions.limits(it.ref, [p.box for p in geom.pads]) if self.regions else None
+        around = (placed, {})
         r, n, scouted, live, cells = 0.0, 0, False, None, None
         while True:
             if stop is not None and time.monotonic() >= stop:
@@ -825,7 +853,7 @@ class Problem:
                     near = [()] * len(part)
                 for i, near_i in zip(part, near):
                     neighbors = (pad_neighbors[j] for j in np.flatnonzero(near_i)) if len(near_i) else ()
-                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors):
+                    if self._free(it, float(xy[i, 0]), float(xy[i, 1]), (), neighbors, around):
                         yield float(xy[i, 0]), float(xy[i, 1])
 
     def _open_rings(self, it: Item, ox: float, oy: float, Ph, Gh, hw, hh, cx, cy, step: float, rmax: float,
@@ -1388,7 +1416,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
           iters: int = 1500, grow: float = 1.12, max_grow: int = 6, restarts: int = 4, util: float = 0.5,
           shape: list | None = None, layers: int = 2, pitch: float | None = None, obstacles: list | None = None,
           min_text: float = 0.8, escape: float = 0.0, spread: float = 1.0,
-          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, stop: float | None = None, *,
+          assembly_gap: float = DEFAULT_ASSEMBLY_GAP, deadline: float | None = None, stop: float | None = None, *, openings: list | None = None,
           clearance: float = 0.2, hole_clearance: float = 0.25, hole_to_hole: float = 0.25,
           edge_clearance: float = EDGE_MARGIN, net_clearances: dict[str, float] | None = None) -> dict:
     """Full placement. With no outline it auto-sizes one and grows it until everything legalises; then `restarts`
@@ -1412,7 +1440,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def problem(parts):
         pr = Problem(parts, nl, roles, box, both_sides, shape, obstacles, clearance=clearance,
                        hole_clearance=hole_clearance, hole_to_hole=hole_to_hole, edge_clearance=edge_clearance,
-                       net_clearances=net_clearances, regions=regions)
+                       net_clearances=net_clearances, regions=regions, openings=openings)
         pr.stop = limit[0]
         return pr
 

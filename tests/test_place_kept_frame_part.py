@@ -87,6 +87,7 @@ def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_pa
 
     def fake_place(*a, **kw):
         seen["obstacles"] = kw["obstacles"]
+        seen["openings"] = kw["openings"]
         return dict(outline=(0, 0, 40, 30), hpwl_mm=0, refs_hidden=[], congestion_peak=0, assembly_gap_mm=0,
                     escape_room={}, dropped_to_fit=[], failed=[])
     sch, frame, out = tmp_path / "t.kicad_sch", tmp_path / "frame.kicad_pcb", tmp_path / "placed"
@@ -100,6 +101,10 @@ def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_pa
     monkeypatch.setattr(run, "_refill_and_check", lambda *a, **kw: {"status": "passed"})
     monkeypatch.setattr(run, "check_frame", lambda *a, **kw: None)
     run.place_schematic(sch, out, frame=frame)
+    assert [o.bottom for o in seen["openings"]] == [True]  # by its nets (mask.py)
+    monkeypatch.setenv("PCBROUTE_PLACE_MASK", "0")
+    run.place_schematic(sch, out, frame=frame)
+    assert seen["openings"] == []
     keepouts = [o for o in seen["obstacles"] if len(o) == 3 and o[0] is True and len(o[1]) == 4 and o[2] is False]
     assert keepouts, seen["obstacles"]
     placer.Problem([], Netlist({}, {}), Roles(), (0, 0, 40, 30), obstacles=seen["obstacles"])  # no TypeError
