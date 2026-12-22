@@ -874,6 +874,6 @@ So the rule is on by default.
 
 ### Not corrected
 
-`corne-cherry-hotswap` keeps 7 to 10 blocking mask errors without any drawing. Its mask expansion is 0.2 mm, so the
+`corne-cherry-hotswap` keeps 5 to 10 blocking mask errors without any drawing. Its mask expansion is 0.2 mm, so the
 openings of two *pads* meet when the pads are nearer than about 0.4 mm. The placer keeps the clearance (0.2 mm) only.
 To correct this changes boards without drawings, so it needs its own test.
