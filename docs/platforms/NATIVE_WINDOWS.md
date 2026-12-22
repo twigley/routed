@@ -30,7 +30,7 @@ Windows side was deleted afterwards.
   - So the commands in `verify/drc_kicad.py` and the preview work with native paths.
   - `sch export netlist` and `pcb upgrade` were not run (no schematic fixture). They use the same path helper.
 - `scripts/setup_env.ps1 -DryRun` ran under Windows PowerShell 5.1 (`-ExecutionPolicy Bypass`). It prints every step
-  and creates nothing. `-WithEngine` is refused with exit code 1. PowerShell 7 and a real (not dry) run were not tried.
+  and creates nothing. `-WithEngine` was refused with exit code 1 (the switch is removed since 2026-12-22). PowerShell 7 and a real (not dry) run were not tried.
 - `platform_windows.py` ran under that Python 3.14 (a copy of the module):
   - The `kicad-cli` search finds the Program Files install. The share, config, 3rdparty and start folders resolve.
     The Desktop is read from the registry.
@@ -138,7 +138,7 @@ Suggested fix: add `*.sh text eol=lf` to a `.gitattributes` file.
 | Desktop shortcut | `pcbroute.cmd` via `wsl.exe` | `.desktop` | `pcbroute.cmd` calling the env python directly (`pushd`, `PYTHONUTF8=1`); Desktop from the registry; `--dest DIR` overrides. No `.lnk` (a `.cmd` is enough, shows a console window which is the server) |
 | Setup | `setup_env.sh` | `setup_env.sh` | `scripts\setup_env.ps1` |
 | check-env `platform` | ok, wsl2 true | ok, note | ok, note |
-| KiCad 9 engine (`--router portfolio`) | yes (build) | yes (build) | **no** |
+| KiCad 9 engine (`--router portfolio`, removed 2026-12-22) | yes (build) | yes (build) | **no** |
 
 Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`, `check_env.py`, `ui/*` and `cli.py` only dispatch.
 
@@ -309,10 +309,10 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 | `executor/via_neck.py:31`, `executor/worker.py:42` | `read_text()` uses cp1252: a board with an Omega or micro sign fails | `encoding="utf-8"` |
 | `cli.py:32,109,220,278,315,372,400,426,450,1537`, `auto.py:92-147`, `bench/*` `read_text()`/`write_text()` without encoding | cp1252 | none needed: the content is `json.dumps` (ASCII) or the stdlib decides; the bench is Linux-side. `setup_console()` plus child `PYTHONUTF8=1` cover prints and pipes |
 | `cli.py` start of `main` | stdout/stderr are cp1252 when redirected (verified: `print("\u03a9")` fails) | `platform_windows.setup_console()` reconfigures to UTF-8 |
-| `cli.py:62` `_default_workers` | `/sys/devices/system/cpu` | already falls back to `os.cpu_count()` (threads, not cores: a bit more parallelism than ideal; only the engine/bench use it) |
+| `cli.py:62` `_default_workers` | `/sys/devices/system/cpu` | removed with the legacy router (2026-12-22) |
 | `cli.py:512-537`, `launcher.py` | shortcut is WSL `.cmd` or Linux `.desktop` | Windows `.cmd` (`platform_windows.cmd_text`, pure and tested); `pcbroute.cmd` run for real with a stub |
 | `launcher.py:70-90` | `cmd.exe`, `wslpath` | `platform_windows.desktop_dirs()` (registry, `%USERPROFILE%\Desktop`, OneDrive) |
-| `executor/engine_client.py:77-100` | `AF_UNIX` socket, `python3`, KiCad 9 `.so` | the engine is Linux-only, not ported; `ENGINE_INSTALL` says so on Windows; `engine_installed()` is False so GPU-only paths never load it |
+| `executor/engine_client.py:77-100` | `AF_UNIX` socket, `python3`, KiCad 9 `.so` | removed with the legacy router (2026-12-22) |
 | `router/core.py:19-34` | `libnvrtc.so`, `RTLD_GLOBAL` | degrades to None (see GPU facts) |
 | `router/sweep.py:17-30` | `bin/gcc`, triton import | degrades (see GPU facts); the `CC` fixup only fires if `Prefix\bin\gcc` exists |
 | `bench/*` (`ProcessPoolExecutor`, `/proc/cpuinfo`, `Path(sys.executable).with_name("pcbroute")`, `java`) | Linux layout, fork | not ported; benchmarks are run on Linux (spawn needs `if __name__ == "__main__"` guards, `Scripts\pcbroute.exe` is not next to python) |
@@ -326,8 +326,7 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 
 - The command line ran end to end on a real native Windows machine (see above). The web page, the Desktop icon and any
   GPU did not (see "Not verified at all" above).
-- `--router portfolio` and `-c`/`--guides` (the older router) are not available. They need the Linux-only KiCad 9
-  engine. The tool says so.
+- The older router (`--router portfolio`) is removed (2026-12-22). `-c` and `--guides` work on the GPU router.
 - There is no `.lnk` shortcut, no installer and no PowerShell 7 test.
 - CUDA without Triton is slower (not measured). `triton-windows` is optional and untried.
 - The setup script sets up Intel XPU on Windows, but pcbroute never routed on the Intel GPU there (torch sees it; the

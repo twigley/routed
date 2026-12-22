@@ -55,7 +55,7 @@ instructions, read the [install guide](../INSTALL.md).
 | `si`: 3.1 s on the CPU with numba, 99 s on the Intel GPU without Triton | [CPU scans](../platforms/CPU_SCAN.md), section 4c |
 | `pic_programmer`, placed board, native Windows page: clean in 72.5 s on the CPU | [Project assessment](../ASSESSMENT.md) |
 | The full Python environment is installed on that laptop and its setup check passes | Checked on 2026-12-20 |
-| The default router does not need the KiCad 9 engine, the only part that needs Linux | [Install guide](../INSTALL.md#optional-the-kicad-9-engine) |
+| The default router does not need the KiCad 9 engine, the only part that needs Linux | [Install guide](../INSTALL.md#no-routing-engine) |
 
 Limits of this evidence: it is one laptop and one board in the page. A run from a schematic on native Windows was under
 test in a different task on this date. An Nvidia GPU on native Windows is not measured, so WSL2 stays the advice there.

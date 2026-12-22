@@ -1,6 +1,6 @@
 # Third-party material
 
-Status: draft, 2026-12-20. The owner must still settle the rows marked "unknown".
+Status: draft, 2026-12-22. The owner must still settle the rows marked "unknown".
 
 pcbroute is under the [PolyForm Shield License 1.0.0](LICENSE). That licence covers only our own work. It does not
 cover the material below that has another licence. This file lists everything in the repository that comes from
@@ -16,11 +16,7 @@ someone else, and everything that the tools download at run time.
 | KiCad demo "multichannel" (unrouted PCB) | `tests/fixtures/multichannel/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/multichannel) | Same as ecc83 | Test fixture | Unknown |
 | SI test board | `tests/fixtures/si/` | Made for this project (`make_si_board.py`) | As pcbroute | Test fixture | As pcbroute |
 | Clearance test board | `tests/fixtures/clearance/` | Made for this project (generator "pcbroute") | As pcbroute | Test fixture | As pcbroute |
-| Patch for the PCBWorld engine | `third_party/patches/pcbworld-engine-0001-router-rules.patch` | Our change to `kicad-patches/rl/pns_rl_router.cpp` of [PCBWorld-Engine](https://github.com/LGAI-Research/PCBWorld-Engine) | The patch is a derivative of GPL-3.0 code, so it is GPL-3.0. The [GPL text](third_party/patches/LICENSE-GPL-3.0) is beside it | Applied to the engine at set-up | Yes, under GPL-3.0 |
-| SES to kicad_pcb converter | `pcbroute/bench/ses_to_kicadpcb.py` | Vendored from [PCBWorld](https://github.com/LGAI-Research/PCBWorld) (`methods/baselines/rule_based/_converters/`) | BSD-3-Clause, Copyright (c) 2026 LG Management Development Institute Co., Ltd. (LG AI Research); full text below | Benchmark helper | Yes, keep the notice and the text below |
-| Benchmark split lists | `pcbroute/bench/splits/d2a.json`, `d3.json` | [PCBWorld](https://github.com/LGAI-Research/PCBWorld) | BSD-3-Clause (as above) | Board ids for the benchmark | Yes, keep the notice and the text below |
 | Impedance calculation | `pcbroute/constraints/impedance.py` | Own code: a field solution from first principles, and the published IPC-2141 formulas. See [the design note](docs/design/IMPEDANCE_SOURCES.md) | As pcbroute | Track impedance and width | As pcbroute |
-| Line-sweep shortest paths | `sweep_reference.py` | Own code (no source named in the file) | As pcbroute | Reference and exactness test | As pcbroute |
 | Held-out board list | `pcbroute/bench/heldout.txt` | Names only, see the table "Benchmark corpus" | n/a (names) | Benchmark selection | Yes |
 | UI screenshots | `docs/images/*.png` | Made for this project. They show the pcbroute UI and a placeholder board area. They show a KiCad demo file name (`ecc83-pp`) | As pcbroute | Documentation | As pcbroute |
 | OpenESC dual_smd example scripts | `examples/openesc_dual_smd/` | Own scripts. They read the board from the OpenESC repository, which is not included | Scripts: As pcbroute. The OpenESC board: unknown | Developer example | Scripts as pcbroute. Board: do not add it |
@@ -31,14 +27,10 @@ someone else, and everything that the tools download at run time.
 
 | Item | Where it is used | Source | Licence | Note |
 |------|------------------|--------|---------|------|
-| PCBWorld-Engine (KiCad router code) | `scripts/setup_env.sh` builds it | [LGAI-Research/PCBWorld-Engine](https://github.com/LGAI-Research/PCBWorld-Engine) | GPL-3.0 | The optional engine. It links KiCad, so a binary of it is GPL-3.0 |
-| KiCad (kicad-cli, libraries) | Engine build, DRC, `docker/pod/Dockerfile` | [KiCad](https://www.kicad.org) | GPL-3.0-or-later, with some third-party parts under other licences | Installed from the KiCad PPA, not copied |
-| PCBWorld scripts | `scripts/prepare_data.sh` | [LGAI-Research/PCBWorld](https://github.com/LGAI-Research/PCBWorld) | BSD-3-Clause | Pinned commit |
-| PCBench boards | `scripts/prepare_data.sh` | [PCBench/PCBench](https://github.com/PCBench/PCBench) | Repository licence MIT. Each board has its own source: unknown | Not redistributed. Do not publish board files from it |
-| Freerouting 2.1.0 | `scripts/prepare_data.sh`, `pcbroute/bench/freerouting_runner.py` | [freerouting/freerouting](https://github.com/freerouting/freerouting) | GPL-3.0 | Run as a separate program (baseline only) |
+| KiCad (kicad-cli, libraries) | DRC, import, `docker/pod/Dockerfile` | [KiCad](https://www.kicad.org) | GPL-3.0-or-later, with some third-party parts under other licences | Installed from the KiCad PPA, not copied |
 | askiff | `pyproject.toml`, setup scripts | [antmicro/askiff](https://github.com/antmicro/askiff) | Apache-2.0 | Permissive. Keep the notice |
 | numpy, scipy, torch | `pyproject.toml`, setup scripts | PyPI | BSD-3-Clause | Permissive |
-| pyyaml, jsonschema | `pyproject.toml` | PyPI | MIT | Permissive |
+| pyyaml | `pyproject.toml` | PyPI | MIT | Permissive |
 | matplotlib | Setup scripts, plots | PyPI | Matplotlib licence (PSF-style) | Permissive |
 | numba (optional) | `pyproject.toml` extra `fast` | PyPI | BSD-2-Clause | Permissive |
 | cupy (optional) | `scripts/setup_env.sh` | PyPI | MIT | Permissive. The CUDA runtime is NVIDIA's own licence and is not redistributed here |
@@ -91,7 +83,6 @@ recorded.
 
 - The KiCad demo boards (`ecc83`, `pic_programmer`, `multichannel`) carry no licence file. See the report of the
   licence check. Ask the KiCad project, or replace the boards with boards that have a stated licence.
-- `ses_to_kicadpcb.py` carries only the BSD-3-Clause copyright line. The full text below must travel with it.
 
 ## Dependency licences
 
@@ -102,7 +93,7 @@ under another licence, if the notices stay.
 | Dependency | Licence | Use |
 |---|---|---|
 | numpy, scipy, networkx, numba | BSD-3-Clause family | Runtime |
-| PyYAML, jsonschema, pytest | MIT | Runtime, tests |
+| PyYAML, pytest | MIT | Runtime, tests |
 | askiff | Apache-2.0 | Runtime |
 | torch (CUDA, XPU or CPU build) | Apache-2.0, BSD and MIT components | GPU router |
 | matplotlib | Matplotlib licence (PSF-based) | Optional plots |
@@ -116,36 +107,15 @@ that image.
 Other packages in the development environment are not project dependencies and are not shipped: `mutagen`
 (GPL-2.0-or-later) and `tqdm` (MPL-2.0 and MIT).
 
-## BSD-3-Clause text (PCBWorld)
+## Removed code from other projects
 
-```
-BSD 3-Clause License
+On 2026-12-22 the repository dropped all code that came from KiCad or from PCBWorld. The last version that has it is
+the git tag `legacy-router-final`. What the tag holds, and what left:
 
-Copyright (c) 2026, LG Management Development Institute Co., Ltd. (LG AI Research)
-All rights reserved.
+- The patch `third_party/patches/pcbworld-engine-0001-router-rules.patch` and its GPL-3.0 text. The patch was a
+  derivative of GPL-3.0 code in PCBWorld-Engine (KiCad's router). It was the only KiCad-derived code in the repository.
+- The set-up steps that built PCBWorld-Engine, and the engine client that ran it.
+- `pcbroute/bench/ses_to_kicadpcb.py` and `pcbroute/bench/splits/`, copied from PCBWorld under BSD-3-Clause, and the
+  script that downloaded the PCBWorld benchmark data, the PCBench boards and Freerouting 2.1.0.
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+The KiCad demo boards in `tests/fixtures/` are still here. They carry the open point above.

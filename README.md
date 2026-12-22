@@ -66,7 +66,7 @@ The [install guide](docs/INSTALL.md#the-command-line-on-windows) shows the same 
 Other commands: `pcbroute place` (placement only), `pcbroute verify` (DRC and fab checks), `pcbroute report`
 (summary of a run). `pcbroute auto` exits with 0 when routing and the selected fab checks pass.
 It exits with 2 if either fails or no board was placed. Check `board_clean` for errors elsewhere on the board.
-The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields, the legacy router
+The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields
 and a troubleshooting table.
 
 For automated checks, run `pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
@@ -91,6 +91,10 @@ summary. The licence text decides.
   copy and a competing fork, also when it is free.
 
 Versions published before this change stay under the GNU General Public License, version 3 or later.
+
+The code that came from KiCad (a patch of the KiCad-based PCBWorld routing engine) is removed as of 2026-12-22. The git
+tag `legacy-router-final` marks the last version that has it, with the legacy router that used it. The licence itself
+did not change.
 
 Some files come from other projects and keep their own licences. [THIRD_PARTY.md](THIRD_PARTY.md) lists them. Read it
 before you redistribute the test boards or the benchmark results.
