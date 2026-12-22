@@ -41,7 +41,7 @@ Tested only as far as the status line says: follow them in order and run the che
    - NVIDIA: install your distribution's NVIDIA driver so that `nvidia-smi` works; setup then installs the CUDA build
      of PyTorch by itself.
    - Intel: see [`INTEL_XPU.md`](INTEL_XPU.md) (compute runtime, `libze-dev`).
-   - AMD: a plan only, [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md). Without a supported GPU the router runs on the CPU, slower.
+   - AMD: untested. The script installs the ROCm build for a supported card, see [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md). Without a supported GPU the router runs on the CPU, slower.
 4. **pcbroute.** `git clone <this repository> ~/pcbroute`, `cd ~/pcbroute`, then `bash scripts/setup_env.sh --dry-run`
    to see what it will do, then `bash scripts/setup_env.sh` (no sudo; it installs a private Python environment under
    `.work/` inside the repository). There is one install; the KiCad 9 routing engine and its `--with-engine` option
@@ -59,7 +59,7 @@ Not supported: Flatpak KiCad. Use the distribution package from step 2 (or point
 
 - NVIDIA: CUDA works as on WSL2; setup finds `nvidia-smi` on PATH (the `/usr/lib/wsl/lib` fallback only matters on WSL).
 - Intel XPU: needs the Intel compute runtime; see [`INTEL_XPU.md`](INTEL_XPU.md).
-- AMD ROCm: a plan only, never run: [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md).
+- AMD ROCm: prepared, never run: [`AMD_ROCM_PLAN.md`](AMD_ROCM_PLAN.md).
 
 ## Audit of WSL/Windows assumptions
 

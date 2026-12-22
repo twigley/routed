@@ -15,6 +15,7 @@ def test_core_load_falls_back_on_a_rust_panic(monkeypatch):
     fake = types.ModuleType("pcbroute_core")
     fake.arch = lambda: (_ for _ in ()).throw(Panic("Unable to dynamically load the nvrtc shared library"))
     monkeypatch.setitem(sys.modules, "pcbroute_core", fake)
+    monkeypatch.setattr("torch.version.hip", None)  # (the ROCm build never tries the core: tests/test_amd.py)
     monkeypatch.setattr(core, "_CORE", False)
     with pytest.warns(UserWarning, match="unavailable"):
         assert core.load() is None

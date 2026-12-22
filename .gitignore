@@ -1,4 +1,5 @@
 .work/
+amd-results/
 out/
 __pycache__/
 *.egg-info/

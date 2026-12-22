@@ -1,0 +1,242 @@
+"""AMD (ROCm) support without an AMD GPU: detection with a pretend torch.version.hip, the unchanged Nvidia path, the set-up
+scripts, and the Triton kernels compiled (not run) for AMD. What only hardware can prove: docs/platforms/AMD_ROCM_PLAN.md."""
+import json
+import os
+import re
+import subprocess
+import sys
+import types
+import warnings
+from pathlib import Path
+
+import pytest
+import torch
+
+from pcbroute import check_env, device
+from pcbroute.router import core, sweep
+from pcbroute.ui import doctor
+
+ROOT = Path(__file__).resolve().parents[1]
+REAL_HIP = bool(torch.version.hip)
+no_amd = pytest.mark.skipif(REAL_HIP, reason="pretends another GPU than the real one")
+needs_posix_shell = pytest.mark.skipif(sys.platform == "win32", reason="runs a bash script with fake programs on a POSIX PATH")
+
+
+def _gpu(monkeypatch, hip, cuda, name, arch=None, triton=True):
+    monkeypatch.setattr(torch.version, "hip", hip)
+    monkeypatch.setattr(torch.version, "cuda", cuda)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda *_: name)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda *_: types.SimpleNamespace(gcnArchName=arch, total_memory=16 << 30))
+    monkeypatch.setattr(torch, "zeros", lambda *_, **k: None)  # (no tensor can live on the pretend GPU)
+    monkeypatch.setattr(sweep, "available", lambda D: triton)
+    monkeypatch.setattr(core, "_CORE", False)
+    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+
+
+@pytest.fixture
+def amd(monkeypatch):
+    _gpu(monkeypatch, "10.2.0", None, "AMD Instinct MI300X", "gfx942")
+
+
+@pytest.fixture
+def nvidia(monkeypatch):
+    _gpu(monkeypatch, None, "13.2", "NVIDIA GeForce RTX 3070")
+
+
+def _core(monkeypatch):
+    m = types.ModuleType("pcbroute_core")
+    m.abi, m.arch = (lambda: core.ABI), (lambda: "sm_86")
+    monkeypatch.setitem(sys.modules, "pcbroute_core", m)
+    return m
+
+
+@no_amd
+def test_amd_never_loads_the_cuda_core_and_stays_silent(amd, monkeypatch):
+    _core(monkeypatch).arch = lambda: pytest.fail("the CUDA core was started on AMD")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert core.load() is None
+    assert device.pick_device() == "cuda" and device.is_hip()
+
+
+@no_amd
+def test_nvidia_still_loads_the_core(nvidia, monkeypatch):
+    m = _core(monkeypatch)
+    assert core.load() is m and not device.is_hip() and device.gpu_info()["path"] == "Rust core"
+    assert device.gpu_info()["vendor"] == "NVIDIA" and device.gpu_info()["runtime"] == "CUDA 13.2"
+
+
+@no_amd
+def test_graph_capture_is_off_on_amd_only(monkeypatch):
+    monkeypatch.delenv("PCBROUTE_GRAPHS", raising=False)
+    monkeypatch.setattr(torch.version, "hip", None)
+    assert device.graphs_default()
+    monkeypatch.setattr(torch.version, "hip", "10.2.0")
+    assert not device.graphs_default()
+    monkeypatch.setenv("PCBROUTE_GRAPHS", "1")
+    assert device.graphs_default()
+    monkeypatch.setattr(torch.version, "hip", None)
+    monkeypatch.setenv("PCBROUTE_GRAPHS", "0")
+    assert not device.graphs_default()
+
+
+@no_amd
+@pytest.mark.parametrize("wave,warps", [(64, 2), (32, 4)])
+def test_one_thread_for_each_lane(monkeypatch, wave, warps):
+    pytest.importorskip("triton")
+    from triton.runtime import driver
+    monkeypatch.setattr(torch.version, "hip", "10.2.0")
+    monkeypatch.setattr(sweep, "_OPTS", None)
+    monkeypatch.setattr(driver, "_active", types.SimpleNamespace(get_current_target=lambda: types.SimpleNamespace(warp_size=wave)), raising=False)
+    monkeypatch.setattr(type(driver), "active", property(lambda s: s._active), raising=False)
+    assert sweep.scan_opts() == {"num_warps": warps}
+
+
+@no_amd
+def test_nvidia_and_intel_launches_have_no_options(monkeypatch):
+    monkeypatch.setattr(torch.version, "hip", None)
+    monkeypatch.setattr(sweep, "_OPTS", None)
+    assert sweep.scan_opts() == {}
+
+
+@no_amd
+def test_doctor_names_the_amd_card(amd):
+    level, what, fix = doctor._torch()
+    assert level == doctor.OK
+    for word in ("AMD Instinct MI300X", "gfx942", "ROCm 10.2.0", "Triton scans"):
+        assert word in what
+    assert "untested" in fix and "nvidia" not in (what + fix).lower() and "intel" not in (what + fix).lower()
+
+
+@no_amd
+def test_doctor_on_amd_without_triton_or_without_a_gpu(monkeypatch):
+    _gpu(monkeypatch, "10.2.0", None, "AMD Radeon RX 7900 XTX", "gfx1100", triton=False)
+    level, what, fix = doctor._torch()
+    assert level == doctor.WARN and "plain relaxation" in what and "gcc" in fix
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch, "xpu", types.SimpleNamespace(is_available=lambda: False), raising=False)
+    monkeypatch.setattr(device, "amd_cards", lambda: ["gfx1100"])
+    level, what, fix = doctor._torch()
+    assert level == doctor.WARN and "sees no AMD GPU" in what and "gfx1100" in fix and "nvidia" not in (what + fix).lower()
+
+
+@no_amd
+def test_doctor_on_nvidia_is_unchanged(nvidia, monkeypatch):
+    monkeypatch.setattr(doctor, "is_windows", lambda: False)
+    assert doctor._torch() == (doctor.OK, f"PyTorch {torch.__version__} on cuda: NVIDIA GeForce RTX 3070", "")
+
+
+@no_amd
+def test_check_env_reports_the_amd_path(amd, monkeypatch):
+    monkeypatch.setattr(device, "pick_device", lambda: "cuda")
+    monkeypatch.setattr(torch.Tensor, "to", lambda self, *_: self)
+    r = check_env.check_torch()
+    assert r["ok"], r
+    assert r["gpu"]["name"] == "AMD Instinct MI300X" and r["gpu"]["path"] == "Triton scans" and "xpu_reason" not in r
+
+
+def _kfd(tmp_path, *versions):
+    for i, v in enumerate((0, *versions)):  # (node 0 is the CPU)
+        d = tmp_path / "nodes" / str(i)
+        d.mkdir(parents=True)
+        (d / "properties").write_text(f"cpu_cores_count 8\ngfx_target_version {v}\nvendor_id 4098\n")
+    return tmp_path / "nodes"
+
+
+def test_card_names_from_the_kernel_driver(tmp_path):
+    assert device.amd_cards(str(_kfd(tmp_path, 90402, 90010, 110000, 100300, 120001))) == ["gfx942", "gfx90a", "gfx1100", "gfx1030", "gfx1201"]
+    assert device.amd_cards(str(tmp_path / "none")) == []
+
+
+def _setup_env(tmp_path, *versions, nvidia=False, image=False):
+    b = tmp_path / "bin"
+    b.mkdir()
+    fakes = {"nvidia-smi": f"exit {0 if nvidia else 9}"}
+    for name in ("python3", "python"):  # a Python with a ROCm torch (the check exits 0 and prints a version), or without
+        fakes[name] = "echo 2.15.0+rocm10.2.0; exit 0" if image else "exit 1"
+    for name, body in fakes.items():
+        (b / name).write_text(f"#!/bin/sh\n{body}\n")
+        (b / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work"),
+           "PCBROUTE_KFD_NODES": str(_kfd(tmp_path, *versions) if versions else tmp_path / "none")}
+    env.pop("PCBROUTE_PYTHON", None)
+    r = subprocess.run(["bash", str(ROOT / "scripts/setup_env.sh"), "--dry-run"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+@needs_posix_shell
+def test_setup_installs_the_rocm_build_on_amd(tmp_path):
+    out = _setup_env(tmp_path, 90402)
+    assert "whl/rocm10.0" in out and "cupy" not in out and "whl/xpu" not in out and "gfx942" in out
+
+
+@needs_posix_shell
+def test_setup_keeps_the_torch_of_a_rocm_image(tmp_path):
+    out = _setup_env(tmp_path, 90402, image=True)
+    assert "keeping the torch of this image" in out and "install -q torch" not in out and "micro.mamba.pm" not in out
+
+
+@needs_posix_shell
+@pytest.mark.parametrize("versions,nvidia,want", [((), True, "torch==2.15.* cupy-cuda12x"), ((90402,), True, "torch==2.15.* cupy-cuda12x"),
+                                                  ((), False, "whl/xpu"), ((90012,), False, "whl/xpu")])  # (the last: an integrated GPU)
+def test_setup_of_other_machines_is_unchanged(tmp_path, versions, nvidia, want):
+    out = _setup_env(tmp_path, *versions, nvidia=nvidia)
+    assert want in out and "rocm10.0" not in out
+
+
+@pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/amd_run.sh", "pcbroute/bench/pod_run.sh"])
+def test_shell_scripts_parse(script):
+    assert subprocess.run(["bash", "-n", script], cwd=ROOT).returncode == 0
+
+
+@no_amd
+@pytest.mark.timeout(300)
+def test_the_session_script_on_a_pretend_amd_machine(tmp_path):
+    """The checks that need no routing, with a mocked HIP torch: a typing error must not cost rented hours."""
+    pytest.importorskip("numba")
+    env = {**os.environ, "PCBROUTE_FAKE_HIP": "1", "PYTHONPATH": os.pathsep.join([str(ROOT / "tests" / "fake_hip"), str(ROOT)])}
+    cmd = [sys.executable, str(ROOT / "scripts" / "amd_session.py"), "short", "--results", str(tmp_path), "--steps", "gpu", "kernels", "graphs"]
+    r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    row = {p.parent.name: json.loads(p.read_text()) for p in tmp_path.glob("*/*/result.json")}
+    assert row["gpu"]["status"] == "ok", r.stdout + r.stderr
+    assert row["gpu"]["vendor"] == "AMD" and row["gpu"]["graphs_default"] is False and row["gpu"]["rust_core_loaded"] is False
+    assert row["kernels"]["status"] == "ok" and row["kernels"]["scan_options"] == {"num_warps": 2}
+    assert row["graphs"]["status"] == "FAILED" and "no graph was captured" in row["graphs"]["error"]  # and the session went on
+    assert len(list(tmp_path.glob("amd-*-short.tar.gz"))) == 1 and "| kernels | ok |" in next(tmp_path.glob("*/summary.md")).read_text()
+    again = subprocess.run(cmd, env=env, capture_output=True, text=True).stdout
+    assert again.count("passed before, skipped") == 2
+
+
+# ------------------------------------------------------------ the kernels, compiled for AMD by Triton's own backend
+F, I, L = "*fp32", "i32", "*i64"
+KERNELS = {**{f"scan {dy:+d}{dx:+d}": ("_scan_vertical", dict(D=F, Wt=F, Flag="*i32", H=I, W=I, NL=I), dict(dy=dy, dx=dx, BLOCK=128))
+              for dy, dx in ((1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))},
+           "via": ("_via", dict(D=F, CV=F, HW=I), dict(L=4, BLOCK=1024)),
+           "trace": ("_trace", dict(D=F, C=F, CV=F, start=L, out=L, n_out=L, Hb=I, Wb=I, MAXLEN=I, TIE="fp32"), dict(L=4))}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Triton's AMD linker step opens a temporary file twice, which Windows refuses")
+@pytest.mark.parametrize("arch,wave", [("gfx942", 64), ("gfx1100", 32), ("gfx1201", 32)])
+def test_kernels_compile_for_amd_without_float_contraction(tmp_path, monkeypatch, arch, wave):
+    pytest.importorskip("triton.backends.amd.compiler")
+    monkeypatch.setenv("TRITON_CACHE_DIR", str(tmp_path))
+    from triton.backends.compiler import GPUTarget
+    from triton.compiler import compile as build
+    from triton.compiler.compiler import ASTSource
+    assert os.environ["TRITON_DEFAULT_FP_FUSION"] == "0"
+    for name, (fn, types_, consts) in KERNELS.items():
+        fn = getattr(sweep, fn)
+        names = list(fn.arg_names)
+        src = ASTSource(fn=fn, signature={n: "constexpr" if n in consts else types_[n] for n in names},
+                        constexprs={(names.index(k),): v for k, v in consts.items()}, attrs={})
+        warps = 128 // wave
+        asm = build(src, target=GPUTarget("hip", arch, wave), options={"num_warps": warps}).asm
+        assert len(asm["hsaco"]) > 1000
+        # no fused multiply-add on our values (the two constants belong to the integer division)
+        fused = [x for x in asm["amdgcn"].splitlines() if re.search(r"\b[vs]_(dual_)?(fma|fmac|mad)\w*_f32", x) and
+                 not re.search(r"0x[4c]f800000", x)]
+        assert not fused, (name, fused[:3])
+        if name.startswith("scan"):  # one thread per lane
+            assert f"threadsPerWarp = [{wave}], warpsPerCTA = [{warps}]" in asm["ttgir"]

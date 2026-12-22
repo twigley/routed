@@ -51,7 +51,7 @@ from . import copper_rules
 from . import core as _core
 from . import guides as guides_mod
 from . import grid as gridmod
-from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search
+from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search, widen
 from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
@@ -424,13 +424,12 @@ class Router:
         z = self._zone.get(k)
         if z is None:
             g, w = self.g, self.b.rules.net_width[self.b.nets[k]]
-            z = torch.zeros((g.H, g.W), device=self.dev)
+            z = torch.zeros((g.H, g.W), dtype=torch.bool, device=self.dev)
             for q, pad in enumerate(self.b.pads):
                 if pad.net == self.b.nets[k] and len(g.pad_cells[q]):
                     c = torch.as_tensor(g.pad_cells[q], device=self.dev)
-                    z[c[:, 1], c[:, 2]] = 1.0
-            n = math.ceil(max(w, NECK_REACH) / g.pitch)
-            z = self._zone[k] = F.max_pool2d(z[None], 2 * n + 1, 1, n)[0] > 0
+                    z[c[:, 1], c[:, 2]] = True
+            z = self._zone[k] = widen(z, math.ceil(max(w, NECK_REACH) / g.pitch))
         return z
 
     def _levels(self, k: int, p: np.ndarray, wide=None) -> np.ndarray:

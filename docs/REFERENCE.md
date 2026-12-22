@@ -134,8 +134,6 @@ The [placement and routability note](design/PLACEMENT_ROUTABILITY.md) gives the 
 
 | Variable | Effect |
 |---|---|
-| `PCBROUTE_PLACE_FEEDBACK=1` | The next placement attempt gets the open connections of the best route so far. A net with an open connection holds its parts closer. An IC with two or more open pads gets more room. The value `room` gives the room only. `report.json` shows the nets and the ICs in the `feedback` field of the attempt |
-| `PCBROUTE_PLACE_ONE_ROUTE=1` | When a placement takes more than half of the route share of its attempt, the route of that attempt gets all the time that is left. The attempt has `one_route: true` in `report.json` |
 
 One more experiment changes the placement itself. It is off by default
 ([measurements](design/PLACEMENT_ROUTABILITY.md#follow-up-of-2026-12-22-pair-assignment-and-board-regions)).
@@ -299,7 +297,7 @@ Each row of `connections` has these fields. A field that does not apply is missi
 | `layers` | The layers that the closed pad can reach, or the layers on which the best path meets other nets |
 | `where` | `pad escape` (within 1 mm of an end), `area` (a larger closed area) or `channel` (away from the ends) |
 | `closed_end`, `pocket_mm` | `no_way`: which of the two ends is closed (0 or 1), and how far a track can go from it |
-| `blocked_by` | `no_way`: the obstacles around the closed area: `kind`, `name` (part and pad), `net`, and `share` (how much of the border it holds). A `copper graphic` can be on the connection's own net: the router keeps tracks away from drawn copper |
+| `blocked_by` | `no_way`: the obstacles around the closed area: `kind`, `name` (part and pad), `net`, and `share` (how much of the border it holds). A `copper graphic` can be on the connection's own net, if it is the copper of a footprint or joins several nets |
 | `opens_with` | `no_way`: the single changes that let a track out: `finer grid`, `narrower track`, `smaller clearance`, `smaller via` (half the value each), `narrower net class width`. Empty: none of them. `null`: not tested |
 | `nets` | `congestion`, `ripped`, `time`: the nets that hold the best path, and how many of their connections |
 | `contested_mm` | The length of the best path that other nets hold |

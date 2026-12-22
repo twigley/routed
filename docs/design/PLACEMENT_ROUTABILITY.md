@@ -1,8 +1,10 @@
 # Placement and routability: what the failed runs have in common
 
 Status: design note, 2026-12-21. Work on [research target 1](RESEARCH_TARGETS.md#1-placement-from-a-schematic),
-"Placement from a schematic". The two new switches are experiments and are off by default. A
-[follow-up of 2026-12-22](#follow-up-of-2026-12-22-pair-assignment-and-board-regions) adds two more. The routing
+"Placement from a schematic". The two switches of this note, the feedback and one route, did not show value in the
+[trial on the GPU test machine](#trial-on-the-gpu-test-machine-2026-12-22). They are removed from the code. The last
+main development commit with them is `c931508`. A
+[follow-up of 2026-12-22](#follow-up-of-2026-12-22-pair-assignment-and-board-regions) adds two experiments. The routing
 measurements in this note come from a laptop, not from the GPU test machine. Read
 [What the data does not show](#what-the-data-does-not-show) before you use a number from this note.
 
@@ -40,11 +42,11 @@ Measured:
 - **A crash stopped every placement of `bitaxe-ultra`** on the working branch. It is fixed
   ([Fixes](#fixes-that-are-not-experiments)).
 
-Built, all off by default:
+Built (the two switches are removed now, see the [trial](#trial-on-the-gpu-test-machine-2026-12-22)):
 
-- `PCBROUTE_PLACE_FEEDBACK=1`: the next placement attempt of `auto` gets the open connections of the best route.
-  The value `room` uses only the half that gave a gain.
-- `PCBROUTE_PLACE_ONE_ROUTE=1`: after a slow placement, one route gets all the time that is left.
+- `PCBROUTE_PLACE_FEEDBACK=1` (removed): the next placement attempt of `auto` gets the open connections of the best
+  route. The value `room` uses only the half that gave a gain.
+- `PCBROUTE_PLACE_ONE_ROUTE=1` (removed): after a slow placement, one route gets all the time that is left.
 - `python -m pcbroute.place.routability`: the measures of this note for any placed board.
 
 Measured on the laptop (120-second routes, 5 development boards, one run each):
@@ -138,8 +140,9 @@ Measured:
   `eurorack-pmod`).
 
 Inference: a slow placement costs twice. It takes time from the first route, and it makes a second attempt
-useless, because the second placement takes as long as the first. `PCBROUTE_PLACE_ONE_ROUTE=1` is the test of this
-inference (see [One route after a slow placement](#one-route-after-a-slow-placement)).
+useless, because the second placement takes as long as the first. `PCBROUTE_PLACE_ONE_ROUTE=1` was the test of this
+inference (see [One route after a slow placement](#one-route-after-a-slow-placement)). The trial did not test it,
+because the option never acted.
 
 ## The second attempt
 
@@ -263,6 +266,9 @@ before placement. It does not help
 
 ### Feedback from the open connections
 
+Removed on 2026-12-22. The [trial on the GPU test machine](#trial-on-the-gpu-test-machine-2026-12-22) did not show a
+gain. The last main development commit with the code is `c931508`. This section stays as the record.
+
 `PCBROUTE_PLACE_FEEDBACK=1`. After a route that leaves connections open, `auto` gives the list of the best route so
 far to the next placement attempt (`placer.feedback_from_opens`, `place(feedback=...)`):
 
@@ -312,6 +318,9 @@ there, so the one-route rule applied and the run made one attempt (14 open). The
 connections into the placer therefore ran only in the tests, with made-up rows, and not in a real run.
 
 ### One route after a slow placement
+
+Removed on 2026-12-22. In the [trial](#trial-on-the-gpu-test-machine-2026-12-22), the option never acted. The last
+main development commit with the code is `c931508`. This section stays as the record.
 
 `PCBROUTE_PLACE_ONE_ROUTE=1`. When the placement of an attempt took more than half of the route share of that
 attempt, a second placement of the same length leaves the next route less than half of the share. `auto` then
@@ -393,12 +402,12 @@ twistedfields-driver-module olimex-rp2350-pico2-xxl piantor-left sparkfun-hstx-d
 python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-dev --budget 300s --timeout 1500
 python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-held --budget 300s --timeout 1500 \
     --boards $HELD
-# 1. the baseline again and the two switches, development boards: 14 boards x 3 arms x 2 seeds = 84 runs, about 7 h
+# 1. the baseline again and the switch of the regions, development boards: 14 boards x 2 arms x 2 seeds = 56 runs
 python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
-    --variants fixed feedback oneroute --seeds 0 4
-# 2. the same on the held-out boards, seed 0 first: 23 boards x 3 arms = 69 runs, about 6 h
+    --variants fixed regions --seeds 0 4
+# 2. the same on the held-out boards, seed 0 first: 23 boards x 2 arms = 46 runs
 python -m pcbroute.bench.suite ~/bench_place/stage-held/paired.yaml ~/bench_place/trial-held \
-    --variants fixed feedback oneroute --seeds 0
+    --variants fixed regions --seeds 0
 # 3. only if time is left: the three earlier experiments on the development boards
 python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
     --variants capacity align power --seeds 0 4
@@ -409,10 +418,9 @@ python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place
   Their rows then say `development`: the folder name is the split.
 - A shorter first run: step 1 with `--cases machdyne-werkzeug twistedfields-rp2040-debugger antmicro-m2-pcie-adapter
   mushak-micromouse bitaxe-ultra eurorack-pmod pico-ice-rev3 am32-esc-development-board`, 48 runs, about 4 h.
-- The arm `feedbackroom` (`PCBROUTE_PLACE_FEEDBACK=room`) is the feedback without the net weights. Add it to step 1
-  or 2 when time allows: it is the variant that the laptop data favours.
-- Read `first` and the selected result apart in `results.jsonl`. The switches act only after the first attempt
-  (`feedback`) or on its route time (`oneroute`).
+- The arms `feedback`, `feedbackroom` and `oneroute` ran in the [trial of 2026-12-22](#trial-on-the-gpu-test-machine-2026-12-22)
+  and are removed. They are not in the paired benchmark any more.
+- Read `first` and the selected result apart in `results.jsonl`. The second attempt can change the result.
 
 ## Review at the merge (2026-12-22)
 
@@ -420,27 +428,80 @@ Read these three limits before you use the recommendation below.
 
 - **The time figures are from older code.** The saved baseline rows are from commit `c9dc387`. The placement cutoff
   (40 % of the time left, commit `f85eaf1`), the deadline checks in the refine step and the faster legalisation came
-  after that. Thus the "13 of 28 runs" that lost time to placement can be fewer now. Measure
-  `PCBROUTE_PLACE_ONE_ROUTE` on the current code.
+  after that. Thus the "13 of 28 runs" that lost time to placement can be fewer now.
 - **The room half is not a clear winner.** Alone, it helped `twistedfields-rp2040-debugger` (12 to 2) and
   `antmicro-m2-pcie-adapter` (9 to 6). It did nothing on `machdyne-werkzeug` (11 to 11), where the weights helped (11
   to 6). Each value is one run.
-- **`PCBROUTE_PLACE_FEEDBACK` has not run from start to end** with a real list of open connections.
+- **`PCBROUTE_PLACE_FEEDBACK` had not run from start to end** with a real list of open connections. The trial of
+  2026-12-22 ran it, and found no gain.
+
+## Trial on the GPU test machine (2026-12-22)
+
+The run of step 1 of [Runs for the GPU test machine](#runs-for-the-gpu-test-machine), on 8 development boards. Commit
+`c931508`, budget 300 s, `pcbroute.bench.suite`, arms `fixed`, `feedback`, `feedbackroom` and `oneroute`, seeds 0 and 4.
+That is 8 boards x 4 arms x 2 seeds = 64 runs.
+
+- The trial was stopped after 38 of the 64 runs.
+- All 8 boards have seed 0 (32 runs). Seed 4 has 6 runs, on 2 boards (`antmicro-m2-pcie-adapter`, 2 arms;
+  `machdyne-werkzeug`, 4 arms).
+- The held-out runs did not start.
+- Every one of the 38 runs made 2 attempts.
+
+The table shows the open connections of the result, and in brackets the open connections after the first attempt
+(`first` in `results.jsonl`). One run for each cell.
+
+| Board | Seed | `fixed` | `feedback` | `feedbackroom` | `oneroute` |
+|---|---|---|---|---|---|
+| am32-esc-development-board | 0 | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| antmicro-m2-pcie-adapter | 0 | 5 (5) | 8 (8) | 8 (8) | 6 (8) |
+| antmicro-m2-pcie-adapter | 4 | 9 (9) | 8 (9) | not run | not run |
+| bitaxe-ultra | 0 | 1 (1) | 1 (3) | 1 (2) | 1 (2) |
+| eurorack-pmod | 0 | 0 (0) | 2 (2) | 0 (0) | 0 (0) |
+| machdyne-werkzeug | 0 | 1 (1) | 1 (6) | 0 (7) | 0 (4) |
+| machdyne-werkzeug | 4 | 0 (8) | 0 (8) | 0 (5) | 2 (11) |
+| mushak-micromouse | 0 | 20 (20) | 20 (20) | 20 (20) | 20 (20) |
+| pico-ice-rev3 | 0 | 69 (69) | 58 (58) | 61 (61) | 64 (64) |
+| twistedfields-rp2040-debugger | 0 | 0 (13) | 1 (8) | 0 (12) | 0 (11) |
+| Sum of the 8 boards, seed 0 | 0 | 96 (109) | 91 (105) | 90 (110) | 91 (109) |
+
+What the rows show:
+
+- **The feedback acts only on the second attempt, but the first attempts already differ.** In the first attempt, the
+  configuration of all four arms is the same. Still, the first attempts of one board and seed differ by several
+  connections: `machdyne-werkzeug` seed 0 has 1, 6, 7 and 4 open connections. `twistedfields-rp2040-debugger` has 13, 8,
+  12 and 11. `machdyne-werkzeug` seed 4 has 8, 8, 5 and 11. `antmicro-m2-pcie-adapter` seed 0 has 5, 8, 8 and 8. The
+  rows do not say why. This spread is the noise of the trial.
+- **The arms are within this noise.** The sums over the 8 boards of seed 0 are 96, 91, 90 and 91 open connections for
+  the result. The differences between an arm and `fixed` in the result are of the same size as the differences between the
+  first attempts of the same board and seed. The trial does not rank the arms.
+- **`oneroute` never acted.** The rule gives all the remaining time to the first route. Each run made 2 attempts,
+  and the first routes of the arm took 50 to 146 s, as the first routes of the other arms. The
+  rows have no field for the rule. The attempt entries of `report.json` would show `one_route`, and we did not read
+  them.
+- **The feedback did not clearly help.** On `pico-ice-rev3`, `feedback` and `feedbackroom` end with 58 and 61 open
+  connections against 69, but their first attempts are 58 and 61 too, so the second attempt did not change the
+  result. On `antmicro-m2-pcie-adapter` seed 0 and `eurorack-pmod`, `feedback` ends worse than `fixed` (8 against 5,
+  2 against 0), again with the same first attempt.
+- **`mushak-micromouse` gives 20 in every arm.** The first attempt is the best, so no second attempt improved it.
+
+Not shown by the rows: any effect on the number of connected boards, any result on the held-out boards, any result
+for seed 4 beyond 2 boards.
+
+Decision: the owner keeps only features that have shown value. Neither switch has. We removed both
+(`PCBROUTE_PLACE_FEEDBACK` and `PCBROUTE_PLACE_ONE_ROUTE`). The last commit of the main development branch with the
+code is `c931508`.
 
 ## Recommendation
 
 1. **Merge the two fixes and the two speed-ups.** They change no placement (checked footprint by footprint on four
    boards) except that `bitaxe-ultra` can be placed again.
-2. **Run step 1 on the test machine before any decision on the switches.** The laptop data is one run for each
-   cell.
-3. **Expect more from `PCBROUTE_PLACE_ONE_ROUTE` and from placement speed than from placement quality.** 13 of the
-   28 baseline runs lost their result (4) or most of their route time (9) to the placement and to the split of the
-   budget.
-   Both are measured facts of the saved rows. The gain of the option is not measured.
-4. **Keep `PCBROUTE_PLACE_FEEDBACK` off.** Its room half is promising on boards where one IC holds the open pins.
-   Its weight half did not work. Test the room alone next.
-5. **Do not build a congestion or crossing cost for the whole board.** The data gives no support for it.
-6. **Later work that the data supports:** independent seeds for the benchmark (`seed * 4`), and the footprint lookup that
+2. **Placement speed matters more than placement quality on some boards.** 13 of the 28 baseline runs lost their
+   result (4) or most of their route time (9) to the placement and to the split of the budget. This is a measured fact
+   of the saved rows. The option for one route did not act in the trial, so its gain is not measured.
+3. **The feedback and the one-route option are removed.** The [trial](#trial-on-the-gpu-test-machine-2026-12-22) did
+   not show value for either.
+4. **Do not build a congestion or crossing cost for the whole board.** The data gives no support for it.
+5. **Later work that the data supports:** independent seeds for the benchmark (`seed * 4`), and the footprint lookup that
    stops `axxsolder` and `piantor-left`. The pair assignment and the short open nets of `mushak-micromouse` are done:
    see the [follow-up](#follow-up-of-2026-12-22-pair-assignment-and-board-regions).
 
@@ -453,11 +514,9 @@ python -m pcbroute.bench.paired .work/corpus stage --budget 300s --timeout 1500
 python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/base
 python -m pcbroute.place.routability placed/base/*.kicad_pcb
 python docs/design/trials/routability/probe.py placed/base/werkzeug.kicad_pcb probe/base.json 100
-# the second attempt of today, and the same with feedback
+# the second attempt of today
 python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/second --seed 1 --spread 1.6
-python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/feedback --seed 1 --spread 1.6 \
-    --feedback probe/base.json
-python -m pcbroute.router.route placed/feedback/werkzeug.kicad_pcb routed/feedback --budget 120 --no-drc --fab jlcpcb
+python -m pcbroute.router.route placed/second/werkzeug.kicad_pcb routed/second --budget 120 --no-drc --fab jlcpcb
 ```
 
 `place_variant.py` skips the KiCad check of the placement, so use it to compare placements only. For a result, run
