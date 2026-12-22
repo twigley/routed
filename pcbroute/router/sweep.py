@@ -1,4 +1,4 @@
-"""Directional min-plus scans for grid.search on CUDA (Triton).
+"""Directional min-plus scans for grid.search on a GPU: Nvidia, Intel or AMD (Triton).
 
 One lane per straight line of cells (a row, a column or a diagonal) walks it in order: d = min(d, d_prev + w),
 w = the cost of entering the cell from its predecessor on the line (inf = no move). A round over the 8
@@ -28,6 +28,7 @@ except ImportError:  # CPU-only installs: grid.search keeps its plain relaxation
 
 BLOCK = 128
 _OK: bool | None = None
+_OPTS: dict | None = None
 
 if triton is not None:
     @triton.jit
@@ -185,6 +186,19 @@ def available(D: torch.Tensor) -> bool:
     return _OK
 
 
+def scan_opts() -> dict:
+    """Launch options of _scan_vertical: one hardware thread per lane. The kernel reads and lowers D in place. An AMD
+    Instinct wavefront has 64 threads, so Triton's default of 4 would give each lane to two threads: one could read the
+    distance that its twin has already lowered, and miss the change (inferred from the compiled layout, not seen). Nvidia (4 x 32) needs no option."""
+    global _OPTS
+    if _OPTS is None:
+        _OPTS = {}
+        if getattr(torch.version, "hip", None):
+            from triton.runtime import driver
+            _OPTS = {"num_warps": max(1, BLOCK // int(driver.active.get_current_target().warp_size))}
+    return _OPTS
+
+
 def relax(D: torch.Tensor, C: torch.Tensor, flag: torch.Tensor, cache: dict) -> None:
     """One round, in place. D (B, L, H, W) contiguous float32; C same shape: the cost of entering each cell (inf:
     impassable); the kernel derives each direction's step (x sqrt 2 diagonally, no corner cutting). flag (1,)
@@ -196,10 +210,11 @@ def relax(D: torch.Tensor, C: torch.Tensor, flag: torch.Tensor, cache: dict) -> 
         cache["T"] = C.transpose(-1, -2).contiguous()
         cache["Dt"] = torch.empty_like(cache["T"])
     Dt, Ct = cache["Dt"], cache["T"]
+    opts = scan_opts()
     Dt.copy_(D.transpose(-1, -2))
     for dx in (1, -1):  # (0, dx) in D is (dx, 0) in Dt: H and W swap
-        _scan_vertical[(P, triton.cdiv(H, BLOCK))](Dt, Ct, flag, W, H, H, dx, 0, BLOCK=BLOCK)
+        _scan_vertical[(P, triton.cdiv(H, BLOCK))](Dt, Ct, flag, W, H, H, dx, 0, BLOCK=BLOCK, **opts)
     D.copy_(Dt.transpose(-1, -2))
     for dy, dx in ((1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
         nl = W + H - 1 if dx else W
-        _scan_vertical[(P, triton.cdiv(nl, BLOCK))](D, C, flag, H, W, nl, dy, dx, BLOCK=BLOCK)
+        _scan_vertical[(P, triton.cdiv(nl, BLOCK))](D, C, flag, H, W, nl, dy, dx, BLOCK=BLOCK, **opts)

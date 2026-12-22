@@ -45,14 +45,27 @@ def _torch():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # the Level Zero Sysman warning is harmless
             import torch
-            from ..device import pick_device
+            from ..device import amd_cards, gpu_info, is_hip, pick_device
             dev = pick_device()
             xpu_present = bool(hasattr(torch, "xpu") and torch.xpu.is_available())
             name = torch.cuda.get_device_name(0) if dev == "cuda" else torch.xpu.get_device_name(0) if dev == "xpu" else "no GPU"
+            gpu = gpu_info() if dev == "cuda" and is_hip() else None
     except Exception as e:  # noqa: BLE001 — a diagnostic must not crash
         again = "Close pcbroute, then double-click Start-pcbroute.cmd (it repairs PyTorch)." if is_windows() else \
             f"Run {setup_hint()} again (it installs the right PyTorch for your GPU)."
         return FAIL, f"PyTorch is not usable ({type(e).__name__})", again
+    amd = "AMD GPUs are untested so far: see docs/platforms/AMD_ROCM_PLAN.md."
+    if gpu:
+        msg = f"PyTorch {torch.__version__} on an AMD GPU: {gpu['name']} ({gpu['arch']}, {gpu['runtime']}), {gpu['path']}"
+        return (OK, msg, amd) if gpu["path"] == "Triton scans" else \
+            (WARN, msg, "The Triton scans do not start. They need the package triton-rocm (or triton) and a C compiler (gcc). " + amd)
+    if dev == "cpu" and is_hip():
+        return WARN, f"PyTorch {torch.__version__} (ROCm build) sees no AMD GPU, running on the CPU", \
+            ("The Linux driver reports: " + (", ".join(amd_cards()) or "no AMD GPU") + ". Check that /dev/kfd exists and that "
+             "your user is in the groups render and video. " + amd)
+    if dev == "cpu" and (cards := amd_cards()):
+        return WARN, f"PyTorch {torch.__version__}, running on the CPU; an AMD GPU is present ({', '.join(cards)})", \
+            "This PyTorch build cannot use it. The ROCm build can. " + amd
     if dev == "cpu" and xpu_present:  # device.pick_device: Intel GPU without Triton scans < CPU with numba scans
         return OK, f"PyTorch {torch.__version__}: Intel GPU found, routing on the CPU with numba scans (faster here)", \
             "The GPU only wins with Triton scans (20-60x fewer rounds); setting those up on Windows is manual, see docs/platforms/INTEL_XPU.md."

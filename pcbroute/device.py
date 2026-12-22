@@ -4,6 +4,47 @@ from __future__ import annotations
 
 import os
 import warnings
+from pathlib import Path
+
+
+def is_hip() -> bool:
+    """True on the ROCm build of PyTorch. It calls an AMD GPU "cuda" too, so code that means Nvidia must ask this."""
+    import torch
+    return bool(getattr(torch.version, "hip", None))
+
+
+def graphs_default() -> bool:
+    """Whether a search replays its rounds as a CUDA graph. Off on AMD: the capture is untested there. PCBROUTE_GRAPHS=1
+    or 0 sets it by hand (docs/platforms/AMD_ROCM_PLAN.md)."""
+    want = os.environ.get("PCBROUTE_GRAPHS", "")
+    return want != "0" if want else not is_hip()
+
+
+def gpu_info() -> dict:
+    """The GPU behind the device "cuda": {vendor, name, arch, runtime, memory_gb, path}. path: the search code in use."""
+    import torch
+    from .router import core, sweep
+    p = torch.cuda.get_device_properties(0)
+    hip = is_hip()
+    path = ("Rust core" if os.environ.get("PCBROUTE_CORE", "1") != "0" and core.load() is not None else
+            "Triton scans" if sweep.available(torch.zeros(1, device="cuda")) else "plain relaxation (slow)")
+    return {"vendor": "AMD" if hip else "NVIDIA", "name": torch.cuda.get_device_name(0),
+            "arch": getattr(p, "gcnArchName", None) if hip else None,
+            "runtime": f"ROCm {torch.version.hip}" if hip else f"CUDA {torch.version.cuda}",
+            "memory_gb": round(p.total_memory / 2**30, 1), "path": path}
+
+
+def amd_cards(root: str = "/sys/class/kfd/kfd/topology/nodes") -> list[str]:
+    """The AMD GPUs that the Linux kernel driver reports ("gfx942" ...), also when PyTorch cannot use them."""
+    out = []
+    for f in sorted(Path(root).glob("*/properties")):
+        try:
+            v = next((int(x.split()[1]) for x in f.read_text().splitlines() if x.startswith("gfx_target_version ")), 0)
+        except (OSError, ValueError, IndexError):
+            continue
+        if v:  # (0: a CPU node)
+            out.append(f"gfx{v // 10000}{v // 100 % 100}{v % 100:x}")
+    return out
 
 
 def pick_device(prefer: str | None = None) -> str:

@@ -1,0 +1,46 @@
+# The 43 development boards, shortest first, with the result of the Nvidia test box (RTX 3070 Laptop, Rust core, 300 s
+# search, docs/design/BENCHMARK_2026-12-21.md, commit c9dc387). Read by scripts/amd_session.py.
+# slug	layers	open	routing_errors	vias	length_mm	wall_s
+c5vrx-c5vrx-jack-diy	2	0	0	4	255	8
+pmw3360-breakout	2	0	0	11	263	8
+tanen	2	0	0	3	333	9
+i3cblaster	2	0	0	15	206	10
+ecu	4	0	0	40	574	12
+nodepilot	2	0	0	0	682	12
+logicanalyzer-v1	2	0	0	11	1176	15
+imac-g3-ivad-board-init	2	0	0	50	1489	19
+funbox-v3	2	0	4	14	1962	22
+faderbuddy	2	0	0	29	535	26
+clearbell-clearbell-v0-2-innen	4	0	0	57	506	27
+fake-parallel-printer	4	0	0	46	1104	28
+oshw-recamera-series-recamera-2002-poe-board	4	0	0	78	474	28
+bitaxe-ultra	4	0	0	186	1688	32
+bread-modular-4mix	4	1	0	123	2718	32
+stereo-hat	2	0	0	28	965	34
+pillzmod	2	0	1	52	3727	36
+hardware-gatedriver	6	0	0	178	3302	40
+anthracite-anthracite-top	4	0	1	111	2536	48
+sra-dev-board	2	0	2	140	4137	51
+am32-esc-development-board	4	0	0	136	1041	55
+machdyne-werkzeug	2	0	0	57	1167	55
+kicad-keyboard-tutorial	2	0	0	69	4845	56
+awg-dho8-900-awg	4	0	0	206	1814	67
+mushak-micromouse	2	0	0	123	1304	73
+antmicro-lpddr4-testbed	6	0	0	175	873	88
+twistedfields-rp2040-debugger	4	1	0	72	914	122
+eurorack-pmod	6	0	0	259	3081	140
+ukmarsbot-mainboard	2	1	1	15	1573	158
+imu-array-sensor	6	0	81	403	1369	178
+buspirate5-rev10	4	1	0	379	3173	234
+antmicro-m2-pcie-adapter	4	4	1	79	828	262
+pico-ice-rev3	4	15	0	212	2075	284
+ottercast-audio-v2	4	35	12	241	1916	330
+twistedfields-rp2040-base	4	30	2	429	5326	331
+pocketmage-v36-keyboard	4	43	17	261	3661	351
+zynq-sdr-dongle	6	381	622	213	1479	376
+butterstick	8	298	0	494	4149	390
+zynq-som-pinguz	8	79	201	830	4831	448
+cm4-baseboard	6	43	0	925	8268	539
+quiver-main	6	2	1	412	13212	542
+hw-pdnode-600-pro-pdnode-mini-100	6	1	0	713	8946	603
+classic-repair-toolbox	2	499	0	8	6659	797

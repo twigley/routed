@@ -25,6 +25,7 @@ import torch.nn.functional as F
 from matplotlib.path import Path as MplPath
 from scipy import ndimage
 
+from ..device import graphs_default
 from . import core as _core
 from . import cpu_scan, sweep
 from .board import Board, Pad
@@ -38,7 +39,7 @@ OUTER_POUR_COST = 1.5  # a track cell on the one outer layer with a large ground
 GROUND = re.compile(r"GND|VSS", re.I)
 PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus: pico-ice runs 1/3 of its tracks on one)
 SQ2 = math.sqrt(2.0)
-GRAPHS = True  # replay each search's rounds as a CUDA graph
+GRAPHS = graphs_default()  # replay each search's rounds as a CUDA graph (off on AMD; PCBROUTE_GRAPHS=1 / 0)
 DEADLINE: float | None = None  # time.monotonic() after which a search stops relaxing (Router.run sets it from its budget)
 _POOL = None
 TIE = 0.0  # relative: predecessors this close to the best count as equal in the backtrace and the previous direction

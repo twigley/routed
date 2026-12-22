@@ -20,6 +20,8 @@ def load():
         _CORE = None
         try:
             import torch
+            if getattr(torch.version, "hip", None):  # AMD: the core is CUDA only, the Triton path takes over
+                return None
             # the core finds NVRTC as libnvrtc.so.13: load torch's copy first so that lookup resolves to it
             for lib in glob.glob(os.path.join(os.path.dirname(torch.__file__), "..", "nvidia", "cu*", "lib", "libnvrtc.so.*")):
                 if lib.rsplit(".so.", 1)[1].isdigit():

@@ -1,0 +1,583 @@
+"""The AMD test session: every check in order, each in its own process with a time limit. Start it with scripts/amd_run.sh.
+
+    python scripts/amd_session.py short|long [--device cpu] [--fresh] [--steps ID ...] [--minutes N]
+    python scripts/amd_session.py --pack-boards CORPUS boards.tar.gz     # the 43 benchmark boards, for the long mode
+
+A step writes its result at once to amd-results/<commit>-<device>/<step>/, and a failed step does not stop the later
+ones. A second start skips the steps that passed. The session ends with summary.md and a tar file. It uploads nothing.
+--device cpu tries the script itself on a machine without an AMD GPU. See docs/platforms/AMD_ROCM_PLAN.md.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import tarfile
+import time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures"
+CORPUS = ROOT / ".work" / "corpus"
+BOARDS_TSV = ROOT / "scripts" / "amd_boards.tsv"
+SMALL = {"ecc83": FIXTURES / "ecc83_k10" / "ecc83-pp.kicad_pcb", "si": FIXTURES / "si" / "si.kicad_pcb",
+         "pic_programmer": FIXTURES / "pic_programmer" / "pic_programmer.kicad_pcb"}
+MEDIUM = {"multichannel": FIXTURES / "multichannel" / "multichannel_mixer-unrouted.kicad_pcb"}
+GRAPH_RESERVE_S = 900  # kept free at the end of the session for the graph capture steps
+
+
+# ---------------------------------------------------------------- the checks (each runs in a child process)
+def _dev(a):
+    import torch
+    return torch.device(a.device)
+
+
+def _sync(dev):
+    import torch
+    if dev.type in ("cuda", "xpu"):
+        getattr(torch, dev.type).synchronize()
+
+
+def child_ping(a) -> dict:
+    """Does the GPU answer at all."""
+    import torch
+    x = torch.ones(1000, device=_dev(a)).sum().item()
+    return {"ok": x == 1000}
+
+
+def child_gpu(a) -> dict:
+    """What PyTorch and Triton see."""
+    import torch
+    out = {"torch": torch.__version__, "hip": torch.version.hip, "cuda": torch.version.cuda,
+           "cuda_available": torch.cuda.is_available(), "devices": torch.cuda.device_count()}
+    try:
+        import triton
+        out["triton"] = triton.__version__
+    except ImportError as e:
+        out["triton"] = f"not importable: {e}"
+    if a.device == "cpu":
+        return {"ok": True, **out}
+    if not out["cuda_available"]:
+        from pcbroute.device import amd_cards
+        return {"ok": False, "error": "PyTorch sees no GPU", "linux_driver_reports": amd_cards(), **out}
+    from pcbroute.device import gpu_info
+    from pcbroute.router import core, grid, sweep
+    out.update(gpu_info(), free_gb=round(torch.cuda.mem_get_info()[0] / 2**30, 1), rust_core_loaded=core.load() is not None,
+               graphs_default=grid.GRAPHS, scan_options=sweep.scan_opts())
+    return {"ok": bool(out["hip"]) and out["path"] == "Triton scans" and not out["rust_core_loaded"], **out}
+
+
+def child_ops(a) -> dict:
+    """Each torch operation that the router uses, against the CPU, at several sizes. All of them must be equal: the
+    values are integers, or a maximum / minimum of the inputs."""
+    import torch
+    import torch.nn.functional as F
+    dev, bad = _dev(a), {}
+    g = torch.Generator().manual_seed(0)
+
+    def same(name, fn, *xs):
+        want, got = fn(*xs), fn(*(x.to(dev) for x in xs))
+        want, got = (want, got) if isinstance(want, tuple) else ((want,), (got,))
+        if not all(torch.equal(w, r.cpu()) for w, r in zip(want, got)):
+            bad.setdefault(name, []).append(list(xs[0].shape))
+    for n in (7, 1000, 65_537, 3_000_000):
+        m = torch.rand(n, generator=g) < 0.3
+        v = torch.randint(0, max(2, n // 3), (n,), generator=g)
+        f = torch.randint(0, 9, (n,), generator=g).float()
+        same("nonzero", torch.nonzero, m)
+        same("boolean index", lambda x, y: x[y], v, m)
+        same("unique", torch.unique, v)
+        same("bincount", lambda x: torch.bincount(x, minlength=5), v)
+        same("argmin (value)", lambda x: x[x.argmin()], f)
+        same("index_add_", lambda x, y: torch.zeros(len(x), dtype=torch.float32, device=x.device).index_add_(0, x, y), v, f)
+        same("repeat_interleave", lambda c: torch.repeat_interleave(torch.arange(len(c), device=c.device), c), v[:5000] % 7)
+        same("int16 compare", lambda x: (x == 3) | (x == -1), (v % 9 - 1).to(torch.int16))
+        same("masked_fill inf", lambda x, y: torch.isfinite(x.masked_fill(y, float("inf"))), f, m)
+        same("floor division", lambda x: torch.stack([x // 77, x % 77]), v)
+    for h, w, k in ((40, 60, 3), (257, 301, 9), (900, 1100, 31)):
+        x = (torch.rand(3, h, w, generator=g) < 0.02).float()
+        same("max_pool2d", lambda t, k=k: F.max_pool2d(t, k, 1, k // 2), x)
+        same("conv2d mask", lambda t, k=k: F.conv2d(t[:, None], torch.ones(1, 1, k, k, device=t.device))[:, 0] > 0.5, x)
+        same("amin", lambda t: t.amin(0), x)
+    return {"ok": not bad, "wrong": bad}
+
+
+def child_conv(a) -> dict:
+    """F.conv2d uses MIOpen on ROCm, which can compile a kernel for each new input size. The router calls it with many
+    window sizes on boards with differential pairs (route._near_partner). Times of 12 new sizes, with MIOpen and without."""
+    import torch
+    import torch.nn.functional as F
+    dev, out = _dev(a), {}
+    K = torch.ones(1, 1, 15, 15, device=dev)
+    for name, on in (("native", False), ("miopen", True)):
+        with torch.backends.cudnn.flags(enabled=on):
+            first, again = [], []
+            for n in range(12):
+                x = torch.zeros(4, 1, 150 + 37 * n, 180 + 29 * n, device=dev)
+                for times in (first, again):
+                    _sync(dev)
+                    t = time.perf_counter()
+                    F.conv2d(x, K)
+                    _sync(dev)
+                    times.append(round(1000 * (time.perf_counter() - t), 2))
+            out[name] = {"new_size_ms": first, "same_size_ms": again}
+    med = sorted(out["miopen"]["new_size_ms"])[6]
+    return {"ok": med < 200, "miopen_new_size_median_ms": med, **out,
+            **({} if med < 200 else {"error": "MIOpen is slow for each new size: boards with pairs lose time"})}
+
+
+DIRS = ((1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def _case(shape, seed):
+    """Fixed input: costs 1 to 6 with 25 % blocked cells, one source per plane batch and some distances already set."""
+    import torch
+    g = torch.Generator().manual_seed(seed)
+    B, L, H, W = shape
+    inf = float("inf")
+    C = torch.rand(shape, generator=g) * 5 + 1
+    C[torch.rand(shape, generator=g) < 0.25] = inf
+    CV = torch.rand(B, H, W, generator=g) * 8 + 1
+    D = torch.where(torch.rand(shape, generator=g) < 0.02, torch.rand(shape, generator=g) * 40, inf)
+    D[torch.arange(B), 0, H // 2, W // 2] = 0.0
+    return D, C, CV
+
+
+def _scan(sweep, D, C, flag, dy, dx, opts):
+    B, L, H, W = D.shape
+    nl = W + H - 1 if dx else W
+    n = -(-nl // sweep.BLOCK)
+    sweep._scan_vertical[(B * L, n)](D, C, flag, H, W, nl, dy, dx, BLOCK=sweep.BLOCK, **opts)
+
+
+def child_kernels(a) -> dict:
+    """Each Triton kernel against the CPU path (numba) on fixed inputs, bit for bit, and the change flag."""
+    import torch
+    from pcbroute.router import cpu_scan, grid, sweep
+    dev = _dev(a)
+    if not cpu_scan.available(torch.zeros(1)):
+        return {"ok": False, "error": "numba is missing: the CPU path to compare with is not there"}
+    if a.device == "cpu":
+        return {"ok": True, "note": "device cpu: no Triton kernels to compare"}
+    if not sweep.available(torch.zeros(1, device=dev)):
+        return {"ok": False, "error": "the Triton scans do not start (see the warning in log.txt)"}
+    K = cpu_scan._K
+    res, t0 = {}, time.perf_counter()
+
+    def note(name, ok, info=None):
+        r = res.setdefault(name, {"runs": 0, "bad": 0})
+        r["runs"] += 1
+        if not ok:
+            r["bad"] += 1
+            r.setdefault("first_bad", info)
+    shapes = ((1, 1, 4, 4), (3, 2, 70, 50), (1, 4, 257, 131), (2, 1, 3, 700), (4, 4, 512, 384))
+    opts = sweep.scan_opts()
+    for s, shape in enumerate(shapes):
+        B, L, H, W = shape
+        D, C, CV = _case(shape, s)
+        Cd, CVd = C.to(dev), CV.to(dev)
+        for dy, dx in DIRS:
+            want = D.clone()
+            n = K.scan(want.numpy(), C.numpy(), dy, dx)
+            got, flag = D.to(dev, copy=True), torch.zeros(1, dtype=torch.int32, device=dev)
+            _scan(sweep, got, Cd, flag, dy, dx, opts)
+            diff = (got.cpu() != want).sum().item()
+            note(f"scan {dy:+d}{dx:+d}", diff == 0 and bool(flag.item()) == bool(n), f"{shape}: {diff} cells differ, flag {flag.item()}, lowered {n}")
+        want, got = D.clone(), D.to(dev, copy=True)
+        K.via(want.numpy(), CV.numpy())
+        sweep.via(got, CVd)
+        note("via", torch.equal(got.cpu(), want), str(shape))
+        # the whole search: distances, number of rounds, and the traced paths
+        want, got = D.clone(), D.to(dev, copy=True)
+        nw = grid.relax(want, C, CV[:, None], 5000, scan=True)
+        ng = grid.relax(got, Cd, CVd[:, None], 5000, scan=True)
+        note("relax to the fixed point", torch.equal(got.cpu(), want) and nw == ng, f"{shape}: rounds {ng}, CPU {nw}")
+        fin = torch.where(torch.isfinite(want), want, -1.0).reshape(B, -1)
+        start = fin.argmax(1)
+        for tie in (0.0, 1e-3):
+            grid.TIE = tie
+            cw, kw = cpu_scan.trace(want, C, CV, start, 4 * (H + W) * L)
+            cg, kg = sweep.trace(want.to(dev), Cd, CVd, start.to(dev), 4 * (H + W) * L)
+            ok = torch.equal(kw, kg.cpu()) and all(torch.equal(cw[b, :kw[b]], cg.cpu()[b, :kw[b]]) for b in range(B))
+            note(f"trace, tie {tie:g}", ok, f"{shape}: counts {kg.tolist()}, CPU {kw.tolist()}")
+        grid.TIE = 0.0
+    # The change flag when only one cell of one lane goes down. With two threads per lane (Triton's default on a wave64
+    # GPU) the flag can get lost: this is counted apart, as proof for sweep.scan_opts. It is no failure.
+    lost = {}
+    for name, o in (("used", opts), ("num_warps=4", {"num_warps": 4})):
+        lost[name] = 0
+        D = torch.full((1, 1, 64, 500), 1.0, device=dev)
+        C = torch.full((1, 1, 64, 500), 5.0, device=dev)
+        for i in range(300):
+            D.fill_(1.0)
+            D[0, 0, 31, (i * 37) % 500] = 100.0
+            flag = torch.zeros(1, dtype=torch.int32, device=dev)
+            _scan(sweep, D, C, flag, 1, 0, o)
+            lost[name] += flag.item() == 0
+    note("change flag for one cell", lost["used"] == 0, f"lost {lost['used']} of 300")
+    # the speed of one round on a board-sized search, for the comparison with other GPUs
+    D, C, _ = _case((2, 4, 1500, 1500), 9)
+    D, C, cache, flag = D.to(dev), C.to(dev), {}, torch.zeros(1, dtype=torch.int32, device=dev)
+    for _ in range(3):
+        sweep.relax(D, C, flag, cache)
+    speed = {}
+    _sync(dev)
+    t = time.perf_counter()
+    for _ in range(20):
+        sweep.relax(D, C, flag, cache)
+    _sync(dev)
+    speed["round_ms_2x4x1500x1500"] = round(1000 * (time.perf_counter() - t) / 20, 3)
+    return {"ok": all(r["bad"] == 0 for r in res.values()), "kernels": res, "lost_flags_of_300": lost, "scan_options": opts,
+            "speed": speed, "seconds": round(time.perf_counter() - t0, 1)}
+
+
+def child_graphs(a) -> dict:
+    """Capture one round of the scans in a graph and replay it: the same distances as round by round? It can hang."""
+    import torch
+    from pcbroute.router import grid
+    dev = _dev(a)
+    if a.device == "cpu":
+        return {"ok": True, "note": "device cpu: no graphs"}
+    counts = {"captures": 0, "replays": 0}
+    G = torch.cuda.CUDAGraph
+
+    class Counted(G):
+        def capture_end(self):
+            super().capture_end()
+            counts["captures"] += 1
+
+        def replay(self):
+            counts["replays"] += 1
+            super().replay()
+    torch.cuda.CUDAGraph = Counted
+    out, ok = [], True
+    for s, shape in enumerate(((3, 2, 70, 50), (1, 4, 257, 131), (4, 4, 512, 384))):
+        D, C, CV = _case(shape, s)
+        res = {}
+        for on in (False, True):
+            grid.GRAPHS, x = on, D.to(dev, copy=True)
+            _sync(dev)
+            t = time.perf_counter()
+            n = grid.relax(x, C.to(dev), CV.to(dev)[:, None], 5000, scan=True)
+            _sync(dev)
+            res[on] = (x.cpu(), n, round(1000 * (time.perf_counter() - t), 1))
+        same = torch.equal(res[False][0], res[True][0]) and res[False][1] == res[True][1]
+        ok &= same
+        out.append({"shape": shape, "same": same, "rounds": [res[False][1], res[True][1]], "ms_plain_graph": [res[False][2], res[True][2]]})
+        print(json.dumps(out[-1]), flush=True)
+    if not counts["replays"]:
+        return {"ok": False, "error": "no graph was captured: grid.relax fell back to single rounds", "searches": out, **counts}
+    return {"ok": ok, "searches": out, **counts}
+
+
+def child_route(a) -> dict:
+    """One board through the router, with the peak GPU memory."""
+    import torch
+    from pcbroute.router import route
+    from pcbroute.verify.drc_kicad import find_kicad_cli
+    out = Path(a.out)
+    args = [a.board, str(out), "--device", a.device, "--budget", str(a.budget)]
+    if not find_kicad_cli():
+        print("warning: no kicad-cli, so no design rule check", flush=True)
+        args.append("--no-drc")
+    t = time.monotonic()
+    code = route.main(args)
+    wall = time.monotonic() - t
+    rep = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    k = rep.get("kicad_drc") or {}
+    r = {"ok": code in (0, 2), "exit": code, "open": k.get("unconnected", rep.get("unrouted")), "routing_errors": k.get("routing_errors"),
+         "vias": rep.get("vias"), "length_mm": (rep.get("quality") or {}).get("length_mm"), "segments": rep.get("segments"),
+         "wall_s": round(wall, 1), "device": a.device, "timing_s": rep.get("timing_s")}
+    if a.device != "cpu":
+        r["peak_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
+        r["reserved_gb"] = round(torch.cuda.max_memory_reserved() / 2**30, 2)
+    return r
+
+
+CHILDREN = {"ping": child_ping, "gpu": child_gpu, "ops": child_ops, "conv": child_conv, "kernels": child_kernels,
+            "graphs": child_graphs, "route": child_route}
+
+
+def run_child(argv) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("name", choices=CHILDREN)
+    ap.add_argument("result", type=Path)
+    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--board")
+    ap.add_argument("--out")
+    ap.add_argument("--budget", type=float, default=60)
+    a = ap.parse_args(argv)
+    sys.path.insert(0, str(ROOT))
+    try:
+        r = CHILDREN[a.name](a)
+    except Exception as e:  # noqa: BLE001  (a check reports its failure)
+        traceback.print_exc()
+        r = {"ok": False, "error": f"{type(e).__name__}: {e}"[:600]}
+    a.result.write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")
+    print(json.dumps(r, default=str)[:3000])
+    return 0 if r["ok"] else 1
+
+
+# ---------------------------------------------------------------- the session (this part never touches the GPU)
+def _run(cmd, log: Path, limit: float, env=None) -> tuple[int | None, float]:
+    """Run cmd with a time limit, output to log. Returns (exit code or None after the limit, seconds). A process that hangs
+    in the GPU driver can survive a kill: then we leave it behind and go on."""
+    t = time.monotonic()
+    posix = os.name == "posix"
+    with open(log, "ab") as f:
+        f.write(f"$ {' '.join(map(str, cmd))}\n".encode())
+        f.flush()
+        try:
+            p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ROOT,
+                                 env={**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])),
+                                      "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **(env or {})}, start_new_session=posix)
+        except OSError as e:
+            f.write(f"cannot start: {e}\n".encode())
+            return 127, 0.0
+
+        def stop():
+            for sig in ((signal.SIGTERM, signal.SIGKILL) if posix else (None,)):
+                try:
+                    os.killpg(p.pid, sig) if posix else subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+                    p.wait(10)
+                    return
+                except ProcessLookupError:
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+            f.write(b"the process does not stop: the GPU driver may hang. If later steps fail too, restart the machine\n")
+        try:
+            return p.wait(limit), time.monotonic() - t
+        except subprocess.TimeoutExpired:
+            f.write(f"\nTIME LIMIT: stopped after {limit:.0f} s\n".encode())
+            f.flush()
+            stop()
+            return None, time.monotonic() - t
+        except BaseException:  # the session itself is being stopped
+            stop()
+            raise
+
+
+def commit() -> str:
+    try:
+        p = subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "--short=9", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+        return p.stdout.strip() or "nogit"
+    except OSError:
+        return "nogit"
+
+
+def versions(d: Path, limit: float, dev: str) -> dict:
+    """Write down the machine and the software. Only GPU and router settings of the environment, no other variables."""
+    cmds = {"rocminfo": ["rocminfo"], "amd-smi": ["amd-smi", "static"], "amd-smi-version": ["amd-smi", "version"],
+            "rocm-smi": ["rocm-smi", "--showproductname", "--showmeminfo", "vram"], "lscpu": ["lscpu"], "memory": ["free", "-g"],
+            "disk": ["df", "-h", str(ROOT)], "kernel": ["uname", "-a"], "os": ["cat", "/etc/os-release"], "gcc": ["gcc", "--version"],
+            "pip": [sys.executable, "-m", "pip", "freeze"], 
+            "kicad": [sys.executable, "-P", "-c", "from pcbroute.verify.drc_kicad import find_kicad_cli as f, kicad_cli_version as v; "
+                      "c = f(); print(c, c and v(c)); raise SystemExit(not c)"],
+            "doctor": [sys.executable, "-P", "-m", "pcbroute.ui.doctor"],
+            "check-env": [sys.executable, "-P", "-m", "pcbroute.cli", "check-env"]}
+    codes = {}
+    for name, cmd in cmds.items():
+        codes[name] = _run(cmd, d / f"{name}.txt", min(limit, 120))[0]
+    keep = ("PCBROUTE_", "HIP_", "HSA_", "ROCR_", "ROCM_", "TRITON_", "PYTORCH_", "MIOPEN_", "CUDA_VISIBLE")
+    (d / "environment.txt").write_text("".join(f"{k}={v}\n" for k, v in sorted(os.environ.items()) if k.startswith(keep)))
+    need = [n for n in ("pip", "kicad", *(["gcc"] if dev != "cpu" else [])) if codes[n] != 0]
+    return {"ok": not need, "exit_codes": codes, **({"error": f"missing: {', '.join(need)}"} if need else {})}
+
+
+def reference() -> list[dict]:
+    keys = ("slug", "layers", "open", "routing_errors", "vias", "length_mm", "wall_s")
+    lines = BOARDS_TSV.read_text(encoding="utf-8").splitlines()
+    return [dict(zip(keys, x.split("\t"))) for x in lines if x and not x.startswith("#")]
+
+
+def corpus_boards() -> dict[str, Path]:
+    try:
+        man = {e["slug"]: e["local_pcb"] for e in json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))}
+    except (OSError, ValueError):
+        return {}
+    out = {r["slug"]: CORPUS / r["slug"] / man[r["slug"]] for r in reference() if r["slug"] in man}
+    return {k: p for k, p in out.items() if p.is_file()}
+
+
+def pack_boards(corpus: Path, dst: Path) -> int:
+    man = json.loads((corpus / "manifest.json").read_text(encoding="utf-8"))
+    want = {r["slug"] for r in reference()}
+    rows = [e for e in man if e["slug"] in want and (corpus / e["slug"] / e["local_pcb"]).is_file()]
+    with tarfile.open(dst, "w:gz") as t:
+        t.add(corpus / "manifest.json", ".work/corpus/manifest.json")
+        for e in rows:
+            t.add(corpus / e["slug"], f".work/corpus/{e['slug']}", filter=lambda i: None if Path(i.name).name in (".git", ".history") else i)
+    print(f"{dst}: {len(rows)} of {len(want)} boards, {dst.stat().st_size / 1e6:.0f} MB. Unpack it in the pcbroute folder on the machine.")
+    return 0 if len(rows) == len(want) else 1
+
+
+def plan(mode: str, dev: str) -> list[dict]:
+    """The steps in order: {id, limit (s), and child + args, cmd, or fn}. gpu: needs a GPU that answers."""
+    py = [sys.executable, "-P"]
+    S = [dict(id="gpu", child="gpu", limit=180), dict(id="versions", fn=versions, limit=600),
+         dict(id="kernels", child="kernels", limit=600, gpu=True), dict(id="ops", child="ops", limit=300, gpu=True),
+         dict(id="smoke", cmd=[*py, "scripts/amd_smoke.py", "--budget", "60", *(["--device", "cpu"] if dev == "cpu" else [])], limit=600, gpu=True),
+         dict(id="conv", child="conv", limit=240, gpu=True)]
+
+    def route(name, board, budget, n=1, device=dev):
+        S.append(dict(id=f"route-{name}{'-cpu' if device == 'cpu' != dev else ''}-{n}", child="route", board=str(board), budget=budget,
+                      device=device, limit=budget * 2 + 300, gpu=device != "cpu", route=name))
+    for n in (1, 2):  # twice: the same board must give the same tracks
+        route("si", SMALL["si"], 60, n)
+    route("si", SMALL["si"], 60, device="cpu") if dev != "cpu" else None
+    route("pic_programmer", SMALL["pic_programmer"], 90)
+    route("multichannel", MEDIUM["multichannel"], 180)
+    tests = ["tests/test_amd.py", "tests/test_core_load.py", "tests/test_router.py", "tests/test_blocked_skip.py"]
+    S.append(dict(id="pytest", cmd=[*py, "-m", "pytest", "-q", "-x" if mode == "short" else "--maxfail=20", "-p", "no:cacheprovider", *tests],
+                  limit=420 if mode == "short" else 1800, gpu=True))
+    if mode == "long":
+        route("pic_programmer", SMALL["pic_programmer"], 300, 2)
+        route("multichannel", MEDIUM["multichannel"], 900, 2)
+        for n in (1, 2, 3):  # a full round of the benchmark boards first, then the repeats
+            for slug, p in corpus_boards().items():
+                route(slug, p, 300, n)
+    S.append(dict(id="graphs", child="graphs", limit=300, gpu=True, last=True, env={"PCBROUTE_GRAPHS": "1"}))
+    S.append(dict(id="route-si-graphs", child="route", board=str(SMALL["si"]), budget=60, device=dev, limit=300, gpu=True, last=True,
+                  env={"PCBROUTE_GRAPHS": "1"}))
+    return S
+
+
+def summary(res: Path, rows: list[dict], mode: str, dev: str) -> str:
+    ref = {r["slug"]: r for r in reference()}
+    count = {s: sum(r["status"] == s for r in rows) for s in ("ok", "FAILED", "TIME LIMIT", "skipped")}
+    out = [f"# AMD test session: {mode}, device {dev}, commit {commit()}", "", ", ".join(f"{v} {k}" for k, v in count.items()), ""]
+    g = next((r for r in rows if r["id"] == "gpu"), {})
+    out += [f"GPU: {g.get('name')} ({g.get('arch')}), {g.get('runtime')}, torch {g.get('torch')}, Triton {g.get('triton')}, path: {g.get('path')}",
+            "", "| Step | Result | Seconds | Note |", "|---|---|---|---|"]
+    for r in rows:
+        why = r.get("error") or r.get("note") or ""
+        if "wrong" in r and r["wrong"]:
+            why = f"wrong: {', '.join(r['wrong'])}"
+        if r["id"] == "kernels" and "kernels" in r:
+            why = "; ".join(f"{k}: {v['bad']} of {v['runs']} bad" for k, v in r["kernels"].items() if v["bad"]) or \
+                f"all equal to the CPU; lost flags {r['lost_flags_of_300']}; {r['speed']}"
+        out.append(f"| {r['id']} | {r['status']} | {r.get('seconds_total', 0):.0f} | {str(why).replace('|', '/')[:300]} |")
+    routes = [r for r in rows if r.get("route") and "open" in r]
+    if routes:
+        out += ["", "Boards. The Nvidia columns are an RTX 3070 Laptop with the Rust core (docs/design/BENCHMARK_2026-12-21.md).", "",
+                "| Board run | Open | Routing errors | Vias | Length mm | Wall s | Peak GB | Nvidia open | Nvidia wall s |", "|---|---|---|---|---|---|---|---|---|"]
+        for r in routes:
+            n = ref.get(r["route"], {})
+            out.append(f"| {r['id'][6:]} | {r['open']} | {r['routing_errors']} | {r['vias']} | {r['length_mm']} | {r['wall_s']} | "
+                       f"{r.get('peak_gb', '-')} | {n.get('open', '-')} | {n.get('wall_s', '-')} |")
+        groups: dict = {}
+        for r in routes:
+            if r["device"] == dev:
+                groups.setdefault((r["route"], r["budget"]), []).append((r["open"], r["vias"], r["length_mm"], r["segments"]))
+        rep = {k[0]: v for k, v in groups.items() if len(v) > 1}
+        if rep:
+            out += ["", f"Repeats: {sum(len(set(v)) == 1 for v in rep.values())} of {len(rep)} repeated boards gave the same tracks each time."
+                    " A board that uses its whole time budget can differ."]
+    text = "\n".join(out) + "\n"
+    (res / "summary.md").write_text(text, encoding="utf-8")
+    return text
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--child"]:
+        return run_child(argv[1:])
+    if argv[:1] == ["--pack-boards"]:
+        return pack_boards(Path(argv[1]), Path(argv[2]))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("mode", choices=["short", "long"])
+    ap.add_argument("--device", default="cuda", choices=["cuda", "cpu"], help="cpu: try this script without a GPU")
+    ap.add_argument("--minutes", type=float, help="time limit of the session (default 45 short, 600 long)")
+    ap.add_argument("--fresh", action="store_true", help="run the steps that passed before again")
+    ap.add_argument("--steps", nargs="+", metavar="ID", help="only these steps")
+    ap.add_argument("--results", type=Path, default=ROOT / "amd-results")
+    ap.add_argument("--list", action="store_true", help="print the steps and their time limits, run nothing")
+    a = ap.parse_args(argv)
+    steps = [s for s in plan(a.mode, a.device) if not a.steps or s["id"] in a.steps]
+    if not steps:
+        ap.error("no such step; see --list")
+    if a.list:
+        print("\n".join(f"{s['id']:45} at most {s['limit']:5.0f} s" for s in steps))
+        return 0
+    if a.mode == "long" and not corpus_boards():
+        print("WARNING: no benchmark boards in .work/corpus: the long mode runs only the boards of tests/fixtures. See the plan, "
+              "section 'Run the AMD test on a rented machine'.", flush=True)
+    end = time.monotonic() + 60 * (a.minutes or (45 if a.mode == "short" else 600))
+    res = (a.results / f"{commit()}-{a.device}").resolve()
+    res.mkdir(parents=True, exist_ok=True)
+    rows, hung = [], 0
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    try:
+        for i, s in enumerate(steps):
+            d = res / s["id"]
+            key = {k: str(v) for k, v in s.items() if k in ("child", "cmd", "board", "budget", "device", "env")}
+            old = {}
+            try:
+                old = json.loads((d / "result.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+            if old.get("status") == "ok" and old.get("key") == key and not a.fresh:
+                rows.append(old)
+                print(f"[{i + 1}/{len(steps)}] {s['id']}: passed before, skipped", flush=True)
+                continue
+            d.mkdir(parents=True, exist_ok=True)
+            row = {"id": s["id"], "key": key, **{k: s[k] for k in ("route", "budget", "device") if k in s}}
+            left = end - time.monotonic() - (0 if s.get("last") else GRAPH_RESERVE_S if a.mode == "long" else 0)
+            if left < min(120, s["limit"]):
+                row.update(status="skipped", error="no time left in this session")
+            elif s.get("gpu") and a.device != "cpu" and hung and not _answers(res, a.device, hung):
+                hung += 1
+                row.update(status="skipped", error="the GPU does not answer after a step that hung")
+            else:
+                limit = min(s["limit"], left)
+                print(f"[{i + 1}/{len(steps)}] {s['id']} (at most {limit:.0f} s) ...", flush=True)
+                (d / "log.txt").unlink(missing_ok=True)
+                t = time.monotonic()
+                if "fn" in s:
+                    r, code = s["fn"](d, limit, a.device), 0
+                else:
+                    f = d / "child.json"
+                    f.unlink(missing_ok=True)
+                    cmd = s.get("cmd") or [sys.executable, "-P", str(Path(__file__).resolve()), "--child", s["child"], str(f), "--device", s.get("device", a.device),
+                                           *(["--board", s["board"], "--out", str(d / "out"), "--budget", str(s["budget"])] if "board" in s else [])]
+                    code, _ = _run(cmd, d / "log.txt", limit, s.get("env"))
+                    try:
+                        r = json.loads(f.read_text(encoding="utf-8")) if "child" in s else {"ok": code == 0}
+                    except (OSError, ValueError):
+                        r = {"ok": False}
+                    if code is None:
+                        hung = 1 if s.get("gpu") else hung
+                        r["error"] = f"stopped at its time limit of {limit:.0f} s"
+                    elif code and not r.get("error") and not r.get("ok"):
+                        r["error"] = f"exit code {code}, see {s['id']}/log.txt"
+                row.update(r, seconds_total=round(time.monotonic() - t, 1), exit_code=code,
+                           status="TIME LIMIT" if code is None else "ok" if r.get("ok") else "FAILED")
+            rows.append(row)
+            (d / "result.json").write_text(json.dumps(row, indent=1, default=str), encoding="utf-8")
+            summary(res, rows, a.mode, a.device)
+            print(f"    {row['status']} {row.get('seconds_total', 0):.0f} s  {row.get('error', '')}", flush=True)
+    except KeyboardInterrupt:
+        print("stopped by hand: the results so far are kept", flush=True)
+    text = summary(res, rows, a.mode, a.device)
+    dst = a.results / f"amd-{res.name}-{a.mode}.tar.gz"
+    with tarfile.open(dst, "w:gz") as t:
+        t.add(res, res.name)
+    print(f"\n{text}\nresults: {dst.resolve()} ({dst.stat().st_size / 1e6:.1f} MB)")
+    return 0 if all(r["status"] == "ok" for r in rows) and len(rows) == len(steps) else 1
+
+
+def _answers(res: Path, device: str, hung: int) -> bool:
+    """After a hang: does the GPU answer again? (After four silent tries we stop asking.)"""
+    if hung > 4:
+        return False
+    return _run([sys.executable, "-P", str(Path(__file__).resolve()), "--child", "ping", str(res / "ping.json"), "--device", device],
+                res / "ping.txt", 60)[0] == 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
