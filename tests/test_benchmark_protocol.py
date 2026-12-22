@@ -112,9 +112,12 @@ def test_staged_variants_share_frames_and_isolate_inputs(tmp_path, monkeypatch):
     assert all(not a & b for i, a in enumerate(cands) for b in cands[i + 1:])
     case_cfg = cfg["cases"][0]
     assert Path(case_cfg["input"]).parent != case
+    assert case_cfg["env"]["PCBROUTE_PLACE_REGIONS"] == "1"  # the default, stated for `fixed` and all other arms
+    noregions = cfg["variants"].pop()
+    assert noregions == {"name": "noregions", "env": {"PCBROUTE_PLACE_REGIONS": "0"}}
+    assert case_cfg["variant_args"]["noregions"] == case_cfg["variant_args"]["fixed"]
     for arm in cfg["variants"][3:]:
-        assert set(arm["env"].values()) == {"room" if arm["name"] == "feedbackroom" else "1"}
-        assert len(arm["env"]) == (2 if arm["name"] == "routeaware" else 1)
+        assert set(arm["env"].values()) == {"1"} and len(arm["env"]) == 1
         assert all(case_cfg["env"][key] == "0" for key in arm["env"])  # each switch is off in every other arm
         assert case_cfg["variant_args"][arm["name"]] == case_cfg["variant_args"]["fixed"]
     with pytest.raises(ValueError, match="overlap"):

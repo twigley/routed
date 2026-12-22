@@ -130,10 +130,35 @@ More time cannot close these connections:
 | `cm4-baseboard` | 1426 | 0 | The open connections there have another cause |
 | `butterstick` | 1089 | 0 | The open connections there have another cause |
 
-The result for `pocketmage` is a limit of the router, not of the board. `Grid` closes the cells around a drawn copper shape
-for all nets, except cells that a pad of the shape's net already holds. The designer drew the power areas as such shapes
-over the pads, so a track cannot leave these pads. In an experiment, the cells of a shape were open to tracks of the
-shape's own net. The count fell from 50 to 9. The router does not do this yet, because it changes routes.
+The result for `pocketmage` was a limit of the router, not of the board. The designer drew the power areas as copper
+shapes over the pads. `Grid` closed the cells around each shape for all nets, also for the net of the shape, so a track
+could not leave these pads. The router now lets a track cross a shape of its own net, or run beside it. The table shows
+the counts from before this change. The count for `pocketmage` is now 9.
+
+### Which drawn copper a track may touch
+
+We drew each case on a small board with a 0.2 mm clearance, and ran the design rule check (DRC) of KiCad 10. "Beside"
+means a gap of 0.05 mm.
+
+| Shape | Track of the same net | KiCad's DRC | The router |
+|---|---|---|---|
+| Drawn on the board, with the net of the pad under it | Over it, beside it, or with its end in the shape only | No error. The pads count as connected | Open |
+| Drawn on the board without a net, over a pad | Over it, or with its end in the shape only | No error. The pads count as connected | Open for the net of the pads under it, if they have one net |
+| Drawn on the board with a net, over no pad | Over it, or beside it | No error. If no track touches the shape, KiCad lists the shape itself as open | Open |
+| Drawn on the board without a net, over no pad | Beside it | Clearance error | Closed |
+| Drawn on the board, over a pad of another net too | Over it | Clearance error | Closed |
+| In a footprint, over its pad or not | Over it, or beside it | Clearance error | Closed |
+| In a net tie (`net_tie_pad_groups`) with pads of one net | Over it, or beside it | No error. The pads count as connected | Open |
+| In a net tie with pads of two nets | Over it, or beside it | No error, but a track that ends in the shape does not connect | Closed: the map holds one net for each cell |
+| In a footprint that only its name calls a net tie | Over it, or beside it | Clearance and short errors | Closed |
+
+Three boards routed on the CPU, with KiCad's DRC, show no new error: `i3cblaster`, `2dof-tilt-platform-ecad` and
+`bread-modular-4mix`. `pocketmage` then has 25 mm of track over such shapes. Its remaining errors were there before: they
+are at the drawn rings of the switches SW2 and SW8, which are footprint copper over their own pads, and at the thermal
+spokes of U5.
+
+A track of another net beside a shape is a clearance error, so other nets keep the full clearance. KiCad also accepts a
+via of the same net in a shape on the board, but the router still keeps vias out of all drawn copper.
 
 ## Limits
 

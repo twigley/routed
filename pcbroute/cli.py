@@ -81,14 +81,14 @@ def _cmd_import(args) -> int:
 
 
 def _place(args, out: Path, util: float = 0.5, spread: float = 1.0, seed: int | None = None, frame=None,
-           deadline: float | None = None, feedback: dict | None = None) -> dict:
+           deadline: float | None = None) -> dict:
     from .place.run import place_schematic
     frame = frame or (Path(args.frame) if args.frame else None)
     return place_schematic(Path(args.board), out, frame=frame, copper=args.layers,
                            both_sides=args.both_sides,
                            seed=args.seed if seed is None else seed, util=util, spread=spread, hint=args.hint,
                            fp_board=Path(args.fp_board) if args.fp_board else None, deadline=deadline,
-                           feedback=feedback, fab=_fab_of(args) or "jlcpcb")
+                           fab=_fab_of(args) or "jlcpcb")
 
 
 PLACE_UTILS = (0.65, 0.55, 0.45)  # part coverage of an auto-sized board: tight first, roomier if routing fails
@@ -145,7 +145,9 @@ def _placement_problem(log: dict) -> str | None:
     return ". ".join(problems) or None
 
 
-def _report_other_drc(log: dict) -> None:
+def _report_placement(log: dict) -> None:
+    if note := (log.get("regions") or {}).get("note"):
+        print(note, file=sys.stderr)
     counts = (log.get("kicad_check") or {}).get("nonblocking_error_counts")
     if counts:
         detail = ", ".join(f"{k}={n}" for k, n in sorted(counts.items()))
@@ -178,13 +180,6 @@ def _auto_schematic(args, result_stream=None) -> int:
         steps += [(None, FRAME_SPREADS[-1], g) for g in GROW_STEPS]
     out.mkdir(parents=True, exist_ok=True)
     tries, best, failure = [], None, None
-    # Experiment, off by default (docs/design/PLACEMENT_ROUTABILITY.md): the next placement gets the open
-    # connections of the best route so far. It then holds the parts of these nets closer and gives more room to
-    # an IC with open pins. With the value "room", only the room: the net weights did not help in the first runs.
-    fb_mode, feedback = os.environ.get("PCBROUTE_PLACE_FEEDBACK"), None
-    use_feedback = fb_mode in ("1", "room")
-    # Experiment, off by default (same note): after a slow placement, one route gets all the time that is left.
-    one_route = os.environ.get("PCBROUTE_PLACE_ONE_ROUTE") == "1"
     for k, (u, spread, grow) in enumerate(steps):
         if time.monotonic() >= deadline:
             break
@@ -208,8 +203,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         # legalisation, writing and DRC, even when they run past this soft limit.
         cutoff = _placement_cutoff(attempt_start, deadline)
         try:
-            log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff,
-                         feedback=feedback)
+            log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             failure = f"Placement failed: {exc}"
             print(failure, file=sys.stderr)
@@ -218,12 +212,10 @@ def _auto_schematic(args, result_stream=None) -> int:
                  "outline_delta_mm": delta or [0.0, 0.0], "placement_s": round(time.monotonic() - attempt_start, 3),
                  "placement_limited": log.get("placement_limited", False),
                  "unplaced": log["unplaced"], "no_footprint": log.get("no_footprint", []),
-                 "kicad_check": log.get("kicad_check")}
-        if log.get("feedback"):
-            entry["feedback"] = log["feedback"]
+                 "kicad_check": log.get("kicad_check"), **({"regions": log["regions"]} if log.get("regions") else {})}
         tries.append(entry)
         print(f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm)")
-        _report_other_drc(log)
+        _report_placement(log)
         if problem := _placement_problem(log):
             entry["placement_error"] = problem
             print(problem, file=sys.stderr)
@@ -241,10 +233,6 @@ def _auto_schematic(args, result_stream=None) -> int:
         allowance = remaining / (len(steps) - k)
         if log.get("placement_limited"):
             allowance = remaining  # no spare time for another full placement
-        elif one_route and len(steps) - k > 1 and entry["placement_s"] > allowance / 2:
-            # Another placement of this length leaves the next route less than half of this route's share. The
-            # 2026-12-21 baseline lost that time on each board that placed in more than 60 s.
-            allowance, entry["one_route"] = remaining, True
         if allowance <= 0:
             break
         route_start = time.monotonic()
@@ -278,11 +266,6 @@ def _auto_schematic(args, result_stream=None) -> int:
                log["outline_mm"][0] * log["outline_mm"][1])
         if best is None or key < best[0]:
             best = (key, entry, d)
-            if use_feedback:
-                from .place.placer import feedback_from_opens
-                feedback = feedback_from_opens(rep.get("open_connections"))
-                if feedback and fb_mode == "room":
-                    feedback["nets"] = {}
         if entry["clean"]:
             break
     now = time.monotonic()
@@ -435,7 +418,7 @@ def _cmd_place(args) -> int:
         print(f"pcbroute place: {exc}", file=sys.stderr)
         return 1
     problem = _placement_problem(log)
-    _report_other_drc(log)
+    _report_placement(log)
     print(json.dumps(log, indent=2) if args.json else
           f"placed: {log['board']} ({log['outline_mm'][0]} x {log['outline_mm'][1]} mm, {log['parts']} parts, "
           f"{len(log['bottom'])} on the bottom, wirelength estimate {log['hpwl_mm']} mm"

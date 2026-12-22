@@ -118,7 +118,8 @@ What happens during the run:
 
 1. pcbroute reads the schematic through `kicad-cli`. It stops if a part or a sheet of the schematic is missing from
    the result. It places the parts of the pile around your parts and prints
-   `placed: <file> (W x H mm)`.
+   `placed: <file> (W x H mm)`. If cut-outs divide the board into areas with narrow gaps between them, it keeps each
+   part in the area of its connections, and says so. It also names a part that did not fit there.
 2. The router runs on the GPU, or on the CPU if there is no GPU. It prints what it does: see
    [Read the progress lines](#read-the-progress-lines).
 3. The router stops in one of three cases: all nets are routed, the result stops improving, or the time limit
