@@ -1,23 +1,28 @@
 # Project assessment
 
-Status: design note, 2026-12-20, at the branch head (`integrate-2026-12-20`). We checked each claim of the first draft
-against the code, the docs and the recorded results. The Windows runs below are from the same day. A benchmark of the
-current commit is in [Current benchmark](#current-benchmark).
+Status: design note, 2026-12-22, at the branch head (`integrate-2026-12-21`, commit `bfb30bb`). We checked each claim
+of the first draft against the code, the docs and the recorded results. The Windows runs are from 2026-12-20. The GPU
+benchmarks are from 2026-12-20 to 2026-12-22. The current numbers are in [Current benchmark](#current-benchmark).
 
 For the limits that a user must know, read the [limitations](LIMITATIONS.md). For open work, read the
 [known gaps](design/GAPS.md).
 
 ## Summary
 
-pcbroute is useful now for small and mid-size boards that the designer has already placed. Three things still limit it
-most:
+pcbroute is useful now for small and mid-size boards, placed by the designer or placed by pcbroute. It has one router,
+the GPU router. Three things still limit it most:
 
-1. **Placement from a schematic.** 11 of 56 baseline runs came out fully connected.
-2. **Completion and speed on dense and large boards.** Some boards do not finish in an hour.
-3. **Boards that give no result.** On the current benchmark, 11 of 43 boards stop before a result: locked copper, memory or a stall.
+1. **Placement from a schematic.** From a schematic with a frame, 8 of 28 runs (seeds 0 and 1) and 7 of 28 runs
+   (seeds 2 and 3) ended fully connected. The baseline of 2026-12-06 had 11 of 56.
+2. **Completion on dense and large boards.** On the 43 development boards, 27 are fully connected and 22 are
+   routing-clean. On the held-out set, 10 of 25 are fully connected and 7 are routing-clean. More search time does not
+   help the densest boards.
+3. **Proof outside the developer's machines.** Nobody outside the project has tried the install. macOS, native Linux
+   and AMD have no full run. Most results are single runs.
 
-This branch closed several smaller gaps: install on Windows, the licence, the open-connection list and the progress
-text. It also made installation a real gap again, because nobody outside the project has tried it.
+Boards that gave no result were the third limit on 2026-12-20. The fixes of 2026-12-21 closed it: all 43 development
+boards now give a result. This branch also closed the gaps in install on Windows, the licence, the open-connection list,
+the progress text, kept copper, board import, the rules file and the legacy router.
 
 ## What changed on this branch
 
@@ -28,6 +33,17 @@ text. It also made installation a real gap again, because nobody outside the pro
 | Licence | PolyForm Shield 1.0.0 replaces GPLv3 (see [Licence](#licence)) |
 | Open connections | Each one is named in `report.json`, in `pcbroute report` and on the web page ([reference](REFERENCE.md#open-connections)). `pcbroute report` now also prints the via count of a placed-board run |
 | Progress | Plain words, for example `[0:45 of 2:30] Resolving conflicts: 52 of 125 connections settled, 73 still competing for space`. A terminal gets a line at least every 10 s |
+| Kept copper | The GPU router keeps locked tracks and vias as fixed copper (`--keep-tracks`). All 8 boards that the router refused on 2026-12-20 now run, with no kept item changed ([benchmark of 2026-12-21](design/BENCHMARK_2026-12-21.md)) |
+| Memory and stall | The pour to board edge check works in blocks, so `quiver-main` and `zynq-sdr-dongle` no longer run out of memory. The stages after the search take 694 s on the 32 common boards, against 1376 s ([memory note](design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md)) |
+| Grid pitch | The pitch stays at the Default width. The loss on `zynq-som-pinguz` is gone: 79 open connections, against 125 |
+| Dense boards | The router does not search again a connection that has no way. The negotiation reaches the same state in about half the time. The open count after 300 s hardly changes ([search time](design/DENSE_BOARD_SPEED.md)) |
+| Rules and guides | The GPU router reads the rules file and the guides file, couples pairs and keeps `via_necks`. On `dual_smd` it left 2 connections open after 701 s. The legacy router left 58 open after 28 min 44 s ([confirmation runs](design/CONFIRM_2026-12-21.md)) |
+| Rules from copper | A board with no project rules gets its rules from its own copper (`--rules-from-copper auto`). The router writes them into the output `.kicad_pro`. On `zynq-sdr-dongle`: 412 to 228 unrouted, and routing errors 302 to 50 |
+| Board import | `pcbroute import` and `auto` take boards of Altium, Eagle, PADS, Allegro, EasyEDA and gEDA through `kicad-cli pcb import` ([reference](REFERENCE.md)) |
+| Placement | Frame parts of symbols with no footprint are kept (`eurorack-pmod` now places). Text on copper or mask is guarded. Legalisation is much faster, and refine, tidy and legalisation stop at the placement deadline. The placement share of a 300 s budget is 40 % of the time left |
+| Reports | A KiCad count of 499 open connections reads "at least 499". The router count is the exact one |
+| Held-out fixes | User-named copper layers, kept vias below the board minimums and dangling kept vias no longer cause the crash and the errors of `stm32-quadcopter`, `sparkfun-hstx-dvi`, `opentendo-motherboard` and `twistedfields-driver-module`. All four ran clean on the GPU |
+| Removals (2026-12-22) | The legacy router and its set-up are gone, with the KiCad-derived patch. The Claude and AI integration is gone ([legacy router and rules](design/LEGACY_AND_RULES.md#update-2026-12-22-the-legacy-router-is-removed)) |
 | Tests | A guard in `tests/conftest.py` stops tests from opening the browser or writing a Desktop icon. `.gitattributes` keeps LF line ends in `.sh` files on Windows |
 
 ### Verified on 2026-12-20
@@ -50,24 +66,39 @@ These are three boards on one machine. They do not change the 11 of 56 baseline.
 
 ### 1. Placement is the weaker half
 
-- On the 14-board baseline of 2026-12-05, 11 of 56 runs from a schematic were fully connected. All 11 came from three
+- On the 14-board baseline, 11 of 56 runs from a schematic were fully connected on 2026-12-06. All 11 came from three
   boards. With the designer's own placement, 6 of the 14 boards were connected
   ([independent review](design/INDEPENDENT_REVIEW_2026-12-12.md)).
+- On 2026-12-21 and 2026-12-22, 8 of 28 runs (seeds 0 and 1) and 7 of 28 runs (seeds 2 and 3) were fully connected.
+  The budget rule and the placement fixes made the large boards give a result. Only 2 of 28 runs gave no result
+  in seeds 2 and 3, both `bitaxe-ultra`. A placer crash caused them. The code fix is in, and no GPU run has
+  confirmed it ([confirmation runs](design/CONFIRM_2026-12-21.md#anomalies)).
+- The large boards stay far from complete: `cm4-baseboard` settled 767 of 1428 connections in seed 2. The seeds differ
+  by 0 to 8 open connections.
 - The three placement experiments stay off by default. The pilot was too small to rank them
   ([placement trials](design/PLACEMENT_TRIALS.md)).
+- This is a [research target](design/RESEARCH_TARGETS.md#1-placement-from-a-schematic).
 
 ### 2. Dense and large boards
 
-- In the 43-board check of 2026-12-03, 32 boards were fully connected with a 300-second budget. These are development
-  boards, so this is not a general success rate ([M10 report](history/M10_REPORT.md)).
-- In the earlier held-out set, 10 of 25 boards were fully routed and clean.
-- More time helps, but not always. With 3600 seconds, `cm4-baseboard` went from 23 open connections to 3, and
-  `pocketmage` only from 39 to 38.
-- Two very large boards (10 and 12 layers) gave no result. The probable cause is memory.
+- On the 43 development boards (300 s search, one run), 27 are fully connected and 22 are routing-clean. These are
+  development boards, so this is not a general success rate ([benchmark](design/BENCHMARK_2026-12-21.md)).
+- On the held-out set, 10 of 25 boards are fully connected and 7 are routing-clean. 2026-11-30 gave 10 clean. The checks
+  have changed since. Four of the 25 boards are no longer unseen.
+- More time helps some boards. `ottercast-audio-v2` went from 35 to 32 open connections with 900 s. With 3600 s,
+  `cm4-baseboard` went from 23 open connections to 3, and `pocketmage` only from 39 to 38.
+- A faster search does not complete these boards. The open count of `zynq-sdr-dongle` stays at 377 to 382, because 467
+  connections have no way with the default rules ([search time](design/DENSE_BOARD_SPEED.md)).
+- Rules from the copper help here: 228 open connections instead of 412. They cost 1.6 times the GPU memory, and
+  one board shows the effect ([confirmation runs](design/CONFIRM_2026-12-21.md#rules-from-the-existing-copper)).
+- The 12-layer `antmicro-sodimm-ddr5-tester` now gives a result: 499 or more open connections (none on 2026-11-30).
+- This is a [research target](design/RESEARCH_TARGETS.md#2-dense-boards-that-stop-improving).
 
 ### 3. Evidence
 
-- Net class widths, via sizes and pair gaps changed on 2026-12-14 and 2026-12-15. We found no corpus run after that.
+- The corpus has run since the net class changes: 2026-12-20 and 2026-12-21. Most values are single runs. Repeats on
+  `antmicro-m2-pcie-adapter` give 4, 7, 4 and 4 open connections, so one run has a spread.
+- The held-out set has been scored twice, and 4 of its 25 boards were used in the net class comparison. Treat it as less unseen than before.
 - The GitHub tests run on Ubuntu without KiCad or a GPU. Tests that need them skip there.
 - macOS and native Linux have no full run. Native Windows has the runs above, on one machine.
 
@@ -95,7 +126,8 @@ Not done:
 |---|---|---|
 | macOS | Not tested on a real machine | Tried on one Apple Silicon Mac, with no full end-to-end run ([macOS](platforms/MACOS.md)) |
 | Default device | `cuda`, else `xpu`, else `cpu` ([install guide](INSTALL.md#gpu-support)) | An Intel GPU without Triton scans loses to a CPU with numba scans (`pcbroute/device.py`). Windows now picks the CPU |
-| Via size | One size for the whole board ([known gaps](design/GAPS.md)) | The router follows the via size of a net class ([limitations](LIMITATIONS.md)) |
+| `dual_smd` example | The README said that the GPU router refuses a constraints file | Both routers read the file. The README is corrected (2026-12-21) |
+| Via size | One size for the whole board ([known gaps](design/GAPS.md), not yet updated) | The router follows the via size of a net class ([limitations](LIMITATIONS.md)) |
 
 Native Windows is no longer "untested". See the runs above.
 
@@ -117,9 +149,9 @@ Native Windows is no longer "untested". See the runs above.
 |---|---|
 | Limited progress reporting | Fixed in part. The text is now plain and shows the time budget. There is no estimate of the time left |
 | No debugging tools for failed routes | Open connections are now named. `rule_audit`, `timing_s`, the placement checks and the pin-access probe exist |
-| Limited rule support | The router scans `.kicad_dru` conditions for names and item types. It does not evaluate them. KiCad DRC still checks the result |
+| Limited rule support | The GPU router reads a rules file, a guides file and the rules of the existing copper. It scans `.kicad_dru` conditions for names and item types. It does not evaluate them. KiCad DRC still checks the result |
 | No way to change design rules | See [Design rules](#design-rules) |
-| Little integration outside KiCad | The owner wants to widen it. See [Integration](#integration) |
+| Little integration outside KiCad | Board import is done. Round trip is not. See [Integration](#integration) |
 | Results can vary between runs | Placement takes a seed. Routing has a time limit, so repeat runs differ |
 
 ### Disagree
@@ -128,7 +160,7 @@ Native Windows is no longer "untested". See the runs above.
 |---|---|
 | Only basic DRC is done | KiCad DRC checks the whole board and the fab limits. `verify --strict` can add schematic parity |
 | No support for multi-layer boards | The benchmark has 4-layer boards, and the [real-board example](../examples/openesc_dual_smd/README.md) has 6 layers. Size and density are the limit |
-| Full automation needs Claude | pcbroute has no Claude or AI step. Placement and the GPU router use rules only |
+| Full automation needs Claude | pcbroute has no Claude or AI step. We removed the optional one on 2026-12-21. Placement and the GPU router use rules only |
 | KiCad 9 engine against KiCad 10 boards is an open risk | The engine is removed with the legacy router |
 | Worker start-up cost is a problem | Only the legacy router started engine workers. It is removed |
 | The build uses `setup.py` | There is no `setup.py`. The project uses `pyproject.toml` |
@@ -157,8 +189,11 @@ The owner asked whose rules these are, and whether an external file is possible
 
 - The rules are mostly those of the KiCad project. pcbroute adds the limits of the selected fab and a few choices of
   its own, such as wider tracks for supply nets.
-- An external rules file is worth having. It must write its result into the output project, so that KiCad shows the
-  same rules. The smallest first step is a track width for each net.
+- An external rules file exists now. The GPU router reads it (widths, currents, voltages, impedances, pairs, length
+  groups, keep-away and `via_necks`). The output project carries the same rules, so KiCad shows them.
+- A board with no project rules gets rules from its own copper. The router writes them into the output `.kicad_pro`,
+  so the KiCad check agrees with the router.
+- Open: `examples/` holds one small rules file, and the effect of `--rules-from-copper` is measured on one board.
 
 ### Legacy router
 
@@ -174,8 +209,9 @@ Removed on 2026-12-22. Commit `938b28b` is the last version that has it. See
 
 The owner wants to widen it ([integration options](design/INTEGRATION_OPTIONS.md)).
 
-1. **Input first.** Wrap `kicad-cli pcb import`, which reads Altium, Eagle, PADS, Allegro, EasyEDA and gEDA boards. The
-   wrapper must carry the design rules, which KiCad drops.
+1. **Input first.** Done. `pcbroute import` and `auto` wrap `kicad-cli pcb import`, which reads Altium, Eagle, PADS,
+   Allegro, EasyEDA and gEDA boards. The wrapper copies the rules that KiCad writes and warns about missing rules. We
+   have no run on a real board of each format.
 2. **Round trip later.** Specctra DSN in and SES out, only if users ask.
 3. **Not now.** A writer for each native format, IPC-2581 or ODB++ input, a neutral board model.
 
@@ -183,47 +219,89 @@ Demand is not measured.
 
 ## Current benchmark
 
-The [benchmark of 2026-12-20](design/BENCHMARK_2026-12-20.md) compares the current commit `7f7de94` with `d386716`,
-the last commit before the net class changes. It used 43 development boards, a 300 s search, one run for each board and
-an RTX 3070 Laptop GPU.
+The [benchmark of 2026-12-21](design/BENCHMARK_2026-12-21.md) measures commit `c9dc387` on the 43 development boards, on
+the 25 held-out boards and on a subset of the baseline. It used a 300 s search, one run for each board and an RTX 3070
+Laptop GPU. The [confirmation runs](design/CONFIRM_2026-12-21.md) of 2026-12-21 and 2026-12-22 check the later fixes on
+the GPU. The earlier [benchmark of 2026-12-20](design/BENCHMARK_2026-12-20.md) compared `7f7de94` with `d386716`, the
+last commit before the net class changes.
 
-| Measure | `d386716` | `7f7de94` |
+| Measure, 43 development boards | `7f7de94` (2026-12-20) | `c9dc387` (2026-12-21) |
 |---|---|---|
-| Fully connected | 26 | 26 |
-| Connected with no routing DRC or fab faults | 21 | 20 |
+| Fully connected | 26 | 27 |
+| Connected with no routing DRC or fab faults | 20 | 22 |
 | Strict pass | 5 | 5 |
-| No result (locked copper, out of memory, timeout) | 12 | 11 |
-| Wall time, all 43 boards | 6397 s | 6186 s |
+| No result (locked copper, out of memory, timeout) | 11 | 0 |
+| Wall time, all 43 boards | 6186 s | 6981 s |
+| Time after the search, 32 common boards | 1376 s | 694 s |
 
-- **The net class changes cost no connected boards, but they change three boards.** Three repeat runs confirm each
-  change. `zynq-som-pinguz` gets worse (about 89 to 125 open connections) and `buspirate5-rev10` gets worse (0 to 1).
-  `antmicro-m2-pcie-adapter` gets better (about 8 to 0).
+| Measure, other sets | Result |
+|---|---|
+| Held-out, 25 boards | 24 gave a result and 1 crashed. 10 fully connected, 7 routing-clean (10 clean on 2026-11-30). The crash and the routing errors of 3 boards are fixed. The four fixed boards ran with 0 routing errors on the GPU |
+| Baseline subset, seeds 0 and 1 | 8 of 28 fully connected (5 of 28 on 2026-12-06 for the same seeds). 7 of 28 gave no result |
+| Baseline subset, seeds 2 and 3 | 7 of 28 fully connected. 2 of 28 gave no result. 2 of 28 passed the strict check |
+
+- **The wall time grows because the 11 boards that gave no result now run to the end.** On the 32 common boards, the
+  wall time falls from 4037 s to 3584 s.
+- **Locked copper is kept.** `kept_copper.changed` is empty on all 8 formerly locked boards.
 - **Most strict failures come from faults in the designers' own boards.** Thus strict pass is a weak measure of the
   router on this set.
-- **The largest losses are not in the search.** 8 boards stop because their copper is locked. 2 boards run out of
-  memory, and 1 board stalls after the search.
-- **The data gives no basis for a placement decision.** The schematic baseline and the unseen set did not run.
+- **The open connections of the biggest boards stay high.** `zynq-sdr-dongle` has 381 (about 228 with rules from the
+  copper), `butterstick` 298 and `classic-repair-toolbox` 499 or more. The cause of the last one is the cap of KiCad's
+  count, so use the router count.
+- **One board got worse.** `antmicro-m2-pcie-adapter` went from 0 to 4 open connections. Three repeats give 7, 4 and 4,
+  so 4 is its usual value on the current grid pitch.
+- **Placement is not decided by this data.** The baseline ran for 2 seeds, then 2 more. The large boards now give a
+  result, but their budget rule changed, so the numbers do not compare with 2026-12-06.
 
 ## Recommended work, in order
 
-1. **Fix the memory use and the stall after the search, and find the cause of the `zynq-som` loss.** 3 of the 43
-   benchmark boards give no result because of memory or time after the search.
-2. **Let the GPU router keep locked and hand-routed tracks** as fixed copper, then remove the legacy router. Done: the
-   router keeps tracks (`--keep-tracks`), and the legacy router is removed (2026-12-22).
-3. **Run the schematic baseline and the unseen set** with the [benchmark protocol](design/BENCHMARK_PROTOCOL.md). Then
-   improve placement against that baseline. Keep an experiment off until it wins on unseen boards.
-   This and the dense boards that stop improving are [research targets](design/RESEARCH_TARGETS.md).
-4. **Reduce time on dense boards.**
-5. **Test the install with an outside user on a clean PC.** Tag releases. Consider signing the Windows files.
-6. **Start the board import** through `kicad-cli pcb import`, with the design rules carried over.
-7. **Do one full run on macOS and on native Linux.**
-8. **Run the AMD smoke test** when a machine is available. Do not write a separate AMD backend before that.
+Done since the 2026-12-20 list (see [What changed](#what-changed-on-this-branch)): the memory use and the stall after
+the search, the loss on `zynq-som-pinguz`, locked and hand-routed tracks in the GPU router, the removal of the legacy
+router, the schematic baseline and the held-out run, the search time on dense boards, the board import, and the removal
+of the Claude integration.
+
+Open work that an agent can do:
+
+1. **Placement from a schematic.** Rank the three placement experiments on enough boards, and test a routability
+   estimate in the placer. This is [research target 1](design/RESEARCH_TARGETS.md#1-placement-from-a-schematic). Keep an
+   experiment off until it wins on the held-out boards. Run the baseline again with the current budget rule. Run
+   `bitaxe-ultra` again on the GPU, to confirm the placer fix.
+2. **Dense boards that stop improving.** Find, from the failure data, why connections have no way (467 on
+   `zynq-sdr-dongle`, 50 on `pocketmage-v36-keyboard`). This is
+   [research target 2](design/RESEARCH_TARGETS.md#2-dense-boards-that-stop-improving).
+3. **Separate the budget effect on `ottercast-audio-v2`.** It gave 35 open connections, then 38 with the faster search,
+   then 32 with 900 s. Run 300 s and 900 s on the same commit.
+4. **Run the current head on the full sets.** The 43 boards, the 25 held-out boards and the baseline have not run on
+   the head, which includes the skip of no-way searches, the pair code and the rules from copper. Add repeats on the
+   boards that move by a few connections.
+5. **Measure `--rules-from-copper auto` on more boards.** Only `zynq-sdr-dongle` changes. Find why six boards
+   do not change, and repeat the full route on `zynq-sdr-dongle` with the written project.
+6. **Check the deadline inside a search of the Rust core.** `classic-repair-toolbox` overran its 300 s budget by about
+   290 s in one round.
+7. **Record why a connection fails** (`tried`, `last_reason`, `category` in `failures.json`). The GPU router does not
+   keep them.
+8. **Clean up the code that the removals left.** Delete `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer.
+   They are always empty now. Rename `constraints/engine.py`, which no longer drives an engine. Update
+   [known gaps](design/GAPS.md), which still describes the legacy router and the Claude pass.
+9. **Test the board import** on one real board of each format that `kicad-cli pcb import` reads.
+10. **Check the licence of the KiCad demo boards in `tests/fixtures/`** and of the pod image that contains KiCad. The
+    owner decides what to do. This is not legal advice.
+
+Work that needs the user or hardware. An agent cannot do these:
+
+- **Test the install with an outside user on a clean PC.** Needs a person.
+- **Tag releases.** The owner decides. The last version with the legacy router is commit `938b28b`.
+- **Sign the Windows files.** Needs a code-signing certificate.
+- **Do one full run on macOS and on native Linux.** Needs the machines.
+- **Run the AMD smoke test** when a machine is available. Do not write a separate AMD backend before that.
 
 ## Work we do not recommend now
 
 - **AI-driven optimisation.** We removed it on 2026-12-21. Placement hints showed no clear gain in completion
   ([model review](history/MODEL_REVIEW.md)). In the legacy router, 5 of 58 Claude rounds beat the scripted result, by
   one or two connections ([known gaps](design/GAPS.md)). Do not add it again without new evidence.
+- **A candidate portfolio, scripted revision rounds or a differentiable planner.** They went with the legacy router.
+  Negotiated congestion does this search inside one run ([legacy router and rules](design/LEGACY_AND_RULES.md)).
 - **A writer for each tool's native format.** See [Integration](#integration).
 - **A signed installer or a KiCad plugin now.** Do the clean-PC test first ([setup review](design/SETUP_REVIEW.md)).
 - **Tutorials for rules and guides files.** Wait until the files have more users.
