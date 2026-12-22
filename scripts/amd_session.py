@@ -455,7 +455,7 @@ def child_route(a) -> dict:
     from pcbroute.verify.drc_kicad import find_kicad_cli
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)  # an old report must never pass for a new one
-    args = [a.board, str(out), "--device", a.device, "--budget", str(a.budget)]
+    args = [a.board, str(out), "--device", a.device, "--budget", str(a.budget), *(["--iters", str(a.iters)] if a.iters else [])]
     if not find_kicad_cli():
         print("warning: no kicad-cli, so no design rule check", flush=True)
         args.append("--no-drc")
@@ -488,6 +488,7 @@ def run_child(argv) -> int:
     ap.add_argument("--board")
     ap.add_argument("--out")
     ap.add_argument("--budget", type=float, default=60)
+    ap.add_argument("--iters", type=int, help="route: a fixed number of rounds, so that the time limit decides nothing")
     ap.add_argument("--repeat", type=int, default=200)
     a = ap.parse_args(argv)
     sys.path.insert(0, str(ROOT))
@@ -660,9 +661,10 @@ def plan(mode: str, dev: str) -> list[dict]:
          dict(id="smoke", cmd=[*py, "scripts/amd_smoke.py", "--budget", "60", *(["--device", "cpu"] if dev == "cpu" else [])], limit=900, gpu=True),
          dict(id="conv", child="conv", limit=240, gpu=True)]
 
-    def route(name, board, budget, n=1, device=dev, limit=None, hip=False):
-        S.append(dict(id=f"route-{name}{'-hip' if hip else '-cpu' if device == 'cpu' != dev else ''}-{n}", child="route", board=str(board),
+    def route(name, board, budget, n=1, device=dev, limit=None, hip=False, iters=None):
+        S.append(dict(id=f"route-{name}{f'-{iters}rounds' if iters else ''}{'-hip' if hip else '-cpu' if device == 'cpu' != dev else ''}-{n}", child="route", board=str(board),
                       budget=budget, device=device, limit=limit or budget * 2 + 300, gpu=device != "cpu", route=name,
+                      **(dict(iters=iters) if iters else {}),
                       **(dict(core=True, env={"PCBROUTE_HIP_CORE": "1"}) if hip else {})))
     for n in (1, 2):  # twice: the same board must give the same tracks
         route("si", SMALL["si"], 60, n)
@@ -677,6 +679,8 @@ def plan(mode: str, dev: str) -> list[dict]:
               dict(id="core-compile", child="core-compile", limit=180, gpu=True, core=True),
               dict(id="core-kernels", child="core-kernels", limit=600, gpu=True, core=True),
               dict(id="core-stress", child="core-stress", limit=600, gpu=True, core=True)]
+        for hip in (False, True):  # the sharpest test of the core: the same rounds must give the same tracks
+            route("pic_programmer", SMALL["pic_programmer"], 900, limit=600, hip=hip, iters=3)
         for n in (1, 2):
             route("si", SMALL["si"], 60, n, hip=True)
         route("pic_programmer", SMALL["pic_programmer"], 90, hip=True)
@@ -728,13 +732,15 @@ def summary(res: Path, rows: list[dict], mode: str, dev: str) -> str:
         groups: dict = {}
         for r in routes:
             if r["device"] == dev:
-                groups.setdefault((r["route"], r["budget"], r["path"]), []).append(r["tracks"])
+                groups.setdefault((r["route"], (r["budget"], r.get("iters")), r["path"]), []).append(r["tracks"])
         rep = {k: v for k, v in groups.items() if len(v) > 1}
         both = [(k[0], v, groups[(*k[:2], "Rust core")]) for k, v in groups.items() if k[2] == "Triton scans" and (*k[:2], "Rust core") in groups]
         if both:
             wall = {p: sum(r["wall_s"] for r in routes if r["path"] == p and any(r["route"] == b[0] for b in both)) for p in ("Triton scans", "Rust core")}
             out += ["", f"Triton against the HIP core: {sum(bool(set(t) & set(h)) for _, t, h in both)} of {len(both)} boards have the same tracks. "
-                    f"Wall time {wall['Triton scans']:.0f} s against {wall['Rust core']:.0f} s. A board that uses its whole time budget can differ."]
+                    f"Wall time {wall['Triton scans']:.0f} s against {wall['Rust core']:.0f} s. A board that uses its whole time budget can differ. The runs with '3rounds' in the name must not differ."]
+            if any(k[1][1] and len({x for p in ("Triton scans", "Rust core") for x in groups.get((*k[:2], p), [])}) > 1 for k in groups):
+                out += ["", "**PROBLEM: the runs with a fixed number of rounds differ between Triton and the HIP core.**"]
         if rep:
             out += ["", f"Repeats: {sum(len(set(v)) == 1 for v in rep.values())} of {len(rep)} repeated boards gave the same tracks each time."
                     " A board that uses its whole time budget can differ."]
@@ -777,7 +783,7 @@ def main(argv=None) -> int:
     try:
         for i, s in enumerate(steps):
             d = res / s["id"]
-            key = {k: str(v) for k, v in s.items() if k in ("child", "cmd", "board", "budget", "device", "env", "core")}
+            key = {k: str(v) for k, v in s.items() if k in ("child", "cmd", "board", "budget", "device", "env", "core", "iters")}
             old = {}
             try:
                 old = json.loads((d / "result.json").read_text(encoding="utf-8"))
@@ -788,7 +794,7 @@ def main(argv=None) -> int:
                 print(f"[{i + 1}/{len(steps)}] {s['id']}: passed before, skipped", flush=True)
                 continue
             d.mkdir(parents=True, exist_ok=True)
-            row = {"id": s["id"], "key": key, **{k: s[k] for k in ("route", "budget", "device") if k in s}}
+            row = {"id": s["id"], "key": key, **{k: s[k] for k in ("route", "budget", "device", "iters") if k in s}}
             left = end - time.monotonic() - (0 if s.get("last") else GRAPH_RESERVE_S if a.mode == "long" else 0)
             if left < min(120, s["limit"]):
                 row.update(status="skipped", error="no time left in this session")
@@ -806,7 +812,8 @@ def main(argv=None) -> int:
                     f = d / "child.json"
                     f.unlink(missing_ok=True)
                     cmd = s.get("cmd") or [sys.executable, "-P", str(Path(__file__).resolve()), "--child", s["child"], str(f), "--device", s.get("device", a.device),
-                                           *(["--board", s["board"], "--out", str(d / "out"), "--budget", str(s["budget"])] if "board" in s else [])]
+                                           *(["--board", s["board"], "--out", str(d / "out"), "--budget", str(s["budget"])] if "board" in s else []),
+                                           *(["--iters", str(s["iters"])] if "iters" in s else [])]
                     env = {**s.get("env", {}), **({"PCBROUTE_CORE_SITE": str(res / "core-site")} if s.get("core") else {})}
                     code, _ = _run(cmd, d / "log.txt", limit, env)
                     try:

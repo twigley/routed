@@ -82,6 +82,7 @@ steps. The script uploads nothing.
 | `core-install`, `core-compile` | The wheel fits the code. AMD's compiler on the machine accepts the kernels, and the core passes its self-test | 1 min, 6 min with a build | 18 min |
 | `core-kernels` | Each kernel of the HIP core gives the same bits as the CPU | 1 min | 10 min |
 | `core-stress` | 200 repeats of three searches give one result each, equal to Triton's. The time of both | 2 min | 10 min |
+| `route-pic_programmer-3rounds-1` and `-hip-1` | With a fixed number of rounds, no time limit decides. Triton and the HIP core must give the same tracks | 2 min | 10 min each |
 | `route-...-hip-...` | The same boards with the HIP core. The summary compares tracks and times with Triton | 10 min | 7 to 11 min each |
 | `graphs`, `route-si-graphs` | Graph capture. Last, because it can hang | 2 min | 5 min each |
 
@@ -225,10 +226,24 @@ code:
 
 `tests/fake_hip/mock_hip.cpp` is a pretend `libamdhip64` and `libhiprtc`. It executes the real `kernels.cu` on the CPU, with
 barriers and atomics, behind the real Rust code. With it, every kernel gives the same bits as the CPU path
-(`tests/test_hip_core.py`). This checks arguments, block sizes, the order of the calls and the arithmetic. Each of
+(`tests/test_hip_core.py`). Whole boards agree too: `ecc83`, and `pic_programmer` with a fixed number of rounds, get the
+same tracks as without the core. This checks arguments, block sizes, the order of the calls and the arithmetic. Each of
 the HIP and hipRTC calls was made to fail once, and each time the router went on with Triton.
 
 It shows nothing about AMD's caches, wavefront scheduling, driver or speed.
+
+### Check that Nvidia has not changed
+
+`kernels.cu` and its compiler options are the same as before, and the CUDA calls moved to `cuda.rs`. To confirm this on an
+Nvidia machine, compare the old and the new wheel with the same Python code. `OLD` and `NEW` are folders with an unpacked
+wheel of each commit:
+
+    PYTHONPATH=NEW:. python -m pytest -q tests/test_core.py tests/test_router.py
+    for w in OLD NEW; do PYTHONPATH=$w:. python scripts/amd_session.py --child route $w.json --out out-$w --iters 3 \
+        --budget 900 --board tests/fixtures/pic_programmer/pic_programmer.kicad_pcb; done
+    grep -E '"(tracks|path|open|vias|wall_s)"' OLD.json NEW.json
+
+`tracks` must be equal, and `path` must be `Rust core` in both.
 
 ### When to make it the default
 
