@@ -346,12 +346,15 @@ class Grid:
             if not in_pad:
                 continue
             k, c = self.net_id.get(net, BLOCKED), max(cl, r.pair("track", "via"))
-            for owner, R in ((ot, c + size / 2 + r.track / 2 + half), (on, c + size / 2 + r.neck / 2 + marg(c + r.neck / 2))):
+            # a small ring: the clearance to the hole reaches farther than the one to the copper (imu-array-sensor)
+            c, cv = max(c + size / 2, r.hole_clearance + drill / 2), max(cl, r.pair("via", "via"))
+            for owner, R in ((ot, c + r.track / 2 + half), (on, c + r.neck / 2 + marg(c - size / 2 + r.neck / 2))):
                 sl, px, py = self._window(x - R, y - R, x + R, y + R)
                 if sl is not None:
                     for l in range(L):
                         _claim(owner[l], sl, np.hypot(px - x, py - y) < R, k)
-            R = max(size / 2 + max(cl, r.pair("via", "via")) + vd / 2, drill / 2 + r.hole_to_hole + vh / 2) + half
+            R = max(size / 2 + cv + vd / 2, drill / 2 + r.hole_to_hole + vh / 2,
+                    drill / 2 + r.hole_clearance + vd / 2, size / 2 + r.hole_clearance + vh / 2) + half
             sl, px, py = self._window(x - R, y - R, x + R, y + R)  # no via of ours beside it, whatever the net
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, np.hypot(px - x, py - y) < R] = BLOCKED

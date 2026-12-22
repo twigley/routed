@@ -467,6 +467,14 @@ benchmark runs. The counts of the benchmark stay as measured.
     pads of `R74`. Where the wide estimate reaches a pad and the plain one does not, the router now takes the plain one.
 
   Test: `tests/test_rule_reach.py`.
+- **`hole_clearance` errors** (`imu-array-sensor` 81, `zynq-som-pinguz` 199 or more, `ottercast-audio-v2` 11,
+  `zynq-sdr-dongle` 9). They are the router's fault. The grid keeps other nets away from the design's vias in exposed
+  pads, but it used only the copper clearance. With a small ring, the hole clearance reaches farther. On
+  `imu-array-sensor` the vias are 0.35 / 0.2 mm, the clearance is 0.1 mm and the hole clearance 0.225 mm. A track could
+  come 0.04 mm too near. The grid now keeps the larger of the two. All 106 such vias of `imu-array-sensor` had a legal
+  cell inside the hole clearance, and all 163 of `zynq-som-pinguz`. Now none has. The designers' tracks also stand too
+  near to vias on `ottercast-audio-v2` (121 places) and `zynq-sdr-dongle` (641), but on `imu-array-sensor` nowhere. We
+  have no complete route of these boards with the fix yet. Test: `tests/test_kept_via_holes.py`.
 
 ## Next steps that the data supports
 
