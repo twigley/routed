@@ -459,9 +459,26 @@ def _auto_streams(args) -> int:
     return _run_auto(args, sys.stdout)
 
 
+def _input_problem(board: str) -> str | None:
+    """A plain message if the board argument cannot be a board or a schematic, else None."""
+    p = Path(board)
+    if not p.exists():
+        return (f"I cannot find {board}. Check the path. On Windows, paste the path of the file, for example "
+                f"C:\\Users\\you\\Documents\\KiCad\\board\\board.kicad_pcb.")
+    if p.is_dir():
+        return f"{board} is a folder. Give the path of the .kicad_pcb file or the .kicad_sch file in it."
+    if p.suffix.lower() == ".kicad_pro":
+        return (f"{board} is a KiCad project file. Give the .kicad_pcb file (a board) or the .kicad_sch file "
+                f"(a schematic) of the same project.")
+    return None
+
+
 def _run_auto(args, result_stream) -> int:
     import os
     from .progress import current
+    if problem := _input_problem(args.board):
+        print(f"pcbroute auto: {problem}", file=sys.stderr)
+        return 1
     if progress := current():  # the next import takes seconds
         progress.stage("placing" if args.board.endswith(".kicad_sch") else "reading", "starting pcbroute")
     # real boards: KiCad refills the pours before the DRC; set PCBROUTE_REFILL_POURS=0 to keep the old fills

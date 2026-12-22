@@ -5,6 +5,7 @@ Cheap and read-only (no routing). Each check returns (level, what, fix): level i
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 import warnings
 from pathlib import Path
@@ -106,7 +107,11 @@ def _kicad_cli():
         return FAIL, f"cannot look for kicad-cli ({type(e).__name__})", "Reinstall pcbroute."
     if not cli:
         return FAIL, "kicad-cli not found", kicad_install_hint()
-    ver = kicad_cli_version(cli) or "version unknown"
+    try:
+        ver = kicad_cli_version(cli) or "version unknown"
+    except (OSError, subprocess.SubprocessError):
+        return FAIL, f"kicad-cli does not start: {cli}", (
+            "Check the path in the variable PCBROUTE_KICAD_CLI, or remove the variable. " + kicad_install_hint())
     kind = "the Windows one (fine)" if cli.lower().endswith(".exe") and is_wsl() else "native"
     if not ver.startswith("10"):
         return WARN, f"kicad-cli {ver} ({kind})", "pcbroute needs KiCad 10 to read schematics and to check the board. " + kicad_install_hint()
