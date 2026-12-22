@@ -106,7 +106,7 @@ def test_the_other_small_radeons(tmp_path, version, gfx):
 
 
 @linux
-@pytest.mark.parametrize("version", [90402, 110000, 100300])
+@pytest.mark.parametrize("version", [90402, 110000, 100300, 90008, 110501])
 def test_a_listed_card_keeps_the_docker_way(tmp_path, version):
     code, out, log = Pc(tmp_path, version).run()
     assert "docker run -d --name pcbroute-amd" in log and "docker exec" in log and "setup try" not in log
@@ -131,7 +131,7 @@ def test_plain_words_when_it_cannot_start(tmp_path):
     old = tmp_path / "old"
     old.mkdir()
     code, out, log = Pc(old, 80003, docker=True).run()  # RX 580
-    assert code == 1 and "does not know the AMD card (gfx803)" in out and "docker" not in log
+    assert code == 1 and "this AMD card (gfx803) is too old" in out and "docker" not in log
 
 
 @linux

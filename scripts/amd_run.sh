@@ -139,9 +139,9 @@ if [ "$OWN" = 1 ]; then
 elif ! PY="$(rocm_python)"; then
     if [ "$IN_C" = 1 ]; then echo "ERROR: the container has no usable ROCm torch" >&2; exit 1; fi
     check_driver
-    if [ "$RANK" = 0 ]; then
-        echo "STOPPED: this test does not know the AMD card (${CARD:-the driver names none}). It needs a Radeon RX 6000, 7000 or 9000, or an Instinct card." >&2; exit 1
-    fi
+    case "$CARD" in gfx[678]*|gfx900|gfx902|gfx904|gfx906|gfx909|gfx90c|gfx101*)
+        echo "STOPPED: this AMD card ($CARD) is too old for this test. It needs a Radeon RX 6000, 7000 or 9000, or an Instinct MI100 or newer." >&2; exit 1 ;;
+    esac
     if command -v docker >/dev/null 2>&1; then
         if [ -z "$(docker ps -q -f "name=^$NAME\$")" ]; then
             docker rm -f "$NAME" >/dev/null 2>&1
