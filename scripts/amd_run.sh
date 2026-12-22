@@ -60,8 +60,10 @@ if ! PY="$(rocm_python)"; then
         if [ -z "$(docker ps -q -f "name=^$NAME\$")" ]; then
             docker rm -f "$NAME" >/dev/null 2>&1
             say "starting the container $NAME from $IMAGE (the first time it downloads 12.5 GB)"
-            docker run -d --name "$NAME" --device /dev/kfd --device /dev/dri --group-add video --ipc=host \
-                --security-opt seccomp=unconfined -e PCBROUTE_IN_CONTAINER=1 -v "$ROOT":/root/routed -w /root/routed \
+            only=(); if [ -n "${HIP_VISIBLE_DEVICES:-}" ]; then only=(-e "HIP_VISIBLE_DEVICES=$HIP_VISIBLE_DEVICES"); fi
+            docker run -d --name "$NAME" --device /dev/kfd --device /dev/dri --group-add video --ipc=host "${only[@]}" \
+                --security-opt seccomp=unconfined -e PCBROUTE_IN_CONTAINER=1 \
+                -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/root/routed -v "$ROOT":/root/routed -w /root/routed \
                 "$IMAGE" sleep infinity || { echo "ERROR: the container did not start" >&2; exit 1; }
         fi
         say "going on inside the container (enter it by hand: docker exec -it $NAME bash)"

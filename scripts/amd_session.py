@@ -12,10 +12,14 @@ ones. A second start skips the steps that passed. The session ends with summary.
 from __future__ import annotations
 
 import argparse
+import getpass
+import io
 import json
 import os
+import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
@@ -556,7 +560,7 @@ def versions(d: Path, limit: float, dev: str) -> dict:
     """Write down the machine and the software. Only GPU and router settings of the environment, no other variables."""
     cmds = {"rocminfo": ["rocminfo"], "amd-smi": ["amd-smi", "static"], "amd-smi-version": ["amd-smi", "version"],
             "rocm-smi": ["rocm-smi", "--showproductname", "--showmeminfo", "vram"], "lscpu": ["lscpu"], "memory": ["free", "-g"],
-            "disk": ["df", "-h", str(ROOT)], "kernel": ["uname", "-a"], "os": ["cat", "/etc/os-release"], "gcc": ["gcc", "--version"],
+            "disk": ["df", "-h", str(ROOT)], "kernel": ["uname", "-srvmo"], "os": ["cat", "/etc/os-release"], "gcc": ["gcc", "--version"],
             "pip": [sys.executable, "-m", "pip", "freeze"], 
             "kicad": [sys.executable, "-P", "-c", "from pcbroute.verify.drc_kicad import find_kicad_cli as f, kicad_cli_version as v; "
                       "c = f(); print(c, c and v(c)); raise SystemExit(not c)"],
@@ -639,6 +643,36 @@ def corpus_boards() -> dict[str, Path]:
         return {}
     out = {r["slug"]: CORPUS / r["slug"] / man[r["slug"]] for r in reference() if r["slug"] in man}
     return {k: p for k, p in out.items() if p.is_file()}
+
+
+def private(text: str, home: str, user: str, host: str) -> str:
+    """The text without what names a person or one single card: the home folder, the user, the computer, serial numbers."""
+    text = re.sub(r"(?im)^(.*?(?:serial|uuid|unique[ _]id)[^:\n]*:)[^\n]*$", r"\1 (removed)", text)
+    if len(home) > 1:
+        text = text.replace(home, "~")
+    for word, new in ((host, "COMPUTER"), (user, "USER")):
+        if len(word) > 2 and word not in ("root", "localhost"):
+            text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", new, text)
+    return text
+
+
+def pack_results(res: Path, dst: Path) -> None:
+    """The results as one file to send. Its text files go through private(). The folder itself stays as it is."""
+    try:
+        user = getpass.getuser()
+    except (OSError, KeyError):
+        user = ""
+    with tarfile.open(dst, "w:gz") as t:
+        for f in sorted(p for p in res.rglob("*") if p.is_file()):
+            data = f.read_bytes()
+            if f.suffix not in (".kicad_pcb", ".kicad_sch"):
+                try:
+                    data = private(data.decode("utf-8"), str(Path.home()), user, socket.gethostname()).encode("utf-8")
+                except UnicodeDecodeError:
+                    pass
+            info = tarfile.TarInfo(f"{res.name}/{f.relative_to(res).as_posix()}")
+            info.size, info.mtime = len(data), int(f.stat().st_mtime)
+            t.addfile(info, io.BytesIO(data))
 
 
 def pack_boards(corpus: Path, dst: Path) -> int:
@@ -835,8 +869,7 @@ def main(argv=None) -> int:
         print("stopped by hand: the results so far are kept", flush=True)
     text = summary(res, rows, a.mode, a.device)
     dst = a.results / f"amd-{res.name}-{a.mode}.tar.gz"
-    with tarfile.open(dst, "w:gz") as t:
-        t.add(res, res.name)
+    pack_results(res, dst)
     print(f"\n{text}\nresults: {dst.resolve()} ({dst.stat().st_size / 1e6:.1f} MB)")
     return 0 if all(r["status"] == "ok" for r in rows) and len(rows) == len(steps) else 1
 

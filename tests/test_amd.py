@@ -232,6 +232,23 @@ def test_the_session_script_on_a_pretend_amd_machine(tmp_path):
     again = subprocess.run(cmd, env=env, capture_output=True, text=True).stdout
     assert again.count("passed before, skipped") == 2
 
+def test_the_results_file_names_no_person_and_no_single_card(tmp_path, monkeypatch):
+    import tarfile
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import amd_session as A
+    monkeypatch.setattr(A.getpass, "getuser", lambda: "alexq")
+    monkeypatch.setattr(A.socket, "gethostname", lambda: "alexq-desktop")
+    monkeypatch.setattr(A.Path, "home", classmethod(lambda c: A.Path("/home/alexq")))
+    res = tmp_path / "abc-cuda"
+    (res / "versions").mkdir(parents=True)
+    text = f"  Uuid:                    GPU-0123abcd\n    ASIC_SERIAL: 0x99AA\nGPU[0]: Unique ID: 0x77\nName: gfx1100\nfile {A.Path('/home/alexq')}/routed on alexq-desktop\n"
+    (res / "versions" / "rocminfo.txt").write_text(text)
+    A.pack_results(res, tmp_path / "r.tar.gz")
+    with tarfile.open(tmp_path / "r.tar.gz") as t:
+        got = t.extractfile("abc-cuda/versions/rocminfo.txt").read().decode()
+    assert not any(x in got for x in ("alexq", "0123abcd", "99AA", "0x77")) and "gfx1100" in got and "~" in got
+    assert "alexq" in (res / "versions" / "rocminfo.txt").read_text()  # the local copy stays complete
+
 
 # ------------------------------------------------------------ the kernels, compiled for AMD by Triton's own backend
 F, I, L = "*fp32", "i32", "*i64"
