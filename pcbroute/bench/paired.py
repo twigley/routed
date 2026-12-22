@@ -18,7 +18,11 @@ DEVELOPMENT = """machdyne-werkzeug pmw3360-breakout stereo-hat antmicro-m2-pcie-
 am32-esc-development-board twistedfields-rp2040-debugger bitaxe-ultra mushak-micromouse
 twistedfields-rp2040-base ottercast-audio-v2 pico-ice-rev3 pocketmage-v36-keyboard cm4-baseboard""".split()
 SWITCHES = {"capacity": "PCBROUTE_PLACE_CAPACITY", "align": "PCBROUTE_PLACE_ALIGN",
-            "power": "PCBROUTE_PLACE_POWER_ANCHORS"}
+            "power": "PCBROUTE_PLACE_POWER_ANCHORS", "feedback": "PCBROUTE_PLACE_FEEDBACK",
+            "oneroute": "PCBROUTE_PLACE_ONE_ROUTE"}
+# Arms that set more than one switch. `routeaware`: the two switches of docs/design/PLACEMENT_ROUTABILITY.md, which
+# act on different boards (feedback where a second attempt has time, one route where it has not).
+COMBINED = {"routeaware": ("feedback", "oneroute")}
 
 
 def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: str, timeout: int) -> Path:
@@ -54,7 +58,7 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
         args = ["--fp-board", str(pcb), "--fab", "jlcpcb"]
         if info["both_sides"]:
             args.append("--both-sides")
-        arm = {name: ["--frame", str(frame)] for name in ("fixed", *SWITCHES)}
+        arm = {name: ["--frame", str(frame)] for name in ("fixed", *SWITCHES, *COMBINED, "feedbackroom")}
         arm.update(replay=["--frame", str(replay)], hint=["--frame", str(replay), "--hint"])
         files = [str(p) for p in sorted(project.rglob("*")) if p.suffix in
                  {".kicad_sch", ".kicad_mod", ".kicad_sym", ".kicad_pro", ".kicad_dru"}]
@@ -63,6 +67,8 @@ def build(corpus: Path, out: Path, boards: list[str], held: list[str], budget: s
                           variant_args=arm, files=files, env={k: "0" for k in SWITCHES.values()}))
     variants = [dict(name="replay", seeds=[0]), dict(name="fixed"), dict(name="hint")]
     variants += [dict(name=name, env={key: "1"}) for name, key in SWITCHES.items()]
+    variants += [dict(name=name, env={SWITCHES[k]: "1" for k in keys}) for name, keys in COMBINED.items()]
+    variants.append(dict(name="feedbackroom", env={SWITCHES["feedback"]: "room"}))  # the feedback without net weights
     cfg = out / "paired.yaml"
     cfg.write_text(yaml.safe_dump(dict(seeds=[0, 1, 2, 3], timeout=timeout, strict=True,
                                        cases=cases, variants=variants), sort_keys=False))

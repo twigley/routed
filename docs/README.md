@@ -48,6 +48,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Search time on dense boards](design/DENSE_BOARD_SPEED.md) | Where the search time goes on dense boards, and the skip of connections that have no way | design note (2026-12-21) |
 | [Confirmation runs of 2026-12-21](design/CONFIRM_2026-12-21.md) | GPU runs of the fixes: dual_smd, held-out boards, pairs, placement, baseline seeds 2 and 3, rules from the copper | design note (2026-12-21) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
+| [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
 | [Legacy router and rules file](design/LEGACY_AND_RULES.md) | The removal of the legacy router (done 2026-12-22): what was ported and what was dropped. Where each design rule comes from, and the external rules file | design note (done) |
 | [Integration options](design/INTEGRATION_OPTIONS.md) | Input and output for other PCB tools: what works, what is lost, what to build first | design note (plan) |

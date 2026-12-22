@@ -12,7 +12,8 @@ Rules for both targets:
 
 ## 1. Placement from a schematic
 
-Status: started on 2026-12-21.
+Status: started on 2026-12-21. The first findings and two experiments are in the
+[placement and routability note](PLACEMENT_ROUTABILITY.md). The experiments wait for runs on the GPU test machine.
 
 Placement is the weaker half of the project ([assessment](../ASSESSMENT.md#1-placement-is-the-weaker-half)).
 

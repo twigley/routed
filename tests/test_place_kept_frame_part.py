@@ -72,3 +72,35 @@ def test_hidden_mask_text_of_a_frame_footprint_is_a_keepout(tmp_path):
     boxes = run._foreign_texts(f)
     assert len(boxes) == 1 and boxes[0][0] == "keepout" and boxes[0][1] is True
     assert _poly(boxes, 108.30, 99.42) and _poly(boxes, 108.73, 98.85)
+
+
+def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_path, monkeypatch):
+    # The keep-out of test_hidden_mask_text_of_a_frame_footprint_is_a_keepout went to the placer in the shape of
+    # frame_obstacles (kind, side, net, polygon), and Problem stopped with a TypeError on Bitaxe.
+    from pcbroute.place import placer
+    from pcbroute.place.function import Roles
+    logo = ('  (footprint "bitaxe:logo" (layer "B.Cu") (at 20 15 180)\n'
+            '    (property "Reference" "REF**" (at 0 0 0) (layer "B.SilkS"))\n'
+            '    (fp_text value "LOGO" (at -3.17 -9.735) (layer "B.Mask") hide\n'
+            '      (effects (font (size 1.5 1.5) (thickness 0.3)) (justify mirror))))\n')
+    text = FRAME.rstrip()[:-1] + "\n" + logo + ")\n"
+    seen = {}
+
+    def fake_place(*a, **kw):
+        seen["obstacles"] = kw["obstacles"]
+        return dict(outline=(0, 0, 40, 30), hpwl_mm=0, refs_hidden=[], congestion_peak=0, assembly_gap_mm=0,
+                    escape_room={}, dropped_to_fit=[], failed=[])
+    sch, frame, out = tmp_path / "t.kicad_sch", tmp_path / "frame.kicad_pcb", tmp_path / "placed"
+    frame.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(run.netlist, "from_schematic", lambda *_: Netlist({}, {}))
+    monkeypatch.setattr(run.footprints, "lib_dirs", lambda *_: {})
+    monkeypatch.setattr(run, "upgrade_frame", lambda f, _out: f)
+    monkeypatch.setattr(run, "frame_parts", lambda _f: ({}, (0, 0, 40, 30), 2, [], []))
+    monkeypatch.setattr(run.placer, "place", fake_place)
+    monkeypatch.setattr(run.board, "write", lambda dst, *a, **kw: dst.write_text(FRAME, encoding="utf-8"))
+    monkeypatch.setattr(run, "_refill_and_check", lambda *a, **kw: {"status": "passed"})
+    monkeypatch.setattr(run, "check_frame", lambda *a, **kw: None)
+    run.place_schematic(sch, out, frame=frame)
+    keepouts = [o for o in seen["obstacles"] if len(o) == 3 and o[0] is True and len(o[1]) == 4 and o[2] is False]
+    assert keepouts, seen["obstacles"]
+    placer.Problem([], Netlist({}, {}), Roles(), (0, 0, 40, 30), obstacles=seen["obstacles"])  # no TypeError

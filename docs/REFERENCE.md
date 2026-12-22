@@ -129,6 +129,24 @@ reference layer targets, supplier assumptions, and advisory mask and assembly ch
 Three optional experiments test shared routing capacity, pad alignment and power anchors.
 See the [benchmark protocol](design/BENCHMARK_PROTOCOL.md) for independent switches and comparisons.
 
+Two more experiments change how `pcbroute auto` uses its attempts on a schematic. Both are off by default.
+The [placement and routability note](design/PLACEMENT_ROUTABILITY.md) gives the reasons and the measurements.
+
+| Variable | Effect |
+|---|---|
+| `PCBROUTE_PLACE_FEEDBACK=1` | The next placement attempt gets the open connections of the best route so far. A net with an open connection holds its parts closer. An IC with two or more open pads gets more room. The value `room` gives the room only. `report.json` shows the nets and the ICs in the `feedback` field of the attempt |
+| `PCBROUTE_PLACE_ONE_ROUTE=1` | When a placement takes more than half of the route share of its attempt, the route of that attempt gets all the time that is left. The attempt has `one_route: true` in `report.json` |
+
+To compare two placements of one design before you route them, print their measures (wire length of the spanning
+trees, crossings, track demand):
+
+```bash
+python -m pcbroute.place.routability designer.kicad_pcb placed.kicad_pcb
+```
+
+A net that has a pour on one of the boards is left out on all of them. The measures describe the placement. They
+do not predict the result of the router.
+
 Placement copies the schematic project's `.kicad_dru` file. Reconcile different frame rules or affected
 frame net names on a copy before you place parts. Use a fresh output directory.
 

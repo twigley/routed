@@ -89,3 +89,50 @@ def test_legalize_keeps_the_pinned_result(name):
     assert len(failed) == n_failed
     got = digest(problem, failed)
     assert got.startswith(want)
+
+
+def test_shape_test_asks_only_the_loops_near_a_box_and_gives_the_same_answer():
+    """_in_shape_exact skips a loop whose box does not meet the candidate box. With every loop box made as large as
+    the board (the test before the change), the answers must be the same, also for a thin slot through a box."""
+    import numpy as np
+
+    from pcbroute.place import function, placer
+    from pcbroute.place.netlist import Netlist
+    square = lambda x, y, w, h: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]  # noqa: E731
+    shape = [square(0, 0, 60, 40), square(10, 10, 4, 4), square(30, 5, 0.3, 30), square(45, 20, 6, 3)]
+    pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 60, 40), shape=shape)
+    rng = np.random.default_rng(1)
+    x0, y0 = rng.uniform(-2, 58, 4000), rng.uniform(-2, 38, 4000)
+    x1, y1 = x0 + rng.uniform(0.2, 6, 4000), y0 + rng.uniform(0.2, 6, 4000)
+    got = pr._in_shape_exact(x0, y0, x1, y1)
+    pr.ring_box = np.tile([-1e9, -1e9, 1e9, 1e9], (len(shape), 1))
+    want = pr._in_shape_exact(x0, y0, x1, y1)
+    assert (got == want).all() and 0 < got.sum() < len(got)
+    across = pr._in_shape_exact(np.array([29.0]), np.array([10.0]), np.array([31.5]), np.array([12.0]))
+    assert not across[0]  # the slot at x = 30 runs through this box, with no slot corner inside it
+
+
+def test_spacing_check_with_kept_boxes_matches_the_direct_gaps():
+    """_spacing_ok keeps the box of each part until the part moves. It must agree with _courtyard_gap for every
+    pair, also after moves, turns and a change of side."""
+    import numpy as np
+    rng = random.Random(3)
+    items = [part(f"P{i}", rng.choice([1.0, 2.0, 3.5]), rng.choice([0.8, 1.6]), off=(rng.choice([0, 0.3]), 0),
+                  x=rng.uniform(2, 28), y=rng.uniform(2, 18), rot=rng.choice([0, 90, 180, 270, 45])) for i in range(30)]
+    pr = placer.Problem(items, Netlist({}, {}), function.Roles(), (0, 0, 30, 20), both_sides=True)
+    floors = pr._spacing_floors(1.0)
+
+    def direct(i):
+        return all(placer._courtyard_gap(items[i], items[j]) + 1e-6 >= floors[i, j] for j in np.nonzero(floors[i])[0])
+    seen = set()
+    for _ in range(400):
+        it = rng.choice(items)
+        it.x, it.y = it.x + rng.uniform(-1.5, 1.5), it.y + rng.uniform(-1.5, 1.5)
+        if rng.random() < 0.3:
+            it.rot = rng.choice([0, 90, 180, 270])
+        if rng.random() < 0.1:
+            it.bottom = not it.bottom
+        for i in range(len(items)):
+            seen.add(direct(i))
+            assert pr._spacing_ok(i, floors) == direct(i)
+    assert seen == {True, False}

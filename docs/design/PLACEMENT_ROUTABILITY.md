@@ -1,0 +1,462 @@
+# Placement and routability: what the failed runs have in common
+
+Status: design note, 2026-12-21. Work on [research target 1](RESEARCH_TARGETS.md#1-placement-from-a-schematic),
+"Placement from a schematic". The two new switches are experiments and are off by default. The routing
+measurements in this note come from a laptop, not from the GPU test machine. Read
+[What the data does not show](#what-the-data-does-not-show) before you use a number from this note.
+
+## Question
+
+From a schematic and a frame, 8 of 28 runs of the baseline subset end fully connected
+([benchmark of 2026-12-21](BENCHMARK_2026-12-21.md)). The placer does not know if the router can route its layout.
+This note asks three questions:
+
+1. What separates a run that fails from a run that connects?
+2. Can a measure of the placement, without a route, tell the two apart?
+3. Which change gives more connected runs, and does not change the runs on placed boards?
+
+## Summary
+
+Measured:
+
+- **Time, not only placement quality, decides many runs.** In the 28 baseline runs, 7 gave no result and 9 more
+  got a route of 131 s or less of the 300 s, because the placement or an unused second attempt took the rest
+  ([Where the time goes](#where-the-time-goes)).
+- **The second attempt of `auto` is the only feedback from the router today, and it works on small boards.** It
+  places again with more room round fine-pitch ICs (`spread` 1.6) and the next seed. It was better than the first
+  attempt in 5 of the 6 runs where the first attempt left connections open and the second attempt ended in time
+  ([The second attempt](#the-second-attempt)).
+- **The failures are of two kinds.** On `machdyne-werkzeug` and `twistedfields-rp2040-debugger`, the open
+  connections end on the pins of one fine-pitch IC. On `mushak-micromouse`, they are short local nets between
+  small parts that the placer put far apart ([What stays open](#what-stays-open)).
+- **No measure of the whole placement separates the boards that fail.** Our placements have more crossings (7 of 8
+  boards) and more wire (6 of 8) than the designer's, but the board with the largest difference routes fully and
+  the board with a small difference fails. A track demand estimate does not separate them at all
+  ([Measures of a placement](#measures-of-a-placement)).
+- **The placer reaches its own objective.** On 6 of 7 boards our placement scores better than the designer's on the
+  placer's objective, with more signal wire. The objective and the result of the router do not agree
+  ([Objective or search](#objective-or-search)).
+- **A crash stopped every placement of `bitaxe-ultra`** on the working branch. It is fixed
+  ([Fixes](#fixes-that-are-not-experiments)).
+
+Built, all off by default:
+
+- `PCBROUTE_PLACE_FEEDBACK=1`: the next placement attempt of `auto` gets the open connections of the best route.
+  The value `room` uses only the half that gave a gain.
+- `PCBROUTE_PLACE_ONE_ROUTE=1`: after a slow placement, one route gets all the time that is left.
+- `python -m pcbroute.place.routability`: the measures of this note for any placed board.
+
+Measured on the laptop (120-second routes, 5 development boards, one run each):
+
+- More room for the IC with open pins helps where the open connections end on one IC:
+  `twistedfields-rp2040-debugger` 12 open to 2, and to 0 together with the second attempt of today (5 without the
+  feedback).
+- The higher net weight does not help: `mushak-micromouse`, the board it was made for, gets worse (23 to 28).
+- The feedback as built is better on 2 boards and worse on 2. It has not won, and it stays off.
+- We did not measure the feedback on held-out boards, and no option on the GPU test machine
+  ([Runs for the GPU test machine](#runs-for-the-gpu-test-machine)).
+
+## Method
+
+- **Existing run outputs.** The 28 baseline runs of 2026-12-21 on the GPU test machine (RTX 3070 Laptop GPU), from
+  the `results.jsonl` of the suite. Each row holds the first attempt and the selected attempt, with the placement
+  time and the route time of each.
+- **New placements.** The 14 development boards, staged with `python -m pcbroute.bench.paired` as in the
+  [protocol](BENCHMARK_PROTOCOL.md): the `fixed` arm (the frame holds the designer's ICs, connectors and holes, the
+  placer places the rest) and the `replay` arm (all parts at the designer's poses, written by our writer with our
+  ground pour). Commit `12283c1` plus the commits of this note.
+- **New routes.** `python -m pcbroute.router.route BOARD OUT --budget 120 --no-drc --fab jlcpcb`, one at a time, on a
+  laptop: WSL2, Intel GPU (`xpu` device, no compiled core), KiCad 10.0.6. The count is the router's own count of
+  connections without a path, not KiCad's count. 11 small held-out boards got the same treatment.
+- **Tools.** [`probe.py`](trials/routability/probe.py) routes a board in memory and lists the connections that stay
+  open. [`place_variant.py`](trials/routability/place_variant.py) places one staged board with changed options.
+  `python -m pcbroute.place.routability` prints the measures.
+
+### Is a 120-second route on the laptop a usable measure?
+
+The laptop is much slower than the test machine. We compared the laptop count at 120 s with the first attempt of
+the same board on the test machine, which routed for 83 to 134 s. The placements are not identical: the machines
+give placements that differ a little.
+
+| Board | Test machine, first attempt (seed 0 / seed 1) | Laptop, 120 s (seed 0) |
+|---|---|---|
+| pmw3360-breakout | 0 / 0 | 0 |
+| am32-esc-development-board | 0 / 0 | 0 |
+| machdyne-werkzeug | 10 / 3 | 11 |
+| twistedfields-rp2040-debugger | 11 / 4 | 12 |
+| mushak-micromouse | 20 / 22 | 23 |
+| antmicro-m2-pcie-adapter | 5 / 8 | 9 |
+| stereo-hat | 0 / 0 | 7 |
+| bitaxe-ultra | no result / 4 (40 s of route) | 2 |
+| pico-ice-rev3 | 68 / 66 | 91 |
+
+The counts agree in size for the boards up to about 260 connections, except `stereo-hat`. So we use the laptop to
+compare two placements of one board, and we do not use it for a larger board or to say that a board connects.
+
+## Where the time goes
+
+The table is from the saved baseline rows. "First" is the first attempt, "selected" is the attempt that `auto`
+kept. Times are seconds.
+
+| Board, seed | Attempts | First: open, placement, route | Selected: open, placement, route | Run |
+|---|---|---|---|---|
+| machdyne-werkzeug, 0 | 2 | 10, 26, 129 | 0, 25, 64 | 247 |
+| machdyne-werkzeug, 1 | 2 | 3, 27, 125 | 1, 25, 113 | 292 |
+| twistedfields-rp2040-debugger, 0 | 2 | 11, 28, 125 | 1, 27, 90 | 272 |
+| twistedfields-rp2040-debugger, 1 | 2 | 4, 28, 122 | 0, 26, 112 | 291 |
+| antmicro-m2-pcie-adapter, 0 | 2 | 5, 25, 133 | first | 284 |
+| antmicro-m2-pcie-adapter, 1 | 2 | 8, 25, 134 | 6, 24, 98 | 284 |
+| stereo-hat, 0 and 1 | 2 | 0, 32 to 34, 30 | first | 136 to 140 |
+| am32-esc-development-board, 0 | 2 | 0, 105, 83 | first | 309 |
+| am32-esc-development-board, 1 | 2 | 0, 92, 43 | first | 288 |
+| mushak-micromouse, 0 | 2 | 20, 47, 120 | first | 309 |
+| mushak-micromouse, 1 | 2 | 22, 47, 125 | first | 306 |
+| pico-ice-rev3, 0 | 2 | 68, 65, 131 | first | 313 |
+| pico-ice-rev3, 1 | 2 | 66, 62, 131 | first | 315 |
+| ottercast-audio-v2, 0 | 2 | 180, 141, 92 | first | 333 |
+| ottercast-audio-v2, 1 | 2 | 199, 143, 90 | first | 334 |
+| bitaxe-ultra, 1 | 1 | 4, 273, 40 | first | 315 |
+| twistedfields-rp2040-base, 1 | 1 | 351, 275, 46 | first | 324 |
+| pocketmage-v36-keyboard, 1 | 1 | 300, 297, 28 | first | 327 |
+
+The other 7 runs gave no result (see the [benchmark note](BENCHMARK_2026-12-21.md#schematic-with-frame-baseline)),
+and the two runs of `pmw3360-breakout` connected in 28 s.
+
+Measured:
+
+- With a frame, `auto` plans two attempts and gives each route half of the time that is left
+  (`FRAME_SPREADS` and `allowance` in `pcbroute/cli.py`). The first route of a 300-second run gets 83 to 134 s.
+- On `mushak-micromouse`, `pico-ice-rev3` and `ottercast-audio-v2`, the selected attempt is the first one. The
+  100 to 140 s after it gave nothing. On the designer's own board, the router needs 284 s to bring
+  `pico-ice-rev3` to 15 open connections ([s40l table](BENCHMARK_2026-12-21.md#s40l-results-for-each-board)).
+- `stereo-hat` and `am32-esc-development-board` were connected after the first attempt. `auto` started a second
+  attempt because the fab check of the result failed. That attempt cannot change a fault of the frame.
+- The two seeds of a board are not independent. The placer tries the seeds `s` to `s + 3` and keeps the shortest,
+  so seeds 0 and 1 share three of their four candidates. On the laptop, 4 of 9 boards got the identical placement
+  for seed 0 and seed 1 (`stereo-hat`, `antmicro-m2-pcie-adapter`, `am32-esc-development-board`,
+  `eurorack-pmod`).
+
+Inference: a slow placement costs twice. It takes time from the first route, and it makes a second attempt
+useless, because the second placement takes as long as the first. `PCBROUTE_PLACE_ONE_ROUTE=1` is the test of this
+inference (see [One route after a slow placement](#one-route-after-a-slow-placement)).
+
+## The second attempt
+
+The second attempt of `auto` places again with `spread` 1.6 and the next seed. `spread` multiplies the fan-out
+margin round each fine-pitch IC (one via ring, 0.8 mm for the default rules) and the limit of the congestion
+spacing. Nothing from the first route goes into it.
+
+In the baseline rows, 6 runs left connections open after the first attempt and had a second attempt that ended
+before the budget. The second attempt was better in 5 of them (10 to 0, 3 to 1, 11 to 1, 4 to 0, 8 to 6) and not
+better in 1 (`antmicro-m2-pcie-adapter`, seed 0). In 6 more runs (`mushak-micromouse`, `pico-ice-rev3`,
+`ottercast-audio-v2`) the budget ended during the second attempt and `auto` kept the first. The clear gains are on
+the two boards with an RP2040 in a QFN-56 package.
+
+On the laptop we separated the two changes of the second attempt for seed 0. Open connections after 120 s:
+
+| Board | First attempt (`spread` 1.0, seed 0) | `spread` 1.6, seed 0 | `spread` 1.6, seed 1 (the second attempt) |
+|---|---|---|---|
+| twistedfields-rp2040-debugger | 12 | 0 | 5 |
+| machdyne-werkzeug | 11 | 7 | not measured |
+| antmicro-m2-pcie-adapter | 9 | 11 | 9 |
+| stereo-hat | 7 | 6 | 7 |
+| mushak-micromouse | 23 | 25 | not measured |
+
+Measured: more room alone, with the same seed, helps the two RP2040 boards and not the other three. So the gain of
+the second attempt on these boards comes from the room, not from the new seed. A wider first attempt for every
+board is not supported: 2 of 5 boards get worse.
+
+## What stays open
+
+We routed the first placement (seed 0) for 100 s with `probe.py` and listed the open connections.
+
+| Board | Open | What the open connections have in common |
+|---|---|---|
+| machdyne-werkzeug | 10 | All 10 end on a pin of `U1` (RP2040, 0.4 mm pitch). The other end is a connector or the crystal |
+| twistedfields-rp2040-debugger | 12 | 14 of the 24 ends are pins of `U3` (RP2040). The other ends are connectors and series resistors |
+| mushak-micromouse | 24 | 14 are named nets of the sensor sheet (`/IR_sensor/+3V3_1`, `/IR_sensor/GND_1`, `/IR_sensor/IR_REC_1` and others) and 4 are unnamed nets between its parts: 4 to 23 mm between two small parts. Only 4 ends are pins of the MCU |
+
+Measured for `mushak-micromouse`: the local supply nets of the sensor sheet have 3 or 4 pads and no pour. The placer
+gives a small ground net the weight 0.3 and a small supply net 0.5 (`net_weight`), so it trades their length for
+other nets. In our placement these nets are 2 to 4 times as long as in the designer's
+(`/IR_sensor/+3V3_2`: 7.8 mm by the designer, 32.5 mm by the placer).
+
+Inference: there are two different kinds of failure, and one rule for all boards does not fit both. More room
+round an IC helps the first kind. For the second kind we expected that a higher weight for the open nets helps.
+The measurement says no (see [Feedback from the open connections](#feedback-from-the-open-connections)), so the
+cause of the second kind is still open. The earlier rule that gave every small supply net the
+weight of a signal net helped some boards and hurt others
+([M9 report](../history/M9_REPORT.md), "the poured rule, reverted"). The route itself shows which case a board is.
+
+## Measures of a placement
+
+`python -m pcbroute.place.routability` reads the pads and nets of a placed board. It leaves out each net that has a
+pour. For each other net it builds a spanning tree over the pad centres. It reports:
+
+- the total length of the trees and the half-perimeter wirelength (HPWL, the sum of the box sizes of the nets),
+- the count of tree edges of different nets that cross,
+- the demand: each tree edge spreads its length over its box, in cells of 1 mm. The capacity of a cell is the count
+  of free routing layers divided by the track pitch. A pad with its clearance blocks its layer.
+
+The table compares the designer's placement (`replay`) with our placement (`fixed`, seed 0), both written by our
+writer. "p95" is the 95th percentile of demand divided by capacity over the cells with demand.
+
+| Board | Tree length (mm), designer / ours | Crossings, designer / ours | Demand p95, designer / ours | Open at 120 s on the laptop, ours |
+|---|---|---|---|---|
+| pmw3360-breakout | 189 / 198 (+4 %) | 7 / 13 | 2.36 / 2.07 | 0 |
+| machdyne-werkzeug | 965 / 982 (+2 %) | 121 / 147 | 1.58 / 1.63 | 11 |
+| stereo-hat | 764 / 873 (+14 %) | 17 / 40 | 0.86 / 0.67 | 7 |
+| antmicro-m2-pcie-adapter | 989 / 983 (-1 %) | 228 / 237 | 1.60 / 1.75 | 9 |
+| twistedfields-rp2040-debugger | 990 / 1099 (+11 %) | 93 / 133 | 1.51 / 1.54 | 12 |
+| am32-esc-development-board | 1271 / 1801 (+42 %) | 256 / 473 | 0.52 / 0.55 | 0 |
+| mushak-micromouse | 1377 / 1545 (+12 %) | 264 / 312 | 1.88 / 2.37 | 23 |
+| bitaxe-ultra | 1782 / 1607 (-10 %) | 185 / 158 | 0.98 / 1.36 | 2 |
+
+Measured:
+
+- Crossings: the designer has fewer on 7 of 8 boards. Tree length: the designer has less on 6 of 8.
+- Demand: no pattern. The designer's value is lower on 6 boards and higher on 2, and the differences are small.
+- `am32-esc-development-board` has the largest differences (+42 % wire, +85 % crossings) and routes fully.
+  `machdyne-werkzeug` has +2 % wire and leaves 11 connections open at 120 s.
+
+Inference: these measures describe how tidy a placement is. They do not say if the router can finish it, because
+the failures are local (the pins of one IC, a few short nets). A cost term for the whole board, RUDY-style or
+crossings, therefore has no support in this data. We did not build one. This agrees with the earlier result that
+the RUDY estimate is "a coarse sanity check, not a target" ([M9 review](../history/M9_REVIEW.md)).
+
+## Objective or search
+
+The placer minimises a weighted wirelength: signal nets weigh 1, supply and ground nets less, and "affinity pairs"
+(a decoupling capacitor to its IC pin, a series resistor to its pin) weigh 0.9 to 3.6 for each mm. We put the
+designer's poses into the placer's own objective.
+
+| Board | Objective: designer | Objective: ours | Objective: designer, then our refine step | Signal HPWL (mm): designer / ours |
+|---|---|---|---|---|
+| pmw3360-breakout | 214 | 209 | 211 | 73 / 62 |
+| machdyne-werkzeug | 1428 | 1140 | 1266 | 757 / 777 |
+| stereo-hat | 1073 | 1384 | 877 | 236 / 393 |
+| antmicro-m2-pcie-adapter | 1495 | 1056 | 1014 | 829 / 828 |
+| twistedfields-rp2040-debugger | 1314 | 1248 | 1195 | 702 / 795 |
+| am32-esc-development-board | 2202 | 2116 | 2292 | 777 / 1042 |
+| mushak-micromouse | 1840 | 1283 | 1743 | 812 / 831 |
+
+Measured:
+
+- On 6 of 7 boards, our placement has a lower (better) objective than the designer's placement. The difference is
+  in the pair term (`machdyne-werkzeug`: 322 for ours, 628 for the designer's), because the placer's guess of
+  which capacitor serves which pin is often not the designer's choice. A
+  decoupling capacitor of the designer is a median of 2.8 to 3.7 mm from the nearest IC pin of its net on 4 of 5
+  boards, but 7.7 to 17.6 mm from the pin that the placer assigned.
+- On 5 of 7 boards, our placement has more signal wire than the designer's, up to 66 % more (`stereo-hat`).
+- On 3 boards (`stereo-hat`, `antmicro-m2-pcie-adapter`, `twistedfields-rp2040-debugger`), the designer's layout
+  after our refine step has a lower objective than our own result. On `stereo-hat` it is 37 % lower. There the
+  search does not find a layout that is known to exist.
+
+Inference: both problems exist. The objective does not rank placements as the router does, and on some boards the
+search stops in a worse layout. Neither explains which boards fail (see the table of measures), so we did not
+tune weights. The pair assignment is a candidate for later work: assign each capacitor to the nearest free pin of
+its net, not to a pin chosen before placement.
+
+## Experiments
+
+### Feedback from the open connections
+
+`PCBROUTE_PLACE_FEEDBACK=1`. After a route that leaves connections open, `auto` gives the list of the best route so
+far to the next placement attempt (`placer.feedback_from_opens`, `place(feedback=...)`):
+
+- A net with an open connection weighs twice `max(its weight, 1)`. A ground or supply net with more than 6 pads is
+  left out: a pour carries it.
+- An IC with 2 or more open pads gets 1.6 times its fan-out margin, on top of the `spread` of the attempt.
+
+The rest of the second attempt stays as it is (`spread` 1.6, next seed). `report.json` shows the nets and the ICs in
+the `feedback` field of the attempt.
+
+Open connections after 120 s on the laptop. The feedback comes from a 100-second route of the first attempt. "Room
+only" and "weights only" use one half of the feedback each. One run for each cell.
+
+| Board | First attempt | Second attempt of today | Feedback, same seed, `spread` 1.0 | Room only | Weights only | Second attempt with feedback (the switch) |
+|---|---|---|---|---|---|---|
+| twistedfields-rp2040-debugger | 12 | 5 | 3 | 2 | 9 | 0 |
+| machdyne-werkzeug | 11 | not measured | 4 | 11 | 6 | 5 |
+| antmicro-m2-pcie-adapter | 9 | 9 | 11 | 6 | 14 | 11 |
+| mushak-micromouse | 23 | not measured | 31 | 26 | 28 | 27 |
+| stereo-hat | 7 | 7 | 7 | not run | not run | 7 |
+
+Measured:
+
+- `twistedfields-rp2040-debugger`: each variant with more room is better than the first attempt, and the switch
+  gives 0 against 5 for the second attempt of today.
+- `machdyne-werkzeug`: the feedback gives 4 and 5 against 11. Here the weights help (6) and the room alone does not
+  (11). We have no value for the second attempt of today on the laptop: on the test machine it was 0 and 1.
+- `mushak-micromouse`: every variant is worse than the first attempt. The higher weights for its open local nets
+  give 28, not fewer. The hypothesis that the low weight of these nets is the cause of its failures has no support.
+- `antmicro-m2-pcie-adapter`: the room alone gives 6, the weights give 14, both together 11.
+- `stereo-hat`: no change in any variant. The laptop router stops at 7 after 64 to 112 s, and the test machine
+  connects this board, so this board says nothing here.
+
+Inference: the room for an IC with open pins is the useful half, and the net weights are not. One run for each
+cell cannot separate a difference of 2 or 3 connections from noise: the two seeds of the baseline differ by up to
+7 on one board. The switch keeps both halves, as built and measured. `PCBROUTE_PLACE_FEEDBACK=room` gives the room only. We added
+it after these runs and did not route it as a second attempt.
+
+Not measured: 11 small held-out boards were staged for the same comparison. 9 gave a first attempt, and 5 of them
+left connections open after 120 s (`sparkfun-ideal-diode` 3, `starlighteye` 1, `twistedfields-driver-module` 6,
+`opentendo-motherboard` 26, `rootthecause-dcdc` 75). The second attempts for them did not run: the queue stopped. The
+other 2 (`axxsolder`, `piantor-left`) stopped in placement with "footprint library ... is not in any fp-lib-table",
+although the run names the designer's board with `--fp-board`. We did not look at why.
+
+We ran `pcbroute auto` with both switches on `machdyne-werkzeug` on the laptop, 300 s. The placement took 117 s
+there, so the one-route rule applied and the run made one attempt (14 open). The path from KiCad's list of open
+connections into the placer therefore ran only in the tests, with made-up rows, and not in a real run.
+
+### One route after a slow placement
+
+`PCBROUTE_PLACE_ONE_ROUTE=1`. When the placement of an attempt took more than half of the route share of that
+attempt, a second placement of the same length leaves the next route less than half of the share. `auto` then
+gives all the time that is left to the first route. For a 300-second run with a frame this applies when the
+placement takes more than about 60 s.
+
+We did not measure this option: it needs the 300-second runs on the test machine. From the saved rows it changes
+these runs: `pico-ice-rev3` (the route gets about 235 s, not 131 s), `ottercast-audio-v2` (about 159 s, not 92 s) and
+`am32-esc-development-board` (connected after the first attempt, so no change of the result). It does not change
+`machdyne-werkzeug`, `twistedfields-rp2040-debugger`, `antmicro-m2-pcie-adapter` and `mushak-micromouse`, which place
+in less than 60 s.
+
+### The three earlier experiments
+
+Not ranked. The runs for capacity, pad alignment and power anchors were in the queue after the runs above and did
+not start. The [placement trials](PLACEMENT_TRIALS.md) stay the only data for them. The arms exist in the paired
+benchmark, so the test machine can rank them with the commands below.
+
+## Fixes that are not experiments
+
+- **Crash on `bitaxe-ultra`.** Commit `f85eaf1` made a keep-out from text on a mask layer in a frame footprint, and
+  gave it to the placer in the wrong shape. `Problem` stopped with `TypeError: object of type 'bool' has no len()`.
+  Every placement of `bitaxe-ultra` on `integrate-2026-12-21` stopped that way. Fixed, with a test of the whole path
+  (`tests/test_place_kept_frame_part.py`).
+- **Placement time on boards with holes.** A profile of `am32-esc-development-board` showed that 32 % of the
+  placement time (86 of 270 s under the profiler) went to one line: each candidate box asked each outline loop if
+  an edge runs through it. A loop whose own box does not meet the candidate cannot do that, so the placer now skips
+  it. The placement of that board is identical before and after.
+- **Placement time of the refine step.** A profile of `bitaxe-ultra` had 126 million calls that computed the
+  courtyard boxes of two parts again, for the spacing check of each spot that `refine` tries. The boxes now stay
+  until a part moves. The placements of `bitaxe-ultra`, `mushak-micromouse`, `machdyne-werkzeug` and
+  `am32-esc-development-board` are identical, footprint by footprint. `bitaxe-ultra` placed in 291 s after the change
+  and in 447 s before it, both on a busy laptop, so read that as rough. On the test machine its placement took
+  273 s of the 300 s.
+
+## Things that did not work or were not kept
+
+- **A congestion (RUDY) term.** Not built. The demand estimate with pad blockage does not separate the designer's
+  placements from ours, and the open connections are local.
+- **Crossings as a selector.** Not built. The crossing count separates designer from placer, but not the boards
+  that fail from the boards that connect.
+- **A fixed escape margin from the designers' boards.** The designers of the two RP2040 boards keep the ring round
+  the IC free (2 and 6 pads of other parts within 2.5 mm of the pad ring; we put 15 and 13 there). The designer of
+  `mushak-micromouse` does the opposite (29 pads within 2.5 mm of the MCU, the nearest at 0.16 mm). No single margin
+  follows from that.
+- **The raw replay frame as a reference.** The first comparison used the staged replay board directly. It has no
+  ground pour, so the ground net counts as tracks and the route is much worse (52 open on `machdyne-werkzeug`). The
+  replay must go through the writer (`auto` with the replay frame), as in the protocol.
+- **Pair weights at 0.3.** Placement only, 7 boards. The signal wirelength changes by -7 % to +3 % and the
+  crossings by -46 % to +38 %. No clear direction, and the M9 report already tested the routed result of this
+  change. Not routed.
+- **Higher weights for the nets that stayed open.** Built as half of the feedback switch, and measured: worse on
+  3 of 4 boards when used alone (see the feedback table).
+- **A wider fan-out margin for every board in the first attempt.** Measured: better on 2 of 5 boards, worse on 2.
+
+## What the data does not show
+
+- **No run on the GPU test machine.** Every routed number of this note that is new is a 120-second route on a
+  laptop, one run, router count. The 300-second result with KiCad's count can differ.
+- **No effect on the count of fully connected runs.** The laptop cannot bring most of these boards to zero in
+  120 s, so "fewer open connections" is the only measure here.
+- **Nothing about the large boards** (`cm4-baseboard`, `twistedfields-rp2040-base`, `pocketmage-v36-keyboard`,
+  `ottercast-audio-v2`). They did not run.
+- **No effect of the three fixes of the benchmark note** (`eurorack-pmod` holes, `bitaxe-ultra` text, the budget
+  rule) on the baseline. They need the same runs.
+
+## Runs for the GPU test machine
+
+Run these in an export of this branch, with the private core of that export, one run at a time on a quiet machine,
+as in the [benchmark note](BENCHMARK_2026-12-21.md#source-and-core). Use seeds 0 and 4: seeds 0 and 1 share three
+of their four candidates.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+HELD="antmicro-poe-usbc-pd anyshake-explorer axxsolder corne-cherry-hotswap cynthion libresolar-uext-esp32-c3 \
+librevna machdyne-blaustahl machdyne-kolsch machdyne-sechzig-mx2 moteus-x1 olimex-gatemate-a1-evb \
+opentendo-motherboard rootthecause-dcdc sparkfun-ideal-diode starlighteye stm32-quadcopter tesla-m3du-logic \
+twistedfields-driver-module olimex-rp2350-pico2-xxl piantor-left sparkfun-hstx-dvi torvalds-1590a-compressor"
+python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-dev --budget 300s --timeout 1500
+python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-held --budget 300s --timeout 1500 \
+    --boards $HELD
+# 1. the baseline again and the two switches, development boards: 14 boards x 3 arms x 2 seeds = 84 runs, about 7 h
+python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
+    --variants fixed feedback oneroute --seeds 0 4
+# 2. the same on the held-out boards, seed 0 first: 23 boards x 3 arms = 69 runs, about 6 h
+python -m pcbroute.bench.suite ~/bench_place/stage-held/paired.yaml ~/bench_place/trial-held \
+    --variants fixed feedback oneroute --seeds 0
+# 3. only if time is left: the three earlier experiments on the development boards
+python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
+    --variants capacity align power --seeds 0 4
+```
+
+- The held-out list leaves out `antmicro-sodimm-ddr5-tester` and `glasgow-revc3` (499 open on the designer's own
+  board). The held-out boards go in with `--boards`, because `--holdout` refuses the names of the historical list.
+  Their rows then say `development`: the folder name is the split.
+- A shorter first run: step 1 with `--cases machdyne-werkzeug twistedfields-rp2040-debugger antmicro-m2-pcie-adapter
+  mushak-micromouse bitaxe-ultra eurorack-pmod pico-ice-rev3 am32-esc-development-board`, 48 runs, about 4 h.
+- The arm `feedbackroom` (`PCBROUTE_PLACE_FEEDBACK=room`) is the feedback without the net weights. Add it to step 1
+  or 2 when time allows: it is the variant that the laptop data favours.
+- Read `first` and the selected result apart in `results.jsonl`. The switches act only after the first attempt
+  (`feedback`) or on its route time (`oneroute`).
+
+## Review at the merge (2026-12-22)
+
+Read these three limits before you use the recommendation below.
+
+- **The time figures are from older code.** The saved baseline rows are from commit `c9dc387`. The placement cutoff
+  (40 % of the time left, commit `f85eaf1`), the deadline checks in the refine step and the faster legalisation came
+  after that. Thus the "13 of 28 runs" that lost time to placement can be fewer now. Measure
+  `PCBROUTE_PLACE_ONE_ROUTE` on the current code.
+- **The room half is not a clear winner.** Alone, it helped `twistedfields-rp2040-debugger` (12 to 2) and
+  `antmicro-m2-pcie-adapter` (9 to 6). It did nothing on `machdyne-werkzeug` (11 to 11), where the weights helped (11
+  to 6). Each value is one run.
+- **`PCBROUTE_PLACE_FEEDBACK` has not run from start to end** with a real list of open connections.
+
+## Recommendation
+
+1. **Merge the two fixes and the two speed-ups.** They change no placement (checked footprint by footprint on four
+   boards) except that `bitaxe-ultra` can be placed again.
+2. **Run step 1 on the test machine before any decision on the switches.** The laptop data is one run for each
+   cell.
+3. **Expect more from `PCBROUTE_PLACE_ONE_ROUTE` and from placement speed than from placement quality.** 13 of the
+   28 baseline runs lost their result (4) or most of their route time (9) to the placement and to the split of the
+   budget.
+   Both are measured facts of the saved rows. The gain of the option is not measured.
+4. **Keep `PCBROUTE_PLACE_FEEDBACK` off.** Its room half is promising on boards where one IC holds the open pins.
+   Its weight half did not work. Test the room alone next.
+5. **Do not build a congestion or crossing cost for the whole board.** The data gives no support for it.
+6. **Later work that the data supports:** a pair assignment by the nearest pin, the cause of the short open nets on
+   `mushak-micromouse`, independent seeds for the benchmark (`seed * 4`), and the footprint lookup that stops
+   `axxsolder` and `piantor-left`.
+
+## Reproduction
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m pcbroute.bench.paired .work/corpus stage --budget 300s --timeout 1500
+# a first placement (seed 0), its measures, and what a 100-second route leaves open
+python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/base
+python -m pcbroute.place.routability placed/base/*.kicad_pcb
+python docs/design/trials/routability/probe.py placed/base/werkzeug.kicad_pcb probe/base.json 100
+# the second attempt of today, and the same with feedback
+python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/second --seed 1 --spread 1.6
+python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/feedback --seed 1 --spread 1.6 \
+    --feedback probe/base.json
+python -m pcbroute.router.route placed/feedback/werkzeug.kicad_pcb routed/feedback --budget 120 --no-drc --fab jlcpcb
+```
+
+`place_variant.py` skips the KiCad check of the placement, so use it to compare placements only. For a result, run
+`pcbroute auto` with the switch.
