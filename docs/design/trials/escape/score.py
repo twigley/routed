@@ -96,6 +96,8 @@ def join(b, pours: list | None) -> Join:
                 if it.kind == "via" and hit(*it.pts[0], it.layers):
                     up.add(("g", g), node)
         return up
+    # copper drawn on the board with the net of the pads under it joins them, as a pour does (pocketmage)
+    pours = pours + [(nets[0], lay, np.array(poly), -1 - n) for n, (lay, poly, _, nets) in enumerate(b.copper_shapes) if len(nets) == 1]
     for n, (net, lay, poly, zone) in enumerate(pours):
         if len(poly) < 3:
             continue

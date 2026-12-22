@@ -17,6 +17,8 @@ MIN_OPEN = 5      # a board counts for a variant only if A leaves this many comp
 CUT = 0.5         # the share of them that the variant must close
 SHARE = 2 / 3     # on this share of the boards that count
 CLEAR = 0.7       # "clearly better": at most this share of the open connections of the other variant
+C_LEAST = 0.7     # C is a control only with at least this share of the copper length of B
+D_MOST = 0.4      # D stands for "vias only" with at most this share of the copper length of B
 CLOSE = 1.3       # "as good as": at most this many times the open connections of the other variant
 
 
@@ -31,29 +33,38 @@ def score(job) -> str:
     return ""
 
 
-def verdict(rows: dict) -> list[str]:
-    """rows: board -> variant -> {(view, ruler): median open}. The text of the decision, for each view."""
+def fair(folder: Path) -> set:
+    """Which controls of a board are usable: "C" and "D", by the length of their copper against that of B."""
+    v = json.loads((folder / "variants.json").read_text())["variants"]
+    b = v["B"]["length_mm"]
+    return {x for x, ok in (("C", v["C"]["length_mm"] >= C_LEAST * b), ("D", v["D"]["length_mm"] <= D_MOST * b)) if ok}
+
+
+def verdict(rows: dict, usable: dict) -> list[str]:
+    """rows: board -> variant -> {(view, ruler): median open}. usable: board -> fair(). The decision, for each view."""
     out = []
     for view in ("kicad", "router"):
         cut, better, near = defaultdict(list), [], []
-        for v in rows.values():
+        for board, v in rows.items():
             if set(v) < set("ABCD"):
                 continue
-            for x in "BCD":
+            for x in {"B"} | usable[board]:
                 base = v["A"][(view, x)]
                 if base >= MIN_OPEN:
                     cut[x].append(1 - v[x][(view, x)] / base)
             if v["A"][(view, "all")] >= MIN_OPEN:
                 b, c, d = (v[x][(view, "all")] for x in "BCD")
-                better.append(b <= CLEAR * c and b < c)
-                near.append(d <= CLOSE * b + 1)
+                if "C" in usable[board]:
+                    better.append(b <= CLEAR * c and b < c)
+                if "D" in usable[board]:
+                    near.append(d <= CLOSE * b + 1)
         ok = {x: sum(q >= CUT for q in cut[x]) >= SHARE * len(cut[x]) and len(cut[x]) >= 3 for x in "BCD"}
         most = lambda q: len(q) >= 3 and sum(q) >= SHARE * len(q)  # noqa: E731
         half = sum(q >= CUT for q in cut["B"]) * 2 < len(cut["B"])
         worse = len(better) >= 3 and sum(better) * 2 < len(better)
-        say = ("too few boards: run the full form" if len(cut["B"]) < 3 else
+        say = ("too few boards: run the full form" if min(len(cut["B"]), len(better)) < 3 else
                "fix the via and layer choice only" if ok["B"] and ok["D"] and most(better) and most(near) else
-               "build an escape stage" if ok["B"] and most(better) and not ok["D"] else
+               "build an escape stage" if ok["B"] and most(better) and not ok["D"] and len(cut["D"]) >= 3 else
                "do not build it" if half or worse else "not decided: run the full form")
         out.append(f"{view} count: {say}. Boards where the variant closes half: " + ", ".join(
             f"{x} {sum(q >= CUT for q in cut[x])} of {len(cut[x])}" for x in "BCD")
@@ -111,7 +122,11 @@ def main() -> int:
     for board, med in checked.items():
         bad = [v for v in med if med[v][("kicad", "all")] > med.get("A", med[v])[("kicad", "all")] + 1]
         print(f"check board {board}: " + (f"variant {', '.join(bad)} is worse than A: look at its kept copper first" if bad else "all variants as good as A"))
-    print("\n".join(verdict(rows)))
+    usable = {b: fair(a.variants / b) for b in rows}
+    for x in "CD":
+        if out := [b for b in rows if x not in usable[b]]:
+            print(f"{x} is not a fair control and does not count on: {', '.join(out)}")
+    print("\n".join(verdict(rows, usable)))
     return 0
 
 

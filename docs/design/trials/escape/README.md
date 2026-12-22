@@ -134,6 +134,21 @@ A board counts for a variant only if A leaves 5 or more comparable connections o
 that count, and at least 3 boards. "Clearly better" is at most 0.7 times the open connections of the other variant on the
 common ruler. "As good as" is at most 1.3 times, plus 1.
 
+**Fair controls.** Added on 2026-12-22, after the variants were made and before any run on the graphics card. The numbers
+of the variants showed two weak controls:
+
+- C counts only on boards where its copper is at least 0.7 times as long as that of B. Some boards have too little copper
+  away from the hard parts. On `zynq-som-pinguz` C has 4 % of the length of B, so B would win there against nothing.
+- D counts only on boards where its copper is at most 0.4 times as long as that of B. On the other boards many nets are
+  kept whole, and D is no longer "vias only".
+
+| Form | C does not count on | D does not count on |
+|---|---|---|
+| Short (7 boards that fail) | `zynq-som-pinguz` | `zynq-som-pinguz`, `ottercast-audio-v2`, `butterstick` |
+| Full (13 boards that fail) | The same, `zynq-sdr-dongle`, `cynthion` | The same, `zynq-sdr-dongle`, `twistedfields-rp2040-base` |
+
+With fewer than 3 boards for a control, the result is "not decided".
+
 | Result | Decision |
 |---|---|
 | B closes half or more on most boards, B is clearly better than C on most boards, and D does not close half on most | Build an escape stage |
@@ -179,6 +194,9 @@ rules. "Left to connect" is what the kept copper does not already complete.
 | `corne-cherry-hotswap` | 486 | B | 781 | 55 | 1320 (16 %) | 361 | 37 / 3 | 8 |
 | `corne-cherry-hotswap` | 486 | C | 873 | 111 | 1342 (16 %) | 383 | 2 / 0 | 2 |
 | `corne-cherry-hotswap` | 486 | D | 145 | 37 | 293 (4 %) | 405 | 7 / 5 | 15 |
+| `zynq-som-pinguz` | 1170 | B | 6416 | 622 | 4553 (82 %) | 376 | 7 / 6 | 5 |
+| `zynq-som-pinguz` | 1170 | C | 256 | 28 | 181 (3 %) | 998 | 0 / 0 | 0 |
+| `zynq-som-pinguz` | 1170 | D | 3129 | 616 | 2353 (42 %) | 597 | 111 / 9 | 133 |
 | `ottercast-audio-v2` | 573 | B | 1168 | 102 | 1006 (40 %) | 299 | 11 / 1 | 2 |
 | `ottercast-audio-v2` | 573 | C | 1259 | 129 | 1122 (44 %) | 295 | 6 / 2 | 12 |
 | `ottercast-audio-v2` | 573 | D | 659 | 115 | 664 (26 %) | 338 | 20 / 5 | 29 |
@@ -188,22 +206,45 @@ rules. "Left to connect" is what the kept copper does not already complete.
 | `olimex-gatemate-a1-evb` | 934 | B | 3627 | 315 | 5351 (29 %) | 437 | 52 / 10 | 50 |
 | `olimex-gatemate-a1-evb` | 934 | C | 4009 | 605 | 5560 (30 %) | 410 | 13 / 2 | 8 |
 | `olimex-gatemate-a1-evb` | 934 | D | 797 | 198 | 1509 (8 %) | 511 | 29 / 3 | 32 |
+| `butterstick` | 1224 | B | 12494 | 522 | 4562 (47 %) | 778 | 10 / 3 | 6 |
+| `butterstick` | 1224 | C | 5036 | 291 | 3688 (38 %) | 859 | 0 / 0 | 0 |
+| `butterstick` | 1224 | D | 5334 | 536 | 3381 (35 %) | 797 | 66 / 5 | 88 |
 | `starlighteye` | 340 | B | 356 | 58 | 265 (40 %) | 117 | 0 / 0 | 0 |
 | `starlighteye` | 340 | C | 200 | 19 | 293 (45 %) | 148 | 0 / 0 | 0 |
 | `starlighteye` | 340 | D | 37 | 45 | 28 (4 %) | 142 | 0 / 0 | 0 |
-| `i3cblaster` | - | B | 54 | 2 | 33 (14 %) | - | 0 / 0 | 0 |
-| `i3cblaster` | - | C | 38 | 1 | 38 (16 %) | - | 0 / 0 | 0 |
-| `i3cblaster` | - | D | 2 | 1 | 2 (1 %) | - | 0 / 0 | 0 |
+| `machdyne-kolsch` | 702 | B | 1619 | 252 | 1450 (44 %) | 295 | 14 / 2 | 2 |
+| `machdyne-kolsch` | 702 | C | 857 | 147 | 1464 (44 %) | 384 | 1 / 0 | 1 |
+| `machdyne-kolsch` | 702 | D | 555 | 243 | 460 (14 %) | 406 | 10 / 4 | 21 |
+| `pocketmage-v36-keyboard` | 399 | B | 420 | 31 | 429 (8 %) | 229 | 1 / 1 | 1 |
+| `pocketmage-v36-keyboard` | 399 | C | 225 | 21 | 447 (8 %) | 221 | 0 / 0 | 0 |
+| `pocketmage-v36-keyboard` | 399 | D | 30 | 15 | 36 (1 %) | 249 | 1 / 1 | 1 |
+| `zynq-sdr-dongle` | 1070 | B | 4687 | 577 | 3038 (77 %) | 251 | 13 / 5 | 4 |
+| `zynq-sdr-dongle` | 1070 | C | 233 | 18 | 178 (4 %) | 720 | 0 / 0 | 0 |
+| `zynq-sdr-dongle` | 1070 | D | 1928 | 524 | 1440 (37 %) | 356 | 47 / 12 | 70 |
+| `twistedfields-rp2040-base` | 772 | B | 1038 | 83 | 1410 (18 %) | 585 | 40 / 2 | 12 |
+| `twistedfields-rp2040-base` | 772 | C | 1254 | 115 | 1775 (23 %) | 467 | 4 / 0 | 5 |
+| `twistedfields-rp2040-base` | 772 | D | 489 | 70 | 788 (10 %) | 640 | 9 / 4 | 17 |
+| `cynthion` | 1005 | B | 2463 | 277 | 2146 (53 %) | 392 | 3 / 1 | 0 |
+| `cynthion` | 1005 | C | 819 | 91 | 932 (23 %) | 582 | 0 / 0 | 0 |
+| `cynthion` | 1005 | D | 648 | 225 | 712 (18 %) | 572 | 16 / 10 | 41 |
+| `cm4-baseboard` | 1450 | B | 3645 | 415 | 3771 (35 %) | 702 | 27 / 1 | 4 |
+| `cm4-baseboard` | 1450 | C | 1904 | 197 | 2790 (26 %) | 875 | 6 / 0 | 6 |
+| `cm4-baseboard` | 1450 | D | 737 | 344 | 566 (5 %) | 1003 | 2 / 0 | 2 |
+| `antmicro-lpddr4-testbed` | 344 | B | 1382 | 186 | 785 (82 %) | 72 | 1 / 1 | 0 |
+| `antmicro-lpddr4-testbed` | 344 | C | 116 | 30 | 159 (17 %) | 286 | 0 / 0 | 0 |
+| `antmicro-lpddr4-testbed` | 344 | D | 327 | 180 | 258 (27 %) | 182 | 3 / 0 | 3 |
+| `bitaxe-ultra` | 333 | B | 109 | 10 | 120 (6 %) | 215 | 0 / 0 | 0 |
+| `bitaxe-ultra` | 333 | C | 93 | 3 | 127 (6 %) | 218 | 0 / 0 | 0 |
+| `bitaxe-ultra` | 333 | D | 12 | 10 | 15 (1 %) | 231 | 0 / 0 | 0 |
+| `i3cblaster` | 41 | B | 54 | 2 | 33 (14 %) | 23 | 0 / 0 | 0 |
+| `i3cblaster` | 41 | C | 38 | 1 | 38 (16 %) | 32 | 0 / 0 | 0 |
+| `i3cblaster` | 41 | D | 2 | 1 | 2 (1 %) | 34 | 0 / 0 | 0 |
 <!-- /VARIANTS -->
 
-D holds more copper than its name says where many nets are kept whole. If D does well on such a board, look at
-`kept_whole` before you decide for the choice of vias.
+D holds more copper than its name says where many nets are kept whole (see "Fair controls" above).
 
 **Copper that the designer locked.** All variants keep it, A too, as a normal run does. On `olimex-gatemate-a1-evb` it
 reaches 28 of the 410 pads of hard parts, on `ottercast-audio-v2` 4 of 332, and on `olimex-rp2350-pico2-xxl` 11 of 110.
-
-**Still to make** (2026-12-22): `zynq-som-pinguz` and `butterstick` for the short form, and the other boards of the full
-form. `run_queue.py` names the boards that are missing and does not start without them.
 
 ## Checks on the laptop
 
@@ -214,25 +255,43 @@ form. `run_queue.py` names the boards that are missing and does not start withou
 |---|---|---|
 | `machdyne-sechzig-mx2` | 0, 3 | 0, 0, 0 |
 | `corne-cherry-hotswap` | 0, 14 | 0, 0, 0 |
-| `ottercast-audio-v2` | 0, 219 | 38, 20, 35 |
+| `zynq-som-pinguz` | 0, 59 | 0, 0, 0 |
+| `ottercast-audio-v2` | 0, 219 | 0, 0, 0 (`hole_clearance` cannot be compared: KiCad stopped at its limit on the designer's board) |
 | `olimex-rp2350-pico2-xxl` | 0, 13 | 0, 0, 0 |
+| `olimex-gatemate-a1-evb` | 0, 26 | 1, 0, 0 |
+| `butterstick` | 0, 53 | 0, 0, 0 |
 | `starlighteye` | 0, 12 | 0, 0, 0 |
+| `machdyne-kolsch` | 0, 13 | 0, 0, 0 |
+| `pocketmage-v36-keyboard` | 3, 85 | 0, 0, 0 |
+| `zynq-sdr-dongle` | 0, 1602 | 0, 0, 0 (`clearance`, `drill_out_of_range`, `hole_clearance`, `track_width`, `via_diameter` cannot be compared: KiCad stopped at its limit on the designer's board) |
+| `twistedfields-rp2040-base` | 0, 9 | 88, 95, 21 |
+| `cynthion` | 0, 15 | 0, 0, 0 |
+| `cm4-baseboard` | 0, 19 | 0, 0, 0 |
+| `antmicro-lpddr4-testbed` | 0, 5 | 0, 0, 0 |
+| `bitaxe-ultra` | 0, 3 | 0, 0, 0 |
 <!-- /LEGAL -->
 
-On `ottercast-audio-v2`, KiCad finds 38 (B) and 20 (C) hole clearance errors that its list for the designer's board does not
-have. That list has 219 errors, near KiCad's limit of 199 for each type, so it is probably cut short. This is not
-proved. Run `legal.py` again on this board: it now separates such errors. The kept copper is a part of the
-designer's copper, so it can hold no new gap. `olimex-gatemate-a1-evb` has no result yet.
+No board has a new gap that is too small. What needs an explanation:
+
+- **KiCad's limit.** It stops at 199 errors of a type (499 for clearance). The designer's boards of `ottercast-audio-v2` and
+  `zynq-sdr-dongle` reach it, so their lists are cut short and new entries prove nothing. The kept copper is a part of the
+  designer's copper, so it can hold no new gap.
+- **`olimex-gatemate-a1-evb`, B: 1 clearance error.** It is a gap of the designer. KiCad names one track for each via and
+  layer, and now names another track at the same via (0.1115 mm in both lists).
+- **`twistedfields-rp2040-base`: free ends.** Its project makes a free end of a track or via an error. The cut ends cause them.
 
 On Windows, `kicad-cli` can stop for minutes when several calls run at once. Set `KICAD_CONFIG_HOME`, `KICAD_CACHE_HOME`
 and `KICAD_DOCUMENTS_HOME` to folders of your own, with empty library tables, and run one call at a time. With a
 fully empty `KICAD_CONFIG_HOME`, KiCad 10.0.6 crashed here (exit code 139) and wrote no report.
 
-**The ruler.** Two tests show that `score.py` counts as KiCad does:
+**The ruler.** Two tests compare `score.py` with KiCad on all 17 boards (KiCad stops at 499, so larger counts have no
+comparison):
 
-- On the finished boards of the designer, both find 0 open connections. The exception is `antmicro-lpddr4-testbed`, where
-  the ruler finds 4 that KiCad does not.
-- On the kept copper alone, the two counts differ by at most 3 of 117 to 409, apart from the pads with no way (at most 12).
+- **The designer's finished boards:** the same count on 15 boards (0, and 3 on `pocketmage-v36-keyboard`). On `cm4-baseboard` and
+  `twistedfields-rp2040-base` the ruler finds 1 more.
+- **The kept copper alone:** at most 7 % lower than KiCad and at most 3 higher. Most of the difference are the pads with no way,
+  which the ruler counts as connected. On `olimex-gatemate-a1-evb` (15 of 452) and `pocketmage-v36-keyboard` (18 of 267) a part
+  of it is not explained. It is the same kind of difference in B, C and D.
 
 **The whole chain.** `i3cblaster` (41 connections) ran through all variants on the CPU, with seeds 0 and 1, a budget of 90 s
 and KiCad's check. A, B and C connected fully in both runs, and so did D with seed 1. D with seed 0 stopped after 5
