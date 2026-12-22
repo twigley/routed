@@ -8,7 +8,6 @@ import argparse
 import json
 import os
 import platform
-import subprocess
 import sys
 import tempfile
 import time
@@ -17,6 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+from _route_run import run_route  # noqa: E402
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # before the torch import (see pcbroute/router/mps_env.py)
 
 import torch  # noqa: E402
@@ -149,19 +150,16 @@ if not a.skip_route:
     env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
     for dev in (["mps"] if avail else []) + ["cpu"]:
         out = tempfile.mkdtemp(prefix=f"mps_smoke_{dev}_")
-        t = time.monotonic()
-        p = subprocess.run([sys.executable, "-m", "pcbroute.router.route", str(board), out, "--device", dev, "--budget", str(a.budget),
-                            "--no-drc"], cwd=ROOT, capture_output=True, text=True, env=env)
-        el = time.monotonic() - t
-        if p.returncode:
+        r = run_route(board, out, ["--device", dev, "--no-drc"], budget=a.budget, env=env)
+        rep = r.report
+        if rep is None:
             route_ok = False
-            summary["route"][dev] = {"error": p.stderr[-400:]}
-            print(f"\nroute --device {dev}: FAILED\n{p.stderr[-800:]}")
+            summary["route"][dev] = {"error": r.error}
+            print(f"\nroute --device {dev}: FAILED\n{r.error}")
             continue
-        rep = json.loads(p.stdout.strip().splitlines()[-1])
         summary["route"][dev] = {k: rep.get(k) for k in ("connections", "unrouted", "segments", "vias", "total_s")} | {
-            "relax_iters": rep.get("profile", {}).get("relax_iters"), "wall_s": round(el, 1),
-            "fallback_warnings": p.stderr.lower().count("fall back")}
+            "relax_iters": rep.get("profile", {}).get("relax_iters"), "wall_s": round(r.wall_s, 1),
+            "fallback_warnings": r.stderr.lower().count("fall back")}
         print(f"\nroute --device {dev}: {summary['route'][dev]}")
     if avail and "cpu" in summary["route"] and "unrouted" in summary["route"].get("mps", {}):
         m, c = summary["route"]["mps"], summary["route"]["cpu"]

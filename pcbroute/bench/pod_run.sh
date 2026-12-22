@@ -34,7 +34,9 @@ cd /root/routed; budget=$1; shift; mkdir -p out
 for s in "$@"; do
   b=$(python3 -c "import json,sys; m={e['slug']: e for e in json.load(open('.work/corpus/manifest.json'))}; print('.work/corpus/'+sys.argv[1]+'/'+m[sys.argv[1]]['local_pcb'])" "$s")
   PYTHONPATH=/root/routed timeout $((budget + 600)) python -u -P -m pcbroute.router.route "$b" "out/$s" --budget "$budget" \
-    > "out/$s.log" 2>&1 || echo "$s exit $?" >> out/errors.txt
+    > "out/$s.log" 2>&1; code=$?
+  # exit 2 with a report: a complete route that is not ready to order, so not an error of the run
+  if { [ $code != 0 ] && [ $code != 2 ]; } || [ ! -s "out/$s/report.json" ]; then echo "$s exit $code" >> out/errors.txt; fi
 done
 echo done > out/DONE
 EOF

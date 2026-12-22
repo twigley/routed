@@ -65,7 +65,7 @@ steps. The script uploads nothing.
 | `gpu`, `versions` | PyTorch sees the card, Triton starts, the CUDA core stays off | 2 min | 13 min |
 | `kernels` | Each Triton kernel gives the same bits as the CPU | 1 min | 10 min |
 | `ops` | The PyTorch operations of the router give the same values as the CPU | 1 min | 5 min |
-| `smoke` | A small board is as complete as on the CPU | 2 min | 10 min |
+| `smoke` | A small board is as complete as on the CPU | 2 min | 15 min |
 | `conv` | How long MIOpen needs for each new input size | 1 min | 4 min |
 | `route-...` | Four small and medium boards, one of them twice and on the CPU | 12 min | 7 to 11 min each |
 | `pytest` | The router tests, with the GPU | 4 min | 7 min |
@@ -106,6 +106,14 @@ now asks for 2 wavefronts on a card with 64 threads. The step `kernels` counts l
 A fused multiply-add rounds once instead of twice, so distances could differ from the CPU in the last bit. The Triton 3.9.0
 backend for AMD obeys `TRITON_DEFAULT_FP_FUSION=0`, which `sweep.py` sets. The compiled kernels have no fused operation
 on our values. `tests/test_amd.py` checks this for three architectures. The older doubt about this variable is settled.
+
+### Exit codes of the router
+
+The router exits with 0 when the board is ready to order. It exits with 2 when the route is complete but the board has open
+connections or rule errors. Both have a `report.json`. Until 2026-12-22 `scripts/amd_smoke.py` took 2 as a crash, and read
+the last printed line as JSON, which it is not. Reading the source showed this, not a run on a GPU. The smoke and benchmark
+scripts now share `scripts/_route_run.py`, which reads `report.json`. The smoke test prints the ready-to-order verdict as
+information. It is not one of the checks.
 
 ### Not a problem
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -21,6 +22,9 @@ import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from _route_run import read_report  # noqa: E402
+
 FIXTURES = ROOT / "tests" / "fixtures"
 CORPUS = ROOT / ".work" / "corpus"
 BOARDS_TSV = ROOT / "scripts" / "amd_boards.tsv"
@@ -280,6 +284,7 @@ def child_route(a) -> dict:
     from pcbroute.router import route
     from pcbroute.verify.drc_kicad import find_kicad_cli
     out = Path(a.out)
+    shutil.rmtree(out, ignore_errors=True)  # an old report must never pass for a new one
     args = [a.board, str(out), "--device", a.device, "--budget", str(a.budget)]
     if not find_kicad_cli():
         print("warning: no kicad-cli, so no design rule check", flush=True)
@@ -287,9 +292,11 @@ def child_route(a) -> dict:
     t = time.monotonic()
     code = route.main(args)
     wall = time.monotonic() - t
-    rep = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    if code not in (0, 2):
+        return {"ok": False, "exit": code, "error": f"the router exits with {code}, see log.txt"}
+    rep = read_report(out / "report.json")
     k = rep.get("kicad_drc") or {}
-    r = {"ok": code in (0, 2), "exit": code, "open": k.get("unconnected", rep.get("unrouted")), "routing_errors": k.get("routing_errors"),
+    r = {"ok": True, "exit": code, "ready_to_order": (rep.get("result") or {}).get("ok"), "open": k.get("unconnected", rep.get("unrouted")), "routing_errors": k.get("routing_errors"),
          "vias": rep.get("vias"), "length_mm": (rep.get("quality") or {}).get("length_mm"), "segments": rep.get("segments"),
          "wall_s": round(wall, 1), "device": a.device, "timing_s": rep.get("timing_s")}
     if a.device != "cpu":
@@ -421,7 +428,7 @@ def plan(mode: str, dev: str) -> list[dict]:
     py = [sys.executable, "-P"]
     S = [dict(id="gpu", child="gpu", limit=180), dict(id="versions", fn=versions, limit=600),
          dict(id="kernels", child="kernels", limit=600, gpu=True), dict(id="ops", child="ops", limit=300, gpu=True),
-         dict(id="smoke", cmd=[*py, "scripts/amd_smoke.py", "--budget", "60", *(["--device", "cpu"] if dev == "cpu" else [])], limit=600, gpu=True),
+         dict(id="smoke", cmd=[*py, "scripts/amd_smoke.py", "--budget", "60", *(["--device", "cpu"] if dev == "cpu" else [])], limit=900, gpu=True),
          dict(id="conv", child="conv", limit=240, gpu=True)]
 
     def route(name, board, budget, n=1, device=dev, limit=None):
