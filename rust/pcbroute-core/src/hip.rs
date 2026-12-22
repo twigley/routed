@@ -218,7 +218,9 @@ impl Hip {
                 return Err(format!("HIP {}.{} is too old: 6.0 is the oldest that we accept", v / 10_000_000, v / 100_000 % 100));
             }
             h.ok((h.api.set_device)(device), "hipSetDevice")?;
-            let code = compile(src, arch)?;
+            // HIP keeps this pointer as long as the module lives and makes no copy (clr, tag therock-10.2: hip_fatbin.cpp
+            // AddDevProgram calls addDeviceProgram with make_copy = false). The module is never unloaded: leak the code
+            let code: &'static [u8] = compile(src, arch)?.leak();
             let mut m: P = null_mut();
             h.ok((h.api.load)(&mut m, code.as_ptr() as *const c_void), "hipModuleLoadData")?;
             h.module = m;
@@ -252,10 +254,16 @@ impl Hip {
         }
     }
 
+    /// Copy `n` bytes to the host and wait for everything queued on the stream. HIP can write to the host buffer until the
+    /// synchronize succeeds. After an error it could still write later, so the buffer is our own, and an error leaks it.
     pub fn read(&self, dst: *mut c_void, src: u64, n: usize, stream: u64) -> Result<(), String> {
+        let buf: *mut [u8] = Box::into_raw(vec![0u8; n].into_boxed_slice());
         unsafe {
-            self.ok((self.api.copy)(dst, src as P, n, stream as P), "hipMemcpyDtoHAsync")?;
-            self.ok((self.api.sync)(stream as P), "hipStreamSynchronize")
+            self.ok((self.api.copy)(buf as *mut c_void, src as P, n, stream as P), "hipMemcpyDtoHAsync")?;
+            self.ok((self.api.sync)(stream as P), "hipStreamSynchronize")?;
+            let done = Box::from_raw(buf); // the write is done: ours again, freed at the end
+            std::ptr::copy_nonoverlapping(done.as_ptr(), dst as *mut u8, n);
         }
+        Ok(())
     }
 }

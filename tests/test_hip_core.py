@@ -122,6 +122,14 @@ def test_other_reasons_not_to_start(mock, site, tmp_path):
 
 
 @linux
+def test_buffers_outlive_the_calls_that_got_them(mock, site, tmp_path):
+    """HIP keeps the pointer to the code object, and writes an asynchronous copy later: the pretend runtime checks both."""
+    log = tmp_path / "log"
+    assert _load(mock, site, MOCK_HIP_LOG=str(log)) == [True, []]
+    assert "freed" not in log.read_text() and "stack" not in log.read_text()
+
+
+@linux
 def test_an_error_after_the_start_raises_and_does_not_hang(mock, site):
     code = """
 import torch, json

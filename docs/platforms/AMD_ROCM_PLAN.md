@@ -206,7 +206,12 @@ We compared each function, type and value in `hip.rs` with `hip/hip_runtime_api.
 | Stream | `cuda_stream` of PyTorch is a `hipStream_t`. 0 is the default stream | Passes it on |
 | Device facts | `hipDeviceProp_t` changed its layout in ROCm 6, and both versions exist as symbols | Uses no HIP struct. The architecture name comes from PyTorch |
 | Launch | The grid counts blocks, as in CUDA. Each direction must stay below 2^32 threads | Checks the limit |
-| Code | hipRTC gives an ELF code object for one architecture | Passes it to `hipModuleLoadData` |
+| Code | hipRTC gives an ELF code object for one architecture. `hipModuleLoadData` keeps our pointer to it and makes no copy | Keeps the code object for the life of the process |
+| Copy to the host | An asynchronous copy can write to the host buffer until `hipStreamSynchronize` succeeds | Uses its own buffer, and gives it up when a call fails |
+
+The last two rows come from AMD's source, [clr at tag `therock-10.2`](https://github.com/ROCm/rocm-systems/tree/therock-10.2/projects/clr)
+(`hip_fatbin.cpp`, `program.cpp`, `hip_memory.cpp`). It also shows that a launch copies the kernel arguments before it
+returns, and that hipRTC copies its strings.
 
 ### The kernels on AMD
 

@@ -5,8 +5,12 @@
 //
 //   g++ -O2 -std=c++17 -fPIC -shared -fopenmp -ffp-contract=off -DKERNELS='"kernels.cu"' -Wl,-soname,libamdhip64.so.7 ...
 //
+// It is strict about lifetimes, as the real one is: it keeps the pointer to the code object and reads it again at each use,
+// and it refuses an asynchronous copy to the stack of the caller.
+//
 // MOCK_HIP_FAIL=name[:n] makes the n-th call (default the first) of that function fail. MOCK_HIP_VERSION sets the version.
 // MOCK_HIP_ORDER=1 runs the threads of a block backwards. MOCK_HIP_LOG=file appends the options and each launch.
+#include <pthread.h>
 #include <ucontext.h>
 
 #include <algorithm>
@@ -138,20 +142,28 @@ API int hipRuntimeGetVersion(int *v) {
     return fails("hipRuntimeGetVersion") ? 1 : 0;
 }
 API int hipSetDevice(int d) { if (fails("hipSetDevice") || d != 0) return 101; device = d; return 0; }
+static const void *image_kept = nullptr;
+static bool image_dead() {
+    if (!std::memcmp(image_kept, CODE, sizeof CODE)) return false;
+    log("the code object was freed while its module is in use");
+    return true;
+}
 API int hipModuleLoadData(void **m, const void *image) {
     if (fails("hipModuleLoadData") || std::memcmp(image, CODE, sizeof CODE)) return 209;
+    image_kept = image;
     *m = const_cast<char *>(CODE);
     return 0;
 }
 API int hipModuleGetFunction(void **f, void *m, const char *name) {
     auto it = TABLE.find(name);
-    if (fails("hipModuleGetFunction") || m != CODE || it == TABLE.end()) return 500;
+    if (fails("hipModuleGetFunction") || m != CODE || image_dead() || it == TABLE.end()) return 500;
     *f = const_cast<Kernel *>(&it->second);
     return 0;
 }
 API int hipModuleLaunchKernel(void *f, unsigned gx, unsigned gy, unsigned gz, unsigned bx, unsigned by, unsigned bz, unsigned shared,
                               void *stream, void **params, void **extra) {
     if (fails("hipModuleLaunchKernel")) return 719;
+    if (image_dead()) return 98;
     if (!f || !gx || !gy || !gz || !bx || !by || !bz || shared || extra || (stream && stream != reinterpret_cast<void *>(0x57)) ||
         bx * by * bz > 1024 || (unsigned long long)gx * bx >> 32 || (unsigned long long)gy * by >> 32) return 1;
     const Kernel k = *static_cast<Kernel *>(f);
@@ -166,6 +178,13 @@ API int hipModuleLaunchKernel(void *f, unsigned gx, unsigned gy, unsigned gz, un
 }
 API int hipMemcpyDtoHAsync(void *dst, void *src, size_t n, void *) {
     if (fails("hipMemcpyDtoHAsync")) return 1;
+    pthread_attr_t at;
+    void *lo = nullptr;
+    size_t size = 0;
+    pthread_getattr_np(pthread_self(), &at);
+    pthread_attr_getstack(&at, &lo, &size);
+    pthread_attr_destroy(&at);
+    if (dst >= lo && dst < static_cast<char *>(lo) + size) { log("asynchronous copy to the stack of the caller"); return 17; }
     std::lock_guard<std::mutex> g(mu);
     pending.push_back({dst, src, n});
     return 0;
