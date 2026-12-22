@@ -28,6 +28,43 @@ Omit the filters on the last command to run the full suite. Four seeds (see [See
 
 Each trial sets the other experiment switches to zero. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
 
+## Before a push that changes routes
+
+One run of each version is not evidence. A run repeats closely, so three equal repeats look certain. But any small change
+of the router moves the result of a dense board, by chance, up or down. [How much the result of a dense board
+varies](ROUTER_VARIATION.md) has the numbers.
+
+1. Run the tests. `tests/test_compare_versions.py` has stored stages of two small boards. If it fails, the routes changed.
+   If it passes, the change can still act on boards with other rules, so do step 2 for each change of the router.
+2. Unpack both versions, with the compiled core in `site`, and compare the stages. It takes about one minute for each
+   run. Use these boards: `zynq-som-pinguz` (fine clearance, voltages in the net names, pairs),
+   `cm4-baseboard` (many pairs, required widths), `pocketmage-v36-keyboard` (drawn copper) and `ottercast-audio-v2` (ball grid
+   array).
+
+   ```bash
+   mkdir old new
+   git archive main | tar x -C old
+   git archive HEAD | tar x -C new
+   cp -r CORE_FOLDER old/site
+   cp -r CORE_FOLDER new/site
+   python scripts/compare_versions.py stages --out runs/stages old new zynq-som-pinguz/Zynq_SoM.kicad_pcb
+   ```
+
+   `CORE_FOLDER` is the folder that holds `pcbroute_core`. The output names the first stage that differs, and the nets whose
+   clearance or width changed. A change that must not act on a board gives "the same stages".
+3. Where a stage differs, compare the spreads: five orders of the connections for each version, on a machine with no
+   other work. It takes about one hour for each board.
+
+   ```bash
+   python scripts/compare_versions.py spread --out runs/spread old new zynq-som-pinguz/Zynq_SoM.kicad_pcb --budget 300 --seeds 5
+   ```
+
+4. Report the mean, the spread and the chance value for each board. Do not report the best run. "No proof of a difference" does
+   not mean that the versions are equal: a small difference needs more seeds.
+
+To find the cause of a difference, give one version router options, or a third folder with one part switched off, and compare the
+stages again.
+
 ## Seeds
 
 The default seeds are 0, 4, 8 and 12. The placer tries seeds s, s+1, s+2 and s+3 and keeps the best result. Two benchmark seeds that differ by less than 4 share candidates, so they are not independent samples. With seeds 0 and 1, the candidates 1, 2 and 3 are the same. The wide spacing gives four disjoint sets of candidates.
