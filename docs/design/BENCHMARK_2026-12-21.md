@@ -445,6 +445,68 @@ budget of the benchmark. The counts of the benchmark stay as measured.
 What we did not verify: the effect on the 300-second GPU runs. To confirm, run the four boards again on RAZER with the
 call of this note and compare the `routing_by_type` of the reports.
 
+### Common small faults (2026-12-22)
+
+We looked for the cause of the faults that several boards share. The runs below are CPU runs on a laptop, not GPU
+benchmark runs. The counts of the benchmark stay as measured.
+
+- **`glasgow-revc3`: 784 of 798 connections had no way.** The board has a keep-out ring along its edge. KiCad writes the
+  hole of a zone as a second `(polygon ...)` item after the outline. The board loader read only the outline, so the
+  ring became a keep-out of the whole board on both outer layers. The loader now reads the holes of keep-outs and
+  pours (`_zone_outline`). Before the fix, no cell of the outer layers was free. After it, 58 % of `F.Cu` and 74 % of
+  `B.Cu` are free. A CPU run then settled 159 of 800 connections before its time limit, against 14. We have no
+  complete route yet. In the corpus, 12 boards have a zone with a hole, and in 3 of them it is a keep-out. Test:
+  `tests/test_zone_holes.py`.
+- **Runs that stopped with time left** (`antmicro-poe-usbc-pd`, `rootthecause-dcdc`). More tries cannot help here: the
+  open connections had no way past the fixed obstacles, even on an empty board. Two obstacles were larger than they are
+  in KiCad:
+  - `rootthecause-dcdc` has a custom rule of 0.6 mm for `-HV_in` on the inner layers. The router applied it to the pads
+    on `B.Cu` too, which closed the pins of `U10` (0.65 mm pitch). A rule for inner layers only now leaves the
+    clearance to SMD pads as it was (`Rules.net_smd_clr`). Tracks and vias keep the larger clearance on every layer.
+  - `antmicro-poe-usbc-pd` has text on `F.Cu`. The router estimates the length of a text, and the estimate ran over both
+    pads of `R74`. Where the wide estimate reaches a pad and the plain one does not, the router now takes the plain one.
+
+  A CPU run of `rootthecause-dcdc` with the fixes has 0 open connections in KiCad and 0 routing errors (the benchmark had
+  4 open). We have no complete run of `antmicro-poe-usbc-pd`.
+
+  Test: `tests/test_rule_reach.py`.
+- **`hole_clearance` errors** (`imu-array-sensor` 81, `zynq-som-pinguz` 199 or more, `ottercast-audio-v2` 11,
+  `zynq-sdr-dongle` 9). They are the router's fault. The grid keeps other nets away from the design's vias in exposed
+  pads, but it used only the copper clearance. With a small ring, the hole clearance reaches farther. On
+  `imu-array-sensor` the vias are 0.35 / 0.2 mm, the clearance is 0.1 mm and the hole clearance 0.225 mm. A track could
+  come 0.04 mm too near. The grid now keeps the larger of the two. All 106 such vias of `imu-array-sensor` had a legal
+  cell inside the hole clearance, and all 163 of `zynq-som-pinguz`. Now none has. The designers' tracks also stand too
+  near to vias on `ottercast-audio-v2` (121 places) and `zynq-sdr-dongle` (641), but on `imu-array-sensor` nowhere. We
+  have no complete route of these boards with the fix yet. Test: `tests/test_kept_via_holes.py`.
+- **`starved_thermal` errors.** KiCad wants two spokes from a pad to its pour. The repair (`thermal_spokes`) adds a
+  track from the pad into the pour, and it ran once. It could not help a pad on a pocket: an island of the pour that
+  holds no other pad, via or track. KiCad does not count spokes to a pocket. The router now joins a pocket to the other
+  copper of the net, most often with one via (`rejoin.pocket_vias`). The two repairs run in turn until neither helps.
+  The designer's own `funbox-v3` has 16 of these errors, and `pillzmod` has 2. An error that the input board has at the same
+  pad and layer does not count as a routing error.
+- **More open connections in KiCad than in the router.** The router counts a connection as done when it has a path.
+  The net can still be in pieces on the written board: tracks cut its pour, or a copper shape of the net has no track
+  to it (`V_MID` on `bread-modular-4mix`). The router now reads the filled board back, finds the pieces of such a net and
+  routes a track between them (`rejoin.jobs`). `report.json` gives the number of new connections in `rejoined`.
+
+  Each repair stays only if KiCad finds no more open connections and no more errors than before. A board without these
+  faults gets the same tracks as before. Tests: `tests/test_rejoin.py`.
+
+  We gave the same search result to the old and the new code, on CPU:
+
+  | Board | Old code | New code |
+  |---|---|---|
+  | `anthracite-anthracite-top` | 1 `starved_thermal` | 0 |
+  | `funbox-v3` | 4 `starved_thermal` | 0 |
+  | `pillzmod` | 2 `starved_thermal` | 0 |
+  | `sra-dev-board` | 2 `starved_thermal` | 0 |
+  | `sparkfun-ideal-diode` | 1 `starved_thermal` | 0 |
+  | `ukmarsbot-mainboard` | 2 `starved_thermal`, 1 open | 0, 1 open |
+  | `bread-modular-4mix` | 1 open | 0 open |
+
+  `pico-ice-rev3`, `machdyne-kolsch`, `machdyne-sechzig-mx2` and `opentendo-motherboard` are not tested with the repair.
+  `anyshake-explorer` came out with 0 open connections in a CPU run, but the repair had nothing to do there.
+
 ## Next steps that the data supports
 
 1. Done: see [Follow-up fixes](#follow-up-fixes) for the crash of `stm32-quadcopter`, the 48 errors of

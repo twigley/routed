@@ -55,7 +55,7 @@ net, and "PNS" means the push-and-shove router of KiCad.
 | `diff_pair_gap`, `diff_pair_uncoupled`, `length`, `skew`, `via_count`, `bridged_mask`, `silk_clearance`, `courtyard_clearance`, `physical_*`, `text_*`, `zone_connection`, `thermal_relief_gap`, `thermal_spoke_width`, `min_resolved_spokes`, `assertion`, `disallow` | N | _dru only branches on hole_clearance, hole_to_hole, edge_clearance, clearance (board.py:311-326); every other constraint type is skipped with `continue`/no branch, no log. (PNS path: skew written by writeback.py:dru_rules ~75-80 and length tuning via plan["length_groups"], executor/worker.py:349,572) |
 | `disallow track/via/pad/zone/footprint` rules | N | not read (disallow is a constraint; skipped). Only physical `(keepout)` zones are used |
 | Rule priority / ordering (later rule wins) | N | all rules max-merged (max()), never overridden |
-| Rule `(layer ...)` clause | N | ignored |
+| Rule `(layer ...)` clause | Partly | a clearance rule for inner layers only does not raise the clearance to SMD pads. Else the clause is ignored: the rule applies on every layer |
 | Units in constraints | H | mm / mil / um / in, board.py:304,334 (no `in` shorthand issues; `"` not handled) |
 | Comments, (version) | H | comment lines stripped board.py:303; sexpr parse errors -> exception (unclear: would abort load) |
 | Keepout zone: no tracks | H | board.py:~437-445, applied grid.py:252-258 |

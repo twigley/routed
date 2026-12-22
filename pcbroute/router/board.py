@@ -84,6 +84,7 @@ class Rules:
     net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where above `clearance`
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
     net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
+    net_smd_clr: dict = field(default_factory=dict)  # net -> its clearance to SMD pads, where a rule for inner layers only raised the rest
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
     grid_track: float = 0.0  # `track` before a narrower net class lowered it: the grid pitch follows this (pitch)
@@ -109,6 +110,10 @@ class Rules:
     def clr_pad(self, net: str) -> float:
         """The net's clearance where the other item (or itself) is a pad."""
         return self.net_pad_clr.get(net, self.clr(net))
+
+    def clr_smd(self, net: str) -> float:
+        """The net's clearance where the other item (or itself) is a pad on an outer layer only."""
+        return self.net_smd_clr.get(net, self.clr_pad(net))
 
     def pair(self, a: str, b: str) -> float:
         """A custom rule's clearance between item types (track, via, pad), 0 if none."""
@@ -163,6 +168,23 @@ def _pts(pts) -> list[tuple[float, float]]:
         elif c.head == "arc":
             pt = lambda k: (_f(c.child(k), 1), _f(c.child(k), 2))  # noqa: E731
             out += _arc(pt("start"), pt("mid"), pt("end"))
+    return out
+
+
+def _zone_outline(z) -> list[tuple[float, float]] | None:
+    """A zone's outline. KiCad writes the holes of a zone as more (polygon ...) items after the outline: each one is
+    joined to it by a line there and back, so that the point-in-polygon tests and the area leave the hole out
+    (glasgow-revc3: a keep-out ring along the board edge, read as a keep-out of the whole board)."""
+    polys = [_pts(q.child("pts")) for q in z.children("polygon") if q.child("pts") is not None]
+    if not polys:
+        return None
+    turn = lambda q: sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(q, q[1:] + q[:1]))  # noqa: E731
+    out = polys[0]
+    for hole in (q for q in polys[1:] if len(q) >= 3 and len(out) >= 3):
+        if turn(hole) * turn(polys[0]) > 0:  # against the outline's direction: its area counts as negative
+            hole = hole[::-1]
+        _, i, j = min((math.dist(a, c), i, j) for i, a in enumerate(out) for j, c in enumerate(hole))
+        out = out[:i + 1] + hole[j:] + hole[:j + 1] + out[i:]
     return out
 
 
@@ -381,6 +403,8 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 r.clearance = v
                 for net in r.net_pad_clr:
                     r.net_pad_clr[net] = max(v, r.net_pad_clr[net])
+                for net in r.net_smd_clr:
+                    r.net_smd_clr[net] = max(v, r.net_smd_clr[net])
                 row.update(scope="board", status="approximated" if severity != "error" else "enforced")
                 continue
             if con[1] != "clearance":
@@ -419,7 +443,15 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 # "A.Type != 'Pad'": tracks and vias only (clearbell: 0.3 mm for audio nets, which its 0.5 mm QFN
                 # pins cannot give; the pads keep the class value)
                 no_pad = re.search(r"[AB]\.Type\s*!=\s*'pad'", cond, re.I)
+                # a rule for inner layers only says nothing about an SMD pad (rootthecause-dcdc: 0.6 mm there closed
+                # the 0.65 mm pins of an op-amp on B.Cu). shortcut: tracks and vias keep the clearance on every layer
+                on = [sexpr.unquote(x) for lay in rule.children("layer") for x in lay[1:]]
+                inner = bool(on) and all(re.fullmatch(r"inner|In\d+\.Cu", x) for x in on)
                 for n in hit:
+                    if inner:
+                        r.net_smd_clr.setdefault(n, r.clr_smd(n))
+                    elif n in r.net_smd_clr and not no_pad:
+                        r.net_smd_clr[n] = max(r.net_smd_clr[n], v)
                     if no_pad:
                         r.net_pad_clr.setdefault(n, r.clr(n))
                     elif n in r.net_pad_clr:
@@ -587,26 +619,24 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
         k = z.child("keepout")
         if k is None:
-            poly = z.child("polygon")
-            pts = poly.child("pts") if poly is not None else None
+            pts = _zone_outline(z)
             nn = z.child("net_name")
             net = sexpr.unquote(nn[1]) if nn is not None else _net(z, codes)
             if pts is not None and net:
                 zones.append((net, _layers(z.child("layer") or z.child("layers"), copper),
-                              _pts(pts), _f(z.child("priority"))))
+                              pts, _f(z.child("priority"))))
             continue
         no = {sexpr.unquote(c[0] if not isinstance(c, str) else c): (c[1] if len(c) > 1 else "") for c in k.children()}
-        poly = z.child("polygon")
-        pts = poly.child("pts") if poly is not None else None
+        pts = _zone_outline(z)
         if pts is None:
             continue
         for what in ("pads", "footprints"):
             if no.get(what) == "not_allowed":
                 ko_skipped.add(f"a keepout forbids {what}; the router does not enforce that")
         keepouts.append((_layers(z.child("layer") or z.child("layers"), copper), no.get("tracks") == "not_allowed",
-                         no.get("vias") == "not_allowed", _pts(pts)))
+                         no.get("vias") == "not_allowed", pts))
         if no.get("copperpour") == "not_allowed":
-            no_pour.append((_layers(z.child("layer") or z.child("layers"), copper), _pts(pts)))
+            no_pour.append((_layers(z.child("layer") or z.child("layers"), copper), pts))
     count: dict[str, int] = {}
     for p in pads:
         if p.net and p.layers:
@@ -697,6 +727,12 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         lay = g.child("layer")
         if lay is not None and sexpr.unquote(lay[1]) in copper:
             poly, th = _text_box(g, var, 1.15)
+            # the wide estimate reaches a pad that the plain one leaves free: the text ends before the pad
+            # (antmicro-poe-usbc-pd: both pads of a resistor closed)
+            on = [(p.x, p.y) for p in pads if sexpr.unquote(lay[1]) in p.layers]
+            plain, _ = _text_box(g, var)
+            if on and (MplPath(poly).contains_points(on) & ~MplPath(plain).contains_points(on)).any():
+                poly = plain
             cu.append((sexpr.unquote(lay[1]), poly, th, ()))
         elif lay is not None and sexpr.unquote(lay[1]) in MASK:  # text on a mask layer opens it (eurorack-pmod's URL)
             poly, th = _text_box(g, var)

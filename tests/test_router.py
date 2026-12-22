@@ -1305,6 +1305,15 @@ def test_a_starved_pad_gets_a_track_into_the_pour_that_reaches_the_net(tmp_path)
                       {"description": "Pad 1 [B] of U1 on F.Cu", "pos": {"x": 5, "y": 5}}]}]
     ((x1, y1, x2, y2, layer, net, _),) = thermal_spokes(p, err, g)
     assert (x1, y1, layer, net) == (5, 5, "F.Cu", "B") and x2 == pytest.approx(5) and 5.9 < y2 < 6.2
+    # a track that leads out of the pocket (sra-dev-board): it carries something now, and it is nearer
+    out = '(segment (start 5 4.2) (end 9 4.2) (width 0.25) (layer "F.Cu") (net 2))'
+    text = p.read_text()
+    p.write_text(text[:-1] + out + ")")
+    ((*_, y3, _, _, _),) = thermal_spokes(p, err, g)
+    assert 4.2 < y3 < 4.5
+    p.write_text(text[:-1] + out.replace("9 4.2", "5 5") + ")")  # from this pad only: still a pocket
+    assert thermal_spokes(p, err, g)[0][3] > 5.9
+    p.write_text(text)
     cross = '(segment (start 2 5.6) (end 8 5.6) (width 0.25) (layer "F.Cu") (net 1))'
     p.write_text(p.read_text()[:-1] + cross + ")")
     assert thermal_spokes(p, err, g) == []  # another net's track in the way
