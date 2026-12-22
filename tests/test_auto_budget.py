@@ -10,6 +10,12 @@ from pcbroute import cli, router
 from pcbroute.ui.__main__ import compute_result
 
 
+@pytest.fixture(autouse=True)
+def any_input_name(monkeypatch):
+    """These tests replace the placer and the router, and the board name stands for a file that does not exist."""
+    monkeypatch.setattr(cli, "_input_problem", lambda board: None)
+
+
 @pytest.fixture
 def job(monkeypatch, tmp_path):
     state = SimpleNamespace(now=0.0, placement_s=1.25, route_s=0, missing=[], unrouted=0, budgets=[], out=tmp_path / "out")

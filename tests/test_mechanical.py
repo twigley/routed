@@ -5,9 +5,17 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import pytest
+
 from pcbroute import cli
 from pcbroute.place import run
 from pcbroute.verify import drc_kicad
+
+
+@pytest.fixture(autouse=True)
+def any_input_name(monkeypatch):
+    """These tests replace the placer and the router, and the board name stands for a file that does not exist."""
+    monkeypatch.setattr(cli, "_input_problem", lambda board: None)
 
 
 def board(x=1, hole=False):
