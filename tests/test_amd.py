@@ -191,6 +191,7 @@ def test_shell_scripts_parse(script):
     assert subprocess.run(["bash", "-n", script], cwd=ROOT).returncode == 0
 
 
+@no_amd
 @pytest.mark.timeout(300)
 def test_the_session_script_on_a_pretend_amd_machine(tmp_path):
     """The checks that need no routing, with a mocked HIP torch: a typing error must not cost rented hours."""

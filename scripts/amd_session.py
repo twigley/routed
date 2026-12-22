@@ -433,7 +433,7 @@ def plan(mode: str, dev: str) -> list[dict]:
     route("pic_programmer", SMALL["pic_programmer"], 90)
     route("multichannel", MEDIUM["multichannel"], 180)
     tests = ["tests/test_amd.py", "tests/test_core_load.py", "tests/test_router.py", "tests/test_blocked_skip.py"]
-    S.append(dict(id="pytest", cmd=[*py, "-m", "pytest", "-q", "-x" if mode == "short" else "--maxfail=20", "-p", "no:cacheprovider", *tests],
+    S.append(dict(id="pytest", cmd=[*py, "-m", "pytest", "-q", "--maxfail=20", "-p", "no:cacheprovider", *tests],
                   limit=420 if mode == "short" else 1800, gpu=True))
     if mode == "long":
         route("pic_programmer", SMALL["pic_programmer"], 300, 2)
