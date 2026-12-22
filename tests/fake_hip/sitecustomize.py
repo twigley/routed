@@ -73,12 +73,14 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
     c.init = lambda: None
     c.current_stream = lambda *_: types.SimpleNamespace(cuda_stream=0x57)
     if LIBS:
-        ctypes.CDLL(os.path.join(LIBS, "libamdhip64.so.7"))
+        ctypes.CDLL(os.path.join(LIBS, "amdhip64_7.dll" if sys.platform == "win32" else "libamdhip64.so.7"))
     if DRIVER:  # (found by its name after this, as the real one is)
         ctypes.CDLL(DRIVER, mode=ctypes.RTLD_GLOBAL)
 
     from pcbroute.router import cpu_scan, sweep
-    if not DRIVER and cpu_scan.available(torch.zeros(1)):
+    if os.environ.get("PCBROUTE_FAKE_NO_TRITON") == "1":  # as on Windows
+        sweep.triton = None
+    elif not DRIVER and cpu_scan.available(torch.zeros(1)):
         class _Kernel:
             def __init__(self, fn):
                 self.fn = fn

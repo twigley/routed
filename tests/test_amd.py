@@ -71,7 +71,7 @@ def test_the_hip_core_is_opt_in_and_falls_back_with_one_warning(amd, monkeypatch
     assert core.load() is m and seen == [("gfx942", 0)]
     monkeypatch.setattr(core, "_CORE", False)
     monkeypatch.setattr(core, "_self_test", lambda *_: (_ for _ in ()).throw(RuntimeError("wrong result")))
-    with pytest.warns(UserWarning, match="Triton scans run instead: RuntimeError: wrong result") as w:
+    with pytest.warns(UserWarning, match="run.? instead: RuntimeError: wrong result") as w:
         assert core.load() is None and core.load() is None
     assert len(w) == 1
 
@@ -223,6 +223,7 @@ def test_shell_scripts_parse(script):
 
 
 @no_amd
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has its own steps: tests/test_windows_amd.py")
 @pytest.mark.timeout(300)
 def test_the_session_script_on_a_pretend_amd_machine(tmp_path):
     """The checks that need no routing, with a mocked HIP torch: a typing error must not cost rented hours."""

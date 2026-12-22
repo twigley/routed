@@ -2,6 +2,7 @@
 The Triton path comes first. The steps of the HIP core (names with "core" or "-hip") come after it and depend on it nowhere.
 
     python scripts/amd_session.py short|long [--device cpu] [--fresh] [--steps ID ...] [--minutes N]
+    python scripts/amd_session.py --files-id                             # names this version of the code, also without git
     python scripts/amd_session.py --check-wheel FILE                     # is this Rust core built from these sources
     python scripts/amd_session.py --pack-boards CORPUS boards.tar.gz     # the 43 benchmark boards, for the long mode
 
@@ -12,7 +13,9 @@ ones. A second start skips the steps that passed. The session ends with summary.
 from __future__ import annotations
 
 import argparse
+import functools
 import getpass
+import hashlib
 import io
 import json
 import os
@@ -37,6 +40,7 @@ BOARDS_TSV = ROOT / "scripts" / "amd_boards.tsv"
 SMALL = {"ecc83": FIXTURES / "ecc83_k10" / "ecc83-pp.kicad_pcb", "si": FIXTURES / "si" / "si.kicad_pcb",
          "pic_programmer": FIXTURES / "pic_programmer" / "pic_programmer.kicad_pcb"}
 MEDIUM = {"multichannel": FIXTURES / "multichannel" / "multichannel_mixer-unrouted.kicad_pcb"}
+WINDOWS = sys.platform == "win32"
 GRAPH_RESERVE_S = 900  # kept free at the end of the session for the graph capture steps
 
 
@@ -73,12 +77,14 @@ def child_gpu(a) -> dict:
         return {"ok": True, **out}
     if not out["cuda_available"]:
         from pcbroute.device import amd_cards
-        return {"ok": False, "error": "PyTorch sees no GPU", "linux_driver_reports": amd_cards(), **out}
+        why = "PyTorch sees no GPU" + (": is the Adrenalin driver 26.11.2 or newer?" if WINDOWS else "")
+        return {"ok": False, "error": why, "linux_driver_reports": amd_cards(), **out}
     from pcbroute.device import gpu_info
     from pcbroute.router import core, grid, sweep
     out.update(gpu_info(), free_gb=round(torch.cuda.mem_get_info()[0] / 2**30, 1), rust_core_loaded=core.load() is not None,
                graphs_default=grid.GRAPHS, scan_options=sweep.scan_opts())
-    return {"ok": bool(out["hip"]) and out["path"] == "Triton scans" and not out["rust_core_loaded"], **out}
+    path = "plain relaxation (slow)" if WINDOWS else "Triton scans"  # (there is no Triton for Windows: that is as it should be)
+    return {"ok": bool(out["hip"]) and out["path"] == path and not out["rust_core_loaded"], **out}
 
 
 def child_ops(a) -> dict:
@@ -409,10 +415,11 @@ def child_core_kernels(a) -> dict:
 def child_core_stress(a) -> dict:
     """The same searches again and again: a race or a lost flag shows as another result. And the time against Triton."""
     import torch
-    from pcbroute.router import grid
+    from pcbroute.router import grid, sweep
     dev = _dev(a)
     if why := _load_core():
         return {"ok": False, "error": why}
+    other = "triton" if sweep.triton is not None else "cpu"  # (Windows has no Triton: the CPU path is the measure)
     bad, runs = {}, a.repeat
     for s, shape in enumerate(((4, 4, 512, 384), (24, 2, 90, 110), (1, 6, 900, 700))):
         D, C, CV = (x.to(dev) for x in _case(shape, s))
@@ -425,18 +432,22 @@ def child_core_stress(a) -> dict:
                 bad[str(shape)] = bad.get(str(shape), 0) + 1
     D, C, CV = (x.to(dev) for x in _case((2, 4, 1500, 1500) if a.repeat > 20 else (1, 2, 200, 300), 9))
     ms, out = {}, {}
-    for name, on in (("triton", "0"), ("core", "1"), ("triton", "0"), ("core", "1")):  # (the first of each pair warms up)
+    from pcbroute.router import cpu_scan
+    cpu_scan.available(torch.zeros(1))
+    on_cpu = [x.cpu() for x in (D, C, CV)]
+    for name, on in ((other, "0"), ("core", "1"), (other, "0"), ("core", "1")):  # (the first of each pair warms up)
         os.environ["PCBROUTE_CORE"] = on
-        x = D.clone()
+        d, c, cv = on_cpu if name == "cpu" else (D, C, CV)
+        x = d.clone()
         _sync(dev)
         t = time.perf_counter()
-        n = grid.relax(x, C, CV[:, None], 5000, scan=True)
+        n = grid.relax(x, c, cv[:, None], 5000, scan=True)
         _sync(dev)
         ms[name], out[name] = round(1000 * (time.perf_counter() - t), 1), (x, n)
     os.environ["PCBROUTE_CORE"] = "1"
-    same = out["triton"][1] == out["core"][1] and torch.equal(out["triton"][0], out["core"][0])
-    return {"ok": not bad and same, "runs_each": runs, "different_results": bad, "equals_triton": same, "big_search_ms": ms,
-            "rounds": out["core"][1], **({} if not bad and same else {"error": "the results differ between runs or from Triton"})}
+    same = out[other][1] == out["core"][1] and torch.equal(out[other][0].cpu(), out["core"][0].cpu())
+    return {"ok": not bad and same, "runs_each": runs, "different_results": bad, f"equals_{other}": same, "big_search_ms": ms,
+            "rounds": out["core"][1], **({} if not bad and same else {"error": f"the results differ between runs or from the {other} path"})}
 
 
 def _tracks(board: Path) -> str:
@@ -562,14 +573,26 @@ def _run(cmd, log: Path, limit: float, env=None) -> tuple[int | None, float]:
             raise
 
 
+@functools.lru_cache
+def files_id() -> str:
+    """Names the version of the code where git cannot (a ZIP file from GitHub): --files-id gives the same for the commit."""
+    h = hashlib.sha256()
+    files = [*(ROOT / "pcbroute").rglob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "scripts").glob("*.ps1")]
+    for f in sorted(files, key=lambda p: p.relative_to(ROOT).as_posix()):
+        h.update(f.relative_to(ROOT).as_posix().encode() + b"\0" + f.read_bytes().replace(b"\r", b""))
+    return f"files-{h.hexdigest()[:9]}"
+
+
 def commit() -> str:
     if (f := ROOT / "COMMIT.txt").is_file():  # (a ZIP from gpu_test.py --pack has no git folder)
         return f.read_text().strip()
+    if not (ROOT / ".git").exists():
+        return files_id()
     try:
         p = subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "--short=9", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-        return p.stdout.strip() or "nogit"
+        return p.stdout.strip() or files_id()
     except OSError:
-        return "nogit"
+        return files_id()
 
 
 def versions(d: Path, limit: float, dev: str) -> dict:
@@ -582,13 +605,21 @@ def versions(d: Path, limit: float, dev: str) -> dict:
                       "c = f(); print(c, c and v(c)); raise SystemExit(not c)"],
             "doctor": [sys.executable, "-P", "-m", "pcbroute.ui.doctor"],
             "check-env": [sys.executable, "-P", "-m", "pcbroute.cli", "check-env"]}
+    if WINDOWS:  # chosen facts only: systeminfo would name the owner and the computer
+        for name in ("rocminfo", "amd-smi", "amd-smi-version", "rocm-smi", "lscpu", "memory", "disk", "kernel", "os", "gcc"):
+            del cmds[name]
+        cim = {"card": "Win32_VideoController | Select-Object Name, DriverVersion, DriverDate, AdapterRAM",
+               "os": "Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, TotalVisibleMemorySize",
+               "cpu": "Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors"}
+        cmds |= {k: ["powershell.exe", "-NoProfile", "-Command", f"Get-CimInstance {v} | Format-List | Out-String -Width 200"] for k, v in cim.items()}
     codes = {}
     for name, cmd in cmds.items():
         codes[name] = _run(cmd, d / f"{name}.txt", min(limit, 120))[0]
     keep = ("PCBROUTE_", "HIP_", "HSA_", "ROCR_", "ROCM_", "TRITON_", "PYTORCH_", "MIOPEN_", "CUDA_VISIBLE")
     (d / "environment.txt").write_text("".join(f"{k}={v}\n" for k, v in sorted(os.environ.items()) if k.startswith(keep)))
-    need = [n for n in ("pip", "kicad", *(["gcc"] if dev != "cpu" else [])) if codes[n] != 0]
-    return {"ok": not need, "exit_codes": codes, **({"error": f"missing: {', '.join(need)}"} if need else {})}
+    need = [n for n in ("pip", *([] if WINDOWS else ["kicad"]), *(["gcc"] if dev != "cpu" and not WINDOWS else [])) if codes[n] != 0]
+    note = {"note": "no KiCad on this PC: the design rule check is left out"} if codes["kicad"] != 0 else {}
+    return {"ok": not need, "exit_codes": codes, **note, **({"error": f"missing: {', '.join(need)}"} if need else {})}
 
 
 CRATE = ROOT / "rust" / "pcbroute-core"
@@ -620,10 +651,13 @@ def _unpack_core(wheel: Path, site: Path, log: Path) -> str | None:
 def core_install(d: Path, limit: float, dev: str) -> dict:
     """The wheel of the Rust core: one that came with the code, else built here (this downloads Rust, about 5 minutes)."""
     site, log, why = d.parent / "core-site", d / "log.txt", []
-    for w in [*sorted(ROOT.glob("pcbroute_core-*.whl")), *sorted((CRATE / "target" / "wheels").glob("pcbroute_core-*.whl"))]:
+    mine = "pcbroute_core-*win_amd64.whl" if WINDOWS else "pcbroute_core-*linux*.whl"
+    for w in [w for f in (ROOT, ROOT / "wheels", CRATE / "target" / "wheels") for w in sorted(f.glob(mine))]:
         if (r := _unpack_core(w, site, log)) is None:
             return {"ok": True, "wheel": w.name, "note": f"used {w.name}"}
         why.append(r)
+    if WINDOWS:
+        return {"ok": False, "error": "; ".join(why) or "no Windows wheel came with the code"}
     t = time.monotonic()
     script = ("set -e; export PATH=\"$HOME/.cargo/bin:$PATH\"; command -v cargo || { curl -fsSL https://static.rust-lang.org/rustup/dist/"
               "x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init; chmod +x /tmp/rustup-init; /tmp/rustup-init -y --profile minimal; }; "
@@ -666,9 +700,15 @@ def private(text: str, home: str, user: str, host: str) -> str:
     text = re.sub(r"(?im)^(.*?(?:serial|uuid|unique[ _]id)[^:\n]*:)[^\n]*$", r"\1 (removed)", text)
     if len(home) > 1:
         text = text.replace(home, "~")
+    if re.match(r"[A-Za-z]:\\", home):  # Windows: any case, \\ or / or the doubled \\\\ of JSON, and the short form C:\\Users\\JANEDO~1
+        parts = [re.escape(x) for x in home.split("\\")]
+        stem = re.sub(r"[^A-Za-z0-9_-]", "", home.split("\\")[-1])[:6]
+        text = re.sub(r"(?i)" + r"(?:\\\\|\\|/)".join(parts) + r"(?![A-Za-z0-9])", "~", text)
+        text = re.sub(r"(?i)" + r"(?:\\\\|\\|/)".join([*parts[:-1], re.escape(stem) + r"~\d+"]), "~", text) if stem else text
+        text = re.sub(r"(?i)([A-Z]:(?:\\\\|\\|/)Users(?:\\\\|\\|/))(?!Public\b)[^\\/\"'\s:;,]+", r"\1USER", text)  # any other account name
     for word, new in ((host, "COMPUTER"), (user, "USER")):
         if len(word) > 2 and word not in ("root", "localhost"):
-            text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", new, text)
+            text = re.sub(rf"(?i)(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", new, text)
     return text
 
 
@@ -678,15 +718,21 @@ def pack_results(res: Path, dst: Path) -> None:
         user = getpass.getuser()
     except (OSError, KeyError):
         user = ""
-    with tarfile.open(dst, "w:gz") as t:
-        for f in sorted(p for p in res.rglob("*") if p.is_file()):
+    import zipfile
+    pack = zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) if dst.suffix == ".zip" else tarfile.open(dst, "w:gz")
+    with pack as t:
+        for f in sorted(p for p in res.rglob("*") if p.is_file() and "core-site" not in p.parts):
             data = f.read_bytes()
             if f.suffix not in (".kicad_pcb", ".kicad_sch"):
                 try:
                     data = private(data.decode("utf-8"), str(Path.home()), user, socket.gethostname()).encode("utf-8")
                 except UnicodeDecodeError:
                     pass
-            info = tarfile.TarInfo(f"{res.name}/{f.relative_to(res).as_posix()}")
+            name = f"{res.name}/{f.relative_to(res).as_posix()}"
+            if dst.suffix == ".zip":
+                t.writestr(name, data)
+                continue
+            info = tarfile.TarInfo(name)
             info.size, info.mtime = len(data), int(f.stat().st_mtime)
             t.addfile(info, io.BytesIO(data))
 
@@ -703,8 +749,37 @@ def pack_boards(corpus: Path, dst: Path) -> int:
     return 0 if len(rows) == len(want) else 1
 
 
+def plan_windows(dev: str) -> list[dict]:
+    """Native Windows has no Triton. The general path is then the slow plain one, so it gets one small board. The CPU is the
+    measure for the HIP core: with a fixed number of rounds both must give the same tracks."""
+    py, hip = [sys.executable, "-P"], dict(core=True, env={"PCBROUTE_HIP_CORE": "1"})
+    S = [dict(id="gpu", child="gpu", limit=180), dict(id="versions", fn=versions, limit=600), dict(id="ops", child="ops", limit=300, gpu=True),
+         dict(id="conv", child="conv", limit=240, gpu=True)]
+
+    def route(name, board, how, n=1, limit=600):
+        S.append(dict(id=f"route-{name}-3rounds{how}-{n}", child="route", board=str(board), budget=900, iters=3, limit=limit, route=name,
+                      device="cpu" if how == "-cpu" else dev, gpu=how != "-cpu", **(hip if how == "-hip" else {})))
+    route("si", SMALL["si"], "-cpu")
+    route("si", SMALL["si"], "")
+    if dev == "cpu":
+        return S
+    S += [dict(id="core-install", fn=core_install, limit=120), dict(id="core-compile", child="core-compile", limit=180, gpu=True, core=True),
+          dict(id="core-kernels", child="core-kernels", limit=900, gpu=True, core=True),
+          dict(id="core-stress", child="core-stress", limit=600, gpu=True, core=True)]
+    for n in (1, 2):
+        route("si", SMALL["si"], "-hip", n)
+    for name, board in (("ecc83", SMALL["ecc83"]), ("pic_programmer", SMALL["pic_programmer"]), ("multichannel", MEDIUM["multichannel"])):
+        route(name, board, "-hip")
+        route(name, board, "-cpu", limit=900)
+    S.append(dict(id="pytest", cmd=[*py, "-m", "pytest", "-q", "--maxfail=20", "-p", "no:cacheprovider", "tests/test_router.py", "tests/test_blocked_skip.py"],
+                  limit=900, gpu=True, **hip))
+    return S
+
+
 def plan(mode: str, dev: str) -> list[dict]:
     """The steps in order: {id, limit (s), and child + args, cmd, or fn}. gpu: needs a GPU that answers."""
+    if WINDOWS:
+        return plan_windows(dev)
     py = [sys.executable, "-P"]
     S = [dict(id="gpu", child="gpu", limit=180), dict(id="versions", fn=versions, limit=600),
          dict(id="kernels", child="kernels", limit=600, gpu=True), dict(id="ops", child="ops", limit=300, gpu=True),
@@ -791,6 +866,13 @@ def summary(res: Path, rows: list[dict], mode: str, dev: str) -> str:
                     f"Wall time {wall['Triton scans']:.0f} s against {wall['Rust core']:.0f} s. A board that uses its whole time budget can differ. The runs with '3rounds' in the name must not differ."]
             if any(k[1][1] and len({x for p in ("Triton scans", "Rust core") for x in groups.get((*k[:2], p), [])}) > 1 for k in groups):
                 out += ["", "**PROBLEM: the runs with a fixed number of rounds differ between Triton and the HIP core.**"]
+        cpu = {r["route"]: r["tracks"] for r in routes if r.get("iters") and r["path"] == "CPU"}
+        core = {r["route"]: r["tracks"] for r in routes if r.get("iters") and r["path"] == "Rust core"}
+        if WINDOWS and cpu and core:
+            other = [k for k in core if k in cpu and core[k] != cpu[k]]
+            wall = {p: sum(r["wall_s"] for r in routes if r["path"] == p and r["id"].endswith("-1") and r["route"] in core and r["route"] in cpu) for p in ("CPU", "Rust core")}
+            out += ["", f"HIP core against the CPU, 3 rounds each: {len(core) - len(other)} of {len(core)} boards have the same tracks. "
+                    f"Wall time {wall['Rust core']:.0f} s against {wall['CPU']:.0f} s." + (f" **PROBLEM: other tracks on {', '.join(other)}.**" if other else "")]
         if rep:
             out += ["", f"Repeats: {sum(len(set(v)) == 1 for v in rep.values())} of {len(rep)} repeated boards gave the same tracks each time."
                     " A board that uses its whole time budget can differ."]
@@ -803,6 +885,9 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--child"]:
         return run_child(argv[1:])
+    if argv[:1] == ["--files-id"]:
+        print(files_id())
+        return 0
     if argv[:1] == ["--check-wheel"]:
         return check_wheel(Path(argv[1]))
     if argv[:1] == ["--pack-boards"]:
@@ -831,7 +916,9 @@ def main(argv=None) -> int:
     rows, hung = [], 0
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
-        for i, s in enumerate(steps):
+        i = -1
+        while (i := i + 1) < len(steps):
+            s = steps[i]
             d = res / s["id"]
             key = {k: str(v) for k, v in s.items() if k in ("child", "cmd", "board", "budget", "device", "env", "core", "iters")}
             old = {}
@@ -881,10 +968,13 @@ def main(argv=None) -> int:
             (d / "result.json").write_text(json.dumps(row, indent=1, default=str), encoding="utf-8")
             summary(res, rows, a.mode, a.device)
             print(f"    {row['status']} {row.get('seconds_total', 0):.0f} s  {row.get('error', '')}", flush=True)
+            if WINDOWS and s["id"] == "gpu" and a.device != "cpu" and row.get("cuda_available") is False:  # a private PC: do not waste its time
+                steps = [x for x in steps[:i + 2] if x["id"] in ("gpu", "versions")]
+                print("    There is no card to test, so only the facts of this PC follow.", flush=True)
     except KeyboardInterrupt:
         print("stopped by hand: the results so far are kept", flush=True)
     text = summary(res, rows, a.mode, a.device)
-    dst = a.results / f"amd-{res.name}-{a.mode}.tar.gz"
+    dst = a.results / f"amd-{res.name}-{a.mode}.{'zip' if WINDOWS else 'tar.gz'}"
     pack_results(res, dst)
     print(f"\n{text}\nresults: {dst.resolve()} ({dst.stat().st_size / 1e6:.1f} MB)")
     return 0 if all(r["status"] == "ok" for r in rows) and len(rows) == len(steps) else 1

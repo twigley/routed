@@ -139,6 +139,39 @@ information. It is not one of the checks.
 - **Atomics:** the kernels use one integer maximum on a flag. It compiles to a hardware atomic on gfx942 and gfx1201, and to a
   compare-and-swap loop on gfx1100.
 
+## Native Windows
+
+**Untested on a card, as on Linux.** [Test pcbroute on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
+
+Facts, read on 2026-12-22:
+
+| Item | State |
+|---|---|
+| PyTorch | `2.15.0+rocm10.2.0` for Windows and Python 3.12, on AMD's own index `https://stable.repo.amd.com/rocm/whl-next/`. PyTorch's index has no ROCm build for Windows |
+| Cards | AMD's [compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html) lists the RX 7000 and RX 9000 series and Ryzen graphics, with Windows 11 25H2 and Adrenalin 26.11.2. RX 6000 is not on it, but the index has files for those chips |
+| Size | 1.7 GB of download and 4.6 GB on disk for one card (gfx1100), without Python and the libraries |
+| Libraries | The package `rocm-sdk-core` brings `amdhip64_7.dll`, `hiprtc0717.dll` and `amd_comgr.dll`. PyTorch loads them at its import |
+| Triton | There is none for Windows. So the HIP core is the only fast path |
+
+How it works: `hip.rs` lists the modules of the process and takes the `amdhip64` that PyTorch has loaded. It stops when it finds two,
+because the driver can have its own copy. Without `PCBROUTE_HIP_CORE=1`, pcbroute routes on the CPU on an AMD PC with Windows.
+
+With the core, every search and every backtrace runs in the core. The cost maps of some batches stay in PyTorch on the GPU: those
+with guides, the gap of a differential pair, or a second via level. This is the same on Linux and on Nvidia.
+
+Proved without a card, on native Windows 11:
+
+- AMD's PyTorch installs and starts. AMD's own hipRTC compiles all kernels for 12 Radeon and Ryzen architectures, with no fused
+  multiply-add. AMD's runtime reports "no device" cleanly.
+- On a pretend `amdhip64_7.dll`, every kernel gives the same bits as the CPU path, and each failing call gives one clear message
+  (`tests/test_windows_amd.py`).
+
+A risk that only Windows has: the system resets a graphics driver that does not answer for 2 seconds. Our kernels are much shorter
+than that on the cards that we know, but nobody has measured it on AMD.
+
+WSL is a possible second way, not prepared. ROCm reaches the card there through `/dev/dxg` and `librocdxg`, which the Linux package
+`rocm-sdk-core` 10.2.0 contains. AMD's WSL page still lists ROCm 7.2.1. `amd_run.sh` and `setup_env.sh` need `/dev/kfd` today.
+
 ## Software versions
 
 Read on 2026-12-22 from the pages of AMD, PyTorch, Docker Hub and DigitalOcean.
