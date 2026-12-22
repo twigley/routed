@@ -299,7 +299,7 @@ Each row of `connections` has these fields. A field that does not apply is missi
 | `layers` | The layers that the closed pad can reach, or the layers on which the best path meets other nets |
 | `where` | `pad escape` (within 1 mm of an end), `area` (a larger closed area) or `channel` (away from the ends) |
 | `closed_end`, `pocket_mm` | `no_way`: which of the two ends is closed (0 or 1), and how far a track can go from it |
-| `blocked_by` | `no_way`: the obstacles around the closed area: `kind`, `name` (part and pad), `net`, and `share` (how much of the border it holds). A `copper graphic` can be on the connection's own net: the router keeps tracks away from drawn copper |
+| `blocked_by` | `no_way`: the obstacles around the closed area: `kind`, `name` (part and pad), `net`, and `share` (how much of the border it holds). A `copper graphic` can be on the connection's own net, if it is the copper of a footprint or joins several nets |
 | `opens_with` | `no_way`: the single changes that let a track out: `finer grid`, `narrower track`, `smaller clearance`, `smaller via` (half the value each), `narrower net class width`. Empty: none of them. `null`: not tested |
 | `nets` | `congestion`, `ripped`, `time`: the nets that hold the best path, and how many of their connections |
 | `contested_mm` | The length of the best path that other nets hold |

@@ -8,8 +8,10 @@ import torch
 
 from pcbroute import cli
 from pcbroute.router import board as bmod
+from pcbroute.router import grid as gridmod
 from pcbroute.router import route as rmod
 from pcbroute.router import why
+from pcbroute.router.grid import widen
 from pcbroute.router.route import Router, outcome
 from pcbroute.verify.opens import REASONS, by_category, counts, describe
 
@@ -72,6 +74,45 @@ def test_no_way_out_of_a_pad_names_its_neighbours_and_the_rule(tmp_path):
     assert row["category"] == "no_way" and row["where"] == "pad escape" and row["pocket_mm"] <= 1.0
     assert {o["name"] for o in row["blocked_by"]} == {"Z1.1", "Z2.1", "Z3.1", "Z4.1"}
     assert {o["net"] for o in row["blocked_by"]} == {"Z"} and "smaller clearance" in row["opens_with"]
+
+
+def _drawn(net, *box, kind="gr_poly"):
+    x0, y0, x1, y1 = box
+    return (f'({kind} (pts (xy {x0} {y0}) (xy {x1} {y0}) (xy {x1} {y1}) (xy {x0} {y1})) (stroke (width 0) (type solid)) '
+            f'(fill yes) (layer "F.Cu") {net})')
+
+
+@pytest.mark.parametrize("net", ["(net 1)", ""])  # its own net, or none: then the pad under it gives the net
+def test_a_pad_under_a_shape_of_its_own_net_routes(tmp_path, net):
+    """A shape drawn on the board over the pad: KiCad accepts a track of the net there, but not one of another net."""
+    pads = [("A1", 3, 5, "A"), ("A2", 17, 5, "A"), ("B1", 3, 8.5, "B"), ("B2", 17, 8.5, "B")]
+    r = _run(_board(tmp_path, 20, 10, pads, _drawn(net, 1.5, 3.5, 5, 6.5)))
+    assert all(j["path"] is not None for j in r.jobs)
+    g, a = r.g, r.g.net_id["A"]
+    beside = g.owner_t[(0, 0, *g.cell(4, 6.6))]
+    assert beside == a and g.owner_v[(0, *g.cell(4, 6.6))] == gridmod.BLOCKED  # (vias keep out of it, as before)
+
+
+def test_a_shape_closes_the_way_where_kicad_reports_an_error(tmp_path):
+    """The copper of a footprint has no net in KiCad. A shape over pads of two nets has no clear net."""
+    pads = [("A1", 3, 5, "A"), ("A2", 17, 5, "A")]
+    p = _board(tmp_path, 20, 10, pads)
+    p.write_text(p.read_text().replace('(pad "1"', _drawn("", -1.5, -1.5, 2, 1.5, kind="fp_poly") + '(pad "1"', 1))
+    row = _one(_run(p, iters=2))
+    assert row["category"] == "no_way" and row["blocked_by"][0]["kind"] == "copper graphic"
+    b = bmod.load(_board(tmp_path, 20, 10, [*pads, ("B1", 10, 5, "B"), ("B2", 10, 8, "B")]))
+    box = lambda x0, x1, *nets: ("F.Cu", [(x0, 4), (x1, 4), (x1, 6), (x0, 6)], 0.0, nets)  # noqa: E731
+    b.copper_shapes = [box(2, 4, "A"), box(2, 11, "A"), box(2, 4), box(2, 4, "A", "B")]
+    assert [gridmod.shape_net(b, n) for n in range(4)] == ["A", None, None, None]
+
+
+@pytest.mark.parametrize("groups, net", [('(net_tie_pad_groups "1, 2") ', "A"), ("", None)])
+def test_a_net_tie_needs_its_pad_groups(tmp_path, groups, net):
+    """KiCad reports clearance errors at the copper of a net tie that only its name shows."""
+    p = _board(tmp_path, 20, 10, [("A1", 3, 5, "A"), ("A2", 17, 5, "A")])
+    p.write_text(p.read_text().replace('"R"', '"NetTie-2"').replace('(pad "1"', groups + _drawn("", 0, -.2, 2, .2, kind="fp_poly") + '(pad "1"', 1))
+    b = bmod.load(p)
+    assert b.copper_shapes[0][3] == ("A",) and gridmod.shape_net(b, 0) == net
 
 
 def test_congestion_names_the_net_that_holds_the_way(tmp_path):
@@ -176,14 +217,13 @@ def test_the_shared_map_gives_the_same_answer_as_the_whole_board(tmp_path, monke
     assert fast == {r.b.nets[j["net"]]: y.way(j, 2, False)[0] for j in r.jobs}
 
 
-@pytest.mark.parametrize("e", [1, 2, 5])
-def test_widening_agrees_with_the_search(e):
+@pytest.mark.parametrize("e", [1, 2, 5, 22])
+def test_widening_agrees_with_max_pooling(e):
     gen = torch.Generator().manual_seed(e)
-    for h, w in ((30, 41), (4, 17)):
-        full = torch.rand((2, h, w), generator=gen) > 0.03
+    for h, w, share in ((30, 41, 0.03), (4, 17, 0.03), (90, 70, 0.0005), (1, 60, 0.03)):
+        full = torch.rand((2, h, w), generator=gen) > share
         assert torch.equal(why.wide_ok(full, e), Router._wide_ok(None, full, e))
-        cells = (~full).float()
-        assert torch.equal(why.widen(~full, e), torch.nn.functional.max_pool2d(cells, 2 * e + 1, 1, e) > 0)
+        assert torch.equal(widen(~full, e), torch.nn.functional.max_pool2d((~full).float(), 2 * e + 1, 1, e) > 0)
 
 
 def _kicad(net, *ends):
