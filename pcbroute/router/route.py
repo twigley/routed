@@ -2614,6 +2614,9 @@ def outcome(rep: dict) -> dict:
     k = rep.get("kicad_drc")
     unrouted = k["unconnected"] if k else rep["unrouted"]
     bad = [f"{unrouted} connection(s) are missing"] if unrouted else []
+    if bad and k and k.get("unconnected_capped"):  # KiCad stops counting at its limit: the router knows more
+        bad = [f"at least {unrouted} connection(s) are missing (KiCad stops counting at {unrouted}; "
+               f"the router left {rep['unrouted']} not settled)"]
     if k and k["routing_errors"]:
         bad.append(f"KiCad found {k['routing_errors']} design-rule error(s) from the routing")
     if bad:
@@ -2821,6 +2824,7 @@ def _route_board(a, dst: Path, progress) -> dict:
                 d = drc_kicad.run_drc(dst, save=True)
         new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was, ids))
         rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
+                            "unconnected_capped": d.unconnected_capped,  # KiCad stops at 499: "at least"
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         rep["open_connections"] = open_connections(d.unconnected)  # (no key with --no-drc: nobody looked)

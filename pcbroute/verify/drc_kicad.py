@@ -37,6 +37,11 @@ def kicad_cli_version(cli: str | None = None) -> str | None:
     return r.stdout.strip() or None
 
 
+# KiCad stops after this many "unconnected items" in one DRC run (its limit for this check is 499; other checks stop
+# at 199). A count at the limit is "at least this many", not an exact count.
+UNCONNECTED_LIMIT = 499
+
+
 @dataclass
 class DrcResult:
     kicad_version: str
@@ -47,6 +52,11 @@ class DrcResult:
     @property
     def errors(self) -> list[dict]:
         return [v for v in self.violations if v.get("severity") == "error"]
+
+    @property
+    def unconnected_capped(self) -> bool:
+        """True when KiCad stopped listing: the real number of open connections is not smaller than the count."""
+        return len(self.unconnected) >= UNCONNECTED_LIMIT
 
     @property
     def clean(self) -> bool:

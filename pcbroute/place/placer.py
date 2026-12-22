@@ -828,15 +828,22 @@ class Problem:
         span = np.bincount(i0, minlength=nr + 2)[:nr + 2] - np.bincount(i1 + 1, minlength=nr + 2)[:nr + 2]
         return np.cumsum(span)[:nr] > 0, (blocked, lo_x, lo_y, g)
 
-    def legalize(self, step: float = 0.25) -> list[str]:
+    def legalize(self, step: float = 0.25, deadline: float | None = None) -> list[str]:
         """Greedy: fixed first, then edge / corner parts, then largest first; each goes to the nearest free spot
         (spiral search; a fine-pitch IC that fits nowhere steps its own escape room down). Returns refs that
-        found no place."""
+        found no place. The first pass always runs to the end: it gives the legal layout. After `deadline` (a
+        monotonic time) no repeat pass starts, and the layout of the last full pass stays, with its failed refs."""
         X0, Y0, X1, Y1 = self.outline
         rmax = math.hypot(X1 - X0, Y1 - Y0)
         home = [(it.x, it.y, it.bottom, it.escape, it.clear_other) for it in self.items]
         first: list[str] = []
+        done: tuple | None = None  # the last full pass: poses, relaxations, failed refs
         for k in range(4):  # parts that found no room go first next time (a big part boxed in by edge parts)
+            if k and deadline is not None and time.monotonic() >= deadline:
+                for it, (x, y, bot, esc, clr, rot) in zip(self.items, done[0]):
+                    it.x, it.y, it.bottom, it.escape, it.clear_other, it.rot = x, y, bot, esc, clr, rot
+                self.relaxed = done[1]
+                return done[2]
             for it, (x, y, bot, esc, clr) in zip(self.items, home):
                 it.x, it.y, it.bottom = x, y, bot
                 if k < 3:  # escape room restarts full; the last pass keeps the relaxations found so far
@@ -866,6 +873,9 @@ class Problem:
                 placed.append(_occ(it))
             if not failed:
                 break
+            if deadline is not None:
+                done = ([(it.x, it.y, it.bottom, it.escape, it.clear_other, it.rot) for it in self.items],
+                        dict(self.relaxed), failed)
             first = list(dict.fromkeys(first + failed))
         return failed
 
@@ -899,11 +909,13 @@ class Problem:
         return all(_courtyard_gap(a, self.items[j]) + 1e-6 >= floors[i, j]
                    for j in np.nonzero(floors[i])[0])
 
-    def refine(self, passes: int = 3, step: float = 0.25, assembly_gap: float = 0.0) -> float:
+    def refine(self, passes: int = 3, step: float = 0.25, assembly_gap: float = 0.0,
+               deadline: float | None = None) -> float:
         """Detailed placement on a legal layout: each free part moves toward its optimal spot (weighted median of
         what it connects to) if a legal spot there lowers its cost; then same-size parts swap when that helps.
         Edge, corner and fixed parts stay. `assembly_gap` retains up to that much of each pair's post-legalisation
         courtyard gap, stopping the wirelength pass from collapsing an otherwise spacious layout into a brick.
+        Every move keeps the layout legal, so a pass that stops at `deadline` (a monotonic time) leaves a legal layout.
         Returns the weighted wirelength gain."""
         before = self.hpwl(weighted=True)
         floors = self._spacing_floors(assembly_gap)
@@ -916,6 +928,8 @@ class Problem:
         for _ in range(passes):
             moved = 0
             for i in movable:
+                if deadline is not None and time.monotonic() >= deadline:
+                    return before - self.hpwl(weighted=True)
                 it = self.items[i]
                 tx, ty = self._target(i, inc[i])
                 if tx is None:
@@ -932,6 +946,8 @@ class Problem:
                 it.x, it.y = best or home
                 moved += best is not None
             for a, i in enumerate(movable):  # swaps of same-footprint-size parts on the same side
+                if deadline is not None and time.monotonic() >= deadline:
+                    return before - self.hpwl(weighted=True)
                 for j in movable[a + 1:]:
                     p, q = self.items[i], self.items[j]
                     if p.bottom != q.bottom or abs(p.fp.w - q.fp.w) > 0.05 or abs(p.fp.h - q.fp.h) > 0.05:
@@ -947,7 +963,8 @@ class Problem:
                 break
         return before - self.hpwl(weighted=True)
 
-    def tidy(self, passes: int = 2, near: float = 8.0, assembly_gap: float = 0.0) -> int:
+    def tidy(self, passes: int = 2, near: float = 8.0, assembly_gap: float = 0.0,
+             deadline: float | None = None) -> int:
         """Designers line small parts up (owner's review: rows, one orientation, easier assembly): each free 2-pad part
         tries its neighbours' orientation (mod 180) and short slides that put its centre on a neighbour's x or y,
         and keeps the legal candidate that lines up with the most neighbours if it costs at most TIDY_SLACK more
@@ -961,6 +978,8 @@ class Problem:
         for _ in range(passes):
             moved = 0
             for i in small:
+                if deadline is not None and time.monotonic() >= deadline:
+                    return kept + moved
                 it = self.items[i]
                 nb = [self.items[k] for k in small if k != i and self.items[k].bottom == it.bottom
                       and math.hypot(self.items[k].x - it.x, self.items[k].y - it.y) < near]
@@ -1319,9 +1338,9 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
 
     def finish(pr: Problem, s: int):
         if not expired():
-            pr.refine(assembly_gap=assembly_gap)
+            pr.refine(assembly_gap=assembly_gap, deadline=deadline)
         if TIDY and not expired():
-            pr.tidy(assembly_gap=assembly_gap)
+            pr.tidy(assembly_gap=assembly_gap, deadline=deadline)
         if ("ALIGN" in trials or "POWER_ANCHORS" in trials) and not expired():
             moves[s] = experiments.refine(pr, assembly_gap, deadline)
 
@@ -1355,7 +1374,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 try:
                     pr = problem(items)
                     pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, deadline=deadline)
-                    failed = pr.legalize()
+                    failed = pr.legalize(deadline=deadline)
                 finally:
                     for it in held:
                         it.fixed = False
@@ -1365,7 +1384,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 if not failed:
                     finish(pr, s)
                     return pr, failed
-        failed = pr.legalize()
+        failed = pr.legalize(deadline=deadline)
         if not failed:
             finish(pr, s)
         return pr, failed

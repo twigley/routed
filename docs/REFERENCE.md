@@ -49,8 +49,10 @@ If time runs out between attempts, `auto` keeps the best completed route.
 Schematic runs limit the optional placement iterations of each attempt: they stop at 40 % of the time left at the start
 of the attempt, at most 600 seconds, and always keep a third of the time left (up to 30 seconds) for routing. For a
 300-second budget, the first attempt stops its iterations after 120 seconds. If the limit stops the iterations,
-`placement_limited` is `true` in `placement.json` and the router gets all the time that is left. Legalisation, writes
-and checks can still use this reserve. Inspect `placement_s`,
+`placement_limited` is `true` in `placement.json` and the router gets all the time that is left. After the limit, the
+placer stops the detailed moves (`refine`, `tidy`) and starts no repeat legalisation pass. The layout stays legal, and
+the parts that no pass could place stay in the `unplaced` list. The first legalisation pass, writes and checks can still
+use the reserve. Inspect `placement_s`,
 `route_wall_s`, `budget_expired` and the unplaced list on each relevant attempt.
 
 For schematic input, `place` and `auto` check the written placement with KiCad before routing.
@@ -193,7 +195,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `frame_kept` | Symbols with an empty footprint field whose part stays as drawn in the frame (a mounting hole). Not an error |
 | `placement_error` | Why a schematic attempt was rejected before routing |
 | `outline_mm` | Board size: width and height |
-| `kicad_cli` | `unconnected`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included) |
+| `kicad_cli` | `unconnected`, `unconnected_capped`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included). KiCad stops listing unconnected items at 499. At that count `unconnected_capped` is `true`: the count means "at least", and messages say so |
 | `kept_copper` | GPU router: the existing copper that it kept. See [Kept copper](#kept-copper) |
 
 `pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
@@ -203,6 +205,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 
 `open_connections` is in `out/report.json` and in `out/best/report.json`. It has one row for each item in KiCad's list
 of unconnected items, sorted by net, so its length equals `unrouted`. An empty list means that KiCad found none.
+KiCad lists at most 499 items. If `kicad_cli.unconnected_capped` is `true`, more connections are open than the list shows.
+The router's own count of connections that it did not settle is `unrouted` in the report of `pcbroute.router.route`.
 The field is missing or `null` if KiCad did not check the board.
 
 ```json
