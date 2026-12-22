@@ -165,9 +165,8 @@ above describes the code before this change. What changed:
 - **Kept:** `pcbroute revise` with your own guides file, on a GPU run and on a portfolio run, and the guides code
   (`router/guides.py`, `agent/guides.py`, `agent/schema_guides.json`). The strip of the guided nets moved from
   `router/rounds.py` to `router/reroute.py`.
-- **Not done:** `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer were filled only by the Claude pass. The
-  placer still reads them (`place/placer.py`), but they are always empty or `None` now. Remove them in a later
-  change, to keep conflicts with other placer work small.
+- **Removed later (commit `4602d1d`, 2026-12-22):** `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer, and
+  the code that read them. Only the Claude pass filled them. Placements did not change.
 
 Legacy-only capabilities after this change:
 

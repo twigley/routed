@@ -280,8 +280,8 @@ Open work that an agent can do:
    290 s in one round.
 7. **Record why a connection fails** (`tried`, `last_reason`, `category` in `failures.json`). The GPU router does not
    keep them.
-8. **Clean up the code that the removals left.** Delete `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer.
-   They are always empty now. The module `constraints/engine.py` is now `constraints/derive_rules.py` (renamed 2026-12-22). The
+8. **Clean up the code that the removals left: done.** `Roles.apart`, `Roles.escape` and `Roles.notes` are gone from
+   the placer (commit `4602d1d`, 2026-12-22). The module `constraints/engine.py` is now `constraints/derive_rules.py` (renamed 2026-12-22). The
    [known gaps](design/GAPS.md) are up to date as of 2026-12-22.
 9. **Test the board import** on one real board of each format that `kicad-cli pcb import` reads.
 10. **Check the licence of the KiCad demo boards in `tests/fixtures/`** and of the pod image that contains KiCad. The
