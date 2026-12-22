@@ -99,6 +99,12 @@ fn compile_hip(py: Python<'_>, arch: String) -> PyResult<Py<PyBytes>> {
     Ok(PyBytes::new(py, &code).unbind())
 }
 
+/// Compile the kernels to PTX for an Nvidia architecture ("sm_86"). Needs NVRTC, but no GPU: for tests.
+#[pyfunction]
+fn compile_cuda(arch: String) -> PyResult<String> {
+    cuda::compile(SRC, Box::leak(arch.into_boxed_str())).map_err(PyRuntimeError::new_err)
+}
+
 /// FNV-1a over the source files, without carriage returns, computed by the compiler.
 #[allow(long_running_const_eval)]
 const SOURCE_HASH: u64 = {
@@ -296,6 +302,7 @@ fn pcbroute_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arch, m)?)?;
     m.add_function(wrap_pyfunction!(init_hip, m)?)?;
     m.add_function(wrap_pyfunction!(compile_hip, m)?)?;
+    m.add_function(wrap_pyfunction!(compile_cuda, m)?)?;
     m.add_function(wrap_pyfunction!(source_hash, m)?)?;
     m.add_function(wrap_pyfunction!(scan, m)?)?;
     m.add_function(wrap_pyfunction!(via, m)?)?;

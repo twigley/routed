@@ -1,7 +1,8 @@
 """The compiled core (rust/pcbroute-core: the search kernels launched from Rust), when it is installed.
 
 `load()` returns the `pcbroute_core` module, or None when it is not installed or has no GPU to build for; callers
-keep the Triton path then. Build: `cd rust/pcbroute-core && maturin build --release`, pip install the wheel.
+keep the Triton path then. Build: `cd rust/pcbroute-core && maturin build --release`, pip install the wheel. On native
+Windows there is no Triton, so the core is the only fast path on an Nvidia GPU (sweep.available).
 
 One wheel holds the CUDA and the HIP (AMD) back end. The HIP one has never run on an AMD GPU, so it is off by default:
 PCBROUTE_HIP_CORE=1 turns it on (docs/platforms/AMD_ROCM_PLAN.md). PCBROUTE_CORE=0 turns the core off on any GPU.
@@ -11,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import glob
 import os
+import sys
 import warnings
 
 _CORE = False  # not tried yet
@@ -26,10 +28,7 @@ def load():
             if getattr(torch.version, "hip", None):
                 _CORE = _load_hip(torch) if os.environ.get("PCBROUTE_HIP_CORE") == "1" else None
                 return _CORE
-            # the core finds NVRTC as libnvrtc.so.13: load torch's copy first so that lookup resolves to it
-            for lib in glob.glob(os.path.join(os.path.dirname(torch.__file__), "..", "nvidia", "cu*", "lib", "libnvrtc.so.*")):
-                if lib.rsplit(".so.", 1)[1].isdigit():
-                    ctypes.CDLL(lib, mode=ctypes.RTLD_GLOBAL)
+            _load_nvrtc(os.path.dirname(torch.__file__))
             import pcbroute_core
             if getattr(pcbroute_core, "abi", lambda: 1)() != ABI:
                 raise RuntimeError("an older build: rebuild it from rust/pcbroute-core")
@@ -40,8 +39,35 @@ def load():
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException as e:  # noqa: BLE001  (no GPU, no NVRTC: the Triton path; a Rust panic is a BaseException)
-            warnings.warn(f"pcbroute_core unavailable: {e}")
+            warnings.warn(f"pcbroute_core unavailable: {e}{_hint(str(e))}")
     return _CORE
+
+
+def _load_nvrtc(torch_dir: str) -> None:
+    """Load torch's copy of NVRTC (Nvidia's run-time compiler), so that the core's lookup by name finds that one."""
+    if sys.platform == "win32":
+        try:
+            ctypes.WinDLL("nvcuda.dll")  # the Nvidia driver puts it into System32
+        except OSError:
+            raise RuntimeError("nvcuda.dll was not found, so this PC has no working Nvidia driver") from None
+        libs = [sorted(glob.glob(os.path.join(torch_dir, "lib", n))) for n in ("nvrtc-builtins64_*.dll", "nvrtc64_*_0.dll")]
+        if not libs[1]:  # (nvrtc64_130_0.dll for every CUDA 13)
+            raise RuntimeError("this PyTorch has no nvrtc64_*_0.dll in torch/lib: it is not a CUDA build")
+        for lib in libs[0] + libs[1]:  # the built-ins first: NVRTC loads them by name
+            ctypes.WinDLL(lib)
+        return
+    for lib in glob.glob(os.path.join(torch_dir, "..", "nvidia", "cu*", "lib", "libnvrtc.so.*")):  # the core asks for .so.13
+        if lib.rsplit(".so.", 1)[1].isdigit():
+            ctypes.CDLL(lib, mode=ctypes.RTLD_GLOBAL)
+
+
+def _hint(error: str) -> str:
+    """What a user can do about an error of the driver."""
+    if "UNSUPPORTED_PTX" in error:  # the PTX of CUDA 13.2 needs the driver branch of CUDA 13.2
+        return ". The Nvidia driver is too old for this PyTorch: install driver 595 or newer"
+    if "nvcuda" in error:
+        return ". Install the driver from nvidia.com"
+    return ""
 
 
 def _load_hip(torch):

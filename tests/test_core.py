@@ -8,7 +8,7 @@ from pcbroute.router import core, sweep
 from pcbroute.router.grid import TIE
 
 pc = core.load() if torch.cuda.is_available() else None
-pytestmark = pytest.mark.skipif(pc is None or not sweep.available(torch.zeros(1, device="cuda") if torch.cuda.is_available()
+pytestmark = pytest.mark.skipif(pc is None or sweep.triton is None or not sweep.available(torch.zeros(1, device="cuda") if torch.cuda.is_available()
                                                                    else torch.zeros(1)), reason="needs CUDA, Triton and pcbroute_core")
 
 

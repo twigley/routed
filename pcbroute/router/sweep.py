@@ -167,11 +167,28 @@ def trace(D: torch.Tensor, C: torch.Tensor, CV: torch.Tensor, start: torch.Tenso
     out = torch.empty((B, maxlen), dtype=torch.int64, device=D.device)
     n = torch.empty((B,), dtype=torch.int64, device=D.device)
     from .grid import TIE
+    if not _triton_ok(D):  # (Windows: only the Rust core)
+        D, C, CV, start = (x.contiguous() for x in (D, C, CV, start))
+        _core().trace(D.data_ptr(), C.data_ptr(), CV.data_ptr(), start.data_ptr(), out.data_ptr(), n.data_ptr(), B, H, W, maxlen,
+                      float(TIE), L, torch.cuda.current_stream().cuda_stream)
+        return out, n
     _trace[(B,)](D, C.contiguous(), CV.contiguous(), start.contiguous(), out, n, H, W, maxlen, TIE, L)
     return out, n
 
 
+def _core():
+    """The Rust core, or None: it has the same scans and backtrace, and needs no Triton."""
+    from . import core
+    return core.load() if os.environ.get("PCBROUTE_CORE", "1") != "0" else None
+
+
 def available(D: torch.Tensor) -> bool:
+    """Are there directional scans for D: Triton's, or those of the Rust core where Triton is missing (native Windows).
+    grid.relax asks for the core first, so relax and via below run only with Triton."""
+    return _triton_ok(D) or (D.device.type == "cuda" and D.dtype == torch.float32 and _core() is not None)
+
+
+def _triton_ok(D: torch.Tensor) -> bool:
     global _OK
     if triton is None or D.device.type not in ("cuda", "xpu") or D.dtype != torch.float32:
         return False

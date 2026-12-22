@@ -4,19 +4,24 @@ The device "cuda" is the CPU in disguise, and the Triton kernels are their numba
 the code that runs only on AMD. It proves nothing about a real AMD GPU.
 
 PCBROUTE_FAKE_HIP_LIBS names a folder with the pretend libamdhip64 and libhiprtc (mock_hip.cpp). They are loaded as PyTorch
-would load the real ones, so the real Rust core runs on them with PCBROUTE_HIP_CORE=1."""
+would load the real ones, so the real Rust core runs on them with PCBROUTE_HIP_CORE=1.
+
+PCBROUTE_FAKE_CUDA names a pretend Nvidia driver (nvcuda.dll or libcuda.so.1 from mock_hip.cpp). Then torch looks like a CUDA
+build with one RTX 3070 Ti, and the core compiles with torch's real NVRTC. With PCBROUTE_FAKE_DEVICE=1 each tensor says
+that it is on "cuda", so the router takes its GPU code: for whole boards, not for comparisons with the CPU."""
 import ctypes
 import os
 import sys
 import types
 
-if os.environ.get("PCBROUTE_FAKE_HIP") == "1" and "pip" not in sys.argv[0]:
+DRIVER = os.environ.get("PCBROUTE_FAKE_CUDA")
+if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.argv[0]:
     if sys.platform == "win32":  # as tests/conftest.py: before numpy and torch load (OMP: Error #15)
         os.environ.setdefault("MKL_THREADING_LAYER", "SEQUENTIAL")
     import torch
     from torch.overrides import TorchFunctionMode
 
-    torch.version.hip, torch.version.cuda = "10.2.0-fake", None
+    torch.version.hip, torch.version.cuda = (None, "13.2") if DRIVER else ("10.2.0-fake", None)
 
     def _cpu(x):
         if isinstance(x, str) and x.startswith("cuda"):
@@ -26,12 +31,16 @@ if os.environ.get("PCBROUTE_FAKE_HIP") == "1" and "pip" not in sys.argv[0]:
         return x
 
     LIBS = os.environ.get("PCBROUTE_FAKE_HIP_LIBS")
-    IS_CUDA = torch.Tensor.is_cuda.__get__
+    IS_CUDA, DEVICE = torch.Tensor.is_cuda.__get__, torch.Tensor.device.__get__
+    SPOOF = os.environ.get("PCBROUTE_FAKE_DEVICE") == "1"
+    ON_GPU = torch.device("cuda", 0)
 
     class _CudaIsCpu(TorchFunctionMode):
         def __torch_function__(self, func, types_, args=(), kwargs=None):
-            if LIBS and func == IS_CUDA:
+            if (LIBS or DRIVER) and func == IS_CUDA:
                 return True
+            if SPOOF and func == DEVICE:
+                return ON_GPU
             return func(*map(_cpu, args), **{k: _cpu(v) for k, v in (kwargs or {}).items()})
 
     _CudaIsCpu().__enter__()
@@ -48,21 +57,26 @@ if os.environ.get("PCBROUTE_FAKE_HIP") == "1" and "pip" not in sys.argv[0]:
 
     c = torch.cuda
     c.is_available, c.device_count, c.current_device = (lambda: True), (lambda: 1), (lambda: 0)
-    c.get_device_name = lambda *_: "AMD Instinct MI300X (pretend)"
-    c.get_device_properties = lambda *_: types.SimpleNamespace(gcnArchName="gfx942:sramecc+:xnack-", total_memory=192 << 30, name="MI300X")
+    NAME, ARCH, GB = ("NVIDIA GeForce RTX 3070 Ti Laptop GPU (pretend)", None, 8) if DRIVER else \
+        ("AMD Instinct MI300X (pretend)", "gfx942:sramecc+:xnack-", 192)
+    c.get_device_name = lambda *_: NAME
+    c.get_device_properties = lambda *_: types.SimpleNamespace(gcnArchName=ARCH, total_memory=GB << 30, name=NAME)
     c.mem_get_info = lambda *_: (190 << 30, 192 << 30)
     c.synchronize = lambda *_: None
     c.max_memory_allocated = c.max_memory_reserved = lambda *_: 0
     c.CUDAGraph = _Graph
+    os.environ.setdefault("PCBROUTE_GRAPHS", "0")
     c.graph_pool_handle = lambda: 0
 
     c.init = lambda: None
     c.current_stream = lambda *_: types.SimpleNamespace(cuda_stream=0x57)
     if LIBS:
         ctypes.CDLL(os.path.join(LIBS, "libamdhip64.so.7"))
+    if DRIVER:  # (found by its name after this, as the real one is)
+        ctypes.CDLL(DRIVER, mode=ctypes.RTLD_GLOBAL)
 
     from pcbroute.router import cpu_scan, sweep
-    if cpu_scan.available(torch.zeros(1)):
+    if not DRIVER and cpu_scan.available(torch.zeros(1)):
         class _Kernel:
             def __init__(self, fn):
                 self.fn = fn
