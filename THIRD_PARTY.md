@@ -110,7 +110,7 @@ Other packages in the development environment are not project dependencies and a
 ## Removed code from other projects
 
 On 2026-12-22 the repository dropped all code that came from KiCad or from PCBWorld. The last version that has it is
-the git tag `legacy-router-final`. What the tag holds, and what left:
+commit `938b28b`. What that commit holds, and what left:
 
 - The patch `third_party/patches/pcbworld-engine-0001-router-rules.patch` and its GPL-3.0 text. The patch was a
   derivative of GPL-3.0 code in PCBWorld-Engine (KiCad's router). It was the only KiCad-derived code in the repository.

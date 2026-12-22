@@ -78,7 +78,7 @@ All documents in this table have the status **history**. They are records of dec
 | [M0](history/M0_REPORT.md) | Platform proof, engine build, KiCad 10 bridge (R1). R1 is still how KiCad 10 boards reach the engine |
 | [M1](history/M1_REPORT.md), [M2](history/M2_REPORT.md), [M3](history/M3_REPORT.md) | Constraints; baseline executor; portfolio and selection |
 | [M4](history/M4_REPORT.md), [M5](history/M5_REPORT.md), [M6](history/M6_REPORT.md), [M7](history/M7_REPORT.md) | Differentiable planner; scripted revision; autonomous agent loop; electrical constraints |
-| M8 benchmarks | GPU kernel benchmarks of the legacy planner. The file and the code are removed: see the git tag `legacy-router-final` |
+| M8 benchmarks | GPU kernel benchmarks of the legacy planner. The file and the code are removed: see commit `938b28b` |
 | [M9](history/M9_REPORT.md) | Schematic in: function-aware placement, A/B results, v5 baseline |
 | [M10](history/M10_REPORT.md) | Our GPU router: design, pilot results, error analysis |
 | [M9 review](history/M9_REVIEW.md) and the briefs [1](history/M9_REVIEW_BRIEF.md), [5](history/M9_REVIEW5_BRIEF.md), [6](history/M9_REVIEW6_BRIEF.md) | Outside reviews of placement and routing direction, with our checks |

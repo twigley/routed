@@ -66,5 +66,5 @@ keep-outs. Treat the comparison as the same task only to that degree.
 
 A dense board like this one can stay incomplete. See the [limitations](../../docs/LIMITATIONS.md).
 
-The legacy router is not in the program since 2026-12-22. The git tag `legacy-router-final` marks the last version that
+The legacy router is not in the program since 2026-12-22. Commit `938b28b` is the last version that
 has it.

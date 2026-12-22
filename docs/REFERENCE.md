@@ -333,7 +333,7 @@ them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra 
 
 The legacy router was KiCad's push-and-shove router, driven through the PCBWorld engine. It is not in the program
 since 2026-12-22: the `--router` option, the `route`, `constraints` and `bench` commands, the engine set-up and the
-engine DRC in `verify` are gone. The GPU router is the only router. The git tag `legacy-router-final` marks the last
+engine DRC in `verify` are gone. The GPU router is the only router. Commit `938b28b` is the last
 version that has the legacy router. See [what was ported and what was dropped](design/LEGACY_AND_RULES.md).
 
 Without `-c`, the router takes only the voltage clearances from net names (see [Commands](#commands)). For the other

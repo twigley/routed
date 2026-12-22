@@ -92,8 +92,7 @@ summary. The licence text decides.
 
 Versions published before this change stay under the GNU General Public License, version 3 or later.
 
-The code that came from KiCad (a patch of the KiCad-based PCBWorld routing engine) is removed as of 2026-12-22. The git
-tag `legacy-router-final` marks the last version that has it, with the legacy router that used it. The licence itself
+The code that came from KiCad (a patch of the KiCad-based PCBWorld routing engine) is removed as of 2026-12-22. Commit `938b28b` is the last version that has it, with the legacy router that used it. The licence itself
 did not change.
 
 Some files come from other projects and keep their own licences. [THIRD_PARTY.md](THIRD_PARTY.md) lists them. Read it

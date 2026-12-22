@@ -146,7 +146,7 @@ one's own boards, but no competing product or hosted service. GPLv3 cannot do th
   ([impedance sources](design/IMPEDANCE_SOURCES.md)).
 - KiCad's official plugin list is not available under this licence. The owner accepted that.
 - The KiCad-derived code is removed as of 2026-12-22. It was the patch of the PCBWorld engine in
-  `third_party/patches/`, which was GPL-3.0. The git tag `legacy-router-final` marks the last version that has it. The
+  `third_party/patches/`, which was GPL-3.0. Commit `938b28b` is the last version that has it. The
   licence itself did not change.
 - Not done: check the KiCad demo boards in `tests/fixtures/` (see the licence review). This is not legal advice.
 
@@ -162,7 +162,7 @@ The owner asked whose rules these are, and whether an external file is possible
 
 ### Legacy router
 
-Removed on 2026-12-22. The git tag `legacy-router-final` marks the last version that has it. See
+Removed on 2026-12-22. Commit `938b28b` is the last version that has it. See
 [the removal update](design/LEGACY_AND_RULES.md#update-2026-12-22-the-legacy-router-is-removed).
 
 - The GPU router now keeps hand-routed tracks, reads a rules file and keeps via necks. It was as good or better on all

@@ -171,7 +171,7 @@ on the CPU.
 
 pcbroute has one router, the GPU router. It needs no routing engine and no compiler. The default install has all that
 `pcbroute auto` needs. Earlier versions could also build the KiCad 9 engine for a legacy router (`--with-engine`). That
-router and its set-up are removed. The git tag `legacy-router-final` marks the last version that has them.
+router and its set-up are removed. Commit `938b28b` is the last version that has them.
 
 ```bash
 bash scripts/setup_env.sh --dry-run       # prints what each step does

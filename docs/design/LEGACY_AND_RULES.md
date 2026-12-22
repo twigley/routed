@@ -2,7 +2,7 @@
 
 Status: design note, 2026-12-20, at commit `7f7de94`. The legacy router is removed since 2026-12-22: see the
 [removal update](#update-2026-12-22-the-legacy-router-is-removed). The text below describes the code before that
-change, and the git tag `legacy-router-final` marks that code. We read the code and ran small probes: an import trace,
+change, and commit `938b28b` is the last version with that code. We read the code and ran small probes: an import trace,
 the rule reader on one test board, and six KiCad 10.0.6 checks. We ran no routing trials.
 
 This page uses these terms. DRC is KiCad's design rule check. A net class is a named group of nets in KiCad with
@@ -194,8 +194,8 @@ Legacy-only capabilities after this change:
 ## Update 2026-12-22: the legacy router is removed
 
 The owner approved the removal after the GPU router passed the last gate: `dual_smd` on CUDA left 2 connections open
-after 701 s, and the legacy router left 58 open after 28 min 44 s ([confirmation runs](CONFIRM_2026-12-21.md)). The git
-tag `legacy-router-final` (`938b28b`) marks the last version that has the legacy router. The GPU router is the only
+after 701 s, and the legacy router left 58 open after 28 min 44 s ([confirmation runs](CONFIRM_2026-12-21.md)).
+Commit `938b28b` is the last version that has the legacy router. The GPU router is the only
 router now.
 
 **Removed:**
@@ -236,7 +236,7 @@ rules. See the table above.
 **Licence.** The only KiCad-derived code left in the repository was the patch
 `third_party/patches/pcbworld-engine-0001-router-rules.patch`. It is GPL-3.0, because it changed GPL-3.0 code. It is
 removed together with the set-up that applied it. The KiCad-derived code is gone as of this change, and
-`legacy-router-final` is the last version that has it. The licence itself did not change. The
+commit `938b28b` is the last version that has it. The licence itself did not change. The
 [GPL ties](#gpl-ties) section describes the state before the removal. What it still lists as open: the KiCad demo boards
 in `tests/fixtures/`, which carry no stated licence, and the pod image, which contains KiCad.
 

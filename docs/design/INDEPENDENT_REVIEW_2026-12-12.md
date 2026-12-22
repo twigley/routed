@@ -49,7 +49,7 @@ These use writable temporary copies. Two additional attempts on read-only ECC83 
 
 - The [M9 v5 trial](../history/M9_REPORT.md#v5-baseline-2026-12-06-user-floorplan-stand-in-14-tier-1-boards-x-4-seeds-with-replay) got 11 connected results in 56 runs. All successes came from three of 14 boards. Two succeeded at every seed. Designer replay connected six of 14, with two whole-board clean. Four seeds measure variability within a board. They do not supply 56 independent boards.
 - The [M10 record](../history/M10_REPORT.md) lists ten fully routed clean boards in the earlier 25-board held-out evaluation. A later development set reached 32 connected boards out of 43. Different boards, revisions and endpoints prevent interpreting that difference as a gain. Neither is a current strict pass rate.
-- The kernel benchmarks (`pcbroute/bench/RESULTS.md`, removed on 2026-12-22, see the git tag `legacy-router-final`) cover older isolated operations. They do not establish a whole-route GPU speedup. No current paired CPU, CUDA or FreeRouting timing was measured here. The existing PCBWorld harness (`pcbroute/bench/pcbworld_bench.py`, removed on 2026-12-22, see the git tag `legacy-router-final`) uses the executor path. Its scores cannot be assigned to the default GPU path.
+- The kernel benchmarks (`pcbroute/bench/RESULTS.md`, removed on 2026-12-22, see commit `938b28b`) cover older isolated operations. They do not establish a whole-route GPU speedup. No current paired CPU, CUDA or FreeRouting timing was measured here. The existing PCBWorld harness (`pcbroute/bench/pcbworld_bench.py`, removed on 2026-12-22, see commit `938b28b`) uses the executor path. Its scores cannot be assigned to the default GPU path.
 
 ## Priority findings and tests
 
