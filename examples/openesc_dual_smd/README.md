@@ -1,8 +1,7 @@
 # Real-board test: OpenESC dual_smd, routed from scratch
 
-Status: reference (developer example). The commands are current as of 2026-12-21: both use the GPU router, which reads
-the `via_necks` rule since then. The results below are from 2026-11-24 and used the legacy router. This is not a beginner example. For your first board, follow the
-[user guide](../../docs/USER_GUIDE.md).
+Status: reference (developer example). The commands and the result are current as of 2026-12-21. This is not a
+beginner example. For your first board, follow the [user guide](../../docs/USER_GUIDE.md).
 
 The test uses a finished board: 6 layers, 31 x 21 mm, 0201 parts, 0.1 mm clearance. The scripts strip the board back to
 its power copper and then route it without supervision. The board itself lives in the OpenESC repository. Nothing here
@@ -13,8 +12,7 @@ earlier Claude session made that layout.
 
 ## Route the stripped board
 
-This command uses the GPU router. The recorded result below came from the legacy router (add `--router portfolio`
-and `[--workers N]` to run that one).
+The first step strips the board. The second step routes it with the GPU router.
 
 ```bash
 export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
@@ -23,7 +21,7 @@ PCBROUTE_REFILL_POURS=1 pcbroute auto .work/dual_smd/scratch.kicad_pcb -c exampl
     -o .work/dual_smd/run --budget 30m
 ```
 
-`prep.py` needs no engine: without one, KiCad 10's DRC finds the dangling vias.
+`prep.py` needs KiCad 10 (`kicad-cli`) only. Its DRC finds the vias that the removed tracks left dangling.
 
 ## Place from the schematic
 
@@ -45,18 +43,28 @@ pcbroute auto <OpenESC>/hardware/dual_smd/kicad/dual_esc.kicad_sch --frame .work
 
 - `PCBROUTE_REFILL_POURS=1`: a clash of new copper with a pour counts as resolved by the refill. The final `kicad-cli`
   check refills the pours before it judges the board, and it saves the refilled board. `pcbroute auto` sets this
-  variable to 1 by default. Set it to 0 to keep the benchmark protocol of PCBWorld.
+  variable to 1 by default. Set it to 0 to keep the old fills.
 - `rules.yaml`: the low-side bus via rule of the board (`via_necks`, see `pcbroute/router/necks.py`), without its
   isolated-via fallback.
 
 ## Results
 
-Test setup: laptop with a Core Ultra 7 258V, 7 workers (the default is cores - 1), 30 minutes, 2026-11-24, legacy
-router.
+Test setup: one run on 2026-12-21 on a CUDA machine (RTX 3070 Laptop GPU with 8 GB, device `cuda`, KiCad 10.0.8),
+`pcbroute auto` with `-c examples/openesc_dual_smd/rules.yaml`, `--budget 30m`. The run was alone on the machine. The
+record is in [the confirmation runs](../../docs/design/CONFIRM_2026-12-21.md).
 
-- 172 of 227 connections routed.
-- 0 DRC errors (engine, and KiCad 10 after the refill) and 0 bus-rule violations.
-- Not routed: +3V3, the phase-node hops, VBAT, a few gate nets and long signal nets.
-- The results vary by about +/-8 connections between runs. More workers and more time for each attempt help.
+- 2 of 293 connections open after 701 s (11 min 41 s). The router stopped early with 267 connections settled. The open
+  connections are `M1_LS` and `M2_LS`.
+- 0 fab violations (JLCPCB).
+- 0 `via_necks` violations (`rules_file.checks.via_necks`: ok, 2 rules).
+- KiCad 10 finds 3 routing errors (`items_not_allowed`).
+- Kept copper: 72 vias, none changed.
 
-A dense board like this one stays incomplete. See the [limitations](../../docs/LIMITATIONS.md).
+For comparison, the legacy router (removed, see below) left 58 connections open after 28 min 44 s on 2026-11-24, on a
+laptop. The two inputs may differ a little: the strip step of the later run dropped 74 dangling vias and wrote 23
+keep-outs. Treat the comparison as the same task only to that degree.
+
+A dense board like this one can stay incomplete. See the [limitations](../../docs/LIMITATIONS.md).
+
+The legacy router is not in the program since 2026-12-22. The git tag `legacy-router-final` marks the last version that
+has it.
