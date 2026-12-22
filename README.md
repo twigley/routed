@@ -21,14 +21,67 @@ These steps are for Windows 10 or 11. You do not need WSL, git, a GPU or adminis
 3. Right-click the ZIP file and select **Extract All**. Open the new folder until you see `Start-pcbroute`.
 4. Double-click `Start-pcbroute`. If Windows shows a warning, read the
    [install guide](docs/INSTALL.md#if-windows-shows-a-warning).
-5. Press Enter to start the setup. It downloads about 0.4 GB, once.
+5. Press Enter to start the setup. It downloads about 0.4 GB, once, and uses about 2.6 GB of disk space. It takes
+   about 3 to 10 minutes, depending on your internet connection.
 
 Your browser then opens the pcbroute page. A **pcbroute** icon on your Desktop opens it the next time.
 
-**Status:** pcbroute has routed boards on one Windows 11 laptop. This new start file was tested with stand-ins for the
-downloads, not yet with a full install on a clean PC.
+**Status:** a full install into an empty folder worked on the developer's Windows 11 laptop (2026-12-22). Nobody
+outside the project has installed it on a clean PC yet. If you are the first, the
+[feedback form](docs/release/FEEDBACK.md) is for you.
 
 Do you use WSL2, Linux or macOS, or do you want to use a GPU? Read the [install guide](docs/INSTALL.md).
+
+## What works now, and what does not
+
+<!-- RELEASE-NUMBERS: the coordinator updates every number in this section after the run on 135 boards. Keep the dates. -->
+
+pcbroute is a first release. Read this section before you trust a result.
+
+**What works well now.** Small and mid-size boards with 2 or 4 copper layers and up to about 400 connections, with
+slow digital logic, microcontrollers and power parts that you place yourself or leave to pcbroute.
+
+- On 2026-12-21, 32 of 40 boards of this kind were fully connected. The median run took about 32 s, on a laptop with an
+  Nvidia RTX 3070 Laptop GPU, with pcbroute in WSL2 (Linux inside Windows). The Windows start file does not use that
+  GPU: it installs the CPU build. <!-- RELEASE-NUMBERS: 32 of 40, 32 s, 2026-12-21 -->
+- **Without an Nvidia GPU,** the router runs on the CPU. On 2026-12-22, three small boards were fully connected on a
+  laptop with an Intel Core Ultra 7 258V and no Nvidia GPU: 8 connections in 10 s, 20 connections in 11 s and 125
+  connections in 121 s (the very first run took 16 s longer, because it prepares the router).
+  <!-- RELEASE-NUMBERS: CPU times of 2026-12-22 -->
+  We did not measure a board of 400 connections on the CPU, and we did not run these three boards on the Nvidia laptop.
+  The time grows faster than the number of connections, so expect several minutes for a big board. To use an
+  Nvidia GPU, read the [GPU support](docs/INSTALL.md#gpu-support) section of the install guide.
+
+**What does not work well yet.**
+
+- **Large boards.** Boards with more than about 400 connections often stay incomplete. On 2026-12-21, 27 of the 43
+  development boards and 10 of the 25 held-out boards were fully connected, and these sets include large boards.
+  <!-- RELEASE-NUMBERS: 27 of 43, 10 of 25, 2026-12-21 -->
+- **Big BGA chips and FPGA or SoC boards.** We did not qualify them. Route them by hand, or expect many open connections.
+- **Placement from a schematic.** This is the weaker half. On 2026-12-21 and 2026-12-22, 8 of 28 runs and 7 of 28 runs
+  from a schematic ended fully connected. <!-- RELEASE-NUMBERS: 8 of 28, 7 of 28 -->
+  The more parts you place yourself, the better the result. Place the key parts, the connectors and the
+  edge parts in KiCad first.
+- **RF, fast memory, high-speed serial buses and high-current power stages.** Route these by hand.
+- **KiCad 10 only.** The boards and schematics must be KiCad 10 files (older boards are upgraded on a copy).
+- **Platforms.** Full runs exist for WSL2 and for native Windows on one laptop. macOS, native Linux and AMD GPUs have had
+  no full run.
+
+**What the result words mean.**
+
+| Word | Meaning |
+|---|---|
+| `BOARD CLEAN` | Every connection is routed and KiCad's DRC found no error on the board. It does not mean that the board is right: the DRC cannot see a wrong schematic, a wrong footprint or a wrong part |
+| `ROUTER CLEAN (board DRC has errors)` | Every connection is routed and the new tracks are clean. KiCad still reports errors that the input board already had |
+| `INCOMPLETE` | Some connections are open. The report lists them. Finish them by hand |
+| `NOT READY TO ORDER` | The board has an open connection, a routing error, or a track, via or hole below the minimum that your fab can make. Do not order it. Read the message: it names the cause |
+| `NOT CHECKED` | KiCad's DRC did not finish, so nobody checked the board. Open it in KiCad, press B to fill the pours, run *Inspect > Design Rules Checker*, and then decide |
+
+**Check the result before you order.** pcbroute is not a certified tool. A fab check covers track width, via size,
+annular rings, hole spacing, copper gaps, copper to board edge and pad spacing. It does not cover solder mask webs,
+silkscreen, assembly access or electrical function. Open the board in KiCad, run the DRC, look at every power net and
+every connector, and compare the result with the schematic before you send files to a fab. If you are not sure, ask
+a person who builds boards.
 
 ## Quick start
 
@@ -39,16 +92,19 @@ Do you use WSL2, Linux or macOS, or do you want to use a GPU? Read the [install 
 4. When the run ends, press **Open board in KiCad**. The result is in a new `pcbroute-out` folder in your project folder.
    Your input files are not changed.
 
-If you prefer a terminal, use the command line. This example is for WSL2 or Linux:
+If you prefer a terminal, use the command line. Open the extracted folder in File Explorer, click the address bar,
+type `powershell` and press Enter. Then run:
 
-```bash
-export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
-pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_sch" \
-    --frame "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" -o ~/out/board
-pcbroute report ~/out/board                                # the result in words
+```powershell
+$py = "$env:USERPROFILE\pcbroute\mamba\envs\pcbroute\python.exe"
+& $py -m pcbroute.cli auto "C:\Users\you\Documents\KiCad\board\board.kicad_sch" `
+    --frame "C:\Users\you\Documents\KiCad\board\board.kicad_pcb" -o "$env:USERPROFILE\pcbroute-results\board"
+& $py -m pcbroute.cli report "$env:USERPROFILE\pcbroute-results\board"        # the result in words
 ```
 
-The [install guide](docs/INSTALL.md#the-command-line-on-windows) shows the same command for Windows.
+To route a board that is already placed, give the `.kicad_pcb` file only. The
+[quick start](docs/release/QUICK_START.md) has a sample board and the expected output. WSL2 and Linux users: see the
+[install guide](docs/INSTALL.md#windows-with-wsl2).
 
 ## Main options
 

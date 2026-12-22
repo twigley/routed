@@ -1,6 +1,6 @@
 # Third-party material
 
-Status: draft, 2026-12-22. The owner must still settle the rows marked "unknown".
+Status: draft, 2026-12-22 (checked again for the first release). The owner must still settle the rows marked "unknown".
 
 pcbroute is under the [PolyForm Shield License 1.0.0](LICENSE). That licence covers only our own work. It does not
 cover the material below that has another licence. This file lists everything in the repository that comes from
@@ -13,8 +13,8 @@ someone else, and everything that the tools download at run time.
 | KiCad demo "ecc83" (KiCad 9 file) | `tests/fixtures/ecc83/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/ecc83) | Unknown: the demo folder has no licence file. KiCad's source tree is GPL-3.0-or-later | Test fixture, benchmark board | Unknown (probably yes under GPL-3.0-or-later, not stated) |
 | Same board, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Same as above, re-saved with KiCad 10.0.6 | Same as above | Test fixture | Unknown |
 | KiCad demo "pic_programmer" | `tests/fixtures/pic_programmer/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/pic_programmer) | Same as ecc83 | Test fixture, benchmark board | Unknown |
-| KiCad demo "multichannel" (unrouted PCB) | `tests/fixtures/multichannel/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/multichannel) | Same as ecc83 | Test fixture | Unknown |
-| SI test board | `tests/fixtures/si/` | Made for this project (`make_si_board.py`) | As pcbroute | Test fixture | As pcbroute |
+| KiCad demo "multichannel" (unrouted PCB) | `tests/fixtures/multichannel/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/multichannel) | No licence file. The footprints inside the board file carry a `License` property with the text "Creative Commons CC-BY-SA 4.0" (checked 2026-12-22). That is the licence of the footprint libraries, not a statement about the board | Test fixture | Unknown. Do not ship it before the owner decides: CC-BY-SA needs attribution and share-alike |
+| SI test board (the sample of the quick start) | `tests/fixtures/si/` | Made for this project (`make_si_board.py`) | As pcbroute | Test fixture | As pcbroute |
 | Clearance test board | `tests/fixtures/clearance/` | Made for this project (generator "pcbroute") | As pcbroute | Test fixture | As pcbroute |
 | Impedance calculation | `pcbroute/constraints/impedance.py` | Own code: a field solution from first principles, and the published IPC-2141 formulas. See [the design note](docs/design/IMPEDANCE_SOURCES.md) | As pcbroute | Track impedance and width | As pcbroute |
 | Held-out board list | `pcbroute/bench/heldout.txt` | Names only, see the table "Benchmark corpus" | n/a (names) | Benchmark selection | Yes |
@@ -33,6 +33,9 @@ someone else, and everything that the tools download at run time.
 | pyyaml | `pyproject.toml` | PyPI | MIT | Permissive |
 | matplotlib | Setup scripts, plots | PyPI | Matplotlib licence (PSF-style) | Permissive |
 | numba (optional) | `pyproject.toml` extra `fast` | PyPI | BSD-2-Clause | Permissive |
+| Intel oneMKL (`mkl`), oneTBB (`tbb`), `tcm`, `libhwloc` | `scripts/env-lite.yml` (numpy and scipy of conda-forge on Windows) | conda-forge | `mkl`: Intel Simplified Software License (Oct 2022), a proprietary binary licence. `tbb`: Apache-2.0. `libhwloc`: BSD-3-Clause | The setup downloads them to the user's PC (checked 2026-12-22). pcbroute does not redistribute them. If you publish an installer or an image with them inside, read the Intel terms |
+| Microsoft Visual C++ runtime (`vc14_runtime`, `vcomp14`) and `ucrt` | `scripts/env-lite.yml` | conda-forge | Microsoft licences for redistributable runtime files | Downloaded by the setup. Not redistributed here |
+| micromamba | `scripts/setup_env.ps1` | [micro.mamba.pm](https://micro.mamba.pm) | BSD-3-Clause | The setup downloads it. It runs it on the user's PC to make the environment |
 | cupy (optional) | `scripts/setup_env.sh` | PyPI | MIT | Permissive. The CUDA runtime is NVIDIA's own licence and is not redistributed here |
 | pyo3, cudarc, libloading | `rust/pcbroute-core/Cargo.toml` | crates.io | MIT or Apache-2.0; libloading ISC | Permissive |
 
