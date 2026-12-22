@@ -271,7 +271,7 @@ def _auto_schematic(args, result_stream=None) -> int:
         entry.update(clean=_auto_ok(rep["clean_pass"], lab), unrouted=rep["unrouted"], drv=rep["drv"], output=rep["output"],
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
                      router="gpu", **lab,
-                     open_connections=rep.get("open_connections"),
+                     open_connections=rep.get("open_connections"), open_reasons=rep.get("open_reasons"),
                      fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
         print(f"  routed: {_status(lab)} (unrouted {_count(rep)}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
@@ -418,7 +418,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
     unrouted = drc.get("unconnected", r["unrouted"])
     return {"clean_pass": unrouted == 0 and not drc.get("routing_errors"), "unrouted": unrouted,
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
-            "open_connections": r.get("open_connections"), "kept_copper": r.get("kept_copper"),
+            "open_connections": r.get("open_connections"), "open_reasons": r.get("open_reasons"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
             "rules_file": r.get("rules_file"), "guides": r.get("guides"),
             "rules_from_copper": r.get("rules_from_copper"),
@@ -617,7 +617,9 @@ def _cmd_report(args) -> int:
         print("phase:  ", {k: v for k, v in ph.items() if k not in ("rounds", "warnings", "errors")})
     for f in rep.get("failures", [])[:20]:
         print(f"unrouted: {f.get('net_name', f['net'])} {f['from'][:2]} -> {f['to'][:2]} ({f['suggested_category']})")
-    from .verify.opens import listing
+    from .verify.opens import counts, listing
+    if said := counts(rep.get("open_reasons")):
+        print("why:    ", said)
     shown, hidden = listing(rep.get("open_connections"))
     for line in shown:
         print("open:   ", line)
