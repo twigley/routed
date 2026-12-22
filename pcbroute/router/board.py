@@ -129,6 +129,7 @@ class Board:
     mask_openings: list[tuple[str, list, float, tuple | None]] = field(default_factory=list)
     # copper drawn as graphics (net ties, logos, antennas): (layer, polygon, stroke width, nets that may touch it)
     copper_shapes: list[tuple[str, list, float, tuple[str, ...]]] = field(default_factory=list)
+    closed_shapes: set[int] = field(default_factory=set)  # those (by index) of a footprint without net_tie_pad_groups: KiCad gives them no net
     no_pour: list[tuple[tuple[str, ...], list]] = field(default_factory=list)  # keep-outs without copper pour: (layers, outline)
     # the input's stitching / thermal vias: (x, y, size, drill, net, in a pad of its net). Those in a pad are fixed
     # obstacles; the free-standing ones stay where our routes leave room, else move (route.stitching_that_fits)
@@ -565,6 +566,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     pads, edges = [], _outline_segments(root.children())
     bm, bc = _shapes(root.children(), MASK, codes=codes), _shapes(root.children(), copper, codes=codes)
     masks, cu = [(*s[:3], None) for s in bm], [(*s[:3], ()) for s in bc]
+    closed: set[int] = set()
     n_masks, n_cu = len(masks), len(cu)  # (board-level ones: their nets once the pads are known, below)
     for fi, fp in enumerate(root.children("footprint")):
         ref = next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"),
@@ -589,7 +591,10 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         for s in _shapes(fp.children(), MASK, tf):  # a footprint's opening exposes the pads inside it
             inside = MplPath(s[1]).contains_points([(q.x, q.y) for q in mine]) if mine else []
             masks.append((*s, tuple({q.net for q, ok in zip(mine, inside) if ok})))
-        cu += [(*s, own) for s in _shapes(fp.children(), copper, tf)]
+        shapes = _shapes(fp.children(), copper, tf)
+        if fp.child("net_tie_pad_groups") is None:
+            closed.update(range(len(cu), len(cu) + len(shapes)))
+        cu += [(*s, own) for s in shapes]
     netted = [q for q in pads if q.net]
 
     def under(poly):  # a board-level shape over pads of one net only: that net's (a pad drawn larger, i3cblaster)
@@ -725,7 +730,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
                  sorted(n for n, c in count.items() if c >= 2), zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
                  no_pour=no_pour, kept_vias=[v for v in _stitching_vias(root, codes, copper, pads, zones, rules)
                                              if (round(v[0], 4), round(v[1], 4), v[4]) not in held], kept=kept,
-                 layer_alias=alias)
+                 layer_alias=alias, closed_shapes=closed)
 
 
 def is_locked(n) -> bool:

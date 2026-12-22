@@ -77,6 +77,18 @@ def widen(cells: torch.Tensor, e: int) -> torch.Tensor:
     return cells
 
 
+def shape_net(board: Board, n: int) -> str | None:
+    """The net whose tracks may cross the drawn copper shape n of the board and run beside it: the one net of a shape
+    drawn on the board, or of a net tie. None: no net may. KiCad gives other copper of a footprint no net, and a net tie
+    can join several nets. A shape that covers a pad of another net has no clear net. The DRC results are in
+    docs/design/OPEN_REASONS.md."""
+    layer, poly, _, nets = board.copper_shapes[n]
+    if len(nets) != 1 or len(poly) < 3 or n in board.closed_shapes:
+        return None
+    on = [(p.x, p.y) for p in board.pads if layer in p.layers and p.net != nets[0]]
+    return None if on and MplPath(poly).contains_points(on).any() else nets[0]
+
+
 def _combine(owner: np.ndarray) -> np.ndarray:
     """Per-layer owners -> one owner for a through via (all layers must agree)."""
     blocked = (owner == BLOCKED).any(0)
@@ -299,13 +311,16 @@ class Grid:
                 for l in (board.copper.index(x) for x in lays) if sl is not None else ():
                     for o in maps:
                         o[l][sl][m] = BLOCKED
-        # copper drawn as graphics: no-net copper. Vias (holes) keep clear of it; tracks too, except the nets of the
-        # footprint's own pads (a net tie joins them)
-        for layer, poly, sw, nets in board.copper_shapes:
+        # copper drawn as graphics. Vias (holes) keep clear of it; tracks too, except the shape's own net (shape_net) and,
+        # in the cells that their pads already hold, the nets that a net tie joins
+        for n, (layer, poly, sw, nets) in enumerate(board.copper_shapes):
             l, own = board.copper.index(layer), [self.net_id[n] for n in nets if n in self.net_id]
+            net = self.net_id.get(shape_net(board, n))
             for o, w in ((ot, r.track), (on, r.neck)):
                 sl, m = self._near(poly, cl + w / 2 + sw / 2 + half)
-                if sl is not None:
+                if sl is not None and net is not None:
+                    _claim(o[l], sl, m, net)
+                elif sl is not None:
                     v = o[l][sl]
                     v[m & ~np.isin(v, own)] = BLOCKED
             sl, m = self._near(poly, max(cl + vd / 2, r.hole_clearance + vh / 2) + sw / 2 + half)

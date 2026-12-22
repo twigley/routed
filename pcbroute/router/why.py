@@ -232,8 +232,9 @@ class _Explain:
         for vx, vy, size, _, vnet, in_pad in b.kept_vias:
             if in_pad and vnet != net:
                 add("kept copper", "via", vnet, np.hypot(X - vx, Y - vy) < size / 2 + reach(cl))
-        for name, poly, sw, nets in b.copper_shapes:  # (its own net too: Grid opens only cells that a pad claims)
-            add("copper graphic", None, ", ".join(sorted(nets)), layer([name]) & _in_reach(poly, X, Y, sw / 2 + reach(cl)))
+        for n, (name, poly, sw, nets) in enumerate(b.copper_shapes):
+            if gridmod.shape_net(b, n) != net:  # (its tracks may cross it)
+                add("copper graphic", None, ", ".join(sorted(nets)), layer([name]) & _in_reach(poly, X, Y, sw / 2 + reach(cl)))
         for side, poly, sw, _ in b.mask_openings:
             add("mask opening", None, None, (L == (0 if side == "F" else g.L - 1))
                 & _in_reach(poly, X, Y, sw / 2 + r.mask_exp + r.mask_web + r.track / 2 + 2 * g.pitch))
