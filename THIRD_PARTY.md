@@ -10,10 +10,10 @@ someone else, and everything that the tools download at run time.
 
 | Item | Path | Source | Licence | Use | Redistribution OK |
 |------|------|--------|---------|-----|-------------------|
-| KiCad demo "ecc83" (KiCad 9 file) | `tests/fixtures/ecc83/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/ecc83) | Unknown: the demo folder has no licence file. KiCad's source tree is GPL-3.0-or-later | Test fixture, benchmark board | Unknown (probably yes under GPL-3.0-or-later, not stated) |
-| Same board, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Same as above, re-saved with KiCad 10.0.6 | Same as above | Test fixture | Unknown |
-| KiCad demo "pic_programmer" | `tests/fixtures/pic_programmer/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/pic_programmer) | Same as ecc83 | Test fixture, benchmark board | Unknown |
-| KiCad demo "multichannel" (unrouted PCB) | `tests/fixtures/multichannel/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/multichannel) | No licence file. The footprints inside the board file carry a `License` property with the text "Creative Commons CC-BY-SA 4.0" (checked 2026-12-22). That is the licence of the footprint libraries, not a statement about the board | Test fixture | Unknown. Do not ship it before the owner decides: CC-BY-SA needs attribution and share-alike |
+| KiCad demo "ecc83" (KiCad 9 file) | `tests/fixtures/ecc83/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/ecc83) | CC BY-SA 4.0. KiCad's [`LICENSE.README`](https://gitlab.com/kicad/code/kicad/-/blob/10.0.8/LICENSE.README) names it for "All the demo files provided in demos/*" (read on 2026-12-22) | Test fixture, benchmark board | Yes, with attribution (see [Notices](#notices-for-the-kicad-demo-boards)). A changed board stays under CC BY-SA 4.0 |
+| Same board, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Same as above, re-saved with KiCad 10.0.6 | CC BY-SA 4.0, as above | Test fixture | Yes, as above |
+| KiCad demo "pic_programmer" | `tests/fixtures/pic_programmer/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/pic_programmer) | CC BY-SA 4.0, as above | Test fixture, benchmark board | Yes, as above |
+| KiCad demo "multichannel" (unrouted PCB) | `tests/fixtures/multichannel/` | [KiCad demos](https://gitlab.com/kicad/code/kicad/-/tree/master/demos/multichannel) | CC BY-SA 4.0, as above | Test fixture | Yes, as above |
 | SI test board (the sample of the quick start) | `tests/fixtures/si/` | Made for this project (`make_si_board.py`) | As pcbroute | Test fixture | As pcbroute |
 | Clearance test board | `tests/fixtures/clearance/` | Made for this project (generator "pcbroute") | As pcbroute | Test fixture | As pcbroute |
 | Impedance calculation | `pcbroute/constraints/impedance.py` | Own code: a field solution from first principles, and the published IPC-2141 formulas. See [the design note](docs/design/IMPEDANCE_SOURCES.md) | As pcbroute | Track impedance and width | As pcbroute |
@@ -84,8 +84,7 @@ recorded.
 
 ## Open points
 
-- The KiCad demo boards (`ecc83`, `pic_programmer`, `multichannel`) carry no licence file. See the report of the
-  licence check. Ask the KiCad project, or replace the boards with boards that have a stated licence.
+- The KiCad demo boards are settled: CC BY-SA 4.0, with the notice below (2026-12-22).
 
 ## Dependency licences
 
@@ -121,4 +120,14 @@ commit `938b28b`. What that commit holds, and what left:
 - `pcbroute/bench/ses_to_kicadpcb.py` and `pcbroute/bench/splits/`, copied from PCBWorld under BSD-3-Clause, and the
   script that downloaded the PCBWorld benchmark data, the PCBench boards and Freerouting 2.1.0.
 
-The KiCad demo boards in `tests/fixtures/` are still here. They carry the open point above.
+The KiCad demo boards in `tests/fixtures/` are still here. Their licence is CC BY-SA 4.0, see the notice below.
+
+## Notices for the KiCad demo boards
+
+The boards `ecc83`, `ecc83_k10`, `pic_programmer` and `multichannel` in `tests/fixtures/` come from the folder `demos` of
+[KiCad](https://gitlab.com/kicad/code/kicad), by the KiCad developers and contributors. Their licence is
+[Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). The PolyForm
+Shield licence of pcbroute does not apply to them.
+
+Changes: `ecc83_k10` is `ecc83` saved again by KiCad 10. The board files of the other three are identical to those of KiCad
+10.0.8 (compared on 2026-12-22). KiCad does not endorse pcbroute.

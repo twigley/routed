@@ -28,26 +28,21 @@ These boards are in `tests/fixtures/` and ship in the ZIP file.
 
 | Board | Folder | Used by | Licence |
 |---|---|---|---|
-| KiCad demo ecc83 (KiCad 9 file) | `tests/fixtures/ecc83/` | Tests, benchmark | None stated |
-| KiCad demo ecc83, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Tests, `pcbroute check-env` | None stated |
-| KiCad demo pic_programmer | `tests/fixtures/pic_programmer/` | Tests, `pcbroute check-env` | None stated |
-| KiCad demo multichannel (unrouted) | `tests/fixtures/multichannel/` | Tests | None stated for the board. The footprints inside it carry a CC-BY-SA 4.0 note from the footprint libraries |
+| KiCad demo ecc83 (KiCad 9 file) | `tests/fixtures/ecc83/` | Tests, benchmark | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
+| KiCad demo ecc83, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Tests, `pcbroute check-env` | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
+| KiCad demo pic_programmer | `tests/fixtures/pic_programmer/` | Tests, `pcbroute check-env` | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
+| KiCad demo multichannel (unrouted) | `tests/fixtures/multichannel/` | Tests | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
 
-The KiCad source tree is GPL-3.0-or-later, and these demos probably fall under it, but no file says so.
+KiCad's `LICENSE.README` puts all files of its `demos` folder under CC BY-SA 4.0 (read on 2026-12-22). The board files are
+identical to those of KiCad 10.0.8, except `ecc83_k10`, which is saved again. So they can ship with the notice in
+`THIRD_PARTY.md`. An earlier version of this page said that no file states the licence. That was wrong.
 
 Boards with a clear status: `tests/fixtures/si/` and `tests/fixtures/clearance/` (made for this project, under the
 project licence). `examples/openesc_dual_smd/` holds scripts only. The OpenESC board is not in the repository, and its
 licence is not recorded.
 
-**Options for the owner:**
-
-1. Remove the four demo folders from the release with `export-ignore` in `.gitattributes`. Two things then need work:
-   `pcbroute check-env` uses `ecc83_k10` and `pic_programmer` (`pcbroute/check_env.py`), and 7 test files use the
-   demo boards. Point `check-env` at `si`, and let those tests skip when the board is missing.
-2. Ask the KiCad project for the licence of the demos, and note the answer in `THIRD_PARTY.md`.
-3. Ship them as they are, and accept the risk. The boards are test data, not code, and the KiCad project publishes them.
-
-We recommend option 1 or 2 before the release. This is not legal advice.
+The licence no longer blocks a release. Boards of our own are still better examples for a new user. This is not legal
+advice.
 
 ## Other things to decide
 
