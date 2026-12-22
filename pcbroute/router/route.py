@@ -1088,9 +1088,15 @@ class Router:
         return np.concatenate(parts)
 
     def _flat(self, j):
-        """A connection's track cells flat in (L, H, W) and via cells flat in (H, W)."""
+        """A connection's track cells flat in (L, H, W) and via cells flat in (H, W), cached until its path changes
+        (_blockers asks for hundreds of connections at a time: half of the legalisation of zynq-som-pinguz)."""
+        c = j.get("_flat")
+        if c is not None and c[0] is j["path"]:
+            return c[1]
         g, p, v = self.g, torch.as_tensor(j["path"], device=self.dev), torch.as_tensor(self._vias(j), device=self.dev)
-        return p[:, 0] * g.H * g.W + p[:, 1] * g.W + p[:, 2], (v[:, 1] * g.W + v[:, 2]) if len(v) else v[:0, 0]
+        out = p[:, 0] * g.H * g.W + p[:, 1] * g.W + p[:, 2], (v[:, 1] * g.W + v[:, 2]) if len(v) else v[:0, 0]
+        j["_flat"] = (j["path"], out)
+        return out
 
     def _blockers(self, j) -> list:
         """Other nets' connections j runs into, or that run into j's footprint (all candidates in one pass)."""

@@ -95,7 +95,7 @@ pair gap and step 4 of the [plan](#plan). The other text still describes the cod
     against all nets. From a guess, that costs routing room for an unconfirmed need.
   - Roles: they change no routing in either router.
   - A voltage clearance only raises a clearance, and a missing one is a safety problem. So it is the one guess that we
-    apply without a file. A user who wants all the guesses runs `infer-constraints` and gives the file with `-c`.
+    apply without a file. Since 2026-12-22 it counts only above 30 V (see [the regression on zynq-som](ROUTER_VARIATION.md)). A user who wants all the guesses runs `infer-constraints` and gives the file with `-c`.
 - **Step 4: one comparison.** Commit: this change on top of `8f58f0b`. The legacy router ran in WSL with the engine
   of `~/routed/.work` (`pcbroute route --no-verify`, because WSL cannot start the Windows `kicad-cli`). The GPU router
   ran on native Windows on CPU (`pcbroute auto`). KiCad 10.0.6 DRC checked both outputs, with pours refilled.

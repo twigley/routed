@@ -165,16 +165,20 @@ def load(path: Path) -> dict:
 
 
 INFERRED = "net names (inferred)"
+# A voltage read from a net name counts only above this. Up to 30 V, IPC-2221B asks 0.05 mm for inner layers (B1) and
+# for tracks under solder mask (B4), less than a fab can make. Only bare outer copper (B2) needs 0.1 mm. So the guess
+# would only overrule a designer who chose a finer clearance for a dense board. A voltage in a rules file always counts
+GUESS_ABOVE_V = 30.0
 
 
 def inferred(board: Path) -> dict | None:
     """The rules that the GPU router takes from net names when no -c is given: a clearance from IPC-2221B for each net
-    whose name states a voltage (+48V, -12V), where that clearance is larger than its KiCad net class gives. The other
+    whose name states more than GUESS_ABOVE_V (+48V, -48V), where that clearance is larger than its KiCad net class gives. The other
     guesses of `infer-constraints` are not used (see docs/design/LEGACY_AND_RULES.md). None: no such net."""
     from . import infer
     facts = derive_rules.board_facts(Path(board))
     nets = {n: {"voltage_v": v["voltage_v"], "source": "the net name"}
-            for n, v in infer.infer(facts).get("nets", {}).items() if "voltage_v" in v}
+            for n, v in infer.infer(facts).get("nets", {}).items() if abs(v.get("voltage_v", 0)) > GUESS_ABOVE_V}
     if not nets:
         return None
     specs, _, _ = derive_rules.derive({"nets": nets}, facts)
