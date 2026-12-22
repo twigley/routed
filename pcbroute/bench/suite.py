@@ -39,7 +39,7 @@ def _metrics(r: dict) -> dict:
     drv = r.get("drv")
     # Historical reports have only clean_pass. Never treat it as proof of a strict pass.
     clean = bool(r.get("clean", r.get("clean_pass", False))) and not (u or drv or unplaced)
-    clean &= r.get("router_clean") is not False and fab_state not in ("failed", "unavailable")
+    clean &= r.get("router_clean") is not False and fab_state not in ("failed", "unavailable") and not r.get("rules_not_met")
     board_clean = r.get("board_clean")
     if "errors" in k and u is not None:
         board_clean = k["errors"] == 0 and u == 0

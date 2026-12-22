@@ -2656,7 +2656,8 @@ def _drc_failure(e: Exception) -> str:
 
 
 def outcome(rep: dict) -> dict:
-    """The run's result in plain words; ok = every connection routed and no routing error found."""
+    """The run's result in plain words; ok = every connection routed, no routing error found, and every rule of the
+    user's rules file met."""
     k = rep.get("kicad_drc")
     unrouted = k["unconnected"] if k else rep["unrouted"]
     from ..verify.opens import counts
@@ -2683,6 +2684,13 @@ def outcome(rep: dict) -> dict:
         msg = (f"NOT CHECKED: KiCad's design rule check did not finish ({rep['drc_error']}). The routed board is written. "
                "Open it in KiCad, press B to fill the pours, and run Inspect > Design Rules Checker before you order."
                + (f" {unrouted} connection(s) are missing, by the count of the router.{why}" if unrouted else ""))
+    if not_met := (rep.get("rules_file") or {}).get("not_met"):  # KiCad's DRC does not know these rules
+        said = f"{len(not_met)} of your own rules (rules file) are not met: " + "; ".join(not_met)
+        msg = msg + " Also " + said + "." if bad else (
+            f"RULES NOT MET: all connections are routed, but {said}. KiCad's design rule check does not look at these rules." + (
+                f" It found no error from the routing{', but ' + str(k['errors']) + ' error(s) that the input board already had' if k['errors'] else ''}."
+                if k else " Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."))
+        bad.append(said)
     if changed := (rep.get("kept_copper") or {}).get("changed"):
         bad.insert(0, f"{len(changed)} kept track(s) / via(s) changed in the output")
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". This is a pcbroute error: compare the output with "
@@ -2965,12 +2973,15 @@ def _route_board(a, dst: Path, progress) -> dict:
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
     if applied is not None:  # the SI checks: pairs, length groups, keep-aways, impedance
         si = rules_file.check_routed(dst, applied)
+        from ..verify import si_rules
         rep["rules_file"]["checks"] = si
-        for name, part in si.items():
-            if isinstance(part, dict) and not part.get("ok", True):
-                warn = f"rules file: the {name.replace('_', ' ')} check failed (see rules_file.checks in the report)"
-                rep["skipped_rules"] = [*rep["skipped_rules"], warn]
-                print(f"warning: {warn}")
+        if rep["rules_file"]["file"] != rules_file.INFERRED:  # (nobody asked for the rules from net names)
+            rep["rules_file"]["not_met"] = si_rules.unmet(si)
+        advice = [f"advice: the {part.replace('_', ' ')} check failed (see rules_file.checks in the report)"
+                  for part in si_rules.ADVICE if not si[part].get("ok", True)]
+        for warn in [f"rule not met: {x}" for x in rep["rules_file"].get("not_met", [])] + advice:
+            rep["skipped_rules"] = [*rep["skipped_rules"], warn]
+            print(f"warning: {warn}")
     if b.kept:  # never hand back a board whose kept copper changed (KiCad saved it after the DRC)
         rep["kept_copper"]["changed"] = kept_changes(b.kept, dst)
     if a.fab != "none":

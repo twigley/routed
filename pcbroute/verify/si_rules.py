@@ -9,7 +9,9 @@ Checks (each returns {"ok": bool, ...}):
   keepaway       parallel run length of aggressor/victim closer than min_mm (DRC already enforces clearance)
   reference      impedance-controlled outer-layer tracks: share of sample points over a pour on the adjacent layer
   via_stubs      through vias on nets with impedance targets on boards with > 2 layers (stub = unused barrel)
-"""
+
+The last two are advice (ADVICE): no key of the rules file asks for them, and the router makes through vias only. They
+do not count in the overall `ok`. unmet() says in words which of the asked rules a board does not meet."""
 from __future__ import annotations
 
 import math
@@ -20,6 +22,8 @@ from ..constraints import impedance as zi
 from ..io import sexpr
 
 SAMPLE_MM = 0.25
+ADVICE = ("reference", "via_stubs")
+COUPLED_SHARE = 0.8  # a pair must run at its gap on this share of its length
 Track = namedtuple("Track", "x1_mm y1_mm x2_mm y2_mm width_mm layer net_name")
 Via = namedtuple("Via", "x_mm y_mm width_mm drill_mm net_name top_layer bottom_layer")
 
@@ -97,7 +101,7 @@ def net_lengths(tracks, vias, via_barrel_mm: float = 0.0) -> dict[str, float]:
 
 def check_impedance(tracks, specs: dict, stackup: dict, tol: float = 0.10) -> dict:
     need = {"dielectric_h_mm", "er", "outer_copper_mm"}
-    rows, bad = [], 0
+    rows, bad, nets = [], 0, {}
     targets = {n: s for n, s in specs.items() if s.get("z0_ohm") or s.get("zdiff_ohm")}
     if targets and not need <= stackup.keys():
         return {"ok": False, "error": "stackup unknown (need dielectric_h_mm, er, outer_copper_mm)"}
@@ -114,7 +118,16 @@ def check_impedance(tracks, specs: dict, stackup: dict, tol: float = 0.10) -> di
         bad += off > tol
         rows.append({"net": t.net_name, "width_mm": t.width_mm, "z_ohm": round(z, 1), "target": target,
                      "off": round(off, 3)})
-    return {"ok": bad == 0, "segments": len(rows), "out_of_tolerance": bad, "worst": sorted(rows, key=lambda r: -r["off"])[:5]}
+        n = nets.setdefault(t.net_name, {"net": t.net_name, "target": target, "length_mm": 0.0, "off_mm": 0.0, "worst_ohm": None})
+        n["length_mm"] += seg_len(t)
+        if off > tol:
+            n["off_mm"] += seg_len(t)
+            if n["worst_ohm"] is None or off > abs(n["worst_ohm"] - target) / target:
+                n["worst_ohm"] = z
+    out = [{**n, "length_mm": round(n["length_mm"], 2), "off_mm": round(n["off_mm"], 2), "worst_ohm": round(n["worst_ohm"], 1)}
+           for _, n in sorted(nets.items()) if n["worst_ohm"] is not None]
+    return {"ok": bad == 0, "segments": len(rows), "out_of_tolerance": bad, "worst": sorted(rows, key=lambda r: -r["off"])[:5],
+            "nets_off": out}
 
 
 def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: float = 0.5) -> dict:
@@ -127,7 +140,7 @@ def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: floa
     for p, n, gap in pairs:
         P, N = by_net.get(p, []), by_net.get(n, [])
         if not P or not N:
-            res.append({"pair": f"{p}/{n}", "ok": False, "error": "pair not routed"})
+            res.append({"pair": f"{p}/{n}", "nets": [p, n], "ok": False, "error": "pair not routed"})
             ok = False
             continue
         total = coupled = 0.0
@@ -140,9 +153,10 @@ def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: floa
                 coupled += step if d <= 1.5 * gap else 0.0
         lp, ln = sum(map(seg_len, P)), sum(map(seg_len, N))
         frac = coupled / total if total else 0.0
-        row = {"pair": f"{p}/{n}", "coupled_fraction": round(frac, 3), "uncoupled_mm": round(total - coupled, 2),
-               "length_p_mm": round(lp, 2), "length_n_mm": round(ln, 2), "mismatch_mm": round(abs(lp - ln), 2)}
-        row["ok"] = frac >= 0.8 and row["mismatch_mm"] <= match_mm
+        row = {"pair": f"{p}/{n}", "nets": [p, n], "coupled_fraction": round(frac, 3), "uncoupled_mm": round(total - coupled, 2),
+               "length_p_mm": round(lp, 2), "length_n_mm": round(ln, 2), "mismatch_mm": round(abs(lp - ln), 2),
+               "gap_mm": gap, "min_coupled": COUPLED_SHARE, "max_mismatch_mm": match_mm}
+        row["ok"] = frac >= COUPLED_SHARE and row["mismatch_mm"] <= match_mm
         ok &= row["ok"]
         res.append(row)
     return {"ok": ok, "pairs": res}
@@ -210,8 +224,10 @@ def _inside(x, y, poly) -> bool:
     return c
 
 
-def check_reference(tracks, controlled: set[str], fills: list[dict], plane_nets=("GND",), min_share: float = 0.95) -> dict:
-    adjacent = {0: "B.Cu", 2: "F.Cu"}  # shortcut: 2-layer boards (adjacent copper of an outer layer); extend for stacks
+def check_reference(tracks, controlled: set[str], fills: list[dict], plane_nets=("GND",), min_share: float = 0.95,
+                    copper_layers: int = 2) -> dict:
+    # the copper next to each outer layer. shortcut: tracks on inner layers count as not covered
+    adjacent = {0: "In1.Cu", 2: f"In{copper_layers - 2}.Cu"} if copper_layers > 2 else {0: "B.Cu", 2: "F.Cu"}
     res, ok = [], True
     for net in sorted(controlled):
         pts = [(x, y, adjacent.get(t.layer)) for t in tracks if t.net_name == net for x, y in _samples(t)]
@@ -247,8 +263,42 @@ def run_checks(tracks, vias, board: Path, specs: dict, rules: list[dict], stacku
         "diff_pairs": check_diff_pairs(tracks, pairs),
         "length_groups": check_length_groups(lengths, [r for r in rules if r["kind"] == "skew"]),
         "keepaway": check_keepaway(tracks, [r for r in rules if r["kind"] == "keepaway"]),
-        "reference": check_reference(tracks, controlled, zone_fills(board)) if controlled else {"ok": True},
+        "reference": check_reference(tracks, controlled, zone_fills(board), copper_layers=copper_layers) if controlled else {"ok": True},
         "via_stubs": check_via_stubs(vias, controlled, copper_layers),
     }
-    out["ok"] = all(v.get("ok", True) for v in out.values())
+    out["ok"] = all(v.get("ok", True) for name, v in out.items() if name not in ADVICE)
+    return out
+
+
+def unmet(checks: dict) -> list[str]:
+    """The rules of the user's file that the board does not meet, one plain sentence part each, with the amount."""
+    out = []
+    z = checks.get("impedance") or {}
+    if z.get("error"):
+        out.append(f"the impedance is not checked: {z['error']}")
+    for n in z.get("nets_off") or []:
+        out.append(f"{n['net']}: {n['off_mm']:g} mm of {n['length_mm']:g} mm is up to {n['worst_ohm']:g} ohm, "
+                   f"the rule asks for {n['target']:g} ohm")
+    for p in (checks.get("diff_pairs") or {}).get("pairs", []):
+        if p["ok"]:
+            continue
+        name = "pair " + " and ".join(p["nets"])
+        if p.get("error"):
+            out.append(f"{name}: {p['error']}")
+            continue
+        if p["coupled_fraction"] < p["min_coupled"]:
+            out.append(f"{name}: the two tracks run at the {p['gap_mm']:g} mm gap on {p['coupled_fraction']:.0%} of their "
+                       f"length, at least {p['min_coupled']:.0%} is needed")
+        if p["mismatch_mm"] > p["max_mismatch_mm"]:
+            out.append(f"{name}: the lengths differ by {p['mismatch_mm']:g} mm, at most {p['max_mismatch_mm']:g} mm is allowed")
+    for g in (checks.get("length_groups") or {}).get("groups", []):
+        if not g["ok"]:
+            none = [n for n, mm in g["lengths_mm"].items() if not mm]
+            out.append(f"length group {g['group']}: " + (f"{', '.join(none)} has no track" if none else
+                       f"the lengths differ by {g['skew_mm']:g} mm, at most {g['max_mm']:g} mm is allowed"))
+    for k in (checks.get("keepaway") or {}).get("rules", []):
+        if not k["ok"]:
+            out.append(f"keep-away {k['a']} to {k['b']}: {k['violating_run_mm']:g} mm of track is closer than {k['min_mm']:g} mm")
+    if n := len((checks.get("via_necks") or {}).get("violations", [])):
+        out.append(f"via necks: {n} via(s) leave less copper than asked")
     return out

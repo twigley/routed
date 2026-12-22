@@ -379,6 +379,19 @@ def check_routed(board: Path, applied: dict) -> dict:
     return out
 
 
+def check_board(board: Path, path: Path, source: Path | None = None) -> dict:
+    """The checks of the rules file `path` on a routed board, without a run: check_routed's result and "not_met".
+    source: the board before routing, for the via_necks rules (None: they are not checked). Raises RulesFileError if
+    the file or a rule in it cannot be used."""
+    from ..verify import si_rules
+    intent = load(path)
+    d = derive(intent, board, Path(path).name)
+    checks = check_routed(board, {
+        "specs": d["specs"], "rules": d["rules"], "stackup": {**d["facts"].get("stackup", {}), **(intent.get("fab") or {})},
+        "via_necks": list(intent.get("via_necks") or []) if source else [], "board": str(source or board)})
+    return {"file": str(path), "checks": checks, "not_met": si_rules.unmet(checks)}
+
+
 def neck_problems(rule: dict, board: Path, where: str) -> tuple[list[str], list[str]]:
     """(errors, warnings) of one via_necks entry against the board: the net needs a pour on the rule's layers."""
     from ..router import necks

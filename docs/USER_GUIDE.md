@@ -358,6 +358,7 @@ Options for this run:
 | `BOARD CLEAN` | All connections are made and KiCad finds no DRC error. Look at the board anyway |
 | `ROUTER CLEAN (board DRC has errors)` | All connections are made and the tracks are correct, but something else is wrong. Placement is often the cause: see section 4 |
 | `CONNECTED, router DRC errors` | All connections are made, but some tracks break a rule. Open KiCad's DRC and fix them |
+| `RULES NOT MET (no KiCad error, ...)` | All connections are made, but a rule of your rules file is not met. Each `rule: rule not met:` line names one and by how much. Fix it by hand, or change the rule |
 | `INCOMPLETE` | Some connections are not made. `unrouted` gives the count, and each `open:` line names one. See section 5 |
 
 `out/report.json` gives the same result as `connected`, `router_clean` and `board_clean`. `out/best/report.json`
