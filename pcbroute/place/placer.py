@@ -1428,8 +1428,7 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     box = outline or auto_outline(items, both_sides, util)
 
     peak = {}
-    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS", "NEAR_PINS", "REGIONS")
-              if experiments.enabled(key)]
+    trials = [key for key in ("CAPACITY", "ALIGN", "POWER_ANCHORS", "REGIONS") if experiments.enabled(key)]
     moves = {}
     soft = {"inflate": True, "room": True}  # "room": the extra fan-out room that the feedback asks for
 
@@ -1444,14 +1443,6 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     regions = None
     regions = experiments.regions(problem(items), pitch, PLANE_PINS)
     start = [(it.x, it.y, it.rot, it.bottom) for it in items]
-    near = "NEAR_PINS" in trials
-    from_netlist = dict(roles.owner), list(roles.pairs)
-
-    def pair_again(pr: Problem) -> Problem:
-        """NEAR_PINS: each capacitor and series part takes the nearest free pin at the poses of now."""
-        if near and not expired() and experiments.near_pins(pr):
-            return problem(items)
-        return pr
 
     def length(pr: Problem) -> float:
         """What the seeds compete on. A part outside its region leaves a net open: the fewest of them wins."""
@@ -1468,13 +1459,10 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
     def attempt(s: int) -> tuple[Problem, list[str]]:
         for it, (x, y, r, b) in zip(items, start):  # each seed from the same state, not the last seed's rotations
             it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
-        if near:
-            roles.owner, roles.pairs = dict(from_netlist[0]), list(from_netlist[1])
         set_escape(items, escape * spread, bool(escape), set(roles.stack),  # each IC steps down on its own in
                    crowded if soft["room"] else None)                       # legalize
         pr = problem(items)
         pr.solve(iters, seed=s, deadline=deadline)
-        pr = pair_again(pr)
         pr.choose_rotations()
         lr2 = 0.002 * math.hypot(box[2] - box[0], box[3] - box[1])
         pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, release=True, deadline=deadline)
@@ -1488,7 +1476,6 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             # the solve knows neither the board's shape nor frame obstacles: legalising everything at once moves ICs
             # 10-25 mm and strands their satellites (mushak +50 % wirelength). Legalise the big parts alone, hold
             # them, re-solve the rest round them.
-            pr = pair_again(pr)
             if MACRO_SEARCH:
                 pr.macro_search(held)
             sub = problem([it for it in items if it.fixed or it in held])
@@ -1498,22 +1485,20 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 for it in held:
                     it.fixed = True
                 try:
-                    pr = pair_again(problem(items))
+                    pr = problem(items)
                     pr.solve(max(200, iters // 4), seed=s, lam0=5.0, lam1=500.0, init=False, lr=lr2, deadline=deadline)
                     failed = pr.legalize(deadline=deadline)
                 finally:
                     for it in held:
                         it.fixed = False
                 rel = {**sub.relaxed, **pr.relaxed}  # big parts relaxed in sub, the rest in the full legalise
-                pr = problem(items) if failed else pair_again(problem(items))
+                pr = problem(items)
                 pr.relaxed = rel
                 if not failed:
                     finish(pr, s)
                     return pr, failed
         failed = pr.legalize(deadline=deadline)
         if not failed:
-            relaxed, pr = pr.relaxed, pair_again(pr)
-            pr.relaxed = relaxed
             finish(pr, s)
         return pr, failed
 
@@ -1531,14 +1516,13 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
             return 0.0
         r = pr.congestion(layers, pitch)[0]
         return float(np.percentile(r[r > 0], 95)) if (r > 0).any() else 0.0
-    best = (failed != [], length(pr), snap(), failed, dict(pr.relaxed), rudy95(pr),
-            (roles.owner, roles.pairs))
+    best = (failed != [], length(pr), snap(), failed, dict(pr.relaxed), rudy95(pr))
     cands = [best]
     for s in range(seed + 1, seed + restarts if not failed else seed):
         if expired():
             break
         pr, f = attempt(s)
-        cand = (f != [], length(pr), snap(), f, dict(pr.relaxed), rudy95(pr), (roles.owner, roles.pairs))
+        cand = (f != [], length(pr), snap(), f, dict(pr.relaxed), rudy95(pr))
         cands.append(cand)
         best = min(best, cand, key=lambda c: c[:2])
     if SEED_SLACK and not best[3]:  # RUDY p95 tracks routing failures better than wirelength (corpus run 2,
@@ -1560,13 +1544,11 @@ def place(items: list[Item], nl: Netlist, roles: Roles, outline=None, both_sides
                 if expired():
                     break
                 pr, f = attempt(s)
-                best = min(best, (f != [], length(pr), snap(), f, dict(pr.relaxed), 0.0,
-                                  (roles.owner, roles.pairs)), key=lambda c: c[:2])
+                best = min(best, (f != [], length(pr), snap(), f, dict(pr.relaxed), 0.0), key=lambda c: c[:2])
             if not best[3]:
                 break
     for it, (x, y, r, b) in zip(items, best[2]):
         it.x, it.y, it.rot, it.bottom, it.inflate = x, y, r, b, 0.0
-    roles.owner, roles.pairs = best[6]
     pr = (problem(items) if "CAPACITY" in trials
           else Problem(items, nl, roles, box, both_sides))
     cong = round(float(pr.congestion(layers, pitch)[0].max()), 2) if pitch else None

@@ -7,7 +7,6 @@ import time
 
 import numpy as np
 from scipy import ndimage
-from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
 
@@ -131,63 +130,6 @@ def regions(problem, pitch, plane_pins):
         return None
     found.assign(problem, plane_pins)
     return found
-
-
-def near_pins(problem):
-    """Give each decoupling capacitor the nearest free IC pin of its supply net, and each series part between two
-    ICs the nearer one, at the poses of now. Updates the owners and pairs of problem.roles in place of the choice
-    from the netlist; the caller builds a new Problem from them. Returns how many parts changed their pin.
-
-    The capacitors of a net are shared out in rounds: first one for each IC, then one for each pin, then a second
-    one for each pin, and so on. So no pin gets two capacitors while another pin of the net has none. Each round
-    has the least total distance. Small capacitors choose before bulk ones."""
-    from .function import cap_weight
-
-    roles, idx = problem.roles, problem.idx
-    choice = {}  # part -> (its pin, owner, owner pin)
-    nets = {}
-    for ref, (pin, net, bulk) in roles.caps.items():
-        if ref in idx:
-            nets.setdefault(net, ([], []))[bulk].append((ref, pin))
-    for net, sizes in nets.items():
-        pins = [(r, p) for r, p in problem.nl.nets.get(net, ())
-                if r in idx and roles.kind.get(r) == "ic" and problem.items[idx[r]].fp.pads.get(p)]
-        if not pins:
-            continue
-        at = np.array([problem.pin_xy(idx[r], p) for r, p in pins])
-        load = np.zeros(len(pins), int)
-        served = set()  # ICs with a capacitor on this net
-        for caps in sizes:
-            left = list(caps)
-            while left:
-                new = [k for k, (r, _) in enumerate(pins) if r not in served]
-                # one column for each IC without a capacitor (its nearest pin), else one for each least-used pin
-                groups = [[k for k in new if pins[k][0] == r] for r in dict.fromkeys(pins[k][0] for k in new)] \
-                    or [[k] for k in np.flatnonzero(load == load.min())]
-                xy = np.array([problem.pin_xy(idx[r], p) for r, p in left])
-                far = np.hypot(xy[:, None, 0] - at[None, :, 0], xy[:, None, 1] - at[None, :, 1])
-                rows, cols = linear_sum_assignment(np.stack([far[:, g].min(1) for g in groups], 1))
-                for i, j in zip(rows, cols):
-                    k = min(groups[j], key=lambda q: far[i, q])
-                    choice[left[i][0]] = (left[i][1], *pins[k])
-                    load[k] += 1
-                    served.add(pins[k][0])
-                left = [c for i, c in enumerate(left) if i not in set(rows.tolist())]
-    for ref, options in roles.series.items():
-        options = [o for o in options if o[1] in idx]
-        if ref in idx and options:
-            choice[ref] = min(options, key=lambda o: math.dist(problem.pin_xy(idx[ref], o[0]),
-                                                               problem.pin_xy(idx[o[1]], o[2])))
-    changed = 0
-    for n, (a, pa, b, pb, w) in enumerate(roles.pairs):
-        if a in choice and roles.owner.get(a) == (b, pb) and (pa, b, pb) != choice[a]:
-            pin, ic, icpin = choice[a]
-            if a in roles.caps:
-                w = cap_weight(roles.caps[a][2], ic in roles.bucks)
-            roles.pairs[n] = (a, pin, ic, icpin, w)
-            roles.owner[a] = (ic, icpin)
-            changed += 1
-    return changed
 
 
 def capacity(problem, shape, step, layers, pitch):

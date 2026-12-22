@@ -19,8 +19,7 @@ am32-esc-development-board twistedfields-rp2040-debugger bitaxe-ultra mushak-mic
 twistedfields-rp2040-base ottercast-audio-v2 pico-ice-rev3 pocketmage-v36-keyboard cm4-baseboard""".split()
 SWITCHES = {"capacity": "PCBROUTE_PLACE_CAPACITY", "align": "PCBROUTE_PLACE_ALIGN",
             "power": "PCBROUTE_PLACE_POWER_ANCHORS", "feedback": "PCBROUTE_PLACE_FEEDBACK",
-            "oneroute": "PCBROUTE_PLACE_ONE_ROUTE", "nearpins": "PCBROUTE_PLACE_NEAR_PINS",
-            "regions": "PCBROUTE_PLACE_REGIONS"}
+            "oneroute": "PCBROUTE_PLACE_ONE_ROUTE", "regions": "PCBROUTE_PLACE_REGIONS"}
 # Arms that set more than one switch. `routeaware`: the two switches of docs/design/PLACEMENT_ROUTABILITY.md, which
 # act on different boards (feedback where a second attempt has time, one route where it has not).
 COMBINED = {"routeaware": ("feedback", "oneroute")}

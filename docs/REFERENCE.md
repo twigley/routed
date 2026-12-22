@@ -137,12 +137,11 @@ The [placement and routability note](design/PLACEMENT_ROUTABILITY.md) gives the 
 | `PCBROUTE_PLACE_FEEDBACK=1` | The next placement attempt gets the open connections of the best route so far. A net with an open connection holds its parts closer. An IC with two or more open pads gets more room. The value `room` gives the room only. `report.json` shows the nets and the ICs in the `feedback` field of the attempt |
 | `PCBROUTE_PLACE_ONE_ROUTE=1` | When a placement takes more than half of the route share of its attempt, the route of that attempt gets all the time that is left. The attempt has `one_route: true` in `report.json` |
 
-Two more experiments change the placement itself. Both are off by default
+One more experiment changes the placement itself. It is off by default
 ([measurements](design/PLACEMENT_ROUTABILITY.md#follow-up-of-2026-12-22-pair-assignment-and-board-regions)).
 
 | Variable | Effect |
 |---|---|
-| `PCBROUTE_PLACE_NEAR_PINS=1` | Each decoupling capacitor takes the nearest free IC pin of its supply net, and each series part between two ICs takes the nearer one. The placer decides this again at fixed points of the placement. No pin gets a second capacitor before each pin of the net has one |
 | `PCBROUTE_PLACE_REGIONS=1` | For a board that cut-outs divide into regions, where the necks between them are too narrow for two tracks. Each part stays in the region of its nets. In a small region, the courtyard (the area reserved for a part) can reach the cut-out. `placement.json` names each part that did not fit in `experiments.regions.outside`. A board with one region places as before |
 
 To compare two placements of one design before you route them, print their measures (wire length of the spanning

@@ -471,7 +471,7 @@ the GPU test machine.
 
 Results in short:
 
-- **Pair assignment does not help.** `PCBROUTE_PLACE_NEAR_PINS=1` works as designed, but the measures of the
+- **Pair assignment does not help, so it is removed.** `PCBROUTE_PLACE_NEAR_PINS=1` worked as designed, but the measures of the
   placement move by less than the difference between two seeds, and the routes do not get better.
 - **The large pair distance was a wrong clue.** On 4 of 8 boards our capacitors are nearer to a supply pin than the
   designer's, and on 2 more they are at most 0.7 mm farther.
@@ -481,10 +481,12 @@ Results in short:
 - **`PCBROUTE_PLACE_REGIONS=1` removes the cause.** After 120 seconds on the laptop, 3 to 4 connections
   stay open instead of 22 to 25 (seeds 0 and 4), and 1 instead of 27 on seed 8. This is one board.
 
-### Pair assignment
+### Pair assignment (failed attempt, removed)
+
+The switch `PCBROUTE_PLACE_NEAR_PINS` and the arm `nearpins` are not in the code any more. Commit `cb968d6` has them.
 
 Before the solve, the placer gives each decoupling capacitor to the IC pin with the fewest capacitors on that net.
-`PCBROUTE_PLACE_NEAR_PINS=1` decides again at fixed points: after the first solve, before and after the ICs are
+`PCBROUTE_PLACE_NEAR_PINS=1` decided again at fixed points: after the first solve, before and after the ICs are
 legalised, and before the refine step. The capacitors of a net are shared out in rounds with the least total
 distance:
 
@@ -614,26 +616,21 @@ Read these limits with the table:
 
 ### Runs and recommendation
 
-The arms `nearpins` and `regions` are new in `pcbroute.bench.paired`, so stage again first. The `regions` arm can
+The arm `regions` is new in `pcbroute.bench.paired`, so stage again first. The arm can
 change `mushak-micromouse` only.
 
 ```bash
 python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-pairs --budget 300s --timeout 1500
-# 1. regions: 1 board x 2 arms x 4 seeds = 8 runs, about 40 min
+# regions: 1 board x 2 arms x 4 seeds = 8 runs, about 40 min
 python -m pcbroute.bench.suite ~/bench_place/stage-pairs/paired.yaml ~/bench_place/trial-pairs \
     --cases mushak-micromouse --variants fixed regions --seeds 0 4 8 12
-# 2. only if time is left, the pair assignment: 4 boards x 2 arms x 2 seeds = 16 runs, about 80 min
-python -m pcbroute.bench.suite ~/bench_place/stage-pairs/paired.yaml ~/bench_place/trial-pairs \
-    --cases twistedfields-rp2040-debugger machdyne-werkzeug am32-esc-development-board pico-ice-rev3 \
-    --variants fixed nearpins --seeds 0 4
 ```
 
 Recommendation:
 
-1. **Keep `PCBROUTE_PLACE_NEAR_PINS` off.** It has no measured gain. Remove it if step 2 shows none.
-2. **Run step 1 for `PCBROUTE_PLACE_REGIONS`.** If it confirms the laptop result, make it the default: a board with one
+1. **Run the commands above for `PCBROUTE_PLACE_REGIONS`.** If it confirms the laptop result, make it the default: a board with one
    region places as before.
-3. **Test the switch on other boards with cut-outs or narrow necks.** The development boards have no second one.
+2. **Test the switch on other boards with cut-outs or narrow necks.** The development boards have no second one.
 
 To repeat the capacitor distances and the refused spots, run [`spots.py`](trials/routability/spots.py). To place with a
 switch, run [`place_variant.py`](trials/routability/place_variant.py) with `--env PCBROUTE_PLACE_REGIONS=1`.

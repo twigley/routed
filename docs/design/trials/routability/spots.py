@@ -49,16 +49,10 @@ def placer_input(stage: Path, slug: str) -> dict:
 
 
 def set_poses(items, path: Path) -> list:
-    """Move the items to their poses on a board, and return those that the board has. The reference is a property
-    in new files and an fp_text in older ones."""
+    """Move the items to their poses on a board, and return those that the board has."""
     from pcbroute.io import sexpr
-    poses = {}
-    for f in sexpr.parse(path.read_text(encoding="utf-8")).children("footprint"):
-        ref = next((sexpr.unquote(p[2]) for p in f.children("property") if sexpr.unquote(p[1]) == "Reference"), None) \
-            or next((sexpr.unquote(t[2]) for t in f.children("fp_text") if t[1] == "reference"), "")
-        at = f.child("at")
-        rot = float(at[3]) if len(at) > 3 and at[3] not in ("locked", "unlocked") else 0.0
-        poses[ref] = (float(at[1]), float(at[2]), rot, sexpr.unquote(f.child("layer")[1]) == "B.Cu")
+    from pcbroute.place import run
+    poses = run.poses(sexpr.parse(path.read_text(encoding="utf-8")))
     found = [it for it in items if it.ref in poses]
     for it in found:
         it.x, it.y, it.rot, it.bottom = poses[it.ref]
@@ -67,8 +61,9 @@ def set_poses(items, path: Path) -> list:
 
 def capacitor_distances(pr) -> tuple[list[float], list[float]]:
     to_pin, to_cap = [], {}
-    for ref, (pin, net, _) in pr.roles.caps.items():
-        if ref not in pr.idx:
+    for ref, pin, ic, _, _ in pr.roles.pairs:  # a decoupling capacitor has a pair on a supply net
+        net = pr.nl.parts[ref].pins[pin][0]
+        if ref not in pr.idx or not ref.startswith("C") or pr.roles.kind[ic] != "ic" or net not in pr.roles.power:
             continue
         here = pr.pin_xy(pr.idx[ref], pin)
         d = {(net, r, p): math.dist(here, pr.pin_xy(pr.idx[r], p)) for r, p in pr.nl.nets[net]
