@@ -550,7 +550,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     none; the router then replaces it all). rules_file: a checked rules file (constraints/rules_file.py), applied on
     top of the KiCad rules; raises rules_file.RulesFileError if a rule does not fit the board.
     copper_rules: "auto" takes the track width, via size and clearance from the board's own copper where it has no
-    project rules (router/copper_rules.py); "off" (here the default, `pcbroute route` gives "auto") does not."""
+    project rules (router/copper_rules.py); "off" (here the default, `pcbroute auto` and `python -m pcbroute.router.route` give "auto") does not."""
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     root = sexpr.parse(text)

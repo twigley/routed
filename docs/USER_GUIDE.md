@@ -132,7 +132,7 @@ What happens during the run:
 
 ### Start from a board of another tool
 
-`pcbroute auto` and `pcbroute route` also take a board file from Altium (`.PcbDoc`), Eagle (`.brd`), PADS (`.asc`),
+`pcbroute auto` also takes a board file from Altium (`.PcbDoc`), Eagle (`.brd`), PADS (`.asc`),
 Allegro (`.brd`), EasyEDA (`.json` or `.zip`) or gEDA (`.pcb`). pcbroute starts `kicad-cli pcb import` (KiCad 10 or
 newer) and writes the KiCad board to `<output folder>/import/`. Then it runs the normal flow on that board.
 
