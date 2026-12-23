@@ -161,11 +161,13 @@ The time is the whole run in seconds. The time in brackets is the search only.
 | `si` (fixture) | small | 27 (5) | 30 (8) | 38 (30) |
 | `pic_programmer` (fixture) | 125 | 109 (59) | 252 (209) | 318 (301, budget used) |
 
-- The Windows GPU is faster than the Windows CPU on every board. The gain in the search is 1.1 to 3.6 times and grows with the board.
-  The whole run has about 25 s of fixed cost (reading, KiCad's two checks), so small boards gain less.
+- The search on the Windows GPU is faster than on the Windows CPU on every board: 1.1 to 4.3 times, and more on larger boards.
+  The whole run has about 25 s of fixed cost (reading, KiCad's two checks), so small boards gain less. For the whole run the
+  gain is 0.98 to 2.3 times: `buck_5v` took 51 s on the GPU and 50 s on the CPU.
 - The Triton path in WSL2 on the same card was the slowest of the three here. On the two largest boards it used the whole
-  budget of 300 s and was still clean. We did not find the cause. The Rust core is not installed there: it may be the first
-  thing to try.
+  budget of 300 s and was still clean. We did not measure the CPU in WSL2, so we cannot say that the GPU lost there. The Rust core was not
+  installed in WSL2: `scripts/setup_env.sh` did not install it (it does now, from `wheels/`). All three columns of the table
+  therefore compare different paths, and the WSL2 column is not the speed of the card with the core.
 - Another program used the card from 08:30 to 09:23 of the same day. We discarded every time taken before that.
 
 **Tests.** `pytest` on native Windows over the files that touch the device (`test_router`, `test_blocked_skip`, `test_core`,
@@ -276,7 +278,7 @@ Sources for the script:
 ## GPU facts
 
 **The GPU path ran on native Windows with an Nvidia card on 2026-12-23**, on one laptop with an RTX 3070 Ti. See
-[the results](#nvidia-card-on-native-windows-2026-12-23). It was clean on six boards and 2 to 5 times faster than the CPU. The CPU
+[the results](#nvidia-card-on-native-windows-2026-12-23). It was clean on six boards. In the search it was 1.1 to 4.3 times faster than the CPU, and for the whole run 0.98 to 2.3 times. The CPU
 build stays the default until a second card has confirmed this.
 
 An Nvidia GPU has two fast search paths. Both do the same work and give the same tracks:
@@ -486,3 +488,8 @@ Measured on a laptop with an Arc 140V: `si` takes 99 s on the GPU plain path and
 [CPU scans](CPU_SCAN.md), section 4c).
 
 Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.
+
+An Nvidia card without the compiled search core says so at the start of a run and in the doctor (`device.core_note`). On native
+Windows `pick_device()` then takes the CPU. On Linux and WSL2 it still takes the card with the Triton scans: we have no run of the CPU
+and the Triton path on the same system and card, and the one earlier comparison was on an Intel GPU (`si`: 3.9 s with Triton, 3.1 s on the CPU with numba), not on an Nvidia card. `--device cuda` is
+never changed. Measure the CPU in WSL2 first, then decide.

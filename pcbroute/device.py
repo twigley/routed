@@ -36,6 +36,25 @@ def gpu_info() -> dict:
             "memory_gb": round(p.total_memory / 2**30, 1), "path": path}
 
 
+def core_note(dev: str | None = None) -> str | None:
+    """Plain words for the user when an Nvidia card runs without the compiled search core, else None. The core is the fast path.
+    Without it, native Windows runs the plain path, which is slow beyond use (pick_device then takes the CPU), and Linux and
+    WSL2 run the Triton scans, which were much slower than the core in the one test (docs/platforms/NATIVE_WINDOWS.md).
+    PCBROUTE_CORE=0 asks for that on purpose: no note then."""
+    import torch
+    if (dev is not None and not str(dev).startswith("cuda")) or not torch.cuda.is_available() or is_hip():
+        return None
+    if os.environ.get("PCBROUTE_CORE", "1") == "0":
+        return None
+    from .router import core
+    if core.load() is not None:
+        return None
+    how = ("Use the ZIP file of a pcbroute release (it has the folder wheels), then run Start-pcbroute.cmd -Gpu." if sys.platform == "win32"
+           else "Use the ZIP file of a pcbroute release (it has the folder wheels), then run scripts/setup_env.sh again.")
+    return (f"The compiled search core is missing ({core.WHY or 'not installed'}), so the Nvidia card runs the slow path and the run "
+            f"takes much longer. {how}")
+
+
 def amd_cards(root: str = "/sys/class/kfd/kfd/topology/nodes") -> list[str]:
     """The AMD GPUs that the Linux kernel driver reports ("gfx942" ...), also when PyTorch cannot use them."""
     out = []

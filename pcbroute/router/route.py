@@ -152,6 +152,21 @@ def _box_max(t: torch.Tensor, e: int, pad: bool = True) -> torch.Tensor:
 class Router:
     apart: Apart | None = None  # clearances between two groups of nets, for the routed copper (apart.py)
 
+    @staticmethod
+    def _say_core_missing(device) -> None:
+        """Once at the start: an Nvidia card without the compiled search core (device.core_note)."""
+        from ..device import core_note
+        try:
+            note = core_note(device)
+        except Exception:  # noqa: BLE001  (a note must never stop a run)
+            return
+        if note:
+            p = progress_mod.current()
+            if p:
+                p.say(note.rstrip("."))
+            else:
+                print("note: " + note, file=sys.stderr)
+
     def __init__(self, b: bmod.Board, pitch: float, device: str, guides: dict | None = None):
         if str(device).startswith("xpu"):
             from . import xpu_compat  # (stock XPU nonzero / boolean indexing / unique are wrong on some stacks)
@@ -160,6 +175,7 @@ class Router:
             import warnings
             warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/platforms/APPLE_MPS.md)")
         self.b, self.g = b, Grid(b, pitch, device)
+        self._say_core_missing(device)
         g, r, dev = self.g, b.rules, device
         self.dev = dev
         # via necks (a rules file's via_necks, router/necks.py): cells where a via of another net would cut a bus pour
