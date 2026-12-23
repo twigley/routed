@@ -15528,7 +15528,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 525.32 29.36 0)
 			(effects
 				(font
@@ -15591,7 +15591,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 535.48 29.36 0)
 			(effects
 				(font
@@ -15654,7 +15654,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 545.64 29.36 0)
 			(effects
 				(font
@@ -15717,7 +15717,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 555.80 29.36 0)
 			(effects
 				(font
