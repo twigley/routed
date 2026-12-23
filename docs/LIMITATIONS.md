@@ -33,7 +33,7 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   between these groups only. The router evaluates the names in such a condition with `&&`, `||`, `!`, `!=` and brackets.
   Other tests, such as a courtyard or an area, count as true, so the router can keep the clearance in more places than
   KiCad. This can close the pads of an isolation part. If the condition names nets on one side only, the clearance holds
-  against all nets. KiCad 10 never finds `A.Net == 'name'` true: use `A.NetName`. The router keeps such a rule and gives a warning. It does not use creepage rules: KiCad's DRC checks them.
+  against all nets. KiCad 10 never finds `A.Net == 'name'` true: use `A.NetName`. The router keeps such a rule and gives a warning. It does not use creepage rules: KiCad's DRC checks them. Of the `physical_hole_clearance` rules it reads one form: the hole of a via against an SMD pad.
   Check `rule_audit.custom_rules` for severity, order and approximation. Where a net class sets a track width or
   via size that differs from `Default`, the router uses it for the nets of that class. `Default` is more flexible:
   the router can make a large `Default` via smaller on tight boards. A class value that equals `Default`'s is
