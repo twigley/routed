@@ -178,7 +178,7 @@ def test_route_project_reuse(tmp_path, monkeypatch, exts):
     inputs = {p: p.read_bytes() for folder in (a, b) for p in folder.iterdir()}
     checked = []
 
-    def check(path, save=False):
+    def check(path, save=False, timeout=600):
         if save:
             assert path.parent != out
             for ext in (".kicad_pro", ".kicad_dru"):
