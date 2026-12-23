@@ -28,3 +28,8 @@ Those runs decide point 2 for them.
 Second note, also written before its runs: `machdyne-werkzeug` breaks point 1 with 100 s (coupled share 0.36, new 0.26). All its runs
 stopped at the limit, and the step that couples the pairs again got no time (0.0 s in a trace). It runs again with 300 s, and
 that result decides point 1 for it.
+
+Third note, before its runs: with 300 s, `machdyne-werkzeug` passes point 1 (0.36, new 0.38), but the new version leaves 1, 0 and 1
+connections open and the old one none. The open net is `/GPIO8`, not beside a pair. The three orders gave the old version the same run
+three times (706 rounds each), so they are one sample. `trials/escape/perturbed.py` changes the costs by up to 1 %, which gives different
+runs. Both versions run with its seeds 1 to 4 and 300 s. Point 2 fails for the board if the new version has more open connections in total.
