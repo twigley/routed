@@ -107,7 +107,7 @@ filter, the 2.5 V supply and its capacitor are routed. We think that the time li
 board. We did not test it with a longer budget. There is no routed copy of this board, as before.
 
 We read the pictures once. The new text in them is the same silk text as before. In `rs485_isolated` the labels of C5 and
-FB2 and of C1 and C2 touch each other, and the labels H1 and H2 are cut by the board edge. This was so before the change. We
+FB2 and of C1 and C2 touch each other, and the labels H1 and H2 are cut by the board edge. In `buck_5v` the labels of C1, C3, U1 and C4 overlap, and D2 touches R4. In `sensor_node`, `usbc_uart`, `rp2040_4layer` and `motor_driver` a few labels touch parts or each other. This was so before the change, and we did not move any part for it. We
 moved FB2, R2 and R3 to stop the courtyards from overlapping. No part is outside a board. The KiCad pictures do not show
 the pours.
 
