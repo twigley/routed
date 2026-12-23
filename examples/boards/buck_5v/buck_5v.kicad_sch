@@ -5426,7 +5426,7 @@
 			)
 		)
 	)
-	(text "Output: 0.8 V x (1 + R1 / R2) = 0.8 x (1 + 52k3 / 10k) = 4.98 V.\nHot loop: C1, C3 and U1 pins IN and GND. Keep it on the top layer, as short as possible.\nSW carries fast edges: keep it small. Keep FB away from SW and L1.\nD1 clamps input surges. F1 opens if the input is reversed and D1 conducts."
+	(text "Output: 0.8 V x (1 + R1 / R2) = 0.8 x (1 + 52k3 / 10k) = 4.98 V.\nHot loop: C1, C3 and U1 pins IN and GND. Keep it on the top layer, as short as possible.\nSW carries fast edges: keep it small. Keep FB away from SW and L1.\nD1 clips small input transients only. The AP63200 allows 35 V on VIN, and the clamp voltage of a 33 V TVS diode is above that.\nNo TVS diode fits the 7 V to 30 V range: a real design needs a limited supply range or another surge part.\nD1 is bidirectional, so the board has no protection against a reversed input. F1 does not open in that case."
 		(exclude_from_sim no)
 		(at 15.00 168.00 0)
 		(effects

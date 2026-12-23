@@ -9,10 +9,12 @@ from kgen import Design  # noqa: E402
 
 d = Design("macropad_4x4", "Macro pad: 4 x 4 keys, rotary encoder, Raspberry Pi Pico", layers=2)
 d.rect(86, 113, r=5)
-d.notes = ["Key matrix: the firmware drives one column low and reads the four rows (pull-ups in the Pico).",
+d.notes = ["Key matrix: the firmware drives one column high and reads the four rows (pull-downs in the Pico). Each diode has its cathode on the row, so current flows from the column to the row.",
            "Each key has a diode, so that three pressed keys do not show a fourth.",
            "The diodes D1 to D16 are on the bottom side, under their keys.",
-           "The Pico supplies 3.3 V to the display header J1. AGND joins GND inside the Pico and stays open here."]
+           "The Pico supplies 3.3 V to the display header J1 (the Pico data sheet advises less than 300 mA).",
+           "AGND is a separate analogue ground on the Pico. It stays open here because the board uses no ADC pin. You can join it to GND.",
+           "The board has no I2C pull-up resistors and the display module is not named. Check the pin order of your module and its pull-ups."]
 
 pico = {"GND": "GND", "3V3": "+3V3", "GPIO16": "ENC_A", "GPIO17": "ENC_B", "GPIO18": "ENC_SW",
         "GPIO20": "SDA", "GPIO21": "SCL"}

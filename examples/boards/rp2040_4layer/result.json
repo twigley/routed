@@ -1,10 +1,10 @@
 {
   "board": "rp2040_4layer",
   "budget": "15m",
-  "seconds": 73,
+  "seconds": 90,
   "exit_code": 2,
-  "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "c6feec1",
+  "device": "cpu (laptop, 4 threads)",
+  "pcbroute_commit": "da2d1db",
   "pads": 211,
   "nets": 55,
   "connections": 133,
@@ -17,65 +17,65 @@
     "silk_overlap": 7,
     "silk_over_copper": 9
   },
-  "message": "RULES NOT MET: all connections are routed, but 6 of your own rules (rules file) are not met: /USB_CON_D+: 2.07 mm of 13.55 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_CON_D-: 1.72 mm of 13.51 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_D+: 0.31 mm of 9.63 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_D-: 0.85 mm of 9.65 mm is up to 101.9 ohm, the rule asks for 90 ohm; pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 28% of their length, at least 80% is needed; pair /USB_D+ and /USB_D-: the two tracks run at the 0.15 mm gap on 24% of their length, at least 80% is needed. KiCad's design rule check does not look at these rules. It found no error from the routing.",
+  "message": "RULES NOT MET: all connections are routed, but 6 of your own rules (rules file) are not met: /USB_CON_D+: 2.23 mm of 14.44 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_CON_D-: 2.19 mm of 14.47 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_D+: 0.64 mm of 9.63 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_D-: 1.69 mm of 9.6 mm is up to 101.9 ohm, the rule asks for 90 ohm; pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 33% of their length, at least 80% is needed; pair /USB_D+ and /USB_D-: the two tracks run at the 0.15 mm gap on 27% of their length, at least 80% is needed. KiCad's design rule check does not look at these rules. It found no error from the routing.",
   "skipped_rules": [
-    "narrower than the net class width: +1V1 2.49 mm (down to 0.2 mm wide), +3V3 2.15 mm (down to 0.2 mm wide), /USB_CON_D+ 2.07 mm (down to 0.2 mm wide), /USB_CON_D- 1.72 mm (down to 0.2 mm wide), /USB_D+ 0.31 mm (down to 0.2 mm wide), /USB_D- 0.85 mm (down to 0.2 mm wide)",
-    "differential pair /USB_CON_D+//USB_CON_D-: the 0.15 mm gap holds on 36% of its length; 0.0 mm is closer",
-    "differential pair /USB_D+//USB_D-: the 0.15 mm gap holds on 33% of its length; 0.0 mm is closer",
-    "rule not met: /USB_CON_D+: 2.07 mm of 13.55 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "rule not met: /USB_CON_D-: 1.72 mm of 13.51 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "rule not met: /USB_D+: 0.31 mm of 9.63 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "rule not met: /USB_D-: 0.85 mm of 9.65 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "rule not met: pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 28% of their length, at least 80% is needed",
-    "rule not met: pair /USB_D+ and /USB_D-: the two tracks run at the 0.15 mm gap on 24% of their length, at least 80% is needed",
+    "narrower than the net class width: +1V1 4.76 mm (down to 0.2 mm wide), +3V3 2.08 mm (down to 0.2 mm wide), /USB_CON_D+ 2.23 mm (down to 0.2 mm wide), /USB_CON_D- 2.19 mm (down to 0.2 mm wide), /USB_D+ 0.64 mm (down to 0.2 mm wide), /USB_D- 1.69 mm (down to 0.2 mm wide)",
+    "differential pair /USB_CON_D+//USB_CON_D-: the 0.15 mm gap holds on 41% of its length; 0.0 mm is closer",
+    "differential pair /USB_D+//USB_D-: the 0.15 mm gap holds on 49% of its length; 0.0 mm is closer",
+    "rule not met: /USB_CON_D+: 2.23 mm of 14.44 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "rule not met: /USB_CON_D-: 2.19 mm of 14.47 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "rule not met: /USB_D+: 0.64 mm of 9.63 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "rule not met: /USB_D-: 1.69 mm of 9.6 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "rule not met: pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 33% of their length, at least 80% is needed",
+    "rule not met: pair /USB_D+ and /USB_D-: the two tracks run at the 0.15 mm gap on 27% of their length, at least 80% is needed",
     "advice: the reference check failed (see rules_file.checks in the report)",
     "advice: the via stubs check failed (see rules_file.checks in the report)"
   ],
   "open_reasons": {},
   "rules_not_met": [
-    "/USB_CON_D+: 2.07 mm of 13.55 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "/USB_CON_D-: 1.72 mm of 13.51 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "/USB_D+: 0.31 mm of 9.63 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "/USB_D-: 0.85 mm of 9.65 mm is up to 101.9 ohm, the rule asks for 90 ohm",
-    "pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 28% of their length, at least 80% is needed",
-    "pair /USB_D+ and /USB_D-: the two tracks run at the 0.15 mm gap on 24% of their length, at least 80% is needed"
+    "/USB_CON_D+: 2.23 mm of 14.44 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "/USB_CON_D-: 2.19 mm of 14.47 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "/USB_D+: 0.64 mm of 9.63 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "/USB_D-: 1.69 mm of 9.6 mm is up to 101.9 ohm, the rule asks for 90 ohm",
+    "pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 33% of their length, at least 80% is needed",
+    "pair /USB_D+ and /USB_D-: the two tracks run at the 0.15 mm gap on 27% of their length, at least 80% is needed"
   ],
   "rules_checks": {
     "impedance": {
       "ok": false,
-      "segments": 110,
-      "out_of_tolerance": 18,
+      "segments": 143,
+      "out_of_tolerance": 34,
       "worst": [
         {
-          "net": "/USB_CON_D+",
+          "net": "/USB_D-",
           "width_mm": 0.2,
           "z_ohm": 101.9,
           "target": 90,
           "off": 0.133
         },
         {
-          "net": "/USB_CON_D+",
+          "net": "/USB_D-",
           "width_mm": 0.2,
           "z_ohm": 101.9,
           "target": 90,
           "off": 0.133
         },
         {
-          "net": "/USB_CON_D+",
+          "net": "/USB_D-",
           "width_mm": 0.2,
           "z_ohm": 101.9,
           "target": 90,
           "off": 0.133
         },
         {
-          "net": "/USB_CON_D+",
+          "net": "/USB_D-",
           "width_mm": 0.2,
           "z_ohm": 101.9,
           "target": 90,
           "off": 0.133
         },
         {
-          "net": "/USB_CON_D+",
+          "net": "/USB_D-",
           "width_mm": 0.2,
           "z_ohm": 101.9,
           "target": 90,
@@ -86,29 +86,29 @@
         {
           "net": "/USB_CON_D+",
           "target": 90,
-          "length_mm": 13.55,
-          "off_mm": 2.07,
+          "length_mm": 14.44,
+          "off_mm": 2.23,
           "worst_ohm": 101.9
         },
         {
           "net": "/USB_CON_D-",
           "target": 90,
-          "length_mm": 13.51,
-          "off_mm": 1.72,
+          "length_mm": 14.47,
+          "off_mm": 2.19,
           "worst_ohm": 101.9
         },
         {
           "net": "/USB_D+",
           "target": 90,
           "length_mm": 9.63,
-          "off_mm": 0.31,
+          "off_mm": 0.64,
           "worst_ohm": 101.9
         },
         {
           "net": "/USB_D-",
           "target": 90,
-          "length_mm": 9.65,
-          "off_mm": 0.85,
+          "length_mm": 9.6,
+          "off_mm": 1.69,
           "worst_ohm": 101.9
         }
       ]
@@ -122,11 +122,11 @@
             "/USB_CON_D+",
             "/USB_CON_D-"
           ],
-          "coupled_fraction": 0.283,
-          "uncoupled_mm": 15.62,
-          "length_p_mm": 13.55,
-          "length_n_mm": 13.51,
-          "mismatch_mm": 0.04,
+          "coupled_fraction": 0.334,
+          "uncoupled_mm": 15.44,
+          "length_p_mm": 14.44,
+          "length_n_mm": 14.47,
+          "mismatch_mm": 0.03,
           "gap_mm": 0.15,
           "min_coupled": 0.8,
           "max_mismatch_mm": 0.5,
@@ -138,11 +138,11 @@
             "/USB_D+",
             "/USB_D-"
           ],
-          "coupled_fraction": 0.238,
-          "uncoupled_mm": 9.09,
+          "coupled_fraction": 0.272,
+          "uncoupled_mm": 9.13,
           "length_p_mm": 9.63,
-          "length_n_mm": 9.65,
-          "mismatch_mm": 0.02,
+          "length_n_mm": 9.6,
+          "mismatch_mm": 0.03,
           "gap_mm": 0.15,
           "min_coupled": 0.8,
           "max_mismatch_mm": 0.5,
@@ -168,7 +168,7 @@
         },
         {
           "net": "/USB_CON_D-",
-          "reference_share": 0.755,
+          "reference_share": 0.709,
           "ok": false
         },
         {
@@ -178,7 +178,7 @@
         },
         {
           "net": "/USB_D-",
-          "reference_share": 0.716,
+          "reference_share": 0.781,
           "ok": false
         }
       ]

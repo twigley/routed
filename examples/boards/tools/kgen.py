@@ -244,7 +244,7 @@ class Design:
         return p
 
     def hole(self, ref, x, y, fp="MountingHole:MountingHole_3.2mm_M3"):
-        return self.part(ref, "Mechanical:MountingHole", fp, "M3", at=(x, y, 0), block="Mechanical")
+        return self.part(ref, "Mechanical:MountingHole", fp, fp.rsplit("_", 1)[-1], at=(x, y, 0), block="Mechanical")
 
     def rect(self, w, h, r=0.0):
         self.outline = ("rect", w, h, r)

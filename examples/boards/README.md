@@ -3,9 +3,10 @@
 Status: current, 2026-12-23. Nine boards that we made for pcbroute. Each board is a complete KiCad 10 project with a
 schematic and a placed board that has no tracks. Eight have a routed copy from pcbroute.
 
-**Warning:** These boards are examples, not proven designs. Nobody built or tested them. The circuits follow the
-usual application circuits of their parts, but nobody checked them against the data sheets line by line. Do not order
-one of these boards for real use before you check it yourself.
+**Warning:** These boards are examples, not proven designs. Nobody built or tested them. We checked the circuits
+against the data sheets by reading only: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md) for
+the findings, what we fixed, and what we did not check. Do not order one of these boards for real use before you
+check it yourself.
 
 ## What the boards are for
 
@@ -72,20 +73,20 @@ pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/u
 
 ## Results
 
-pcbroute at commit `c6feec1`, 2026-12-23, on the CPU of one laptop (8 threads, no graphics card used). "Connections" is the
+pcbroute at the router code of commit `da2d1db` (the working branch merged; the later commits change only example files), 2026-12-23, on the CPU of one laptop (4 threads, no graphics card used). The boards were corrected after the check against the data sheets: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md). "Connections" is the
 number that pcbroute counts after it reads the pours.
 
 | Board | Connections | Budget | Time | Open | KiCad DRC errors | Result |
 |---|---|---|---|---|---|---|
-| `sensor_node` | 50 | 3 min | 51 s | 0 | 0 | Clean |
-| `usbc_uart` | 55 | 5 min | 55 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair is coupled on 24 % of its length, and its lengths differ by 0.59 mm |
-| `buck_5v` | 29 | 5 min | 25 s | 0 | 0 | Clean, with a keep-away between FB and SW |
-| `motor_driver` | 44 | 5 min | 90 s | 0 | 0 | Routed. The fab check rejects the thermal vias of the library footprint. VM is narrower than its rule on 13.8 mm beside pads, on most of it 0.9 mm or wider |
-| `macropad_4x4` | 65 | 5 min | 39 s | 0 | 0 | Clean |
-| `rp2040_4layer` | 133 | 15 min | 73 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair (coupling, and 102 ohm on up to 2.1 mm beside its pads) |
-| `adc_frontend` | 47 | 5 min | 23 s | 0 | 0 | Clean, with the keep-away of SCK |
-| `rs485_isolated` | 50 | 5 min | 88 s | 0 | 0 | Clean, with the 6 mm isolation rule. KiCad's DRC checks the clearance and the creepage |
-| `fpga_bga_6layer` | 209 | 20 min | 1283 s | 23 | 7 | Known hard case: not finished in the time. The errors are skew errors of the LVDS nets |
+| `sensor_node` | 50 | 3 min | 36 s | 0 | 0 | Clean |
+| `usbc_uart` | 55 | 5 min | 66 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair is coupled on 16 % of its length, and its lengths differ by 0.88 mm |
+| `buck_5v` | 29 | 5 min | 19 s | 0 | 0 | Clean, with a keep-away between FB and SW |
+| `motor_driver` | 44 | 5 min | 71 s | 0 | 0 | Routed. The fab check rejects the thermal vias of the library footprint. VM is narrower than its rule (2.03 mm for 4 A) on 6.45 mm beside pads |
+| `macropad_4x4` | 65 | 5 min | 46 s | 0 | 0 | Clean |
+| `rp2040_4layer` | 133 | 15 min | 90 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair (coupling on 27 % and 33 %, and 102 ohm on up to 2.2 mm beside its pads) |
+| `adc_frontend` | 47 | 5 min | 20 s | 0 | 0 | Clean, with the keep-away of SCK |
+| `rs485_isolated` | 52 | 5 min | 65 s | 0 | 0 | Clean, with the 6 mm isolation rule. KiCad's DRC checks the clearance and the creepage |
+| `fpga_bga_6layer` | 221 | 20 min | 1295 s | 20 | 6 | Known hard case: not finished in the time. The errors are skew errors of the LVDS nets |
 
 The details of each run are in `result.json` and in the `README.md` of each board. Each run ends with KiCad's DRC on
 the routed board.
@@ -164,7 +165,7 @@ place of each. We did not change the tests.
 | `ecc83` (KiCad 9 file, routed) | `tests/test_m0_io.py` and `tests/test_m1_constraints.py` read a KiCad 9 file and compare it with the KiCad 10 copy. `tests/test_compare_versions.py` holds hashes of its routing stages. `scripts/cpu_scan_bench.py` and the platform notes use it as the small benchmark board | `sensor_node/routed` for the small routed board and the benchmark. No example is in KiCad 9 format: save one copy of `sensor_node/routed` with KiCad 9, or let the test use `tests/fixtures/si`, which is in KiCad 9 format. The hashes in `test_compare_versions.py` must be made again |
 | `ecc83_k10` (the same board, saved by KiCad 10) | `tests/test_m0_io.py` (format version 20260206, a DRC run, a copy with its project), `tests/test_keep_tracks.py` (locks each n-th track of a routed board), `pcbroute/check_env.py` (first board of the environment check) | `sensor_node/routed/sensor_node.kicad_pcb`: KiCad 10 format, routed, small, with a project file. `test_keep_tracks.py` needs a board with tracks: this one has them |
 | `pic_programmer` (KiCad 10 demo, 2 layers, larger, routed) | `tests/test_core.py`, `tests/test_rules_file.py` (`board_copper`: existing tracks and vias), `tests/test_rules_skipped.py`, `tests/test_m1_constraints.py` (net classes of the project), `pcbroute/check_env.py`, `scripts/amd_session.py` (routes it, also with a wide class) | `usbc_uart/routed` or `macropad_4x4/routed` for a routed 2-layer board with net classes. `buck_5v` or `motor_driver` where the test needs a class with a required width, a larger clearance and larger vias |
-| `multichannel` (unrouted, medium size, repeated channels) | `scripts/amd_session.py` (medium benchmark) and the design notes | `rp2040_4layer` (133 connections, 4 layers) as the medium board. `macropad_4x4` for the repeated structure. `fpga_bga_6layer` (209 connections) as the larger one |
+| `multichannel` (unrouted, medium size, repeated channels) | `scripts/amd_session.py` (medium benchmark) and the design notes | `rp2040_4layer` (133 connections, 4 layers) as the medium board. `macropad_4x4` for the repeated structure. `fpga_bga_6layer` (221 connections) as the larger one |
 
 The tests assert numbers of the demo boards (pads, nets, layer counts, rule values). The agent that replaces the
 fixtures must take the new numbers from `result.json` and from the board files.

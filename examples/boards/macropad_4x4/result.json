@@ -1,10 +1,10 @@
 {
   "board": "macropad_4x4",
   "budget": "5m",
-  "seconds": 39,
+  "seconds": 46,
   "exit_code": 0,
-  "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "c6feec1",
+  "device": "cpu (laptop, 4 threads)",
+  "pcbroute_commit": "da2d1db",
   "pads": 167,
   "nets": 31,
   "connections": 65,

@@ -12,7 +12,7 @@ We read the pin map of every IC, regulator, converter, memory and diode with a p
 compared each map with the manufacturer's data sheet for the exact package. We also checked supply ranges, external
 parts, enable and reset pins, unused pins, decoupling, polarity, voltage ratings, and the net rules of each board.
 
-Two findings are "wrong". Both are on `fpga_bga_6layer`. Eight findings are "weak". The other pin maps agree with
+Two findings are "wrong". Both are on `fpga_bga_6layer`. Eight findings are "weak". While we fixed the boards we found two more: the claim of 2.5 A for each motor, and the note on reverse input on `buck_5v`. Both are in the fix status. The other pin maps agree with
 their data sheets on every pin that we could compare.
 
 | Board | Wrong | Weak | Note |
@@ -35,11 +35,86 @@ their data sheets on every pin that we could compare.
 - `fpga_bga_6layer` F2: the PLL ground balls GNDPLL0 and GNDPLL1 are on board ground. The data sheet says that they
   must not be. See the proposed change in the F2 row.
 
+### Fix status (2026-12-23)
+
+The generators carry the fixes below. The board files changed on `fpga_bga_6layer`, `motor_driver`,
+`rs485_isolated` and `rp2040_4layer`. The other boards are made again with new note text only. The routing results
+in the board READMEs were from the old files. We have now routed all nine boards again (see the routing section below).
+For each changed board we made it again with its generator, then ran KiCad ERC and DRC on the unrouted board with
+the schematic parity check. The DRC shows the same violation types as before the change (the open connections, and
+silk warnings; the silk warnings rise with the number of new parts). The ERC is unchanged: two pin-to-pin warnings
+on `fpga_bga_6layer`, one on `sensor_node`, and one error on `usbc_uart` (the V3 output of U2 joins the output of U3, as
+the CH340 data sheet asks at 3.3 V). No test file uses the example boards.
+
+| Finding | Status | What we did |
+|---|---|---|
+| F1 | fixed | U5 `AP2112K-2.5` gives +2V5. VCCIO_3 (E4, G4) is on it, with 100 nF. CLK12 moved from ball F3 to ball L5 (GBIN5, bank 2). The 15 X pins in bank 3 are 2.5 V I/O: the board notes say so. |
+| F2 | fixed | GNDPLL0 and GNDPLL1 are nets of their own. Each PLL has a filter, 100 ohm, 4.7 uF and 100 nF, and the capacitors return to its GNDPLL net, as the iCE40 Hardware Checklist asks (D21, sections 2.1 and 2.2, Figure 2.1). The checklist applies the filter even when the PLL is not used. |
+| B5 | limit stated | No TVS diode fits 7 V to 30 V and also clamps below 35 V. D1 stays. The notes and the README say that it clips small transients only. We found one more fault while we did this: D1 is bidirectional, so the old note about reverse input was wrong. The note is corrected. The board has no reverse protection. |
+| M2, M3 | changed | The data sheet gives 2 A RMS at 25 C on FR-4 and 3.6 A peak (D9, section 8.2.2.2). The old claim of 2.5 A for each motor was wrong. The board now claims 2 A each, 4 A on VM. R(ILIM) stays 27k (trip 2.2 A to 2.6 A). A higher trip current is not supported by the data sheet. The TVS diode stays with a stated limit, as for B5. |
+| R3, R4 | fixed | Pins 11 and 14 are the net GND2C and join the bus ground through FB2. Pin 12 is VISOOUT and joins VISOIN (pin 19) through FB1. Pin 16 and pin 20 stay on the bus ground. The GND2 pour has a notch around FB1 and FB2. The ferrite beads have no part number: the data sheet gives about 2 kohm at 100 MHz and we confirmed no part. |
+| R6 | limit stated | The real gap is 6 mm at the pours and 7.25 mm between the pads of U1. The package gives 7.7 mm and 7.6 mm. The README says that the board does not reach the package rating and states no working voltage. |
+| P4 | fixed | The note now says: one column high, rows with pull-downs. |
+| Q6 | fixed | Class `USB` is 0.28 mm wide: 90.3 ohm with the project formula. The fab rules allow it (minimum track 0.127 mm). |
+| S9 and the note rows | fixed | The hole value text follows the footprint (M2). J2 pin 4 of `sensor_node` is named as the TX output. `usbc_uart` states that J2 has two outputs. The AGND note of `macropad_4x4` follows the Pico data sheet. |
+| README warning | changed | The warning says: checked by reading, not built or tested. |
+
+Not changed, and still open: R9, B6, B7, B8, A3 to A7, P8, Q5, Q8 to Q10, F6 to F12, S4, S5, M5 to M7, T6 to T7 and
+everything under "Not checked". The ferrite beads of `rs485_isolated` and the oscillator, crystal and fuse parts on
+other boards still have no part number. We did not add a part that we could not confirm from a data sheet.
+
+### Routing of the corrected boards (2026-12-23)
+
+We routed all nine boards again with `examples/boards/tools/route.py`, with the budget of each board, on the CPU with four
+threads, one board at a time. We compared each result with the result of commit `7ddaf37` (the old boards). The router
+code was not changed. The READMEs, notes, pictures and `result.json` files are new, and the "to measure again" marks are gone.
+
+| Board | Connections | Open | KiCad errors | Exit | Time | Against 7ddaf37 |
+|---|---|---|---|---|---|---|
+| `sensor_node` | 50 | 0 | 0 | 0 | 36 s | same result (51 s before) |
+| `usbc_uart` | 55 | 0 | 0 | 2 | 66 s | same two failed rules, worse numbers: coupled on 16 % (24 %), lengths 0.88 mm apart (0.59 mm) |
+| `buck_5v` | 29 | 0 | 0 | 0 | 19 s | same result |
+| `adc_frontend` | 47 | 0 | 0 | 0 | 20 s | same result |
+| `macropad_4x4` | 65 | 0 | 0 | 0 | 46 s | same result |
+| `rs485_isolated` | 52 (50) | 0 | 0 | 0 | 65 s | clean with the 6 mm rule, with the two ferrite beads |
+| `motor_driver` | 44 | 0 | 0 | 2 | 71 s | same exit code: the fab check rejects the thermal vias of the library footprint. VM narrower than its rule on 6.45 mm (13.84 mm before) |
+| `rp2040_4layer` | 133 | 0 | 0 | 2 | 90 s | same six failed rules, nearly the same numbers (see below) |
+| `fpga_bga_6layer` | 221 (209) | 20 (23) | 6 (7) | 2 | 1295 s | not finished, as before; see below |
+
+Why some results moved: the router gives a different result for the same circuit and placement when the order of the
+parts in the board file changes. Making a board again with the generator gives new ids and a new order. `usbc_uart` shows
+this: its circuit and placement did not change, and the USB pair moved from 24 % to 16 % coupling.
+
+**`usbc_uart`, RULES NOT MET.** The pair `/USB_D+` and `/USB_D-` runs at its 0.2 mm gap on 16 % of its length (80 % is
+needed), and the two lengths differ by 0.88 mm (0.5 mm is allowed). The cause is the board and the router. The pair has
+five pads on each net, and the pads of J1 are interleaved. The 80 % and the 0.5 mm are limits of the router
+(`COUPLED_SHARE` and `match_mm` in `pcbroute/verify/si_rules.py`). The rules file of the board gives only the gap. The
+CH340C data sheet gives neither limit. We changed neither the board nor the rule.
+
+**`rp2040_4layer`, RULES NOT MET.** The router already used the width for 90 ohm on most of the pair before we set the class
+`USB` to 0.28 mm, so the class change did not change the result: it makes the class agree with the rules file and the
+data. The six failed rules are the same as before. Pieces beside the pads (0.64 mm and 1.69 mm on `/USB_D+` and `/USB_D-`,
+2.23 mm and 2.19 mm on the two nets at the connector) are 0.2 mm wide (101.9 ohm), because the pads of U1 are 0.2 mm wide
+on a 0.4 mm pitch. The pairs run at the gap on 27 % and 33 % (24 % and 28 % before). Each half is short and has a series
+resistor of 27 ohm (the RP2040 data sheet asks for it), so the pads take a large part of the length. The cause is the
+board and the router. A data sheet or a calculation does not support a change of the rule, so we kept it.
+
+**`fpga_bga_6layer`, not finished.** The run ended with 20 open connections (all "not finished in the time limit"), 6 skew
+errors, and 7 failed rules of the rules file. Against the old board, the open connections fell from 23 to 20 and the
+pairs are coupled more (59 % to 72 %, before 12 % to 59 %). One thing is worse: the halves of the pair `LVDS2` differ by
+5.34 mm (before, no pair was above 0.5 mm), and the LVDS group differs by 12.34 mm (6.69 mm). The nets of the second PLL
+filter, the 2.5 V supply and its capacitor are routed. We think that the time limit causes the length error, as on the old
+board. We did not test it with a longer budget. There is no routed copy of this board, as before.
+
+We read the pictures once. The new text in them is the same silk text as before. In `rs485_isolated` the labels of C5 and
+FB2 and of C1 and C2 touch each other, and the labels H1 and H2 are cut by the board edge. In `buck_5v` the labels of C1, C3, U1 and C4 overlap, and D2 touches R4. In `sensor_node`, `usbc_uart`, `rp2040_4layer` and `motor_driver` a few labels touch parts or each other. This was so before the change, and we did not move any part for it. We
+moved FB2, R2 and R3 to stop the courtyards from overlapping. No part is outside a board. The KiCad pictures do not show
+the pours.
+
 ### Effect on the router tests
 
-We changed no board file. The router does not read the circuit values, so none of the findings blocks a router test.
-The proposed change for F1 adds a part and moves pins on `fpga_bga_6layer`. Do not apply it while a measurement
-runs on these files.
+The routing section above replaces the old results of the nine boards. Compare any new measurement with these numbers, not
+with `7ddaf37`.
 
 ## How we made the check
 
@@ -87,6 +162,7 @@ The reference in a finding is the number in the first column, then the section, 
 | D18 | Lattice, iCE40 Programming and Configuration | FPGA-TN-02001-3.4, 12/2022 | [Lattice, iCE40 Programming and Configuration, copy](https://iot-kmutnb.github.io/blogs/fpga/ice40_foss_tools/iCE40_Programming_Configuration_2022.pdf) |
 | D19 | Diodes Inc, BAV16W/1N4148W | DS30086 rev. 32-2 | [Diodes Inc, 1N4148W data sheet](https://www.diodes.com/assets/Datasheets/ds30086.pdf) |
 | D20 | Lattice, answer 5758 about the VCCPLL parts | web page, read 2026-12-23 | [Lattice, answer 5758](https://www.latticesemi.com/support/answerdatabase/5/7/5/5758) |
+| D21 | Lattice, iCE40 Hardware Checklist | FPGA-TN-02006-2.4, 09/2025 | [Lattice, iCE40 Hardware Checklist](https://www.latticesemi.com/view_document?document_id=47779) |
 
 ## Board 1: `sensor_node`
 
@@ -250,7 +326,7 @@ Parts with a part number: U1 iCE40HX4K-BG121, U2 W25Q16JVSS, U3 AP2112K-3.3, U4 
 - **B5819W:** Several makers use the name. We found no single data sheet.
 - **KiCad symbols and footprints:** We did not compare the pad layout of each footprint with the land pattern drawing of
   the maker. We compared pin numbers and names only.
-- **Lattice iCE40 pinout file (HX4K, BG121) and hardware checklist FPGA-TN-02006:** We could not open them. See F2, F5, F6.
+- **Lattice iCE40 pinout file (HX4K, BG121):** We could not open it. See F5 and F6. The hardware checklist (D21) is now read. It gives the VCCPLL filter "per pin" (100 ohm, 4.7 uF, 100 nF) and says that GNDPLL must not be on the board ground. It does not say whether GNDPLL0 and GNDPLL1 may share one net. We gave each its own net.
 - **Newer revisions:** The current revisions of D2, D7, D8, D11, D16 and D17 were not opened. Check them before you rely on a value.
 - **IPC-2221 tables:** We did not have them. Clearance for 30 V and 45 V is not checked. The widths for a current use the
   usual IPC-2221 external-layer curve fit, which we state as "calculated".

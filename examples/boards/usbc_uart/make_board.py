@@ -10,7 +10,9 @@ d = Design("usbc_uart", "USB-C to UART adapter: CH340C with ESD protection", lay
 d.rect(54, 26, r=1.5)
 d.notes = ["J1 is a USB-C device port: 5k1 on CC1 and CC2 asks the host for 5 V.",
            "U2 runs from 3.3 V, so V3 connects to VCC and the UART levels are 3.3 V.",
-           "USB_D+ and USB_D- pass through U1 (pins 3-4 and 1-6) on the way to U2. Keep the pair short and coupled."]
+           "USB_D+ and USB_D- pass through U1 (pins 3-4 and 1-6) on the way to U2. Keep the pair short and coupled.",
+           "J2 pin 2 (+5V) and pin 3 (+3V3) are both outputs. Use only one of them to power the target, and never feed either pin.",
+           "F1 has no part number: hold current and trip current are not checked."]
 
 d.part("J1", "Connector:USB_C_Receptacle_USB2.0_16P", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12", "USB-C",
        {"VBUS": "VBUS", "GND": "GND", "CC1": "CC1", "CC2": "CC2", "D+": "USB_D+", "D-": "USB_D-", "SHIELD": "GND"},

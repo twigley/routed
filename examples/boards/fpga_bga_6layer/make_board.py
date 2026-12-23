@@ -15,8 +15,11 @@ d.default_class.update(clearance=0.1, track_width=0.127, via_diameter=0.45, via_
                        diff_pair_width=0.11, diff_pair_gap=0.15)
 d.notes = ["Layers: F.Cu signal, In1 ground, In2 signal, In3 power (+3V3, with a +1V2 area under U1), In4 ground, B.Cu signal.",
            "U1 loads its configuration from U2 after reset (SPI master mode).",
+           "Bank 3 (the left side of U1) has VCCIO_3 on +2V5 from U5: the LVDS inputs need 2.5 V. The bank 3 pins of J5 are 2.5 V.",
            "The LVDS inputs of bank 3 need the 100 R resistors R20 to R24 close to U1.",
-           "VPP_2V5 takes 3.3 V here. VPP_FAST stays open. The PLL supply has an RC filter (R5, C30, C31).",
+           "VPP_2V5 takes 3.3 V here. VPP_FAST stays open.",
+           "Each PLL supply has a filter: 100 R, 4.7 uF and 100 nF (R5, C30, C31 and R7, C32, C33). The capacitors return to",
+           "the ball GNDPLL0 or GNDPLL1 on its own net. Do not join GNDPLL0 or GNDPLL1 to GND.",
            "The decoupling capacitors C1 to C12 are on the bottom side, under U1."]
 
 SYM = "FPGA_Lattice:ICE40HX4K-BG121"
@@ -33,14 +36,16 @@ pins = {}
 for ball, name in balls.items():
     if name == "VCC":
         pins[ball] = "+1V2"
+    elif name == "VCCIO_3":
+        pins[ball] = "+2V5"
     elif name.startswith("VCCIO") or name in ("VCC_SPI", "VPP_2V5"):
         pins[ball] = "+3V3"
-    elif name.startswith("VCCPLL"):
-        pins[ball] = "VCCPLL"
+    elif name.startswith(("VCCPLL", "GNDPLL")):
+        pins[ball] = name                  # VCCPLL0, VCCPLL1, GNDPLL0, GNDPLL1: one net each
     elif name.startswith("GND"):
         pins[ball] = "GND"
 pins.update({"K8": "CDONE", "L9": "~{CRESET}", "J9": "FLASH_MISO", "K9": "FLASH_MOSI", "L10": "FLASH_SCK",
-             "K10": "FLASH_SS", "F3": "CLK12"})
+             "K10": "FLASH_SS", "L5": "CLK12"})   # L5 is GBIN5 in bank 2 (3.3 V), not in bank 3
 lvds = [("B1", "B2"), ("C2", "C1"), ("F1", "F2"), ("G1", "G2"), ("H1", "H2")]     # the A and B ball of each pair
 names = ["LVDS0", "LVDS1", "LVDS2", "LVDS_CLK", "LVDS3"]
 for (a, b), n in zip(lvds, names):
@@ -63,15 +68,19 @@ d.part("U1", SYM, "Package_BGA:BGA-121_9.0x9.0mm_Layout11x11_P0.8mm_Ball0.4mm_Pa
        pins, nc=("*",), at=(CX, CY, 0), block="FPGA")
 
 # decoupling on the bottom side, under the BGA
-caps = ["+1V2"] * 4 + ["+3V3"] * 6 + ["VCCPLL", "+1V2"]
+caps = ["+1V2"] * 4 + ["+3V3"] * 6 + ["+1V2", "+1V2"]
 k = 0
 for yo in (-2.6, 0, 2.6):
     for xo in (-3.3, -1.1, 1.1, 3.3):
         k += 1
         d.C(f"C{k}", "100n", caps[k - 1], "GND", (CX + xo, CY + yo, 0), "FPGA decoupling", size="0402_1005", side="B")
-d.R("R5", "100R", "+1V2", "VCCPLL", (48.5, 36, 0), "FPGA decoupling", size="0402_1005")
-d.C("C30", "10u", "VCCPLL", "GND", (48.8, 38, 0), "FPGA decoupling")
-d.C("C31", "100n", "VCCPLL", "GND", (48.5, 34.3, 0), "FPGA decoupling", size="0402_1005")
+# one filter for each PLL supply ball: 100 R, 4.7 uF and 100 nF. The capacitors return to GNDPLLn, not to GND.
+d.R("R5", "100R", "+1V2", "VCCPLL0", (48.5, 36, 0), "FPGA decoupling", size="0402_1005")
+d.C("C30", "4u7", "VCCPLL0", "GNDPLL0", (48.8, 38, 0), "FPGA decoupling")
+d.C("C31", "100n", "VCCPLL0", "GNDPLL0", (48.5, 34.3, 0), "FPGA decoupling", size="0402_1005")
+d.R("R7", "100R", "+1V2", "VCCPLL1", (52.5, 36, 0), "FPGA decoupling", size="0402_1005")
+d.C("C32", "4u7", "VCCPLL1", "GNDPLL1", (52.8, 38, 0), "FPGA decoupling")
+d.C("C33", "100n", "VCCPLL1", "GNDPLL1", (52.5, 34.3, 0), "FPGA decoupling", size="0402_1005")
 
 # configuration
 d.part("U2", "Memory_Flash:W25Q16JVSS", "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm", "W25Q16JVSS",
@@ -98,6 +107,11 @@ d.part("U3", "Regulator_Linear:AP2112K-3.3", "Package_TO_SOT_SMD:SOT-23-5", "AP2
        {"VIN": "+5V", "EN": "+5V", "GND": "GND", "VOUT": "+3V3"}, at=(18, 12, 0), block="Supply")
 d.part("U4", "Regulator_Linear:AP2112K-1.2", "Package_TO_SOT_SMD:SOT-23-5", "AP2112K-1.2",
        {"VIN": "+5V", "EN": "+5V", "GND": "GND", "VOUT": "+1V2"}, at=(18, 19, 0), block="Supply")
+d.part("U5", "Regulator_Linear:AP2112K-2.5", "Package_TO_SOT_SMD:SOT-23-5", "AP2112K-2.5",
+       {"VIN": "+5V", "EN": "+5V", "GND": "GND", "VOUT": "+2V5"}, at=(18, 26, 0), block="Supply")
+d.C("C24", "1u", "+5V", "GND", (14.2, 26, 90), "Supply")
+d.C("C25", "10u", "+2V5", "GND", (22, 26, 90), "Supply", size="0805_2012")
+d.C("C26", "100n", "+2V5", "GND", (CX - 5.2, CY + 0.2, 90), "FPGA decoupling", size="0402_1005", side="B")
 d.C("C20", "10u", "+5V", "GND", (14, 12, 90), "Supply", size="0805_2012")
 d.C("C21", "10u", "+3V3", "GND", (22, 12, 90), "Supply", size="0805_2012")
 d.C("C22", "1u", "+5V", "GND", (14.2, 19, 90), "Supply")
@@ -149,7 +163,7 @@ for i, (x, y) in enumerate([(3.5, 3.5), (76.5, 3.5), (3.5, 56.5), (76.5, 56.5)])
 
 pairs = [f"{n}_{s}" for n in names for s in "PN"]
 d.netclass("LVDS", pairs, track_width=0.11, diff_pair_width=0.11, diff_pair_gap=0.15)
-d.netclass("Power", ["+5V", "+3V3", "+1V2", "VCCPLL"], track_width=0.3)
+d.netclass("Power", ["+5V", "+3V3", "+2V5", "+1V2", "VCCPLL0", "VCCPLL1"], track_width=0.3)
 d.zone("GND", ["In1.Cu", "In4.Cu"])
 d.zone("+3V3", "In3.Cu")
 d.zone("+1V2", "In3.Cu", [(12, 15), (50, 15), (50, 40), (33, 40), (33, 24), (12, 24)], priority=1)

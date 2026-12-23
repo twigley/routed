@@ -1,6 +1,6 @@
 # adc_frontend
 
-**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
+**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
 Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 2.5 V reference, a filtered analogue supply.
 
@@ -25,11 +25,11 @@ Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 
 
 ## Last result
 
-pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
+pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
-- 47 connections, 0 open, 0 KiCad DRC errors, 23 s.
+- 47 connections, 0 open, 0 KiCad DRC errors, 20 s.
 - Message: All connections routed, no design-rule errors from the routing.
-- Note from the router: narrower than the net class width: +3.3VA 0.88 mm (down to 0.25 mm wide), /VREF 0.29 mm (down to 0.25 mm wide).
+- Note from the router: narrower than the net class width: /VREF 0.79 mm (down to 0.25 mm wide).
 
 The routed board is `routed/adc_frontend.kicad_pcb`.
 

@@ -324,12 +324,12 @@
       {
         "name": "prt_0_OUT1A",
         "priority": -1,
-        "track_width": 1.0631
+        "track_width": 1.0
       },
       {
         "name": "prt_1_VM",
         "priority": -1,
-        "track_width": 2.7655
+        "track_width": 2.0329
       }
     ],
     "meta": {

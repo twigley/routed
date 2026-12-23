@@ -42,7 +42,7 @@ def main(name, budget=None, no_dru=False, no_rules=False):
     log = r.stdout + r.stderr
     (tmp / "log.txt").write_text(log, encoding="utf-8")
     rep_path = tmp / "out" / "report.json"
-    res = dict(board=name, budget=budget, seconds=secs, exit_code=r.returncode, device="cpu (laptop, 8 threads)",
+    res = dict(board=name, budget=budget, seconds=secs, exit_code=r.returncode, device=f"cpu (laptop, {__import__('os').environ.get('NUMBA_NUM_THREADS', '8')} threads)",
                pcbroute_commit=subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
                                               capture_output=True, text=True).stdout.strip())
     m = re.search(r"(\d+) pads, (\d+) nets, (\d+) connections", log)

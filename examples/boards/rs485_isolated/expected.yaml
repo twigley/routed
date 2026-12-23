@@ -1,6 +1,6 @@
 # What this board is for and what a good result looks like. pcbroute does not read this file.
 board: rs485_isolated
-purpose: Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, surge diodes, termination.
+purpose: Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, two ferrite beads as the data sheet asks, surge diodes, termination.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
 connections: 50        # as pcbroute counts them, after the pours

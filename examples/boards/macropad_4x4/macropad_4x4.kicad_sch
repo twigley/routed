@@ -7120,7 +7120,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 174.80 184.30 0)
 			(effects
 				(font
@@ -7183,7 +7183,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 184.96 184.30 0)
 			(effects
 				(font
@@ -7246,7 +7246,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 195.12 184.30 0)
 			(effects
 				(font
@@ -7309,7 +7309,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 205.28 184.30 0)
 			(effects
 				(font
@@ -7354,7 +7354,7 @@
 			)
 		)
 	)
-	(text "Key matrix: the firmware drives one column low and reads the four rows (pull-ups in the Pico).\nEach key has a diode, so that three pressed keys do not show a fourth.\nThe diodes D1 to D16 are on the bottom side, under their keys.\nThe Pico supplies 3.3 V to the display header J1. AGND joins GND inside the Pico and stays open here."
+	(text "Key matrix: the firmware drives one column high and reads the four rows (pull-downs in the Pico). Each diode has its cathode on the row, so current flows from the column to the row.\nEach key has a diode, so that three pressed keys do not show a fourth.\nThe diodes D1 to D16 are on the bottom side, under their keys.\nThe Pico supplies 3.3 V to the display header J1 (the Pico data sheet advises less than 300 mA).\nAGND is a separate analogue ground on the Pico. It stays open here because the board uses no ADC pin. You can join it to GND.\nThe board has no I2C pull-up resistors and the display module is not named. Check the pin order of your module and its pull-ups."
 		(exclude_from_sim no)
 		(at 15.00 255.00 0)
 		(effects

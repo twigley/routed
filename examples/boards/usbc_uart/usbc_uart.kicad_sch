@@ -7758,7 +7758,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 172.26 125.88 0)
 			(effects
 				(font
@@ -7821,7 +7821,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 182.42 125.88 0)
 			(effects
 				(font
@@ -7884,7 +7884,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 192.58 125.88 0)
 			(effects
 				(font
@@ -7947,7 +7947,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 202.74 125.88 0)
 			(effects
 				(font
@@ -8421,7 +8421,7 @@
 			)
 		)
 	)
-	(text "J1 is a USB-C device port: 5k1 on CC1 and CC2 asks the host for 5 V.\nU2 runs from 3.3 V, so V3 connects to VCC and the UART levels are 3.3 V.\nUSB_D+ and USB_D- pass through U1 (pins 3-4 and 1-6) on the way to U2. Keep the pair short and coupled."
+	(text "J1 is a USB-C device port: 5k1 on CC1 and CC2 asks the host for 5 V.\nU2 runs from 3.3 V, so V3 connects to VCC and the UART levels are 3.3 V.\nUSB_D+ and USB_D- pass through U1 (pins 3-4 and 1-6) on the way to U2. Keep the pair short and coupled.\nJ2 pin 2 (+5V) and pin 3 (+3V3) are both outputs. Use only one of them to power the target, and never feed either pin.\nF1 has no part number: hold current and trip current are not checked."
 		(exclude_from_sim no)
 		(at 15.00 168.00 0)
 		(effects

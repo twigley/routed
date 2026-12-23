@@ -15528,7 +15528,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 525.32 29.36 0)
 			(effects
 				(font
@@ -15591,7 +15591,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 535.48 29.36 0)
 			(effects
 				(font
@@ -15654,7 +15654,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 545.64 29.36 0)
 			(effects
 				(font
@@ -15717,7 +15717,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 555.80 29.36 0)
 			(effects
 				(font
@@ -16191,7 +16191,7 @@
 			)
 		)
 	)
-	(text "Layers: F.Cu signal, In1 ground plane, In2 +3V3 plane, B.Cu signal.\nU1 starts from the flash U2. Hold SW1 (BOOT) during reset to start the USB boot loader.\nThe core supply +1V1 comes from the regulator inside U1 (VREG_VOUT to DVDD).\nR1 and R2 (27 R) match the USB driver to the cable. The crystal load is C14 and C15, R7 limits the drive.\nC2 to C7 are on the bottom side, under U1."
+	(text "Layers: F.Cu signal, In1 ground plane, In2 +3V3 plane, B.Cu signal.\nU1 starts from the flash U2. Hold SW1 (BOOT) during reset to start the USB boot loader.\nThe core supply +1V1 comes from the regulator inside U1 (VREG_VOUT to DVDD).\nR1 and R2 (27 R) match the USB driver to the cable. The crystal load is C14 and C15, R7 limits the drive.\nC2 to C7 are on the bottom side, under U1.\nThe USB pair is 0.28 mm wide with a 0.15 mm gap: about 90 ohm on 0.21 mm of prepreg (0.2 mm gives about 103 ohm).\nThe USB crystal part, the ESD protection on the USB lines and the full part number of U2 are not named."
 		(exclude_from_sim no)
 		(at 15.00 378.00 0)
 		(effects

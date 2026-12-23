@@ -7053,7 +7053,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 93.52 110.64 0)
 			(effects
 				(font
@@ -7116,7 +7116,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 103.68 110.64 0)
 			(effects
 				(font
@@ -7179,7 +7179,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 113.84 110.64 0)
 			(effects
 				(font
@@ -7242,7 +7242,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3"
+		(property "Value" "M2"
 			(at 124.00 110.64 0)
 			(effects
 				(font
@@ -7529,7 +7529,7 @@
 		)
 		(uuid "a457005d-e182-5755-8da4-8913a51af1b1")
 	)
-	(text "Supply: 3.6 V to 6 V at J1 (pin 1 positive). D1 blocks a reversed battery.\nU3 works in I2C mode: CSB is high. SDO low gives the address 0x76.\nProgram U1 through UPDI at J2 pin 3."
+	(text "Supply: 3.6 V to 6 V at J1 (pin 1 positive). D1 blocks a reversed battery.\nU3 works in I2C mode: CSB is high. SDO low gives the address 0x76.\nProgram U1 through UPDI at J2 pin 3.\nJ2 pin 4 (TXD) is the TX output of U1 and pin 5 (RXD) is the RX input. Join pin 4 to the RX line of a USB-UART cable.\nAt the low end of the supply (3.6 V) the diode D1 and the dropout of U2 can bring the 3.3 V rail below 3.3 V. All parts still work.\nD1 has no maker: the name B5819W is sold by several makers. LED D2 and switch SW1 have no data sheet in this check."
 		(exclude_from_sim no)
 		(at 15.00 255.00 0)
 		(effects
