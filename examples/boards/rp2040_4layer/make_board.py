@@ -15,7 +15,9 @@ d.notes = ["Layers: F.Cu signal, In1 ground plane, In2 +3V3 plane, B.Cu signal."
            "U1 starts from the flash U2. Hold SW1 (BOOT) during reset to start the USB boot loader.",
            "The core supply +1V1 comes from the regulator inside U1 (VREG_VOUT to DVDD).",
            "R1 and R2 (27 R) match the USB driver to the cable. The crystal load is C14 and C15, R7 limits the drive.",
-           "C2 to C7 are on the bottom side, under U1."]
+           "C2 to C7 are on the bottom side, under U1.",
+           "The USB pair is 0.28 mm wide with a 0.15 mm gap: about 90 ohm on 0.21 mm of prepreg (0.2 mm gives about 103 ohm).",
+           "The USB crystal part, the ESD protection on the USB lines and the full part number of U2 are not named."]
 CX, CY = 33.0, 27.0
 
 pins = {"IOVDD": "+3V3", "USB_VDD": "+3V3", "ADC_AVDD": "+3V3", "VREG_VIN": "+3V3", "DVDD": "+1V1",
@@ -90,7 +92,7 @@ d.part("J4", "Connector_Generic:Conn_01x03", "Connector_PinHeader_2.54mm:PinHead
 for i, (x, y) in enumerate([(10, 4), (56, 4), (10, 52), (56, 52)]):
     d.hole(f"H{i + 1}", x, y, "MountingHole:MountingHole_2.2mm_M2")
 
-d.netclass("USB", ["USB_D+", "USB_D-", "USB_CON_D+", "USB_CON_D-"], track_width=0.2, diff_pair_width=0.2,
+d.netclass("USB", ["USB_D+", "USB_D-", "USB_CON_D+", "USB_CON_D-"], track_width=0.28, diff_pair_width=0.28,
            diff_pair_gap=0.15)
 d.netclass("Power", ["VBUS", "+5V", "+3V3", "+1V1"], track_width=0.3)
 d.zone("GND", "In1.Cu")
