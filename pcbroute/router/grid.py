@@ -163,6 +163,15 @@ def _box_area(b: Board) -> float:
     return max((max(xs) - min(xs)) * (max(ys) - min(ys)), 1e-9)
 
 
+def far_mm(far: tuple, kind: str = "track") -> dict[str, float]:
+    """Rules.far as {net: mm} for tracks and vias, or for a "pad" through the board or an "smd" pad of the net."""
+    out: dict[str, float] = {}
+    for names, mm, pads, smd in far:
+        if kind == "track" or pads and (smd or kind == "pad"):
+            out.update({n: max(mm, out.get(n, 0.0)) for n in names})
+    return out
+
+
 def margin(pitch: float, R: float) -> float:
     """A segment between two legal cell centres (no corner cutting) comes at most pitch^2 / (8 R) closer to an
     obstacle than its ends; cell legality uses exact distances, so that bound + 0.01 mm is the margin."""
@@ -184,10 +193,11 @@ class Grid:
         # one raster set per netclass clearance in use: a track of class c keeps max(c, the pad's class, the pad's
         # local override) from a pad (KiCad: the larger of the two items' clearances)
         # (a rule can raise a net's clearance to tracks and vias but not to pads: a class is the pair)
-        key = lambda n: (r.clr(n), r.clr_pad(n), *r.via(n), r.clr_smd(n))  # noqa: E731
-        keys = sorted({key(n) for n in board.nets}) or [(r.clearance, r.clearance, r.via_d, r.via_drill, r.clearance)]
+        key = lambda n: (r.clr(n), r.clr_pad(n), *r.via(n), r.clr_smd(n), r.far(n))  # noqa: E731
+        keys = sorted({key(n) for n in board.nets}) or [(r.clearance, r.clearance, r.via_d, r.via_drill, r.clearance, ())]
         self.classes = [k[0] for k in keys]  # the track / via clearance of each
         self.vias = [(k[2], k[3]) for k in keys]  # its via (diameter, drill)
+        self.far = [far_mm(k[5]) for k in keys]  # the nets that it keeps farther from (Rules.apart)
         self.net_cls = np.array([keys.index(key(n)) for n in board.nets], np.int64)
         planes = bmod_planes(board)
         built = [self._raster(*k) for k in keys]
@@ -268,10 +278,11 @@ class Grid:
         self.owner_vs = [torch.as_tensor(np.stack([_combine(b[i]) for b in built]).astype(small), device=device) for i in (2, 3, 4)]
         self.owner_v = self.owner_vs[0]
 
-    def _raster(self, cl: float, cp: float, vd: float, vh: float, cs: float | None = None):
+    def _raster(self, cl: float, cp: float, vd: float, vh: float, cs: float | None = None, far: tuple = ()):
         """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads, cs to SMD pads: cp if
-        None)."""
+        None). far: the nets that they keep a larger clearance from (Rules.far)."""
         cs = cp if cs is None else cs
+        far_t, far_p, far_s = (far_mm(far, kind).get for kind in ("track", "pad", "smd"))
         board, r, pitch = self.board, self.board.rules, self.pitch
         L, H, W = self.L, self.H, self.W
         ot = np.full((L, H, W), FREE, np.int32)
@@ -284,6 +295,7 @@ class Grid:
             li = [board.copper.index(l) for l in p.layers]
             # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
             c = max(cp, r.clr_pad(p.net), p.clearance) if p.drill else max(cs, r.clr_smd(p.net), p.clearance)
+            c = max(c, (far_p if p.drill else far_s)(p.net, 0.0))
             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
             Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + half  # copper clearance or hole clearance
             Rt, Rn = c + r.track / 2 + half, c + r.neck / 2 + marg(c + r.neck / 2)
@@ -320,14 +332,15 @@ class Grid:
         for n, (layer, poly, sw, nets) in enumerate(board.copper_shapes):
             l, own = board.copper.index(layer), [self.net_id[n] for n in nets if n in self.net_id]
             net = self.net_id.get(shape_net(board, n))
+            c = max([cl, *(far_t(x, 0.0) for x in nets)])
             for o, w in ((ot, r.track), (on, r.neck)):
-                sl, m = self._near(poly, cl + w / 2 + sw / 2 + half)
+                sl, m = self._near(poly, c + w / 2 + sw / 2 + half)
                 if sl is not None and net is not None:
                     _claim(o[l], sl, m, net)
                 elif sl is not None:
                     v = o[l][sl]
                     v[m & ~np.isin(v, own)] = BLOCKED
-            sl, m = self._near(poly, max(cl + vd / 2, r.hole_clearance + vh / 2) + sw / 2 + half)
+            sl, m = self._near(poly, max(c + vd / 2, r.hole_clearance + vh / 2) + sw / 2 + half)
             if sl is not None:
                 ov[l][sl][m] = BLOCKED
         # solder-mask openings drawn as shapes: no track on that side inside them (+ w/2), no via (+ via/2)
@@ -347,9 +360,9 @@ class Grid:
         for x, y, size, drill, net, in_pad in board.kept_vias:  # the design's thermal vias: copper and a hole
             if not in_pad:
                 continue
-            k, c = self.net_id.get(net, BLOCKED), max(cl, r.pair("track", "via"))
+            k, c = self.net_id.get(net, BLOCKED), max(cl, r.pair("track", "via"), far_t(net, 0.0))
             # a small ring: the clearance to the hole reaches farther than the one to the copper (imu-array-sensor)
-            c, cv = max(c + size / 2, r.hole_clearance + drill / 2), max(cl, r.pair("via", "via"))
+            c, cv = max(c + size / 2, r.hole_clearance + drill / 2), max(cl, r.pair("via", "via"), far_t(net, 0.0))
             for owner, R in ((ot, c + r.track / 2 + half), (on, c + r.neck / 2 + marg(c - size / 2 + r.neck / 2))):
                 sl, px, py = self._window(x - R, y - R, x + R, y + R)
                 if sl is not None:
@@ -360,7 +373,7 @@ class Grid:
             sl, px, py = self._window(x - R, y - R, x + R, y + R)  # no via of ours beside it, whatever the net
             if sl is not None:
                 ov[:, sl[0], sl[1]][:, np.hypot(px - x, py - y) < R] = BLOCKED
-        self._kept(ot, on, ov, cl, vd, vh, half)
+        self._kept(ot, on, ov, cl, vd, vh, half, far_t)
         # no via drilled into an SMD pad, its own net's included (solder wicks down it): ov_near keeps just the hole out
         # of the pad, ov the whole ring VIA_PAD_GAP from it. Under exposed thermal pads vias may go (not straddling one)
         ov_any, ov_near = ov.copy(), ov.copy()
@@ -381,7 +394,7 @@ class Grid:
         ov[near & ~under] = BLOCKED
         return ot, on, ov, ov_near, ov_any
 
-    def _kept(self, ot, on, ov, cl: float, vd: float, vh: float, half: float) -> None:
+    def _kept(self, ot, on, ov, cl: float, vd: float, vh: float, half: float, far_t=lambda net, none: none) -> None:
         """Kept copper (board.kept) as fixed copper of its net, like a pad: its net may come close, other nets keep
         the larger clearance of the two nets (and the hole clearance from a kept via's hole). No via of ours, of any
         net, comes nearer than hole-to-hole to a kept via's hole. A track of a net we do not route is no net's."""
@@ -391,7 +404,7 @@ class Grid:
             if it.kind == "generated":
                 continue
             k = self.net_id.get(it.net, BLOCKED)
-            c = max(cl, r.clr(it.net))
+            c = max(cl, r.clr(it.net), far_t(it.net, 0.0))
             li = [board.copper.index(x) for x in it.layers]
             w = it.width / 2  # a track's half width, a via's radius
             if it.kind == "track":

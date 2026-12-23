@@ -23,23 +23,22 @@ Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, s
 
 ## Last result
 
-pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-- 50 connections, 41 open, 0 KiCad DRC errors, 697 s.
-- Message: NOT READY TO ORDER: 41 connection(s) are missing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 28 no way past the fixed obstacles, 13 not finished in the time limit.
+- 50 connections, 0 open, 0 KiCad DRC errors, 88 s.
+- Message: All connections routed, no design-rule errors from the routing.
 - Note from the router: rule 'isolation creepage': constraint type creepage is not used by the router; ignored.
+- Note from the router: narrower than the net class width: /DE 0.56 mm (down to 0.25 mm wide), /RS485_A 0.3 mm (down to 0.25 mm wide), /~{RE} 0.27 mm (down to 0.25 mm wide), GND 0.61 mm (down to 0.25 mm wide).
 
-## Known hard case: the isolation rule
+The routed board is `routed/rs485_isolated.kicad_pcb`.
 
-The project has two custom rules in `rs485_isolated.kicad_dru`: 6 mm clearance and 6 mm creepage between the net
-classes `Bus` and `Logic`. KiCad's DRC accepts the unrouted board with these rules.
+## Notes on the result
 
-pcbroute at commit `7f08f70` does not finish the board with them: see "Last result" above. It prints
-`rule 'isolation gap' clearance approximated (scope: nets)` and `rule 'isolation creepage' creepage ignored`. The
-router gives each net of the class `Bus` a clearance of 6.0 mm against all other nets (`rule_audit` in the report), also
-against the other nets of the bus side. The parts of the bus side are closer than 6 mm, so most connections have no way.
-
-`result_no_dru.json` and `routed_no_dru/` are from a run without the `.kicad_dru` file. In that run the rule area
-(no copper from x = 27 mm to x = 33 mm) and the slot are the only things that keep the two sides apart.
+- The project has two custom rules in `rs485_isolated.kicad_dru`: 6 mm clearance and 6 mm creepage between the net
+  classes `Bus` and `Logic`. pcbroute keeps the clearance between these two groups only, so the parts of one side can
+  be close together. It does not use the creepage rule and says so. KiCad's DRC checks both rules on the routed board.
+- We checked that the rule is active in that check: with 6.6 mm in the rule file, KiCad reports errors on the
+  same tracks.
+- Until 2026-12-23 the router counted the 6 mm against all nets, and 41 of 50 connections stayed open.
 
 The files and the scripts are described in the [list of example boards](../README.md).

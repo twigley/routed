@@ -16,8 +16,8 @@ checks the routed board. Each key is used, mapped to a router mechanism, or refu
                               the two nets route as a pair; gap_mm sets the gap, zdiff_ohm the width
   length_groups (name, nets, max_skew_mm)
                               shorter nets of a group get bumps after routing; checked, and written as a KiCad skew rule
-  keepaway (a, b, min_mm)     the clearance of the side with fewer nets is raised to min_mm against every net
-                              (stricter than asked), and a KiCad rule checks the exact pair
+  keepaway (a, b, min_mm)     a clearance of min_mm between the nets of a and the nets of b (tracks, vias and pads),
+                              and a KiCad rule in the output checks it
   via_necks (net, min_mm, across, weights, probe_mm, window)
                               a via of another net may hole the net's pour only where min_mm of it is left across
                               the bus (router/necks.py); checked after routing. KiCad has no such rule
@@ -244,6 +244,7 @@ def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
 def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: str = "rules file") -> dict:
     """Put the file's rules into the router's Rules r (router/board.py), before the board's base track width is
     set. member: net -> its KiCad net classes. Returns the audit section `rules_file`."""
+    from ..router.board import Apart  # (that module calls this function)
     d = derive(intent, board, name)
     errors, rows = [], []
     for n, s in sorted(d["specs"].items()):
@@ -275,15 +276,11 @@ def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: s
     for ka in intent.get("keepaway") or []:
         A = [n for n in nets if derive_rules.matches(ka["a"], n)]
         B = [n for n in nets if derive_rules.matches(ka["b"], n)]
-        side = A if len(A) <= len(B) else B
-        for n in side:
-            if ka["min_mm"] > r.clr(n):
-                r.net_clr[n] = ka["min_mm"]
-            if n in r.net_pad_clr:
-                r.net_pad_clr[n] = max(r.net_pad_clr[n], ka["min_mm"])
-        rows.append({"net": f"{ka['a']} <-> {ka['b']}", "rule": "keepaway", "mm": ka["min_mm"], "nets": side,
-                     "status": "approximated", "note": "the clearance of these nets is raised against every net; "
-                     "a KiCad rule in the output checks the exact pair"})
+        if ka["min_mm"] > r.clearance:
+            r.apart.append(Apart(frozenset(A), frozenset(B), float(ka["min_mm"])))
+        rows.append({"net": f"{ka['a']} <-> {ka['b']}", "rule": "keepaway", "mm": ka["min_mm"], "nets": sorted({*A, *B}),
+                     "status": "enforced", "note": "between the nets of a and the nets of b only, to pads too; "
+                     "a KiCad rule in the output checks it"})
     for lg in (x for x in d["rules"] if x["kind"] == "skew"):
         rows.append({"net": ", ".join(lg["nets"]), "rule": "length_group", "name": lg["name"], "mm": lg["max_mm"],
                      "status": "enforced", "note": "after routing, shorter nets get bumps; checked after "
@@ -374,9 +371,27 @@ def check_routed(board: Path, applied: dict) -> dict:
     specs = derive_rules.specs_json(applied["specs"])
     tracks, vias, layers = si_rules.board_copper(Path(board))
     out = si_rules.run_checks(tracks, vias, Path(board), specs, applied["rules"], applied["stackup"], layers)
+    if any(s.get("width_mm") for s in specs.values()):
+        from ..router import board as bmod
+        out["widths"] = si_rules.check_widths(tracks, specs, bmod.load(Path(board)).pads)
+        out["ok"] &= out["widths"]["ok"]
     if applied.get("via_necks"):
         out["via_necks"] = check_necks(board, applied)
+        out["ok"] &= out["via_necks"]["ok"]
     return out
+
+
+def check_board(board: Path, path: Path, source: Path | None = None) -> dict:
+    """The checks of the rules file `path` on a routed board, without a run: check_routed's result and "not_met".
+    source: the board before routing, for the via_necks rules (None: they are not checked). Raises RulesFileError if
+    the file or a rule in it cannot be used."""
+    from ..verify import si_rules
+    intent = load(path)
+    d = derive(intent, board, Path(path).name)
+    checks = check_routed(board, {
+        "specs": d["specs"], "rules": d["rules"], "stackup": {**d["facts"].get("stackup", {}), **(intent.get("fab") or {})},
+        "via_necks": list(intent.get("via_necks") or []) if source else [], "board": str(source or board)})
+    return {"file": str(path), "checks": checks, "not_met": si_rules.unmet(checks)}
 
 
 def neck_problems(rule: dict, board: Path, where: str) -> tuple[list[str], list[str]]:

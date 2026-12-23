@@ -10,6 +10,7 @@ import math
 from collections import defaultdict
 import re
 from dataclasses import dataclass, field
+from typing import NamedTuple
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +65,15 @@ KEEP_MODES = ("all", "locked")
 EDGE_FLOOR = 0.3  # mm, copper to a routed board edge where the project sets 0
 
 
+class Apart(NamedTuple):
+    """A clearance between two groups of nets only (an isolation gap, a keep-away): each net of `a` and each net of `b`."""
+    a: frozenset
+    b: frozenset
+    mm: float
+    pads: bool = True  # False: the rule excepts pads (tracks and vias only)
+    smd: bool = True   # False: a rule for inner layers only, which says nothing about SMD pads
+
+
 @dataclass
 class Rules:
     clearance: float = 0.2
@@ -85,6 +95,7 @@ class Rules:
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
     net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
     net_smd_clr: dict = field(default_factory=dict)  # net -> its clearance to SMD pads, where a rule for inner layers only raised the rest
+    apart: list = field(default_factory=list)  # Apart: clearances between two groups of nets, beyond clr()
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
     grid_track: float = 0.0  # `track` before a narrower net class lowered it: the grid pitch follows this (pitch)
@@ -114,6 +125,22 @@ class Rules:
     def clr_smd(self, net: str) -> float:
         """The net's clearance where the other item (or itself) is a pad on an outer layer only."""
         return self.net_smd_clr.get(net, self.clr_pad(net))
+
+    def far(self, net: str) -> tuple:
+        """The nets that `net` keeps a larger clearance from: ((names, mm, pads, smd), ...), the same for nets with the
+        same rules. () for most nets."""
+        out = set()
+        for g in self.apart:
+            for me, other in ((g.a, g.b), (g.b, g.a)):
+                if net in me and (names := tuple(sorted(other - {net}))):
+                    out.add((names, g.mm, g.pads, g.smd))
+        return tuple(sorted(out))
+
+    def between(self, a: str, b: str, pad: bool = False, smd: bool = False) -> float:
+        """The clearance that a rule sets between the nets a and b, 0 if none. pad: one of the two items is a pad;
+        smd: a pad on an outer layer only."""
+        return max((g.mm for g in self.apart if (a in g.a and b in g.b or a in g.b and b in g.a) and a != b
+                    and (g.pads or not pad) and (g.smd or not smd)), default=0.0)
 
     def pair(self, a: str, b: str) -> float:
         """A custom rule's clearance between item types (track, via, pad), 0 if none."""
@@ -352,11 +379,60 @@ _DRU_USED = {"clearance", "hole_clearance", "hole_to_hole", "edge_clearance"}
 _UNIT = {"mm": 1.0, "mil": 0.0254, "um": 0.001, "in": 25.4}
 
 
+_SIDE = r"([AB])\.(NetClass|NetName|Net)\s*==\s*'([^']*)'"
+
+
+def _split(cond: str, op: str) -> list[str]:
+    """The parts of a condition between `op` (|| or &&) outside all brackets, their own outer brackets removed."""
+    def bare(t):
+        t = t.strip()
+        while t.startswith("(") and t.endswith(")"):
+            depth = 0
+            for i, ch in enumerate(t):
+                depth += (ch == "(") - (ch == ")")
+                if not depth:
+                    break
+            if i < len(t) - 1:
+                break
+            t = t[1:-1].strip()
+        return t
+    out, depth, at, t = [], 0, 0, bare(cond)
+    for i, ch in enumerate(t):
+        depth += (ch == "(") - (ch == ")")
+        if not depth and t.startswith(op, i):
+            out.append(bare(t[at:i]))
+            at = i + len(op)
+    return [*out, bare(t[at:])]
+
+
+def _net_pairs(cond: str, named) -> tuple[list[tuple[set, set]], bool] | None:
+    """A clearance condition as pairs of net groups: ([(nets of A, nets of B)], exact). None: it is not certain that the
+    pairs hold every case of the condition (one side has no name, a negation, an || that mixes the sides), so the rule
+    must count against all nets. Other tests in the condition only make it apply less often: the pairs are then
+    stricter, and not exact. named(what, name): the nets with this class or name."""
+    if re.search(r"!(?!=)", cond):
+        return None
+    out, exact = [], True
+    for term in _split(cond, "||"):
+        for part in _split(term, "&&"):
+            if "||" in part and len(set(re.findall(r"\b([AB])\.", part))) != 1:
+                return None
+        side: dict[str, set] = {"A": set(), "B": set()}
+        found = re.findall(_SIDE, term)
+        if {ab for ab, _, _ in found} != {"A", "B"}:
+            return None
+        for ab, what, name in found:
+            side[ab] |= named(what, name)
+        out.append((side["A"], side["B"]))
+        exact &= len(found) == 2 and not re.sub(_SIDE + r"|&&|[()\s]", "", term)
+    return out, exact
+
+
 def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
     """Custom rules (.kicad_dru), the part that makes clearances larger. A clearance rule raises the nets its
-    condition names (by NetClass / NetName / Net) to its minimum; if it names nets on both sides (A and B), only
-    the smaller side (a pair keeps the larger of its two clearances). A hole_clearance, hole_to_hole or
-    edge_clearance rule raises the board's.
+    condition names (by NetClass / NetName / Net) to its minimum, against all nets. If it names nets on both sides (A
+    and B), it holds between those two groups only (Rules.apart). A hole_clearance, hole_to_hole or edge_clearance
+    rule raises the board's.
     shortcut: conditions are scanned for names, not evaluated; relaxations and rules naming no nets (areas,
     courtyards) are ignored, which is stricter than KiCad or misses a rule; evaluate them if a board needs it."""
     if not path.exists():
@@ -433,13 +509,9 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
             elif con[1] == "edge_clearance":  # (cm4-baseboard: tracks 0.4 mm from the edge; raised for all our copper)
                 r.edge = max(r.edge, v)
             elif con[1] == "clearance":
-                side: dict[str, set] = {"A": set(), "B": set()}
-                for ab, what, name in re.findall(r"([AB])\.(NetClass|NetName|Net)\s*==\s*'([^']*)'", cond):
+                def named(what, name):
                     rx = wildcard(name)
-                    side[ab] |= {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
-                hit = min((s for s in side.values() if s), key=len) if side["A"] and side["B"] else side["A"] | side["B"]
-                if hit:
-                    row.update(scope="nets", nets=sorted(hit), status="approximated")
+                    return {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
                 # "A.Type != 'Pad'": tracks and vias only (clearbell: 0.3 mm for audio nets, which its 0.5 mm QFN
                 # pins cannot give; the pads keep the class value)
                 no_pad = re.search(r"[AB]\.Type\s*!=\s*'pad'", cond, re.I)
@@ -447,6 +519,15 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 # the 0.65 mm pins of an op-amp on B.Cu). shortcut: tracks and vias keep the clearance on every layer
                 on = [sexpr.unquote(x) for lay in rule.children("layer") for x in lay[1:]]
                 inner = bool(on) and all(re.fullmatch(r"inner|In\d+\.Cu", x) for x in on)
+                if (pairs := _net_pairs(cond, named)) is not None:  # between two groups of nets (rs485_isolated)
+                    groups, exact = pairs
+                    r.apart += [Apart(frozenset(a), frozenset(c), v, not no_pad, not inner) for a, c in groups if a and c and v > r.clearance]
+                    row.update(scope="net_pairs", net_pairs=[[sorted(a), sorted(c)] for a, c in groups], effective_mm=v,
+                               status="enforced" if exact and not on and severity == "error" else "approximated")
+                    continue
+                hit = set().union(*(named(what, name) for _, what, name in re.findall(_SIDE, cond)))
+                if hit:
+                    row.update(scope="nets", nets=sorted(hit), status="approximated")
                 for n in hit:
                     if inner:
                         r.net_smd_clr.setdefault(n, r.clr_smd(n))
@@ -652,6 +733,10 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
                      (floors or {}).get("min_track_width", 0))
     ns = pj.get("net_settings", {})
     member = _net_classes(ns, {p.net for p in pads if p.net})
+
+    def with_copper():  # a rule holds for the kept copper of a net without a pad too
+        return _net_classes(ns, {_net(x, codes) for head in ("segment", "arc", "via", "zone") for x in root.children(head)}
+                            - {""} | {p.net for p in pads if p.net})
     if copper_rules == "auto":
         from ..constraints import rules_file as rf
         from . import copper_rules as cr
@@ -694,7 +779,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     applied = None
     if rules_file:  # on top of the KiCad classes, before the narrowest width sets the base track below
         from ..constraints import rules_file as rf
-        applied = rf.apply(rules_file, path, rules, member, mins_track, rules_name)
+        applied = rf.apply(rules_file, path, rules, with_copper(), mins_track, rules_name)
         rules.skipped += applied["warnings"]
     rules.grid_track = rules.track
     if rules.net_width:  # no user class is narrower than the base track; every wider one is then a hard limit
@@ -708,7 +793,8 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         for c in cs:
             for lay, w in (cls_prof.get(c) or {}).items():
                 rules.net_layer_max.setdefault(n, {})[lay] = min(w, rules.net_layer_max.get(n, {}).get(lay, math.inf))
-    _dru(path.with_suffix(".kicad_dru"), member, rules)
+    if path.with_suffix(".kicad_dru").exists():
+        _dru(path.with_suffix(".kicad_dru"), with_copper(), rules)
     for n, gap in rules.pair_gap.items():
         if gap < rules.clr(n) - 1e-9:
             rules.skipped.append(f"{n}: differential pair gap {gap:g} mm is smaller than the clearance "

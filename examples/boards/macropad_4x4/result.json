@@ -1,10 +1,10 @@
 {
   "board": "macropad_4x4",
   "budget": "5m",
-  "seconds": 193,
+  "seconds": 39,
   "exit_code": 0,
   "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "78189e4",
+  "pcbroute_commit": "c6feec1",
   "pads": 167,
   "nets": 31,
   "connections": 65,
@@ -19,5 +19,6 @@
     "a keepout forbids pads; the router does not enforce that"
   ],
   "open_reasons": {},
+  "rules_not_met": null,
   "rules_checks": null
 }

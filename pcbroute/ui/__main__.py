@@ -133,26 +133,30 @@ def compute_result(out: Path, seconds: float) -> dict:
     if "attempts" in rep and not best:
         reason = rep.get("reason") or "Nothing could be placed on your floorplan: see the log for why."
         return {**bad, "headline": reason, "report": str(rp)}
-    rep = {**rep, **{k: v for k, v in best.items() if k in ("unrouted", "drv", "kicad_cli", "fab", "result", "drc_error")}}
+    rep = {**rep, **{k: v for k, v in best.items() if k in ("unrouted", "drv", "kicad_cli", "fab", "result", "drc_error", "rules_not_met")}}
     lab = labels(rep)
     st = _status({**lab, "fab_ok": True})  # the fab verdict overrides the headline below
     verdict = "BOARD CLEAN" if st.startswith("BOARD") else "ROUTER CLEAN" if st.startswith("ROUTER") else \
+        "RULES NOT MET" if st.startswith("RULES") else \
         "CONNECTED" if st.startswith("CONNECTED") else "INCOMPLETE"
     unrouted = rep.get("unrouted")
     boards = [Path(rep["output"])] if rep.get("output") and Path(rep["output"]).is_file() else sorted(out.glob("**/best/*.kicad_pcb"))
     board = boards[0] if boards else None
     say = {"BOARD CLEAN": ("good", "Every connection is routed and KiCad's own checks found no errors."),
            "ROUTER CLEAN": ("warn", "Every connection is routed. KiCad's full board check was not clean or not run: open it in KiCad and run the check."),
+           "RULES NOT MET": ("bad", ""),  # (the message below)
            "CONNECTED": ("warn", "Every connection is routed, but some tracks break the design rules: open the board in KiCad to see where."),
            "INCOMPLETE": ("bad", f"{unrouted if unrouted is not None else 'Some'} connection(s) could not be routed. "
                                  "Try a bigger outline, more time, or move parts apart in KiCad.")}[verdict]
+    if not lab.get("rules_ok", True):
+        say = ("bad", (rep.get("result") or {}).get("message") or "Rules of your rules file are not met (see the report).")
     if lab.get("drc_error"):
         say = ("warn", (rep.get("result") or {}).get("message") or "KiCad's design rule check did not finish: open the "
                "board in KiCad and run it before you order.")
     if not lab["fab_ok"]:
         say = ("bad", (rep.get("result") or {}).get("message") or "NOT READY TO ORDER: below the fab's minimums (see the report).")
     shown, hidden = listing(rep.get("open_connections") or best.get("open_connections"))
-    return {"verdict": verdict, "open_connections": shown, "open_hidden": hidden, "routed": verdict != "INCOMPLETE", "fab_ok": bool(lab["fab_ok"]), "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
+    return {"verdict": verdict, "open_connections": shown, "open_hidden": hidden, "routed": verdict != "INCOMPLETE", "fab_ok": bool(lab["fab_ok"]), "rules_ok": lab.get("rules_ok", True), "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
             "vias": rep.get("vias") if rep.get("vias") is not None else _count_vias(board),
             "size_mm": best.get("outline_mm"), "seconds": round(seconds, 1), "board": str(board) if board else None,
             "board_win": win_path(board) if board else None, "report": str(rp)}

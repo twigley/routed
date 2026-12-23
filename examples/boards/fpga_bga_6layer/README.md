@@ -26,29 +26,40 @@ FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, t
 
 ## Last result
 
-pcbroute at commit `b3aaf65`, on the CPU of a laptop with 8 threads, budget 20m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 20m:
 
-- 209 connections, 40 open, 8 KiCad DRC errors, 1291 s.
-- Message: NOT READY TO ORDER: 40 connection(s) are missing and KiCad found 8 design-rule error(s) from the routing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 39 not finished in the time limit, 1 a way is left.
-- Note from the router: narrower than the net class width: +1V2 6.23 mm, +3V3 1.8 mm, /VCCPLL 0.51 mm.
-- Note from the router: differential pair /LVDS0_P//LVDS0_N: the 0.15 mm gap holds on 79% of its length; 0.0 mm is closer.
-- Note from the router: differential pair /LVDS1_P//LVDS1_N: the 0.15 mm gap holds on 73% of its length; 0.0 mm is closer.
+- 209 connections, 23 open, 7 KiCad DRC errors, 1283 s.
+- Message: NOT READY TO ORDER: 23 connection(s) are missing and KiCad found 7 design-rule error(s) from the routing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 3 no room between other nets, 4 gave way to another net, 16 not finished in the time limit. Also 6 of your own rules (rules file) are not met: pair /LVDS0_N and /LVDS0_P: the two tracks run at the 0.15 mm gap on 53% of their length, at least 80% is needed; pair /LVDS1_N and /LVDS1_P: the two tracks run at the 0.15 mm gap on 50% of their length, at least 80% is needed; pair /LVDS2_N and /LVDS2_P: the two tracks run at the 0.15 mm gap on 58% of their length, at least 80% is needed; pair /LVDS3_N and /LVDS3_P: the two tracks run at the 0.15 mm gap on 59% of their length, at least 80% is needed; pair /LVDS_CLK_N and /LVDS_CLK_P: the two tracks run at the 0.15 mm gap on 12% of their length, at least 80% is needed; length group LVDS: the lengths differ by 6.69 mm, at most 2 mm is allowed.
+- Note from the router: narrower than the net class width: +1V2 7.9 mm (down to 0.1194 mm wide), +3V3 11.46 mm (down to 0.1194 mm wide), /VCCPLL 1.09 mm (down to 0.1194 mm wide).
+- Note from the router: differential pair /LVDS0_P//LVDS0_N: the 0.15 mm gap holds on 56% of its length; 0.0 mm is closer.
+- Note from the router: differential pair /LVDS1_P//LVDS1_N: the 0.15 mm gap holds on 56% of its length; 0.0 mm is closer.
 - Note from the router: differential pair /LVDS2_P//LVDS2_N: the 0.15 mm gap holds on 61% of its length; 0.0 mm is closer.
-- Note from the router: differential pair /LVDS3_P//LVDS3_N: the 0.15 mm gap holds on 83% of its length; 0.0 mm is closer.
-- Note from the router: differential pair /LVDS_CLK_P//LVDS_CLK_N: the 0.15 mm gap holds on 60% of its length; 0.0 mm is closer.
-- Note from the router: rules file: the diff pairs check failed (see rules_file.checks in the report).
-- Note from the router: rules file: the length groups check failed (see rules_file.checks in the report).
-- Note from the router: rules file: the reference check failed (see rules_file.checks in the report).
-- Note from the router: rules file: the via stubs check failed (see rules_file.checks in the report).
+- Note from the router: differential pair /LVDS3_P//LVDS3_N: the 0.15 mm gap holds on 62% of its length; 0.0 mm is closer.
+- Note from the router: differential pair /LVDS_CLK_P//LVDS_CLK_N: the 0.15 mm gap holds on 11% of its length; 0.0 mm is closer.
+- Note from the router: rule not met: pair /LVDS0_N and /LVDS0_P: the two tracks run at the 0.15 mm gap on 53% of their length, at least 80% is needed.
+- Note from the router: rule not met: pair /LVDS1_N and /LVDS1_P: the two tracks run at the 0.15 mm gap on 50% of their length, at least 80% is needed.
+- Note from the router: rule not met: pair /LVDS2_N and /LVDS2_P: the two tracks run at the 0.15 mm gap on 58% of their length, at least 80% is needed.
+- Note from the router: rule not met: pair /LVDS3_N and /LVDS3_P: the two tracks run at the 0.15 mm gap on 59% of their length, at least 80% is needed.
+- Note from the router: rule not met: pair /LVDS_CLK_N and /LVDS_CLK_P: the two tracks run at the 0.15 mm gap on 12% of their length, at least 80% is needed.
+- Note from the router: rule not met: length group LVDS: the lengths differ by 6.69 mm, at most 2 mm is allowed.
+- Note from the router: advice: the reference check failed (see rules_file.checks in the report).
+- Note from the router: advice: the via stubs check failed (see rules_file.checks in the report).
 
 ## Known hard case: the BGA on a CPU
 
-pcbroute at commit `7f08f70` does not finish this board in 20 minutes on a laptop CPU: see "Last result" above. 39 of
-the 40 open connections have the reason "not finished in the time limit". The folder has no routed copy for that
-reason. Try a longer budget or a GPU.
+pcbroute does not finish this board in 20 minutes on a laptop CPU. The folder has no routed copy for that reason. Try a
+longer budget or a GPU. The number of open connections depends on what else the laptop does: two runs of
+2026-12-23 ended with 9 and 23, and the run of 2026-12-22 with 40.
 
-In the partial result, the five LVDS pairs are routed with the width for 100 ohm (0.119 mm). They are coupled on
-53 % to 89 % of their length. The two tracks of a pair differ by up to 11.6 mm in length, and KiCad reports 8 skew
-errors. So the pairs need work by hand even when the board is complete.
+The five LVDS pairs in this partial result:
+
+- **The two halves of each pair have the same length** within 0.2 mm, from connector to FPGA. On 2026-12-22 they differed
+  by up to 11.6 mm: the length tuning came after the time limit and was skipped.
+- **The group of ten nets is not equal in length.** The check of the rules file and KiCad count the length of each via too
+  (1.6 mm here). The router's length tuning counts tracks only, and the nets have different numbers of vias. This is a
+  known gap.
+- **The pairs are coupled on 12 % to 59 % of their length.** The router routes them first and side by side. When other
+  connections find no way, it takes such a pair apart to connect more nets. The pairs need work by hand even when the board
+  is complete.
 
 The files and the scripts are described in the [list of example boards](../README.md).

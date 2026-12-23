@@ -451,8 +451,9 @@ def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
         '(rule pad_clearance (condition "A.Pad_Type == \'SMD\'") (constraint clearance (min 0.27mm)))\n'
         '(rule audio (condition "A.NetName == \'GND\' && A.Type != \'Pad\' && B.Type != \'Pad\'") (constraint clearance (min 0.4mm)))\n')
     b = bmod.load(p)
-    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.4, 0.3)
-    assert (b.rules.clr_pad("GND"), b.rules.clr_pad("POE1")) == (0.2, 0.5)  # (clearbell: not against pads)
+    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.2, 0.2, 0.4, 0.3)
+    assert [b.rules.between("POE1", n) for n in ("D", "GND", "POE1")] == [0.5, 0.5, 0]  # (the two classes, not all nets)
+    assert (b.rules.clr_pad("GND"), b.rules.between("POE1", "D", pad=True)) == (0.2, 0.5)  # (clearbell: not against pads)
     assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22, "pad/track": 0.27, "pad/via": 0.27} \
         and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5; zynq-som-pinguz: SMD pads 0.127)
     (layer, poly, th, nets), = b.copper_shapes
@@ -1640,3 +1641,13 @@ def test_a_narrower_netclass_does_not_make_the_grid_finer(tmp_path):
     r = bmod.load(p).rules
     assert r.track == 0.104 and r.net_width == {"A": 0.104}  # (the class width is still the limit for its nets)
     assert r.pitch() == 0.026  # (0.12 + 0.09) / 8, not (0.104 + 0.09) / 8 = 0.025
+
+
+@pytest.mark.parametrize("e", [0, 1, 2, 3, 7, 40])
+def test_a_large_window_is_pooled_by_rows_and_columns_with_the_same_values(e):
+    import torch.nn.functional as F
+    from pcbroute.router.route import _box_max
+    t = torch.rand((2, 37, 91), generator=torch.Generator().manual_seed(e))
+    assert torch.equal(_box_max(t, e), torch.nn.functional.max_pool2d(t, 2 * e + 1, 1, e)) if e < 19 else torch.equal(_box_max(t, e)[0, 0], torch.stack([t[0, :e + 1, max(0, x - e):x + e + 1].max() for x in range(91)]))
+    z = F.pad(t, (e, e, e, e), value=1.0)
+    assert torch.equal(_box_max(z, e, pad=False), F.max_pool2d(z, 2 * e + 1, 1))

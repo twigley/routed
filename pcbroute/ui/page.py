@@ -300,6 +300,7 @@ function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
  else if(st!=="done"||!r){tone="bad";kind="Error";verdict="The run failed";head=r&&r.headline?str(r.headline):"The run ended before a board came out. The last log lines usually say why."}
  else if(r.routed===false||r.verdict==="INCOMPLETE"){tone="bad";kind="Incomplete";verdict="Not fully routed";head=str(r.headline)}
  else if(r.fab_ok===false){tone="bad";kind="Routed";verdict="Not ready to order";head=str(r.headline).replace(/^NOT READY TO ORDER:\s*/i,"")}
+ else if(r.rules_ok===false){tone="bad";kind="Routed";verdict="Your rules are not met";head=str(r.headline).replace(/^RULES NOT MET:\s*/i,"")}
  else if(r.tone==="good"){tone="good";kind="Routed";verdict="Ready to order";head=str(r.headline)}
  else{tone="warn";kind="Routed";verdict="Check the board in KiCad";head=str(r.headline)}
  const b=$("banner");b.className="banner "+tone;put(b,ico(tone==="good"?"ok":tone==="warn"?"warn":"fail"),h("div",{},h("div",{class:"k"},kind),h("h2",{},verdict),h("p",{},head)));
@@ -323,7 +324,7 @@ function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
   bt.push(h("button",{class:"btn",type:"button",onclick:open("board")},ico("open"),"Open board in KiCad"));
   if(r&&r.board_win)bt.push(h("button",{class:"btn",type:"button",onclick:e=>copy(str(r.board_win),e.currentTarget)},ico("copy"),"Copy board path"))}
  put($("btns"),bt);$("btns").hidden=!bt.length;
- const fix=st==="done"&&r&&(r.routed===false||r.fab_ok===false);
+ const fix=st==="done"&&r&&(r.routed===false||r.fab_ok===false||r.rules_ok===false);
  if(st==="done"&&!fix)put($("next"),h("b",{},"What next"),h("ol",{},h("li",{},"Open the board in KiCad."),h("li",{},"Run Inspect > Design Rules Checker (DRC) and read anything it flags."),h("li",{},"Check the silkscreen text and part labels. Then order or export.")),
   r&&r.board_win?h("p",{class:"det"},"Board file: ",h("code",{},str(r.board_win))):null);
  else if(fix)put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"Do not order this board yet. Open it in KiCad and read the check results. Give the router more time, enlarge the outline or move parts apart. Then route again."),

@@ -24,11 +24,11 @@ Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2.5 A each, fuse, 
 
 ## Last result
 
-pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-- 44 connections, 0 open, 0 KiCad DRC errors, 319 s.
+- 44 connections, 0 open, 0 KiCad DRC errors, 90 s.
 - Message: NOT READY TO ORDER: below what jlcpcb can make: the input design: plated pad annular ring 0.15 mm, minimum 0.18 (12x).
-- Note from the router: narrower than the net class width: /OUT1B 0.77 mm, /OUT2B 0.73 mm, /VM 13.84 mm, /VM_RAW 1.4 mm.
+- Note from the router: narrower than the net class width: /OUT1B 0.77 mm (down to 0.25 mm wide), /OUT2B 0.73 mm (down to 0.25 mm wide), /VM 13.84 mm (down to 0.25 mm wide), /VM_RAW 1.4 mm (down to 2.602 mm wide).
 
 The routed board is `routed/motor_driver.kicad_pcb`.
 
@@ -37,7 +37,9 @@ The routed board is `routed/motor_driver.kicad_pcb`.
 - The fab check says "plated pad annular ring 0.15 mm, minimum 0.18 (12x)". These are the thermal vias inside the
   KiCad library footprint of U1 and U2 (0.5 mm pads with 0.2 mm holes). They are in the input board, not from the router.
   Choose a fab that makes them, or change the footprint.
-- The router made VM narrower than its net class for 13.8 mm. Look at the VM track from C1 to pin 5 of U1 and U2
-  and make it wider by hand where the board has room.
+- VM is narrower than the 2.77 mm for 5 A on 13.8 mm of its length: beside pin 5 of U1 and U2, where the next pins leave
+  no room, and on the way to C2 and C3. The router gives each piece the widest track that fits. Less than 1 mm is
+  0.25 mm wide, and most is 0.9 mm to 1.8 mm. Each driver takes 2.5 A, which needs 1.06 mm. Look at the narrow pieces and
+  add a pour of VM where the board has room.
 
 The files and the scripts are described in the [list of example boards](../README.md).

@@ -73,6 +73,7 @@ slow digital logic, microcontrollers and power parts that you place yourself or 
 |---|---|
 | `BOARD CLEAN` | Every connection is routed and KiCad's DRC found no error on the board. It does not mean that the board is right: the DRC cannot see a wrong schematic, a wrong footprint or a wrong part |
 | `ROUTER CLEAN (board DRC has errors)` | Every connection is routed and the new tracks are clean. KiCad still reports errors that the input board already had |
+| `RULES NOT MET` | Every connection is routed, but the board misses a rule of the rules file that you gave with `-c`. The message names each rule and by how much. KiCad's DRC does not look at these rules |
 | `INCOMPLETE` | Some connections are open. The report lists them. Finish them by hand |
 | `NOT READY TO ORDER` | The board has an open connection, a routing error, or a track, via or hole below the minimum that your fab can make. Do not order it. Read the message: it names the cause |
 | `NOT CHECKED` | KiCad's DRC did not finish, so nobody checked the board. Open it in KiCad, press B to fill the pours, run *Inspect > Design Rules Checker*, and then decide |

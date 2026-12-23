@@ -115,6 +115,13 @@ as history.
   [dense boards](DENSE_BOARD_SPEED.md) and the [assessment](../ASSESSMENT.md#2-dense-and-large-boards).
 - **No record of why a connection fails** — open (2026-12-22). `tried`, `last_reason` and `category` of the old
   `failures.json` are not kept by the GPU router.
+- **Length tuning counts no vias** — open (2026-12-23). The router makes the tracks of a length group equal, but KiCad and the
+  check of the rules file count each via with its length (1.6 mm). On `fpga_bga_6layer` the tracks of the ten LVDS nets
+  agree within 0.4 mm, and the check still finds 6.7 mm, because three of them have 2 or 4 vias. The pair tuning, the group
+  tuning and the pair check must use the same measure.
+- **Held pairs are taken apart when time gets short** — open (2026-12-23). A pair is routed first and held. If another
+  connection finds no legal way, the router lets go of all pairs. On `fpga_bga_6layer` this gives fewer open connections, but the
+  pairs then run side by side on 12 % to 59 % of their length.
 - **Deadline inside a search of the Rust core** — open (2026-12-22). `classic-repair-toolbox` overran its 300 s budget by
   about 290 s in one round.
 

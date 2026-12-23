@@ -76,9 +76,9 @@ keepaway: [{a: SW_NODE, b: AUDIO_IN, min_mm: 2.0}]
     assert r.clr("OBST") == pytest.approx(standards.ipc2221b_b2(300))  # IPC-2221B B2
     assert r.pair_gap["USB_D+"] == r.pair_gap["USB_D-"] == 0.25
     assert ("USB_D+", "USB_D-") in r.extra_pairs and 0.2 < r.net_width["USB_D+"] < 0.4  # 90 ohm
-    assert r.clr("SW_NODE") == pytest.approx(2.0) and r.clr("AUDIO_IN") < 2.0  # the side with fewer nets
+    assert r.between("SW_NODE", "AUDIO_IN") == 2.0 and r.clr("SW_NODE") < 2.0  # between these two nets only
     rows = {x["rule"]: x for x in r.audit["rules_file"]["rules"]}
-    assert rows["keepaway"]["status"] == "approximated" and rows["role"]["status"] == "recorded"
+    assert rows["keepaway"]["status"] == "enforced" and rows["role"]["status"] == "recorded"
     assert rows["length_group"]["status"] == "enforced"
     json.dumps(r.audit)  # the report holds it
 

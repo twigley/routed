@@ -61,3 +61,21 @@ def test_the_status_words():
     text = route.outcome({"unrouted": 3, "drc_error": "late"})["message"]
     assert text.startswith("NOT CHECKED") and "3 connection(s) are missing" in text
     assert route.outcome({"unrouted": 0})["ok"]  # --no-drc: the user asked for no check
+
+
+@pytest.mark.parametrize("budget, least", [("20", 120), ("200", 200)])
+def test_all_kicad_calls_share_a_limit_that_follows_the_budget(board, tmp_path, monkeypatch, capsys, budget, least):
+    # rs485_isolated: 697 s for a budget of 300 s, most of it in KiCad. Each call had its own 600 s
+    now, seen = [0.0], []
+    monkeypatch.setattr(route.time, "monotonic", lambda real=route.time.monotonic: real() + now[0])
+
+    def slow(b, *_, timeout=600, **__):
+        seen.append(timeout)
+        now[0] += 0.9 * least  # KiCad needs most of the time for the first call
+        return drc_kicad.parse_drc_json({"violations": [], "unconnected_items": []})
+
+    monkeypatch.setattr(drc_kicad, "run_drc", slow)
+    out = tmp_path / "out"
+    assert route.main([str(board), str(out), "--budget", budget, "--device", "cpu", "--fab", "none"]) == 0
+    assert least - 5 < seen[0] <= least and len(seen) == 2 and 20 <= seen[1] <= 0.11 * least + 9
+    assert "waiting for KiCad: its design rule check (DRC) of the new board (at most " in capsys.readouterr().out

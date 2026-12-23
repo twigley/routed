@@ -1,32 +1,32 @@
 {
   "board": "adc_frontend",
   "budget": "5m",
-  "seconds": 181,
-  "exit_code": 2,
+  "seconds": 23,
+  "exit_code": 0,
   "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "78189e4",
+  "pcbroute_commit": "c6feec1",
   "pads": 69,
   "nets": 16,
   "connections": 47,
-  "unrouted": 1,
-  "board_clean": false,
-  "kicad_unconnected": 1,
+  "unrouted": 0,
+  "board_clean": true,
+  "kicad_unconnected": 0,
   "kicad_errors": 0,
   "kicad_routing_errors": 0,
   "kicad_by_type": {},
-  "message": "NOT READY TO ORDER: 1 connection(s) are missing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 1 no way past the fixed obstacles.",
+  "message": "All connections routed, no design-rule errors from the routing.",
   "skipped_rules": [
-    "narrower than the net class width: +3.3VA 0.88 mm"
+    "narrower than the net class width: +3.3VA 0.88 mm (down to 0.25 mm wide), /VREF 0.29 mm (down to 0.25 mm wide)"
   ],
-  "open_reasons": {
-    "no_way": 1
-  },
+  "open_reasons": {},
+  "rules_not_met": [],
   "rules_checks": {
     "impedance": {
       "ok": true,
       "segments": 0,
       "out_of_tolerance": 0,
-      "worst": []
+      "worst": [],
+      "nets_off": []
     },
     "diff_pairs": {
       "ok": true,

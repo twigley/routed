@@ -25,18 +25,19 @@ Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 
 
 ## Last result
 
-pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-- 47 connections, 1 open, 0 KiCad DRC errors, 181 s.
-- Message: NOT READY TO ORDER: 1 connection(s) are missing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 1 no way past the fixed obstacles.
-- Note from the router: narrower than the net class width: +3.3VA 0.88 mm.
+- 47 connections, 0 open, 0 KiCad DRC errors, 23 s.
+- Message: All connections routed, no design-rule errors from the routing.
+- Note from the router: narrower than the net class width: +3.3VA 0.88 mm (down to 0.25 mm wide), /VREF 0.29 mm (down to 0.25 mm wide).
 
-## Known hard case: the keep-away
+The routed board is `routed/adc_frontend.kicad_pcb`.
 
-With `rules.yaml`, pcbroute at commit `7f08f70` leaves SCK open between U2 pin 11 and J1 pin 3 (reason: "no way past
-the fixed obstacles"). The keep-away gives SCK a clearance of 1.0 mm against all nets, not only against the three
-analogue nets. The pads of U2 are 1.27 mm apart, so no track can leave pin 11.
+## Notes on the result
 
-`result_no_rules.json` and `routed_no_rules/` are from a run without the rules file.
+- The keep-away holds between SCK and the three analogue nets only: tracks, vias and pads. KiCad's DRC checks it with
+  the rules in the output project (`routed/adc_frontend.kicad_dru`).
+- Until 2026-12-23 the router counted the 1.0 mm against all nets. The pads of U2 are 1.27 mm apart, so SCK stayed
+  open.
 
 The files and the scripts are described in the [list of example boards](../README.md).

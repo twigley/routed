@@ -1,7 +1,5 @@
-## Known hard case: the keep-away
+## Notes on the result
 
-`rules_with_keepaway.yaml` adds `keepaway: [{a: /FB, b: /SW, min_mm: 1.0}]`. With it, pcbroute at commit `7f08f70`
-leaves two connections open: EN from R3 to U1 pin 2, and FB at U1 pin 1 (reason: "no way past the fixed obstacles").
-The router gives FB a clearance of 1.0 mm against all nets, not only against SW. The pads of U1 are 0.95 mm apart, so
-no track can leave pin 1 or pin 2. The result of that run is in `known_hard/result_with_keepaway.json`.
-`rules.yaml` has no keep-away, so that the board routes. Check by eye that FB stays away from SW and L1.
+- The keep-away holds between FB and SW only, so FB and EN can leave the pins of U1 (0.95 mm apart). Until 2026-12-23
+  the router counted the 1.0 mm against all nets, and both stayed open.
+- Check by eye that FB also stays away from the inductor L1. The keep-away knows nets, not parts.

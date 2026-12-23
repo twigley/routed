@@ -5,3 +5,6 @@ nets:
   "/VIN_RAW": {current_a: 2}
   "+5V": {current_a: 2}
   "/SW": {current_a: 2}
+# FB is a sensitive input: it stays away from the switched node.
+keepaway:
+  - {a: /FB, b: /SW, min_mm: 1.0}
