@@ -1,8 +1,8 @@
 # Native Windows (no WSL)
 
 Status: implemented 2026-12-09. **Run end to end on a native Windows machine on 2026-12-20** (see
-"Native Windows run, 2026-12-20" below). The run covered the command line only. The web page, the Desktop icon and a
-GPU were not tried. pcbroute is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
+"Native Windows run, 2026-12-20" below). The run covered the command line only. **An Nvidia card ran on native Windows on
+2026-12-23** (see "Nvidia card on native Windows, 2026-12-23"). The web page and the Desktop icon were not tried. pcbroute is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
 unchanged.
 
 ## What was simulated and what was run
@@ -123,6 +123,85 @@ Then `bash scripts/setup_env.sh` and `bash -n` fail (`syntax error near unexpect
 no `.gitattributes`. This breaks `tests/test_macos.py::test_scripts_portable_to_bash32_and_bsd` on such a checkout.
 Suggested fix: add `*.sh text eol=lf` to a `.gitattributes` file.
 
+## Nvidia card on native Windows, 2026-12-23
+
+A second laptop with an RTX 3070 Ti (8 GB, driver 621.47), Windows 11 and KiCad 10.0.9. The commit was `3c656b3`. The Windows
+wheel is the one in `wheels\`. `scripts/amd_session.py --check-wheel` said that it fits these sources. Nothing else used the
+card during the timed runs. The laptop was plugged in. Everything ran in its own folder, with no administrator rights.
+
+**Install** (`Start-pcbroute.cmd -Gpu -Yes -NoShortcut -NoStart`, with `PCBROUTE_WORK` set for that one window):
+
+- It worked at the first try. It chose the `cu132` wheels, installed the Rust core and ended with the doctor line
+  `PyTorch 2.15.0+cu132 on cuda: NVIDIA GeForce RTX 3070 Ti Laptop GPU, search path: Rust core`.
+- Time: 559 s (the developer laptop: 212 s). Torch itself downloaded in 35 s. The rest was unpacking and the small packages.
+- Disk: 4.4 GB in the work folder (the table above says 5.4 GB for the same step on the developer laptop).
+- `-DryRun` and `-CheckOnly` printed the right decision and the exact pip command.
+
+**What is proved**
+
+| Question | Answer | How we know |
+|---|---|---|
+| Does torch see the card? | Yes: `cuda.is_available()` is true, a matrix product ran on the card | script, output read |
+| Does the Rust core load? | Yes: `core.load()` returns the module, `arch()` is `sm_86`, `abi()` is 2, no warning. Triton is `None` | script, output read |
+| Does the router use it? | Yes. In one run of `sensor_node` the core had 219 `relax`, 219 `trace` and 213 `costs` calls (we counted them with a wrapper around the module). The card showed 100 % load and 3.5 GB of memory | counted, and sampled with `nvidia-smi` |
+| Which device does pcbroute pick without `--device`? | `cuda` (`pick_device()`), and the report says `search path: Rust core` | output read |
+
+**Routes.** Five of the boards of [`examples/boards`](../../examples/boards/README.md) and the fixture `pic_programmer`, with
+`pcbroute auto` and a budget of 5 minutes. One run each, one after the other. The files that a board has (`rules.yaml`) were given
+with `-c`. The result was the same in all 18 runs: 0 open connections, KiCad found 0 errors. "Windows GPU" is the Rust core.
+"WSL GPU" is Ubuntu in WSL2 on the same laptop with the Triton scans (the Linux wheel of the core is not installed there).
+The time is the whole run in seconds. The time in brackets is the search only.
+
+| Board | Connections | Windows GPU | Windows CPU (numba) | WSL GPU |
+|---|---:|---:|---:|---:|
+| `sensor_node` | 50 | 41 (16) | 56 (35) | 131 (119) |
+| `buck_5v` | 29 | 51 (25) | 50 (27) | 119 (109) |
+| `adc_frontend` | 47 | 39 (17) | 50 (26) | 81 (70) |
+| `macropad_4x4` | 65 | 51 (13) | 92 (55) | 314 (300, budget used) |
+| `si` (fixture) | small | 27 (5) | 30 (8) | 38 (30) |
+| `pic_programmer` (fixture) | 125 | 109 (59) | 252 (209) | 318 (301, budget used) |
+
+- The Windows GPU is faster than the Windows CPU on every board. The gain in the search is 1.1 to 3.6 times and grows with the board.
+  The whole run has about 25 s of fixed cost (reading, KiCad's two checks), so small boards gain less.
+- The Triton path in WSL2 on the same card was the slowest of the three here. On the two largest boards it used the whole
+  budget of 300 s and was still clean. We did not find the cause. The Rust core is not installed there: it may be the first
+  thing to try.
+- Another program used the card from 08:30 to 09:23 of the same day. We discarded every time taken before that.
+
+**Tests.** `pytest` on native Windows over the files that touch the device (`test_router`, `test_blocked_skip`, `test_core`,
+`test_windows_cuda`, `test_cpu_scan`, `test_windows_xpu`, `test_native_windows`): 160 passed, 19 skipped, 1 failed. The CUDA cases of
+`test_router.py` and `test_blocked_skip.py` ran on the card and passed. `test_core.py` is skipped on Windows (it compares with
+Triton). `test_windows_cuda.py` needs the Microsoft C++ compiler `cl` and was skipped. The failure was a fault of the test
+`test_xpu_without_triton_scans_yields_to_cpu_numba`: it made a tensor on `xpu`, which a CUDA build of torch cannot do. It
+passed only where torch has XPU support. We fixed the test.
+
+**The test script of the card.** `scripts/gpu_test.py --quick` (boards `si` and `ecc83`, 3 fixed rounds each) ended with
+"OK. The GPU path works and its tracks are right". The seconds of routing, without reading, writing and checks:
+
+| Board | CPU | GPU without the core | GPU, Rust core | CPU / core |
+|---|---:|---:|---:|---:|
+| `si` | 6.1 | 275.4 | 1.9 | 3.2 x |
+| `ecc83` | 9.0 | 304.6 | 4.4 | 2.0 x |
+
+The tracks of the core are the same as on the CPU and as in the stored Linux reference. This is the proof that the real driver takes
+the kernels and gives the right bits. The GPU without the core (the plain path) is 60 to 140 times slower than with it, which is
+why pcbroute needs the core on Windows. We did not run `windows_gpu_test.ps1` itself (its own install into a second folder).
+
+**Stop.** We stopped three runs with the stop file (`PCBROUTE_STOP_FILE`, the file that the web page makes), during routing and during the
+checks. The router said "Stopping" in the same second. The search ended 0.4 to 2.7 s after the file appeared. The board was
+complete in these runs, so the stop kept all tracks. The rest of the time (15 to 35 s) is KiCad's check of the finished board. We
+did not stop a board that was far from done.
+
+**Faults in the documents and scripts**
+
+- The set-up time (212 s) and disk size (5.4 GB) in the table above came from one laptop. The second laptop needed 559 s and 4.4 GB.
+  The table now gives both.
+- `scripts\windows_gpu_test.ps1` writes its set-up log with `*>`. Windows PowerShell 5.1 makes that file UTF-16, and most tools
+  show it with a space between the letters. We changed it to UTF-8.
+- The test fault above.
+- `INSTALL.md` says to download the ZIP file of the main branch. That ZIP file has no `wheels` folder, so `-Gpu` finds no core and
+  the card is not used. The text of the GPU row names the ZIP file of a release, but the Windows steps do not. We added a line.
+
 ## What differs from WSL2 and native Linux
 
 | | WSL2 | Native Linux | Native Windows |
@@ -196,8 +275,9 @@ Sources for the script:
 
 ## GPU facts
 
-**Nobody has run the GPU path on native Windows with an Nvidia card yet.** The CPU build stays the default until the test below
-has passed.
+**The GPU path ran on native Windows with an Nvidia card on 2026-12-23**, on one laptop with an RTX 3070 Ti. See
+[the results](#nvidia-card-on-native-windows-2026-12-23). It was clean on six boards and 2 to 5 times faster than the CPU. The CPU
+build stays the default until a second card has confirmed this.
 
 An Nvidia GPU has two fast search paths. Both do the same work and give the same tracks:
 
@@ -215,8 +295,8 @@ chooses the CPU with numba (`pcbroute/device.py`). `--device cuda` still forces 
 |---|---|
 | Command | `Start-pcbroute.cmd -Gpu`. The first start also offers it when it sees an Nvidia card. `-Cpu` goes back |
 | Download | 2.4 GB, of which PyTorch is 2.1 GB (CPU build: 0.4 GB) |
-| Disk | 5.4 GB, measured on 2026-12-22 (CPU build: 2.6 GB). The setup asks for 10 GB free, because the download needs space too |
-| Setup time | 212 s on the developer laptop |
+| Disk | 5.4 GB, measured on 2026-12-22, and 4.4 GB on a second laptop (CPU build: 2.6 GB). The setup asks for 10 GB free, because the download needs space too |
+| Setup time | 212 s on the developer laptop, 559 s on a second laptop (2026-12-23) |
 | PyTorch | `torch 2.15.0+cu132`. PyTorch 2.15 for Windows exists for CUDA 13.2 and 13.4 only |
 | Nvidia driver | 595 or newer. CUDA 13 starts at 580, but an older driver than 595 refuses the kernels of CUDA 13.2 |
 | Rust core | `wheels\pcbroute_core-...-win_amd64.whl`, 0.15 MB. The ZIP file of a release holds it. The setup never builds it |
@@ -236,7 +316,7 @@ NVRTC of PyTorch 2.15.0+cu132. With it, on native Windows:
 - NVRTC compiles all 16 kernels, with no fused multiply-add.
 - Each kernel gives the same bits as the CPU path. The board `si` gets the same tracks as on the CPU.
 
-Only a card can prove the speed, and that the real driver takes the kernels.
+Only a card can prove the speed, and that the real driver takes the kernels. The run on a real card is below.
 
 ### Test a PC with an Nvidia card
 
@@ -391,7 +471,8 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
   GPU did not (see "Not verified at all" above).
 - The older router (`--router portfolio`) is removed (2026-12-22). `-c` and `--guides` work on the GPU router.
 - There is no `.lnk` shortcut, no installer and no PowerShell 7 test.
-- The Rust core with CUDA has never run on a real Nvidia card on native Windows. `triton-windows` is untried.
+- The Rust core with CUDA ran on one real Nvidia card on native Windows (RTX 3070 Ti, 2026-12-23). Other cards and
+  `triton-windows` are untried.
 - The setup script sets up Intel XPU on Windows, but pcbroute never routed on the Intel GPU there (torch sees it; the
   router runs on the CPU). AMD is not set up.
 

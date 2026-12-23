@@ -76,6 +76,8 @@ def test_xpu_without_triton_scans_yields_to_cpu_numba(monkeypatch):
     monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch, "xpu", type("X", (), {"is_available": staticmethod(lambda: True)}), raising=False)
+    zeros = torch.zeros  # (a torch without XPU support, such as the CUDA build, cannot make a tensor on "xpu")
+    monkeypatch.setattr(torch, "zeros", lambda *a, device=None, **k: zeros(*a, **k))
     monkeypatch.setattr(sweep, "available", lambda D: False)  # slow XPU path, as on Windows
     assert device.pick_device() == "cpu"
     monkeypatch.setattr(sweep, "available", lambda D: True)
