@@ -37,9 +37,9 @@ their data sheets on every pin that we could compare.
 
 ### Fix status (2026-12-23)
 
-The generators now carry the fixes below. The board files changed on `fpga_bga_6layer`, `motor_driver`,
+The generators carry the fixes below. The board files changed on `fpga_bga_6layer`, `motor_driver`,
 `rs485_isolated` and `rp2040_4layer`. The other boards are made again with new note text only. The routing results
-in the board READMEs are from the old files and are marked "to measure again". We did not route any board.
+in the board READMEs were from the old files. We have now routed all nine boards again (see the routing section below).
 For each changed board we made it again with its generator, then ran KiCad ERC and DRC on the unrouted board with
 the schematic parity check. The DRC shows the same violation types as before the change (the open connections, and
 silk warnings; the silk warnings rise with the number of new parts). The ERC is unchanged: two pin-to-pin warnings
@@ -63,10 +63,58 @@ Not changed, and still open: R9, B6, B7, B8, A3 to A7, P8, Q5, Q8 to Q10, F6 to 
 everything under "Not checked". The ferrite beads of `rs485_isolated` and the oscillator, crystal and fuse parts on
 other boards still have no part number. We did not add a part that we could not confirm from a data sheet.
 
+### Routing of the corrected boards (2026-12-23)
+
+We routed all nine boards again with `examples/boards/tools/route.py`, with the budget of each board, on the CPU with four
+threads, one board at a time. We compared each result with the result of commit `7ddaf37` (the old boards). The router
+code was not changed. The READMEs, notes, pictures and `result.json` files are new, and the "to measure again" marks are gone.
+
+| Board | Connections | Open | KiCad errors | Exit | Time | Against 7ddaf37 |
+|---|---|---|---|---|---|---|
+| `sensor_node` | 50 | 0 | 0 | 0 | 36 s | same result (51 s before) |
+| `usbc_uart` | 55 | 0 | 0 | 2 | 66 s | same two failed rules, worse numbers: coupled on 16 % (24 %), lengths 0.88 mm apart (0.59 mm) |
+| `buck_5v` | 29 | 0 | 0 | 0 | 19 s | same result |
+| `adc_frontend` | 47 | 0 | 0 | 0 | 20 s | same result |
+| `macropad_4x4` | 65 | 0 | 0 | 0 | 46 s | same result |
+| `rs485_isolated` | 52 (50) | 0 | 0 | 0 | 65 s | clean with the 6 mm rule, with the two ferrite beads |
+| `motor_driver` | 44 | 0 | 0 | 2 | 71 s | same exit code: the fab check rejects the thermal vias of the library footprint. VM narrower than its rule on 6.45 mm (13.84 mm before) |
+| `rp2040_4layer` | 133 | 0 | 0 | 2 | 90 s | same six failed rules, nearly the same numbers (see below) |
+| `fpga_bga_6layer` | 221 (209) | 20 (23) | 6 (7) | 2 | 1295 s | not finished, as before; see below |
+
+Why some results moved: the router gives a different result for the same circuit and placement when the order of the
+parts in the board file changes. Making a board again with the generator gives new ids and a new order. `usbc_uart` shows
+this: its circuit and placement did not change, and the USB pair moved from 24 % to 16 % coupling.
+
+**`usbc_uart`, RULES NOT MET.** The pair `/USB_D+` and `/USB_D-` runs at its 0.2 mm gap on 16 % of its length (80 % is
+needed), and the two lengths differ by 0.88 mm (0.5 mm is allowed). The cause is the board and the router. The pair has
+five pads on each net, and the pads of J1 are interleaved. The 80 % and the 0.5 mm are limits of the router
+(`COUPLED_SHARE` and `match_mm` in `pcbroute/verify/si_rules.py`). The rules file of the board gives only the gap. The
+CH340C data sheet gives neither limit. We changed neither the board nor the rule.
+
+**`rp2040_4layer`, RULES NOT MET.** The router already used the width for 90 ohm on most of the pair before we set the class
+`USB` to 0.28 mm, so the class change did not change the result: it makes the class agree with the rules file and the
+data. The six failed rules are the same as before. Pieces beside the pads (0.64 mm and 1.69 mm on `/USB_D+` and `/USB_D-`,
+2.23 mm and 2.19 mm on the two nets at the connector) are 0.2 mm wide (101.9 ohm), because the pads of U1 are 0.2 mm wide
+on a 0.4 mm pitch. The pairs run at the gap on 27 % and 33 % (24 % and 28 % before). Each half is short and has a series
+resistor of 27 ohm (the RP2040 data sheet asks for it), so the pads take a large part of the length. The cause is the
+board and the router. A data sheet or a calculation does not support a change of the rule, so we kept it.
+
+**`fpga_bga_6layer`, not finished.** The run ended with 20 open connections (all "not finished in the time limit"), 6 skew
+errors, and 7 failed rules of the rules file. Against the old board, the open connections fell from 23 to 20 and the
+pairs are coupled more (59 % to 72 %, before 12 % to 59 %). One thing is worse: the halves of the pair `LVDS2` differ by
+5.34 mm (before, no pair was above 0.5 mm), and the LVDS group differs by 12.34 mm (6.69 mm). The nets of the second PLL
+filter, the 2.5 V supply and its capacitor are routed. We think that the time limit causes the length error, as on the old
+board. We did not test it with a longer budget. There is no routed copy of this board, as before.
+
+We read the pictures once. The new text in them is the same silk text as before. In `rs485_isolated` the labels of C5 and
+FB2 and of C1 and C2 touch each other, and the labels H1 and H2 are cut by the board edge. This was so before the change. We
+moved FB2, R2 and R3 to stop the courtyards from overlapping. No part is outside a board. The KiCad pictures do not show
+the pours.
+
 ### Effect on the router tests
 
-The first version of this check changed no board file. The fixes in the fix status above change four boards. Measure
-the new files again before you compare them with an old result.
+The routing section above replaces the old results of the nine boards. Compare any new measurement with these numbers, not
+with `7ddaf37`.
 
 ## How we made the check
 
