@@ -172,10 +172,11 @@ connected and no routing error.
 Four boards are clean now. `sf-motion` and `composermidicv` used all their time, so they need a run on a graphics
 card.
 
-`mm32-clion-project` is worse in KiCad's count, although the router's own count falls from 15 to 6. The benchmark gave
+`mm32-clion-project` is worse than the benchmark in KiCad's count, although the router's own count falls from 15 to 6. The benchmark gave
 up 15 connections of the motor supplies at once, and pours joined 13 of them. Now these nets get tracks up to 1 mm
-wide, which take the room of other nets. A second run gave 6 too, but it had the same connection order, so it proves
-nothing. A comparison over three orders has not finished. Until then this board counts as a possible loss.
+wide, which take the room of other nets. The first of three
+connection orders on the CPU, with 300 seconds for each version, gives another picture: KiCad finds 10 open connections before this
+change and 6 after it. The other two orders have not finished, so the effect on this board is open.
 
 We also tried a last step that takes such a track out if a pour covers both of its pads and another connection is
 open. It changed nothing on `mm32-clion-project` and `sf-motion`, so it is not in the code.
