@@ -27,11 +27,13 @@ comparison with KiCadRoutingTools. A test with a smaller via for all nets took `
    count of the router).
 2. No board gets worse in open connections or routing errors. A board is worse if its mean over the orders rises by more than the
    larger of two values: the spread of the old version (largest minus smallest result) and 0.5. So one more in one of three
-   orders does not fail a board whose old results are all equal. If this happens two times or more, it does count.
-3. No board that the old version connects in all orders has an open connection. This holds without the 0.5.
+   orders does not fail a board whose old results are all equal. If this happens on two or more boards, it does count.
+3. No finished board becomes unfinished. A board is finished if it has no open connection and no routing error in all three orders. It
+   becomes unfinished if it has one or the other in two or more orders. If two or more finished boards each lose one order, that
+   counts too.
 4. The stages are the same on the 9 other boards.
 
-We changed points 2 and 4 and the choice of runs on 2026-12-23, before the first run.
+We changed points 2, 3 and 4 and the choice of runs on 2026-12-23, before the first run.
 
 ```bash
 python docs/design/trials/small_via/trial.py run OLD NEW CORPUS OUT

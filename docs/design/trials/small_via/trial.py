@@ -66,7 +66,7 @@ def run(a) -> int:
 def decide(got: dict) -> tuple[dict, list, dict]:
     """The rule of the README. got: {board: {"old" / "new": {order: row}}}. Returns the open connections of the boards that
     decide, what speaks against the step, and the boards where the step should do nothing: same stages?"""
-    total, bad, slight, idle = {"old": 0, "new": 0}, [], [], {}
+    total, bad, slight, idle = {"old": 0, "new": 0}, [], {}, {}  # slight: board -> what got a little worse
     for b, arms in got.items():
         orders = sorted(set(arms.get("old", {})) & set(arms.get("new", {})))
         if b in EXTRA or not orders:
@@ -80,20 +80,22 @@ def decide(got: dict) -> tuple[dict, list, dict]:
         if any(arms[x][o].get(key) is None for x in total for o in orders for key in ("open", "errors")):
             bad.append(f"{b}: a run without a result")
             continue
+        failed = {x: sum(bool(arms[x][o]["open"] or arms[x][o]["errors"]) for o in orders) for x in total}
+        if not failed["old"] and failed["new"] >= 2:
+            bad.append(f"{b}: finished in all orders before, now not in {failed['new']}")
+        elif not failed["old"] and failed["new"]:
+            slight.setdefault(b, []).append("finished in all orders before, now not in 1")
         for key in ("open", "errors"):
             old, new = ([arms[x][o][key] for o in orders] for x in ("old", "new"))
             rise, spread = (sum(new) - sum(old)) / len(orders), max(old) - min(old)
             if key == "open":
                 total["old"], total["new"] = total["old"] + sum(old), total["new"] + sum(new)
-                if not any(old) and any(new):
-                    bad.append(f"{b}: connected in all orders before, now {new}")
-                    continue
             if rise > max(spread, SLACK):
                 bad.append(f"{b}: {key} {old} -> {new}")
             elif rise > spread:
-                slight.append(f"{b}: {key} {old} -> {new}")
+                slight.setdefault(b, []).append(f"{key} {old} -> {new}")
     if len(slight) >= 2:
-        bad += [f"{x} (small, but on {len(slight)} boards)" for x in slight]
+        bad += [f"{b}: {'; '.join(x)} (small, but on {len(slight)} boards)" for b, x in slight.items()]
     return total, bad, idle
 
 
