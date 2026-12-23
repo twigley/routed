@@ -10,7 +10,7 @@ d = Design("usbc_uart", "USB-C to UART adapter: CH340C with ESD protection", lay
 d.rect(54, 26, r=1.5)
 d.notes = ["J1 is a USB-C device port: 5k1 on CC1 and CC2 asks the host for 5 V.",
            "U2 runs from 3.3 V, so V3 connects to VCC and the UART levels are 3.3 V.",
-           "USB_D+ and USB_D- pass through U1 (pins 3-4 and 1-6) on the way to U2. Keep the pair short and coupled.",
+           "USB_D+ and USB_D- pass through U1 (pins 1-6 and 3-4) on the way to U2. Keep the pair short and coupled.",
            "J2 pin 2 (+5V) and pin 3 (+3V3) are both outputs. Use only one of them to power the target, and never feed either pin.",
            "F1 has no part number: hold current and trip current are not checked."]
 
@@ -21,8 +21,10 @@ d.R("R1", "5k1", "CC1", "GND", (11.5, 6.3, 0), "USB port")
 d.R("R2", "5k1", "CC2", "GND", (11.5, 19.7, 0), "USB port")
 d.part("F1", "Device:Polyfuse", "Fuse:Fuse_1206_3216Metric", "500mA", {1: "VBUS", 2: "+5V"},
        at=(13, 3.2, 0), block="USB port")
+# D+ is on channel 1 (pins 1 and 6), so that the pair reaches U2 without a crossing. The two channels are equal: the
+# data sheet (ST DS4260 rev. 7) gives one value for "any I/O pin" and a capacitance match of 0.015 pF between them
 d.part("U1", "Power_Protection:USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6", "USBLC6-2SC6",
-       {1: "USB_D-", 6: "USB_D-", 3: "USB_D+", 4: "USB_D+", "GND": "GND", "VBUS": "+5V"},
+       {1: "USB_D+", 6: "USB_D+", 3: "USB_D-", 4: "USB_D-", "GND": "GND", "VBUS": "+5V"},
        at=(14.5, 13, 0), block="USB port")
 
 d.part("U2", "Interface_USB:CH340C", "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm", "CH340C",

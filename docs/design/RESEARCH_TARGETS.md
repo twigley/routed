@@ -55,7 +55,9 @@ More time does not fix the densest boards, so the search gets stuck. This is a d
 open connection, and it proves the `no_way` cases, where no way exists past the fixed obstacles. More time cannot help
 those. The region problem of `mushak-micromouse` (target 1) is one such cause.
 
-Probable causes to test: layer assignment, pin escape and via positions. First find, from the failure data of several
+A separate escape stage is not the answer: the [trial of 2026-12-23](trials/escape/README.md) says so.
+
+Probable causes to test: layer assignment, the space in the channels and via positions. First find, from the failure data of several
 dense boards, where the open connections stop. Then change the cause that is common to most of them.
 
 ## A signal for both

@@ -111,6 +111,24 @@ FB2 and of C1 and C2 touch each other, and the labels H1 and H2 are cut by the b
 moved FB2, R2 and R3 to stop the courtyards from overlapping. No part is outside a board. The KiCad pictures do not show
 the pours.
 
+### Two boards without a crossing in the USB pair (2026-12-23, later)
+
+On `usbc_uart` the two channels of the ESD part U1 are exchanged (T1). On `rp2040_4layer` the resistors R1 and R2 changed places,
+and each is turned by 180 degrees (Q3). ERC, DRC with parity and the net comparison find nothing new. We routed both again with the same
+router, on the CPU with three threads. The check of the pair was corrected in between, so the old boards are given by the
+corrected check too.
+
+| Board, pair | Coupled, before | Coupled, now | Lengths apart, before | Lengths apart, now |
+|---|---|---|---|---|
+| `usbc_uart`, `USB_D` | 19 % | 31 % | 0.04 mm | 0.05 mm |
+| `rp2040_4layer`, `USB_CON_D` (J1 to R1, R2) | 34 % | 59 % | 2.09 mm | 0.96 mm |
+| `rp2040_4layer`, `USB_D` (R1, R2 to U1) | 30 % | 80 % | 0.24 mm | 0.04 mm |
+
+Both boards have 0 open connections and 0 KiCad errors. **Both still end with `RULES NOT MET`.** `usbc_uart` misses one rule: the coupling
+(80 % is needed). `rp2040_4layer` misses six: the coupling and the lengths (0.5 mm is allowed) of `USB_CON_D`, and the 90 ohm on
+0.7 to 1.7 mm of each of the four nets, beside narrow pads. The pair from the resistors to U1 now meets its pair rule. These
+numbers replace the ones above for the two boards.
+
 ### Effect on the router tests
 
 The routing section above replaces the old results of the nine boards. Compare any new measurement with these numbers, not
@@ -187,7 +205,7 @@ Parts with a part number: U1 USBLC6-2SC6, U2 CH340C, U3 AP2112K-3.3, F1 fuse, J1
 
 | Ref | Item | Level | Finding | Source |
 |---|---|---|---|---|
-| T1 | U1, SOT-23-6 | ok | Pins agree: I/O1 1 and 6 (D-), GND 2, I/O2 3 and 4 (D+), VBUS 5. The VBUS pin is on +5V after F1. The data sheet gives VRM 5.25 V. | D6 page 1 and Table 2 (p. 2) |
+| T1 | U1, SOT-23-6 | ok | Pins agree: I/O1 1 and 6 (D+), GND 2, I/O2 3 and 4 (D-), VBUS 5. Until 2026-12-23 D- was on I/O1 and D+ on I/O2. The two channels are equal, so both ways are right: the data sheet gives one value for "any I/O pin to GND", it names no channel for D+ or D- in its pin list, and it states a capacitance match of 0.015 pF for the balance of D+ and D-. The VBUS pin is on +5V after F1. The data sheet gives VRM 5.25 V. | D6 page 1 and Table 2 (p. 2) |
 | T2 | U2, SOP-16 | ok | Pins agree: GND 1, TXD 2, RXD 3, V3 4, UD+ 5, UD- 6, pins 7 and 8 empty, CTS 9, DSR 10, RI 11, DCD 12, DTR 13, RTS 14, R232 15, VCC 16. | D7 section 4 |
 | T3 | U2, 3.3 V operation | ok | At 3.3 V the data sheet says to join V3 to VCC. VCC must be 3.1 V to 3.6 V. The board does this. C1 puts 100 nF on VCC. Pins 7 and 8 stay open ("must be suspended"). Unused modem inputs may dangle. R232 has a built-in pull-down. | D7 section 5.1, section 6.3 |
 | T4 | U3, SOT-23-5 | ok | Pins agree: VIN 1, GND 2, EN 3, NC 4, VOUT 5. EN is on VIN, which means "normal work". Input 5 V is below the 6.0 V recommended maximum. C3 (1 uF) is on the input. C4 (1 uF) and C2 (10 uF) are on the output. All agree with the 1 uF test value. | D5 Pin Descriptions (p. 2), Recommended Operating Conditions (p. 3) |
@@ -286,7 +304,7 @@ Parts with a part number: U1 RP2040, U2 W25Q16JVSS, U3 AP2112K-3.3, D1 B5819W, J
 |---|---|---|---|---|
 | Q1 | U1, QFN-56 | ok | All pins agree: IOVDD 1, 10, 22, 33, 42, 49; DVDD 23 and 50; ADC_AVDD 43; VREG_VIN 44; VREG_VOUT 45; USB_VDD 48; XIN 20; XOUT 21; SWCLK 24; SWD 25; RUN 26; TESTEN 19 (on ground); USB_DM 46; USB_DP 47; QSPI_SD3 51, SCLK 52, SD0 53, SD2 54, SD1 55, SS 56; ground pad 57. GPIO0 is pin 2 and GPIO29 is pin 41. | D13 section 5.5.2 (Tables 636 to 642) |
 | Q2 | Decoupling | ok | 100 nF at each IOVDD pin and at USB_VDD, ADC_AVDD and DVDD. 1 uF at VREG_VIN (C17) and at VREG_VOUT (C16), as the data sheet asks. | D14 sections 2.1.2 and 2.1.3 |
-| Q3 | USB resistors | ok | The data sheet needs 27 ohm in series on each USB pin. R1 and R2 are 27 ohm. The pull-ups and pull-downs are inside the part. | D13 Table 641, section 1.4.2 |
+| Q3 | USB resistors | ok | The data sheet needs 27 ohm in series on each USB pin. R1 (D+) and R2 (D-) are 27 ohm. Since 2026-12-23 R1 is left of R2 and pad 1 of each points to J1, so that the pair does not cross. The circuit is the same. The pull-ups and pull-downs are inside the part. | D13 Table 641, section 1.4.2 |
 | Q4 | Flash and boot | ok | U2 pins agree: /CS 1, DO 2, IO2 3, GND 4, DI 5, CLK 6, IO3 7, VCC 8. QSPI_SS has a 10k pull-up and a 1k resistor to the BOOT key, as in the reference design. | D16 section 3.1 (p. 5), D14 flash section |
 | Q5 | Crystal | note | The crystal has the value "12MHz" and no part number. The 15 pF capacitors and the 1k resistor are right for a crystal with 10 pF load and 50 ohm maximum ESR. The reference design uses the Abracon ABM8-272-T3. Name the part. | D14 crystal section |
 | Q6 | USB pair impedance | weak | The rules file asks for 90 ohm. Tracks of 0.2 mm with a gap of 0.15 mm on 0.21 mm of prepreg give 103 ohm (calculated with the project formula). The README already states 102 ohm. A width of 0.28 mm gives 90 ohm. Change the class `USB` width in `make_board.py`, or change the target. | calculated |

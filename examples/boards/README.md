@@ -73,17 +73,17 @@ pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/u
 
 ## Results
 
-pcbroute at the router code of commit `da2d1db` (the working branch merged; the later commits change only example files), 2026-12-23, on the CPU of one laptop (4 threads, no graphics card used). The boards were corrected after the check against the data sheets: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md). "Connections" is the
+pcbroute at the router code of commit `da2d1db` (the working branch merged; the later commits change only example files), 2026-12-23, on the CPU of one laptop (4 threads, no graphics card used). `usbc_uart` and `rp2040_4layer` were changed and routed again later that day at `f466a19` and `30234f2`, with 3 threads. The boards were corrected after the check against the data sheets: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md). "Connections" is the
 number that pcbroute counts after it reads the pours.
 
 | Board | Connections | Budget | Time | Open | KiCad DRC errors | Result |
 |---|---|---|---|---|---|---|
 | `sensor_node` | 50 | 3 min | 36 s | 0 | 0 | Clean |
-| `usbc_uart` | 55 | 5 min | 66 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair is coupled on 16 % of its length, and its lengths differ by 0.88 mm |
+| `usbc_uart` | 55 | 5 min | 77 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair is coupled on 31 % of its length (80 % is needed) |
 | `buck_5v` | 29 | 5 min | 19 s | 0 | 0 | Clean, with a keep-away between FB and SW |
 | `motor_driver` | 44 | 5 min | 71 s | 0 | 0 | Routed. The fab check rejects the thermal vias of the library footprint. VM is narrower than its rule (2.03 mm for 4 A) on 6.45 mm beside pads |
 | `macropad_4x4` | 65 | 5 min | 46 s | 0 | 0 | Clean |
-| `rp2040_4layer` | 133 | 15 min | 90 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair (coupling on 27 % and 33 %, and 102 ohm on up to 2.2 mm beside its pads) |
+| `rp2040_4layer` | 133 | 15 min | 126 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair between J1 and the resistors is coupled on 59 % (80 % is needed) and its lengths differ by 0.96 mm. All four USB nets have 102 ohm on up to 1.7 mm beside the pads |
 | `adc_frontend` | 47 | 5 min | 20 s | 0 | 0 | Clean, with the keep-away of SCK |
 | `rs485_isolated` | 52 | 5 min | 65 s | 0 | 0 | Clean, with the 6 mm isolation rule. KiCad's DRC checks the clearance and the creepage |
 | `fpga_bga_6layer` | 221 | 20 min | 1295 s | 20 | 6 | Known hard case: not finished in the time. The errors are skew errors of the LVDS nets |
@@ -142,7 +142,9 @@ The first runs used pcbroute at commit `7f08f70`. They showed five faults, which
 These limits stay:
 
 - **The creepage constraint is ignored**, with a message. The clearance rule covers `rs485_isolated`, and KiCad's DRC checks both.
-- **Short pairs with many pads are not coupled** on most of their length (`usbc_uart`, `rp2040_4layer`).
+- **Short pairs with many pads are not coupled** on enough of their length (`usbc_uart`, `rp2040_4layer`). The
+  [note on pairs](../../docs/design/PAIR_COUPLING.md) gives the causes. The pairs do not cross any more on both boards.
+  On `rp2040_4layer` the pair from the resistors to the chip now meets the rule.
 - **A power track to a small load takes the full width.** `buck_5v`: the branch of +5V to the LED D2 is as wide as
   the 2 A output. This is correct by the rule and odd to look at. A person would not draw it.
 
