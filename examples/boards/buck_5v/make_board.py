@@ -11,7 +11,9 @@ d.rect(50, 34, r=1)
 d.notes = ["Output: 0.8 V x (1 + R1 / R2) = 0.8 x (1 + 52k3 / 10k) = 4.98 V.",
            "Hot loop: C1, C3 and U1 pins IN and GND. Keep it on the top layer, as short as possible.",
            "SW carries fast edges: keep it small. Keep FB away from SW and L1.",
-           "D1 clamps input surges. F1 opens if the input is reversed and D1 conducts."]
+           "D1 clips small input transients only. The AP63200 allows 35 V on VIN, and the clamp voltage of a 33 V TVS diode is above that.",
+           "No TVS diode fits the 7 V to 30 V range: a real design needs a limited supply range or another surge part.",
+           "D1 is bidirectional, so the board has no protection against a reversed input. F1 does not open in that case."]
 
 d.part("J1", "Connector:Screw_Terminal_01x02", "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
        "VIN 7-30V", {1: "VIN_RAW", 2: "GND"}, at=(6, 14.5, 270), block="Input")

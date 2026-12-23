@@ -2,7 +2,7 @@
 
 **Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
-Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and surge diode.
+Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and a TVS diode for small transients only.
 
 - Copper layers: 2 (1.6 mm FR4, 35 um copper)
 - Rules file: `rules.yaml`, give it with `-c`
@@ -25,6 +25,8 @@ Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and su
 - `pour_whole`: The ground pour on B.Cu is not cut under U1 and L1
 
 ## Last result
+
+**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text. The result below is from the old files.
 
 pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
 
