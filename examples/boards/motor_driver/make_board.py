@@ -1,4 +1,4 @@
-"""motor_driver: two brushed DC motor drivers, 24 V and 2.5 A each. High current into small pads, thermal
+"""motor_driver: two brushed DC motor drivers, 24 V and 2 A each. High current into small pads, thermal
 pads with vias, a bulk capacitor."""
 import sys
 from pathlib import Path

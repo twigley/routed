@@ -21,12 +21,12 @@ check it yourself.
 | [`sensor_node`](sensor_node/) | ATtiny1614 with a BME280 climate sensor, 3.3 V regulator | 2 | 45 x 30 | 22 | A small board that routes in one minute. A wider net class for the supply. A ground pour |
 | [`usbc_uart`](usbc_uart/) | USB-C to UART adapter with a CH340C | 2 | 54 x 26 | 22 | A USB 2.0 pair (a differential pair: two tracks that run side by side) through an ESD part. A USB-C connector |
 | [`buck_5v`](buck_5v/) | Step-down converter, 7 V to 30 V in, 5 V and 2 A out | 2 | 50 x 34 | 21 | Wide tracks from a current. A hot loop (the small loop that carries the switched current). Pours on both layers |
-| [`rs485_isolated`](rs485_isolated/) | Isolated RS-485 interface with an ADM2587E | 2 | 60 x 36 | 23 | A 6 mm isolation gap from custom rules. A slot in the board. Two ground pours |
-| [`motor_driver`](motor_driver/) | Two DRV8871 drivers for brushed DC motors, 2.5 A each | 2 | 60 x 46 | 17 | A 5 A supply. Wide tracks that neck down at small pads. Thermal pads with vias |
+| [`rs485_isolated`](rs485_isolated/) | Isolated RS-485 interface with an ADM2587E | 2 | 60 x 36 | 25 | A 6 mm isolation gap from custom rules. A slot in the board. Two ground pours |
+| [`motor_driver`](motor_driver/) | Two DRV8871 drivers for brushed DC motors, 2 A each | 2 | 60 x 46 | 17 | A 4 A supply. Wide tracks that neck down at small pads. Thermal pads with vias |
 | [`adc_frontend`](adc_frontend/) | Two analogue inputs, buffers, a 12-bit SPI converter | 2 | 56 x 40 | 25 | Analogue and digital signals on one board. A keep-away. An outline with a cut corner |
 | [`macropad_4x4`](macropad_4x4/) | 16 keys in a diode matrix, an encoder, a Raspberry Pi Pico | 2 | 86 x 113 | 39 | A repeated matrix. Parts on both sides. Large holes. Round corners |
 | [`rp2040_4layer`](rp2040_4layer/) | RP2040 with flash, crystal, USB-C and two GPIO headers | 4 | 66 x 56 | 44 | A QFN with 0.4 mm pitch. Ground and power planes. A 90 ohm USB pair. Capacitors on both sides |
-| [`fpga_bga_6layer`](fpga_bga_6layer/) | iCE40HX4K in a 121-ball BGA, flash, 64 I/O, 5 LVDS inputs | 6 | 80 x 60 | 57 | A BGA escape at 0.8 mm pitch. Planes. Five pairs with an impedance and a length rule |
+| [`fpga_bga_6layer`](fpga_bga_6layer/) | iCE40HX4K in a 121-ball BGA, flash, 64 I/O, 5 LVDS inputs | 6 | 80 x 60 | 64 | A BGA escape at 0.8 mm pitch. Planes. Five pairs with an impedance and a length rule |
 
 The stackups are in the board files (*File > Board Setup > Physical Stackup*). They use typical values of common pooled
 fab stacks: 1.6 mm with 35 µm outer copper, 0.21 mm prepreg on the 4-layer board and 0.1 mm prepreg on the 6-layer
@@ -157,7 +157,7 @@ Three more things that we saw on the way, not faults of the router:
 
 ## Which board can replace which KiCad demo board in the tests
 
-The four KiCad demo boards in `tests/fixtures` have no clear licence. This table says which example can take the
+The four KiCad demo boards in `tests/fixtures` are under CC BY-SA 4.0 (see [`THIRD_PARTY.md`](../../THIRD_PARTY.md)). This table says which example can take the
 place of each. We did not change the tests.
 
 | Demo fixture | What the tests and scripts use it for | Replacement |
