@@ -35,13 +35,30 @@ A person outside the project ran the short session of the branch `amd-test` (`d3
 
 - **The HIP core is not faster on this card.** One big search took 94.2 ms with it and 63.9 ms with Triton. On `multichannel`, the
   search took 10.7 s against 7.2 s. The cost map is faster in the core (0.2 s against 0.8 s). So Triton stays the default on Linux.
-  The core still matters for Windows, which has no Triton. We do not know the cause. One round of the core has up to 13 launches.
+  The core still matters for Windows, which has no Triton. A likely cause is below.
 - **The failed step** was `pytest`, with 4 of 148 tests. The variables of the test session changed what the set-up tests saw. It is a
   fault of the tests, not of the card, and it is corrected.
 - **Graph capture** passed its two steps. It stays off, because one small board is not enough proof.
 
 **Not shown:** large and dense boards, memory use on them, KiCad's check of the result, other cards, Windows, and long sessions.
 A normal set-up still refuses the cards that are not on AMD's list. `PCBROUTE_AMD_TRY=1 bash scripts/setup_env.sh` takes them.
+
+### Why the HIP core can be slower: a likely cause, not proved
+
+We compared the machine code of both paths for gfx1031 on 2026-12-23. Nobody has measured a corrected core on a card.
+
+- **The diagonal scans wait four times for each step.** One step reads four values from memory. The core starts one read, waits for
+  it, then starts the next. Triton starts all four, then waits once. In AMD's code the instruction `s_waitcnt vmcnt(0)` is this wait
+  ([AMD's description of the counter](https://rocm.docs.amd.com/projects/llvm-project/en/latest/reference/AMDGPU/gfx11/gfx11_waitcnt.html)).
+  Four of the eight scans of a round are diagonal. The compiler does the same for gfx1100 and gfx1201.
+- **The straight scans are equal:** two reads and one wait for each step in both paths.
+- **Other reasons that we checked and do not see:** both paths use wavefronts of 32 threads in the same processor mode. Both start about
+  the same number of kernels in a round. The big search needs 11 rounds, and the core starts 12.
+
+**Proposed correction**, in `scan_dir` of `kernels.cu`: read all four values first, each from a cell that is always valid
+(`Wp[ok ? off : 0]`), and select the value after that. With this change the compiler starts the four reads one after the other, on
+gfx1031. A trial copy gives the same bits as the CPU in all 14 kernel checks on the pretend runtime. The change needs new wheels and
+a measurement on AMD and on Nvidia, which uses the same kernels.
 
 ## Run the AMD test on a rented machine
 
@@ -191,7 +208,7 @@ compile for both names, with Triton 3.8.0 and with AMD's hipRTC.
 
 ## Native Windows
 
-**Untested on a card, as on Linux.** [Test pcbroute on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
+**Untested on a card.** The only AMD card so far ran Linux. [Test pcbroute on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
 
 Facts, read on 2026-12-22:
 
@@ -215,6 +232,8 @@ Proved without a card, on native Windows 11:
   multiply-add. AMD's runtime reports "no device" cleanly.
 - On a pretend `amdhip64_7.dll`, every kernel gives the same bits as the CPU path, and each failing call gives one clear message
   (`tests/test_windows_amd.py`).
+- `Test-AMD.cmd` installs everything from an empty folder with the real download, in 9 minutes. Without a card it stops with a clear
+  message, and its results file holds no names (2026-12-23).
 
 A risk that only Windows has: the system resets a graphics driver that does not answer for 2 seconds. Our kernels are much shorter
 than that on the cards that we know, but nobody has measured it on AMD.
