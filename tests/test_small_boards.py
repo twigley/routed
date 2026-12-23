@@ -1,4 +1,5 @@
 """Causes of open connections on small boards of the 2026-12-23 benchmark (docs/design/SMALL_BOARD_FAILURES.md)."""
+import itertools
 import json
 import math
 
@@ -6,8 +7,10 @@ import numpy as np
 import pytest
 
 from pcbroute.router import board as bmod
+from pcbroute.router import route
 from pcbroute.router.grid import FREE, Grid, pad_dist
 from pcbroute.router.route import Router, thermal_spokes
+from pcbroute.verify import drc_kicad
 
 NETS = {"A": 1, "B": 2, "C": 3, "D": 4, "E": 5}
 
@@ -80,6 +83,29 @@ def test_each_pad_of_a_net_tie_keeps_a_way_out(tmp_path):
     for s in r.items()[0]:  # out at the top, not along the antenna
         assert max(s[1], s[3]) < 6.5
     assert _routes(_load(tmp_path / "n.kicad_pcb", body.replace("(net_tie_pad_groups \"1, 2\")", "")))[1] == 2
+
+
+@pytest.mark.skipif(not drc_kicad.find_kicad_cli(), reason="kicad-cli not installed")
+@pytest.mark.parametrize("depth", [0.1, 0.22])  # the pad at the end of the leg, and 0.12 mm behind it
+@pytest.mark.parametrize("first", ["0", "f"])
+def test_kicad_accepts_the_way_out_of_a_net_tie_in_each_uuid_order(tmp_path, monkeypatch, first, depth):
+    # KiCad starts each comparison at the item with the lower uuid. For a sense pad inside a larger pad (cynthion) the
+    # result depends on that, so the tracks here come before the copper of the tie, then after it
+    count = itertools.count(1)
+    uid = lambda c: f'{c}0000000-0000-4000-8000-{next(count):012d}'  # noqa: E731
+    named = lambda text: text[:-1] + f' (uuid "{uid("8")}"))'  # noqa: E731
+    leg = lambda x: named(f'(fp_poly (pts (xy {x - 0.45} 0) (xy {x + 0.45} 0) (xy {x + 0.45} 4) (xy {x - 0.45} 4)) (stroke (width 0) (type solid)) (fill yes) (layer "F.Cu"))')  # noqa: E731,E501
+    body = (_fp("AE1", 8, 6, named(_smd(1, 0, depth, 0.2, 0.2, "A")) + named(_smd(2, 2, depth, 0.2, 0.2, "B")) + leg(0) + leg(2),
+                '(net_tie_pad_groups "1, 2")')
+            + _fp("R1", 5, 2, named(_smd(1, 0, 0, 1, 1, "A"))) + _fp("R2", 14, 2, named(_smd(1, 0, 0, 1, 1, "B"))))
+    src, dst = tmp_path / "t.kicad_pcb", tmp_path / "out.kicad_pcb"
+    b = _load(src, body)
+    r, unrouted = _routes(b)
+    monkeypatch.setattr(route.uuid, "uuid4", lambda: uid(first))
+    route.write(src, dst, *r.items(), b.rules)
+    dst.with_suffix(".kicad_pro").write_text(src.with_suffix(".kicad_pro").read_text())
+    d = drc_kicad.run_drc(dst)
+    assert unrouted == 0 and not d.unconnected and not d.errors
 
 
 @pytest.mark.parametrize("option, inner_ok", [("(remove_unused_layers yes) (keep_end_layers yes)", False),
