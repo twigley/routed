@@ -4,7 +4,8 @@ KiCad 9 layer ids: F.Cu 0, B.Cu 2, In<n>.Cu 2 + 2n.
 
 Checks (each returns {"ok": bool, ...}):
   impedance      every segment of a net with z0/zdiff target within tol of target (stackup-based formulas)
-  diff_pairs     coupled fraction: P length running at <= 1.5x target gap from N; uncoupled length; length match
+  diff_pairs     coupled fraction: share of both nets that runs at <= 1.5x target gap from the other; uncoupled length;
+                 length match between the parts that both nets join
   length_groups  per-group skew = max - min routed length (segments + via barrels) vs max_skew_mm
   keepaway       parallel run length of aggressor/victim closer than min_mm (DRC already enforces clearance)
   reference      impedance-controlled outer-layer tracks: share of sample points over a pour on the adjacent layer
@@ -131,9 +132,36 @@ def check_impedance(tracks, specs: dict, stackup: dict, tol: float = 0.10) -> di
             "nets_off": out}
 
 
-def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: float = 0.5) -> dict:
-    """pairs: (p, n, target gap mm). Coupled = P sample points whose distance to the nearest N track on the same
-    layer, minus both half widths, is within 1.5x the target gap."""
+def _coupled(P, N, gap: float) -> float:
+    """Length (mm) of the tracks P that runs beside N: the distance to the nearest track of N on the same layer, minus
+    both half widths, is within 1.5x the gap. One sample in the middle of each piece, so that a short track does not count twice."""
+    out = 0.0
+    for t in P:
+        n = max(1, math.ceil(seg_len(t) / SAMPLE_MM))
+        same = [u for u in N if u.layer == t.layer]
+        for i in range(n if same else 0):
+            f = (i + 0.5) / n
+            x, y = t.x1_mm + f * (t.x2_mm - t.x1_mm), t.y1_mm + f * (t.y2_mm - t.y1_mm)
+            if min(_pt_seg(x, y, u) - (t.width_mm + u.width_mm) / 2 for u in same) <= 1.5 * gap:
+                out += seg_len(t) / n
+    return out
+
+
+def pair_spans(board: Path, tracks, vias, pairs) -> dict[tuple[str, str], tuple[float, float]]:
+    """(p, n) -> the length of each net between the parts that both join, without side branches such as the loop
+    between the two pads of a USB-C connector (router/quality.pair_lengths: the length tuning uses the same)."""
+    from ..router import board as bmod
+    from ..router.quality import pair_lengths
+    b = bmod.load(Path(board))
+    li = {layer_id(name): k for k, name in enumerate(b.copper)}
+    T = [(t.x1_mm, t.y1_mm, t.x2_mm, t.y2_mm, t.width_mm, li[t.layer], t.net_name) for t in tracks]
+    V = [(v.x_mm, v.y_mm, v.width_mm, v.net_name) for v in vias]
+    return {(p, n): pair_lengths(b, p, n, T, V) for p, n, _ in pairs}
+
+
+def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: float = 0.5, spans: dict | None = None) -> dict:
+    """pairs: (p, n, target gap mm). The coupled share counts both nets, breakouts at the pads included (_coupled).
+    spans: the lengths to compare (pair_spans); without it, all copper of each net."""
     by_net = defaultdict(list)
     for t in tracks:
         by_net[t.net_name].append(t)
@@ -144,17 +172,12 @@ def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: floa
             res.append({"pair": f"{p}/{n}", "nets": [p, n], "ok": False, "error": "pair not routed"})
             ok = False
             continue
-        total = coupled = 0.0
-        for t in P:
-            step = seg_len(t) / max(1, int(seg_len(t) / SAMPLE_MM))
-            for x, y in _samples(t):
-                same = [u for u in N if u.layer == t.layer]
-                d = min((_pt_seg(x, y, u) - (t.width_mm + u.width_mm) / 2 for u in same), default=1e9)
-                total += step
-                coupled += step if d <= 1.5 * gap else 0.0
-        lp, ln = sum(map(seg_len, P)), sum(map(seg_len, N))
-        frac = coupled / total if total else 0.0
-        row = {"pair": f"{p}/{n}", "nets": [p, n], "coupled_fraction": round(frac, 3), "uncoupled_mm": round(total - coupled, 2),
+        all_p, all_n = sum(map(seg_len, P)), sum(map(seg_len, N))
+        cp, cn = _coupled(P, N, gap), _coupled(N, P, gap)
+        frac = (cp + cn) / (all_p + all_n) if all_p + all_n else 0.0
+        lp, ln = (spans or {}).get((p, n), (all_p, all_n))
+        row = {"pair": f"{p}/{n}", "nets": [p, n], "coupled_fraction": round(frac, 3),
+               "uncoupled_mm": round(max(all_p - cp, all_n - cn), 2),  # (of the net that has more of it)
                "length_p_mm": round(lp, 2), "length_n_mm": round(ln, 2), "mismatch_mm": round(abs(lp - ln), 2),
                "gap_mm": gap, "min_coupled": COUPLED_SHARE, "max_mismatch_mm": match_mm}
         row["ok"] = frac >= COUPLED_SHARE and row["mismatch_mm"] <= match_mm
@@ -261,7 +284,7 @@ def run_checks(tracks, vias, board: Path, specs: dict, rules: list[dict], stacku
     lengths = net_lengths(tracks, vias, via_barrel_mm=stackup.get("thickness_mm", 1.6))
     out = {
         "impedance": check_impedance(tracks, specs, stackup),
-        "diff_pairs": check_diff_pairs(tracks, pairs),
+        "diff_pairs": check_diff_pairs(tracks, pairs, spans=pair_spans(board, tracks, vias, pairs) if pairs else None),
         "length_groups": check_length_groups(lengths, [r for r in rules if r["kind"] == "skew"]),
         "keepaway": check_keepaway(tracks, [r for r in rules if r["kind"] == "keepaway"]),
         "reference": check_reference(tracks, controlled, zone_fills(board), copper_layers=copper_layers) if controlled else {"ok": True},
