@@ -3,6 +3,8 @@ import json
 import math
 
 import numpy as np
+import re
+
 import pytest
 
 from pcbroute.router import board as bmod
@@ -101,32 +103,44 @@ def test_kept_copper_counts(tmp_path):
     assert not free("A1", 10 - 0.15 - 3.9) and free("A1", 10 - 0.15 - 4.4) and free("C", 10 - 0.15 - 0.6)
 
 
-@pytest.mark.parametrize("cond, want", [
-    ("A.NetClass == 'Bus' && B.NetClass == 'Logic'", True),
-    ("(A.NetName == 'A1' && B.NetName == 'B1') || (A.NetName == 'B1' && B.NetName == 'A1')", True),
-    ("(A.NetName == 'A1' || A.NetName == 'A2') && B.NetClass == 'Logic'", True),
-    ("A.NetClass == 'Bus' && B.NetClass == 'Logic' && A.Type == 'Track'", True),
-    ("A.NetClass == 'Bus' && B.NetClass != 'Bus'", False),  # every other net: against all nets
-    ("A.NetClass == 'Bus'", False),
-    ("(A.NetClass == 'Bus' && B.NetClass == 'Logic') || A.NetName == 'C'", False),
-    ("(A.NetClass == 'Bus' || B.NetName == 'C') && B.NetClass == 'Logic'", False),
-    ("!(A.NetClass == 'Bus') && B.NetClass == 'Logic'", False)])
-def test_a_condition_is_a_pair_of_groups_only_when_that_is_certain(tmp_path, cond, want):
+@pytest.mark.parametrize("cond, pairs", [  # the pairs of nets that keep the distance, "-" for copper without a net
+    ("A.NetClass == 'Bus' && B.NetClass == 'Logic'", "A1B1 A2B1"),
+    ("(A.NetName == 'A1' && B.NetName == 'B1') || (A.NetName == 'B1' && B.NetName == 'A1')", "A1B1"),
+    ("(A.NetName == 'A1' || A.NetName == 'A2') && B.NetClass == 'Logic'", "A1B1 A2B1"),
+    ("A.NetClass == 'Bus' && B.NetClass == 'Logic' && A.Type == 'Track'", "A1B1 A2B1"),
+    # luxdmx: a part of the circuit apart from all the rest, but not from itself
+    ("A.NetClass == 'Bus' && B.NetClass != 'Bus'", "A1B1 A2B1 A1C A2C A1- A2-"),
+    ("A.NetClass == 'Bus' && B.NetClass != 'Bus' && !(A.insideCourtyard('U1') && B.insideCourtyard('U1'))",
+     "A1B1 A2B1 A1C A2C A1- A2-"),
+    ("(A.NetClass == 'Bus' && B.NetClass == 'Logic') || (A.NetName == 'C' && B.NetName != 'A1')", "A1B1 A2B1 B1C A2C C-"),
+    ("(A.NetClass == 'Bus' || B.NetName == 'C') && B.NetClass == 'Logic'", "A1B1 A2B1"),
+    ("!(A.NetClass == 'Bus') && B.NetClass == 'Logic'", "B1C B1-"),
+    ("A.NetClass == 'Bus'", None)])  # one side only: against all nets
+def test_the_names_in_a_condition_are_evaluated(tmp_path, cond, pairs):
     b = _board(tmp_path / "b.kicad_pcb", [(3, 3, "A1"), (5, 3, "A1"), (3, 9, "A2"), (5, 9, "A2"), (20, 3, "B1"), (22, 3, "B1"),
                                           (12, 3, "C"), (12, 9, "C")], _rule(1, f'(condition "{cond}")'))
-    assert bool(b.rules.apart) == want
-    if want:
-        assert b.rules.between("A1", "B1") == 1
-    else:  # never less strict: each net that a side names keeps the distance from every net
-        named = [n for n in ("A1", "A2") if "'Bus'" in cond] + [n for n in ("B1",) if "'Logic'" in cond] + ["C"] * ("'C'" in cond)
-        assert named and all(b.rules.clr(n) == 1 for n in named)
+    if pairs is None:
+        assert not b.rules.apart and b.rules.clr("A1") == b.rules.clr("A2") == 1
+        return
+    names = ["A1", "A2", "B1", "C", ""]
+    got = {frozenset((x, y)) for i, x in enumerate(names) for y in names[i + 1:] if b.rules.between(x, y) == 1}
+    assert got == {frozenset(n.replace("-", "") for n in re.findall("A1|A2|B1|C|-", p)) for p in pairs.split()}
+    assert not b.rules.net_clr
+    assert any("courtyard" in w for w in b.rules.skipped) == ("Courtyard" in cond)
+
+
+def test_a_net_name_that_kicad_never_finds_gives_a_warning(tmp_path):
+    b = _board(tmp_path / "b.kicad_pcb", [(3, 3, "A1"), (5, 3, "A1"), (20, 3, "B1"), (22, 3, "B1")],
+               _rule(1, "(condition \"A.Net == 'A1' && B.Net == 'B1'\")"))
+    assert b.rules.between("A1", "B1") == 1 and any("A.NetName" in w for w in b.rules.skipped)
 
 
 def test_pairs_of_a_condition():
     named = lambda what, name: {name}  # noqa: E731
-    assert _net_pairs("(A.NetName == 'x' && B.NetName == 'y') || (B.NetName == 'z' && A.NetName == 'w')", named) == \
-        ([({"x"}, {"y"}), ({"w"}, {"z"})], True)
-    assert _net_pairs("A.NetName == 'x' && B.NetName == 'y' && A.insideArea('q')", named) == ([({"x"}, {"y"})], False)
+    nets = {"x", "y", "z", "w", "q"}
+    assert _net_pairs("(A.NetName == 'x' && B.NetName == 'y') || (B.NetName == 'z' && A.NetName == 'w')", named, nets) in \
+        [([({"x"}, {"y"}), ({"w"}, {"z"})], True), ([({"w"}, {"z"}), ({"x"}, {"y"})], True)]
+    assert _net_pairs("A.NetName == 'x' && B.NetName == 'y' && A.insideArea('q')", named, nets) == ([({"x"}, {"y"})], False)
 
 
 def test_a_group_apart_from_itself(tmp_path):

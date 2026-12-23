@@ -28,7 +28,7 @@ from scipy import ndimage
 from ..device import graphs_default
 from . import core as _core
 from . import cpu_scan, sweep
-from .board import Board, Pad
+from .board import Board, Pad, pads_touching
 from .board import planes as bmod_planes
 
 FREE, BLOCKED = -1, -2
@@ -250,6 +250,8 @@ class Grid:
                     ii, jj = ii + sl[0].start, jj + sl[1].start
                     for l in li:
                         ok = on[l, ii, jj] == k
+                        if board.copper[l] in p.ringless:  # no copper there before a track reaches the hole
+                            ok &= self._in_hole(p, ii, jj)
                         cells.append(np.stack([np.full(ok.sum(), l), ii[ok], jj[ok]], 1))
                     if sum(len(c) for c in cells):
                         break
@@ -267,7 +269,10 @@ class Grid:
         tht = np.full((H, W), FREE, np.int32)  # inside a plated through-hole pad: free layer change for its net
         for (sl, d, li, k), p in zip(inside_pad, board.pads):
             if sl is not None and k >= 0 and p.drill and len(li) == L:
-                tht[sl][d <= 0] = k
+                ii, jj = np.nonzero(d <= 0)
+                ii, jj = ii + sl[0].start, jj + sl[1].start
+                on_pad = self._in_hole(p, ii, jj) if p.ringless else slice(None)
+                tht[ii[on_pad], jj[on_pad]] = k
         self.tht = torch.as_tensor(tht.astype(np.int16 if len(board.nets) < 32000 else np.int32), device=device)
         # (classes, L, H, W) / (classes, H, W)
         small = np.int16 if len(board.nets) < 32000 else np.int32  # (net ids, FREE, BLOCKED: half the memory)
@@ -295,7 +300,7 @@ class Grid:
             li = [board.copper.index(l) for l in p.layers]
             # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
             c = max(cp, r.clr_pad(p.net), p.clearance) if p.drill else max(cs, r.clr_smd(p.net), p.clearance)
-            c = max(c, (far_p if p.drill else far_s)(p.net, 0.0))
+            c = max(c, (far_p if p.drill else far_s)(p.net, 0.0) if p.layers else 0.0)  # (a bare hole is no copper)
             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
             Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + half  # copper clearance or hole clearance
             Rt, Rn = c + r.track / 2 + half, c + r.neck / 2 + marg(c + r.neck / 2)
@@ -333,8 +338,18 @@ class Grid:
             l, own = board.copper.index(layer), [self.net_id[n] for n in nets if n in self.net_id]
             net = self.net_id.get(shape_net(board, n))
             c = max([cl, *(far_t(x, 0.0) for x in nets)])
+            # KiCad lets the nets of a net tie touch its copper. The map holds one net for each cell, so only a way out
+            # of each pad opens (tobycm: an antenna drawn wider than its pads closed both)
+            tie = pads_touching(poly, sw, [p for p in board.pads if p.net in nets and layer in p.layers]) \
+                if len(own) > 1 and n not in board.closed_shapes else []
             for o, w in ((ot, r.track), (on, r.neck)):
-                sl, m = self._near(poly, c + w / 2 + sw / 2 + half)
+                R = c + w / 2 + sw / 2 + half
+                sl, m = self._near(poly, R)
+                for p in tie:
+                    ps, d = self._sdf(p, R + 3 * pitch)
+                    if ps is not None:
+                        v = o[l][ps]
+                        v[(d < R + 3 * pitch) & (v == FREE)] = self.net_id[p.net]
                 if sl is not None and net is not None:
                     _claim(o[l], sl, m, net)
                 elif sl is not None:
@@ -464,6 +479,13 @@ class Grid:
         if sl is None:
             return None, None
         return sl, pad_dist(p, px, py)
+
+    def _in_hole(self, p: Pad, i, j) -> np.ndarray:
+        """Which of the cells lie in the pad's hole (round, or a slot). A pad with "remove unused layers" gets its ring
+        on such a layer only if a track reaches the hole: KiCad finds a track that ends on the missing ring open."""
+        hw, hh = p.hole
+        hole = replace(p, x=p.x + p.hole_off[0], y=p.y + p.hole_off[1], w=hw, h=hh, rr=min(hw, hh) / 2, prims=())
+        return pad_dist(hole, self.x0 + j * self.pitch, self.y0 + i * self.pitch) <= 0
 
     def _hole_all(self, owner, p: Pad, R, layers=None, keep=None):
         """Cells within R of the pad's drill (round, or a slot), on every layer (or the given ones), blocked; with
