@@ -1,4 +1,4 @@
-"""AMD ROCm smoke test (never run on AMD yet). Run from the repository root, about 5 minutes:
+"""AMD ROCm smoke test (first passed on a Radeon RX 6700 XT, 2026-12-22). Run from the repository root, about 5 minutes:
     python scripts/amd_smoke.py [board.kicad_pcb] [--budget SEC] [--device cpu]
 Prints the torch, HIP and device facts, a matmul, a Triton launch and the Rust core status. Then it routes a fixture board on
 the GPU and on the CPU (one process each) and compares unconnected / DRC errors. Exit 0 = all checks passed.
@@ -69,6 +69,9 @@ def compare_routes(board, device, budget, drc=True):
             print("GPU unconnected/errors", gd["unconnected"], gd["errors"], "| CPU", cd["unconnected"], cd["errors"])
             check("unconnected GPU <= CPU", gd["unconnected"] <= cd["unconnected"])
             check("DRC errors GPU <= CPU", gd["errors"] <= cd["errors"])
+        elif not drc:  # KiCad is optional on a private PC
+            print("info, not a check: no KiCad here, so no design rule check")
+            check("open connections GPU <= CPU", g.report["unrouted"] <= c.report["unrouted"], f"{g.report['unrouted']} and {c.report['unrouted']}")
         else:
             print("no kicad_drc in report (kicad-cli missing?); GPU keys:", sorted(g.report)[:12])
             check("DRC available", False)

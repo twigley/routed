@@ -196,7 +196,8 @@ def sdk():
 
 
 @linux
-@pytest.mark.parametrize("arch,wave", [("gfx942:sramecc+:xnack-", 64), ("gfx1030", 32), ("gfx1100", 32), ("gfx1101", 32), ("gfx1201", 32)])
+@pytest.mark.parametrize("arch,wave", [("gfx942:sramecc+:xnack-", 64), ("gfx1030", 32), ("gfx1031", 32), ("gfx1032", 32), ("gfx1034", 32), ("gfx1035", 32),
+                                       ("gfx1036", 32), ("gfx1100", 32), ("gfx1101", 32), ("gfx1201", 32)])
 def test_real_hiprtc_compiles_every_kernel(sdk, site, tmp_path, arch, wave):
     out = tmp_path / "k.co"
     code = (f"import ctypes, sys; sys.path.insert(0, {str(site)!r}); ctypes.CDLL({str(sdk / 'lib' / 'libamdhip64.so.7')!r}); "

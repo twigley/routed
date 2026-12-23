@@ -64,9 +64,9 @@ def pick_device(prefer: str | None = None) -> str:
 
 
 def _cuda_beats_cpu() -> bool:
-    """False on native Windows when the Rust core does not start: there is no Triton, so an Nvidia GPU would run the slow
-    plain path, while the CPU has the numba scans."""
-    if sys.platform != "win32" or is_hip():
+    """False on native Windows when the Rust core does not start: there is no Triton, so the GPU (Nvidia or AMD) would run the
+    slow plain path, while the CPU has the numba scans."""
+    if sys.platform != "win32":
         return True
     import torch
     from .router import cpu_scan, sweep

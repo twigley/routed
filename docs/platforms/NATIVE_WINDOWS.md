@@ -158,7 +158,8 @@ Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`,
      `https://download.pytorch.org/whl/xpu`. Install the Intel graphics driver first. PyTorch names
      **32.0.101.9175 WHQL** as the validated Windows driver and recommends it or a newer one. You do not need to
      install oneAPI: "the runtime libraries come with the wheel dependencies" (see the table below).
-   - Otherwise the script installs the CPU build. AMD is not set up.
+   - Otherwise the script installs the CPU build. For an AMD card there is a test, [Test-AMD](AMD_TEST.md). `-Amd gfx1100` installs
+     AMD's PyTorch build by hand.
 
    Switches: `-Xpu` forces the XPU build. `-NoXpu` forbids it. `-TorchIndex xpu|cpu|cu126|<url>` sets the index.
    A second run skips torch when the right build can be imported (for XPU: `torch.xpu.is_available()`). If a CPU torch
@@ -270,7 +271,7 @@ This is for developers. You need the Visual Studio Build Tools (C++) and Rust. T
     maturin build --release --locked
     copy target\wheels\pcbroute_core-*-win_amd64.whl ..\..\wheels\
 
-One wheel works for Python 3.12 and newer. HIP (AMD) is for Linux only.
+One wheel works for Python 3.12 and newer. It holds the Nvidia and the AMD back end.
 
 ### Other devices
 

@@ -16,6 +16,9 @@
 .PARAMETER CudaIndex
   PyTorch CUDA wheel index suffix, default cu132 (https://download.pytorch.org/whl/cu132). PyTorch 2.15 for Windows exists
   for CUDA 13.2 and 13.4 only. cu132 needs Nvidia driver 595 or newer.
+.PARAMETER Amd
+  The architecture of an AMD card, such as gfx1100: install AMD's own PyTorch build for Windows (ROCm 10.2, from
+  https://stable.repo.amd.com) for that card. Untested on real cards. Test-AMD.cmd uses it and finds the name.
 .PARAMETER CoreWheel
   The compiled GPU search core, pcbroute_core-...-win_amd64.whl. Without it the script looks in the folder wheels, which the
   ZIP file of a release has. The script never builds it.
@@ -40,6 +43,7 @@ param(
     [string]$TorchIndex = '',
     [string]$AdaptersJson = '',
     [string]$CoreWheel = '',
+    [ValidatePattern('^(gfx[0-9a-f]{3,4})?$')][string]$Amd = '',
     [string]$CudaIndex = 'cu132'
 )
 $ErrorActionPreference = 'Stop'
@@ -162,6 +166,12 @@ if ($TorchIndex) {
 # Pinned: torch 2.16.0+cpu failed to load on Windows 11 (DLL procedure not found, 2026-12-20). Raise it after a test.
 $TorchSpec = 'torch==2.15.*'
 $pipArgs = @('-m', 'pip', 'install', $TorchSpec, '--index-url', $indexUrl)
+if ($Amd) {
+    # PyTorch's own index has no ROCm build for Windows. AMD's index has: read on 2026-12-22. It has the DLLs of ROCm in packages.
+    $kind = 'rocm'
+    $indexUrl = 'https://stable.repo.amd.com/rocm/whl-next/'
+    $pipArgs = @('-m', 'pip', 'install', "torch[device-$Amd]==2.15.0+rocm10.2.0", '--index-url', $indexUrl)
+}
 
 Step 'PyTorch'
 switch ($kind) {
@@ -174,6 +184,7 @@ switch ($kind) {
             Write-Warning "Nvidia driver $drv is older than 595. The GPU search core needs 595 or newer: update the driver from https://www.nvidia.com/drivers"
         }
     }
+    'rocm' { Write-Host "    decision: AMD card $Amd -> AMD's ROCm wheels ($indexUrl), 1.7 GB of download, 4.6 GB on disk" }
     'xpu'  {
         $why = if ($gpuName) { "Intel GPU '$gpuName' (driver $gpuDriver)" } else { 'forced by -Xpu / -TorchIndex' }
         Write-Host "    decision: $why -> Intel XPU wheels ($indexUrl)"
@@ -246,7 +257,7 @@ if (-not $DryRun -and (Test-Quiet $Py @('-c', 'import numba'))) {
     catch { Write-Warning "numba could not be installed; routing on the CPU stays slow (optional: $Py -m pip install numba)" }
 }
 
-if ($kind -eq 'cuda') {
+if ($kind -eq 'cuda' -or $kind -eq 'rocm') {
     # On native Windows there is no Triton, so this compiled core is the only fast path on the GPU.
     Step 'GPU search core (pcbroute_core, a ready-made file: nothing is built on this PC)'
     $wheel = $CoreWheel

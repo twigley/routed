@@ -26,6 +26,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Feedback form](release/FEEDBACK.md) | Questions for testers, and what to send and not to send | draft |
 | [Clean-PC test](release/CLEAN_PC_TEST.md) | Checklist of 15 to 20 minutes on a PC that never had pcbroute | draft |
 | [Package check](release/PACKAGE_CHECK.md) | What must not ship: paths, names, keys, large files, boards without a licence | draft |
+| [Sample circuit check](release/SAMPLE_CIRCUIT_CHECK.md) | The nine example boards read against the data sheets of their parts, with findings by level | draft |
 
 ## Platforms and hardware (`platforms/`)
 
@@ -38,7 +39,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Apple GPU (MPS)](platforms/APPLE_MPS.md) | Research and one smoke run on a Mac | design note (reference) |
 | [CPU scans with numba](platforms/CPU_SCAN.md) | Fast CPU scans: design and measurements | current (with measurements) |
 | [Test pcbroute on your AMD card](platforms/AMD_TEST.md) | Steps for a person who lends an AMD card for one test on Linux | guide |
-| [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | State, risks, and the steps to test on a rented AMD GPU; nothing run on AMD yet | design note (plan) |
+| [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | State, the first run on an AMD card, risks, and the steps to test on a rented GPU | design note |
 
 ## Design and decisions (`design/`)
 

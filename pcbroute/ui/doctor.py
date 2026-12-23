@@ -69,11 +69,16 @@ def _torch():
         return WARN, f"PyTorch {torch.__version__} is the build for Nvidia cards, but it sees no card: routing on the CPU", \
             ("Install or update the Nvidia driver (595 or newer): https://www.nvidia.com/drivers. No Nvidia card in this PC? Run "
              "Start-pcbroute.cmd -Cpu for the smaller CPU build. Routing works in both cases.")
-    amd = "AMD GPUs are untested so far: see docs/platforms/AMD_ROCM_PLAN.md."
+    if gpu is None and dev == "cpu" and is_hip() and is_windows() and torch.cuda.is_available():
+        return WARN, f"PyTorch {torch.__version__}: AMD GPU {torch.cuda.get_device_name(0)} found, routing on the CPU", \
+            ("The compiled search core for AMD has never run on Windows, so it is off. To try it, set the variable "
+             "PCBROUTE_HIP_CORE=1. To test your card, run Test-AMD.cmd: see docs/platforms/AMD_TEST.md.")
+    amd = "Only one AMD card has been tested so far: see docs/platforms/AMD_ROCM_PLAN.md."
     if gpu:
         msg = f"PyTorch {torch.__version__} on an AMD GPU: {gpu['name']} ({gpu['arch']}, {gpu['runtime']}), {gpu['path']}"
         return (OK, msg, amd) if gpu["path"] in ("Triton scans", "Rust core") else \
-            (WARN, msg, "The Triton scans do not start. They need the package triton-rocm (or triton) and a C compiler (gcc). " + amd)
+            (WARN, msg, ("There is no Triton for Windows. " if is_windows() else "The Triton scans do not start. They need the package triton-rocm "
+                                "(or triton) and a C compiler (gcc). ") + amd)
     if dev == "cpu" and is_hip():
         return WARN, f"PyTorch {torch.__version__} (ROCm build) sees no AMD GPU, running on the CPU", \
             ("The Linux driver reports: " + (", ".join(amd_cards()) or "no AMD GPU") + ". Check that /dev/kfd exists and that "

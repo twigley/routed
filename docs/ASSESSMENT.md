@@ -17,8 +17,8 @@ the GPU router. Three things still limit it most:
 2. **Completion on dense and large boards.** On the 43 development boards, 27 are fully connected and 22 are
    routing-clean. On the held-out set, 10 of 25 are fully connected and 7 are routing-clean. More search time does not
    help the densest boards.
-3. **Proof outside the developer's machines.** Nobody outside the project has tried the install. macOS, native Linux
-   and AMD have no full run. Most results are single runs.
+3. **Proof outside the developer's machines.** Nobody outside the project has tried the normal install. macOS has no run.
+   Native Linux and AMD have one short test on one card. Most results are single runs.
 
 Boards that gave no result were the third limit on 2026-12-20. The fixes of 2026-12-21 closed it: all 43 development
 boards now give a result. This branch also closed the gaps in install on Windows, the licence, the open-connection list,
@@ -139,7 +139,7 @@ Native Windows is no longer "untested". See the runs above.
 
 | Claim | Evidence |
 |---|---|
-| No AMD GPU support | There is a plan only. Nothing was run on AMD ([AMD ROCm plan](platforms/AMD_ROCM_PLAN.md)) |
+| No AMD GPU support | Works on Linux on one card, a Radeon RX 6700 XT, in a short test of small boards on 2026-12-22 ([AMD ROCm plan](platforms/AMD_ROCM_PLAN.md)) |
 | Native Linux is not tested | Detection was simulated on WSL2 ([native Linux](platforms/NATIVE_LINUX.md)). No full run |
 | Large FPGA, SoC and BGA boards are not qualified | See gap 2 |
 | Installation is complex | See gap 4. Real for an average user |
@@ -296,7 +296,7 @@ Work that needs the user or hardware. An agent cannot do these:
 - **Tag releases.** The owner decides. The last version with the legacy router is commit `938b28b`.
 - **Sign the Windows files.** Needs a code-signing certificate.
 - **Do one full run on macOS and on native Linux.** Needs the machines.
-- **Run the AMD smoke test** when a machine is available. Do not write a separate AMD backend before that.
+- **Test AMD on large boards** if the cloud credit arrives, and on Windows. The short test on Linux is done (2026-12-22).
 
 ## Work we do not recommend now
 

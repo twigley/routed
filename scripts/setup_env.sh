@@ -5,7 +5,7 @@
 #                                            #   the Intel XPU build), pcbroute, a kicad-cli check.
 #   bash scripts/setup_env.sh --dry-run      # print what each step would do; downloads and installs nothing
 #
-# AMD (untested, docs/platforms/AMD_ROCM_PLAN.md): with a supported AMD GPU and no NVIDIA GPU, the ROCm build of torch.
+# AMD (tested on one card, docs/platforms/AMD_ROCM_PLAN.md): with a supported AMD GPU and no NVIDIA GPU, the ROCm build of torch.
 # In an image that has a ROCm torch already (rocm/pytorch), the libraries go into that Python and its torch stays.
 # Re-running is safe: finished steps are skipped.
 set -euo pipefail
@@ -48,6 +48,7 @@ HAS_NV=0
 if [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then HAS_NV=1; fi
 KFD_NODES="${PCBROUTE_KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"   # (the variable is for tests)
 AMD_GFX=""
+AMD_TRY=""   # a card that AMD does not list, but has files for: only scripts/amd_run.sh asks for it (PCBROUTE_AMD_TRY=1)
 if [ "$OS" = Linux ] && [ "$HAS_NV" = 0 ]; then
     for f in "$KFD_NODES"/*/properties; do
         [ -r "$f" ] || continue
@@ -56,12 +57,18 @@ if [ "$OS" = Linux ] && [ "$HAS_NV" = 0 ]; then
         g="$(printf 'gfx%d%d%x' $((v / 10000)) $((v / 100 % 100)) $((v % 100)))"
         case "$g" in  # the cards that the ROCm wheels support; an integrated GPU keeps the CPU / Intel choice below
             gfx90a|gfx942|gfx950|gfx1030|gfx1100|gfx1101|gfx1102|gfx1200|gfx1201) AMD_GFX="$g"; break ;;
+            gfx1031|gfx1032|gfx1034) AMD_TRY="$g" ;;
+            gfx1033|gfx1035|gfx1036) if [ -z "$AMD_TRY" ]; then AMD_TRY="$g"; fi ;;   # inside a processor: only if there is no card
             *) echo "note: AMD GPU $g is not in the list of cards that we install ROCm for" ;;
         esac
     done
+    if [ -z "$AMD_GFX" ] && [ -n "$AMD_TRY" ]; then
+        if [ "${PCBROUTE_AMD_TRY:-}" = 1 ]; then AMD_GFX="$AMD_TRY"
+        else echo "note: AMD GPU $AMD_TRY is not on AMD's list, so it is not used here. To test it: bash scripts/amd_run.sh short"; fi
+    fi
 fi
 IMG_PY=""   # a Python that has a ROCm torch already: keep both (PCBROUTE_PYTHON names it)
-if [ -n "$AMD_GFX${PCBROUTE_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ]; then
+if [ -n "$AMD_GFX${PCBROUTE_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ] && [ "${PCBROUTE_OWN_ENV:-}" != 1 ]; then
     for c in "${PCBROUTE_PYTHON:-}" python3 python /opt/venv/bin/python; do
         [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 || continue
         if "$c" -c "import sys, torch; sys.exit(0 if sys.version_info >= (3, 12) and torch.version.hip else 1)" >/dev/null 2>&1; then
@@ -69,7 +76,7 @@ if [ -n "$AMD_GFX${PCBROUTE_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ]; then
         fi
     done
 fi
-if [ -n "$AMD_GFX" ]; then echo "AMD GPU: $AMD_GFX (AMD is untested so far)"; fi
+if [ -n "$AMD_GFX" ]; then echo "AMD GPU: $AMD_GFX (one AMD card is tested so far)"; fi
 if [ -n "$IMG_PY" ]; then
     PY="$IMG_PY"
     export PIP_BREAK_SYSTEM_PACKAGES=1   # the image's Python is ours to use; a venv ignores this
@@ -126,9 +133,13 @@ elif [ "$HAS_NV" = 1 ]; then
     # NVIDIA (native Linux or WSL2 with the Windows NVIDIA driver): CUDA torch + CuPy (exact GPU EDT, PBA+)
     do_ "$PY" -m pip install -q "$TORCH_SPEC" cupy-cuda12x
 elif [ -n "$AMD_GFX" ]; then
-    # AMD: PyTorch's own ROCm wheels bring the ROCm libraries and triton-rocm. PyTorch 2.15 has them for ROCm 7.14 and 10.0
-    # (AMD's 10.2 build is on another index). No CuPy. Read on 2026-12-22; never run on AMD.
-    do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url "${PCBROUTE_ROCM_INDEX:-https://download.pytorch.org/whl/rocm10.0}"
+    # AMD's own index: PyTorch 2.15 for ROCm 10.2 with Triton, and the libraries for this one card only (about 1.6 GB). PyTorch's
+    # index has the files of all cards, and none for gfx1031 to gfx1036. No CuPy. First run on a card: 2026-12-22, gfx1031.
+    if [ -n "${PCBROUTE_ROCM_INDEX:-}" ]; then
+        do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url "$PCBROUTE_ROCM_INDEX"
+    else
+        do_ "$PY" -m pip install "torch[device-$AMD_GFX]==2.15.0+rocm10.2.0" --index-url https://stable.repo.amd.com/rocm/whl-next/
+    fi
 else
     do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url https://download.pytorch.org/whl/xpu   # Intel Arc / CPU fallback
 fi
@@ -159,7 +170,12 @@ else
 fi
 
 if [ -n "$AMD_GFX" ] && ! command -v gcc >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
-    echo "    WARNING: no C compiler (gcc). Triton needs one on AMD; without it routing is very slow. Ubuntu: apt install gcc" >&2
+    if [ -z "$IMG_PY" ] && { [ "$DRY" = 1 ] || [ ! -x "$ENV_DIR/bin/gcc" ]; }; then
+        step "a C compiler inside the environment (Triton needs one, and this PC has none)"
+        do_ "$MM" install -y -p "$ENV_DIR" -c conda-forge gcc || echo "    WARNING: no C compiler; without it Triton does not start" >&2
+    elif [ -n "$IMG_PY" ]; then
+        echo "    WARNING: no C compiler (gcc). Triton needs one on AMD; without it routing is very slow. Ubuntu: apt install gcc" >&2
+    fi
 fi
 
 step "pcbroute (editable install from $ROOT)"
@@ -173,6 +189,17 @@ elif [ "$DRY" = 1 ]; then
 elif ! "$PY" -m pip install -q numba; then
     echo "    WARNING: numba could not be installed; routing on the CPU stays slow (optional: $PY -m pip install numba)" >&2
 fi
+
+case "$AMD_GFX" in gfx103*)
+    # Triton 3.9.0 refuses these chips ("unsupported target"): AMD's build, PyTorch's and the one on PyPI. 3.8.0 compiles for them.
+    # torch asks for 3.9, so this comes after all other pip steps, and pip prints a conflict that is expected.
+    step "Triton 3.8.0 for $AMD_GFX (the newer one does not know this chip)"
+    if [ "$DRY" = 0 ] && "$PY" -c "import sys, triton; sys.exit(0 if triton.__version__ == '3.8.0' else 1)" >/dev/null 2>&1; then
+        skip "Triton 3.8.0 is there"
+    else
+        do_ "$PY" -m pip install -q --no-deps triton==3.8.0 --index-url https://pypi.org/simple
+    fi ;;
+esac
 
 step "kicad-cli (KiCad 10: reads schematics, final DRC)"
 if [ "$DRY" = 1 ]; then

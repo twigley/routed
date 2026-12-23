@@ -1,16 +1,64 @@
 # AMD (ROCm) support: state, test plan and risks
 
-Status: 2026-12-22. **AMD is untested. Nothing in pcbroute has run on an AMD GPU yet.** The code is ready for a first test
-on a rented machine. Do not tell a user that AMD works until that test is done and its results are in this file.
+Status: 2026-12-22. **pcbroute works on one AMD card on Linux:** a Radeon RX 6700 XT, in a short test on small boards. No other
+AMD card, no large board and no run on Windows has been tested. See [the first run](#the-first-run-on-an-amd-card-2026-12-22).
 
-- AMD has two paths. Triton is the default. The HIP core is the compiled fast path, as the Rust core is on Nvidia. It is
-  off until it has passed on real hardware. `PCBROUTE_HIP_CORE=1` turns it on.
+- AMD has two paths. Triton is the default. The HIP core is the compiled path, as the Rust core is on Nvidia. It gives the same
+  tracks, but it was not faster in the first run, so it stays off on Linux. `PCBROUTE_HIP_CORE=1` turns it on.
 - To do the test, follow [Run the AMD test on a rented machine](#run-the-amd-test-on-a-rented-machine).
 - The first version of this page was an audit of 2026-12-09. Each claim below was checked against the code or the
   installed Triton on 2026-12-22, or is marked "unconfirmed".
 
 ROCm is AMD's GPU software. HIP is its programming interface, the counterpart of CUDA. The ROCm build of PyTorch reports an
 AMD GPU as the device `cuda`. It sets `torch.version.hip`, and `torch.version.cuda` is None.
+
+## The first run on an AMD card (2026-12-22)
+
+A person outside the project ran the short session of the branch `amd-test` (`d35a3e3`) on their own PC.
+
+| Item | Value |
+|---|---|
+| Card | Radeon RX 6700 XT, 12 GB (gfx1031, not on AMD's list for ROCm 10.2) |
+| PC | Ryzen 7 5800X, Linux Mint 22.3, kernel 7.0 |
+| Software | PyTorch 2.15.0+rocm10.2.0 with AMD's own files for gfx1031, Triton 3.8.0. No override, no Docker, no root |
+| Result | 24 of 25 steps passed. No hang, no crash |
+
+- **Right results.** Every Triton kernel and every kernel of the HIP core gave the same bits as the CPU. 200 repeats of three
+  searches gave one result each. Both paths gave the same tracks on all four boards, and `si` has the tracks of the Linux CPU.
+- **Boards.** Wall time of the router, without KiCad's check, because the PC has no KiCad:
+
+| Board | Connections | Open | Triton | HIP core |
+|---|---|---|---|---|
+| `si` | 8 | 0 | 1.3 to 1.6 s | 1.6 to 1.7 s |
+| `pic_programmer` | 125 | 0 | 11.5 s | 10.6 s |
+| `multichannel` | 200 | 16, all without a way: the parts lie outside the board | 17.6 s | 20.6 s |
+
+- **The HIP core is not faster on this card.** One big search took 94.2 ms with it and 63.9 ms with Triton. On `multichannel`, the
+  search took 10.7 s against 7.2 s. The cost map is faster in the core (0.2 s against 0.8 s). So Triton stays the default on Linux.
+  The core still matters for Windows, which has no Triton. A likely cause is below.
+- **The failed step** was `pytest`, with 4 of 148 tests. The variables of the test session changed what the set-up tests saw. It is a
+  fault of the tests, not of the card, and it is corrected.
+- **Graph capture** passed its two steps. It stays off, because one small board is not enough proof.
+
+**Not shown:** large and dense boards, memory use on them, KiCad's check of the result, other cards, Windows, and long sessions.
+A normal set-up still refuses the cards that are not on AMD's list. `PCBROUTE_AMD_TRY=1 bash scripts/setup_env.sh` takes them.
+
+### Why the HIP core can be slower: a likely cause, not proved
+
+We compared the machine code of both paths for gfx1031 on 2026-12-23. Nobody has measured a corrected core on a card.
+
+- **The diagonal scans wait four times for each step.** One step reads four values from memory. The core starts one read, waits for
+  it, then starts the next. Triton starts all four, then waits once. In AMD's code the instruction `s_waitcnt vmcnt(0)` is this wait
+  ([AMD's description of the counter](https://rocm.docs.amd.com/projects/llvm-project/en/latest/reference/AMDGPU/gfx11/gfx11_waitcnt.html)).
+  Four of the eight scans of a round are diagonal. The compiler does the same for gfx1100 and gfx1201.
+- **The straight scans are equal:** two reads and one wait for each step in both paths.
+- **Other reasons that we checked and do not see:** both paths use wavefronts of 32 threads in the same processor mode. Both start about
+  the same number of kernels in a round. The big search needs 11 rounds, and the core starts 12.
+
+**Proposed correction**, in `scan_dir` of `kernels.cu`: read all four values first, each from a cell that is always valid
+(`Wp[ok ? off : 0]`), and select the value after that. With this change the compiler starts the four reads one after the other, on
+gfx1031. A trial copy gives the same bits as the CPU in all 14 kernel checks on the pretend runtime. The change needs new wheels and
+a measurement on AMD and on Nvidia, which uses the same kernels.
 
 ## Run the AMD test on a rented machine
 
@@ -139,6 +187,60 @@ information. It is not one of the checks.
 - **Atomics:** the kernels use one integer maximum on a flag. It compiles to a hardware atomic on gfx942 and gfx1201, and to a
   compare-and-swap loop on gfx1100.
 
+## Radeon RX 6000 on Linux (gfx1031 and others)
+
+**Untested by us.** Facts, read on 2026-12-22 from the files themselves:
+
+| Question | Answer |
+|---|---|
+| Is the RX 6700 XT on AMD's list? | No. The [compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html) of ROCm 10.2.0 has only the PRO W6800 and V620 (gfx1030) of this family |
+| Does AMD have files for gfx1031? | Yes, on `https://stable.repo.amd.com/rocm/whl-next/`: PyTorch's kernels (`torch_gfx1031.kpack`), rocBLAS, the FFT, solver, sparse and random libraries. The same for gfx1032 to gfx1036. AMD's build project marks them "sanity tested" and "release ready" on Linux ([list at tag therock-10.2](https://github.com/ROCm/TheRock/blob/therock-10.2/SUPPORTED_GPUS.md)) |
+| MIOpen (convolutions)? | There is a library for gfx1031, but no database of ready-made kernels. gfx1030 has one of 745 MB. So the first convolution of each size compiles on the PC |
+| PyTorch's own index? | Built for gfx1030, not for gfx1031 ([build script of 2.15.0](https://github.com/pytorch/pytorch/blob/v2.15.0/.ci/manywheel/build_rocm.sh)). It works on this card only with the override |
+| The Docker image? | 12.5 GB. We did not look inside, so we do not know if it has gfx1031 |
+| Triton? | **3.9.0 refuses all gfx103x chips** (`unsupported target`), in AMD's build, PyTorch's and the one on PyPI. That includes gfx1030, so the override does not help, and the PRO W6800 has the same problem. Triton 3.8.0 from PyPI compiles all our kernels for gfx1030, 1031, 1032 and 1034, and finds the functions that it needs in the runtime of ROCm 10.2. So `setup_env.sh` puts 3.8.0 in for this family, as its last pip step, because torch asks for 3.9 |
+| Kernel driver? | ROCm asks for version 1 of the `/dev/kfd` interface, and for no minimum below that (`libhsakmt/src/version.c`). AMD tests Linux 6.8 and 7.0 on Ubuntu |
+
+So `amd_run.sh` installs AMD's packages for the real chip, with no override. If the quick check fails, it adds the gfx1030 packages and
+sets `HSA_OVERRIDE_GFX_VERSION=10.3.0`. The card then calls itself gfx1030 everywhere: PyTorch, Triton and our core all ask the
+runtime for the name, so each compiles for the right one in both cases. Both chips have wavefronts of 32 threads. All our kernels
+compile for both names, with Triton 3.8.0 and with AMD's hipRTC.
+
+## Native Windows
+
+**Untested on a card.** The only AMD card so far ran Linux. [Test pcbroute on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
+
+Facts, read on 2026-12-22:
+
+| Item | State |
+|---|---|
+| PyTorch | `2.15.0+rocm10.2.0` for Windows and Python 3.12, on AMD's own index `https://stable.repo.amd.com/rocm/whl-next/`. PyTorch's index has no ROCm build for Windows |
+| Cards | AMD's [compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html) lists the RX 7000 and RX 9000 series and Ryzen graphics, with Windows 11 25H2 and Adrenalin 26.11.2. RX 6000 is not on it, but the index has files for those chips |
+| Size | 1.7 GB of download and 4.6 GB on disk for one card (gfx1100), without Python and the libraries |
+| Libraries | The package `rocm-sdk-core` brings `amdhip64_7.dll`, `hiprtc0717.dll` and `amd_comgr.dll`. PyTorch loads them at its import |
+| Triton | There is none for Windows. So the HIP core is the only fast path |
+
+How it works: `hip.rs` lists the modules of the process and takes the `amdhip64` that PyTorch has loaded. It stops when it finds two,
+because the driver can have its own copy. Without `PCBROUTE_HIP_CORE=1`, pcbroute routes on the CPU on an AMD PC with Windows.
+
+With the core, every search and every backtrace runs in the core. The cost maps of some batches stay in PyTorch on the GPU: those
+with guides, the gap of a differential pair, or a second via level. This is the same on Linux and on Nvidia.
+
+Proved without a card, on native Windows 11:
+
+- AMD's PyTorch installs and starts. AMD's own hipRTC compiles all kernels for 12 Radeon and Ryzen architectures, with no fused
+  multiply-add. AMD's runtime reports "no device" cleanly.
+- On a pretend `amdhip64_7.dll`, every kernel gives the same bits as the CPU path, and each failing call gives one clear message
+  (`tests/test_windows_amd.py`).
+- `Test-AMD.cmd` installs everything from an empty folder with the real download, in 9 minutes. Without a card it stops with a clear
+  message, and its results file holds no names (2026-12-23).
+
+A risk that only Windows has: the system resets a graphics driver that does not answer for 2 seconds. Our kernels are much shorter
+than that on the cards that we know, but nobody has measured it on AMD.
+
+WSL is a possible second way, not prepared. ROCm reaches the card there through `/dev/dxg` and `librocdxg`, which the Linux package
+`rocm-sdk-core` 10.2.0 contains. AMD's WSL page still lists ROCm 7.2.1. `amd_run.sh` and `setup_env.sh` need `/dev/kfd` today.
+
 ## Software versions
 
 Read on 2026-12-22 from the pages of AMD, PyTorch, Docker Hub and DigitalOcean.
@@ -184,8 +286,8 @@ is unofficial and can give wrong results.
 
 ## The HIP core
 
-**The HIP core is untested on AMD hardware.** Everything in this section comes from AMD's headers and compiler, and from a
-pretend GPU.
+**The HIP core has run on one card,** a Radeon RX 6700 XT ([the first run](#the-first-run-on-an-amd-card-2026-12-22)). The rest of this
+section comes from AMD's headers and compiler, and from a pretend GPU.
 
 One wheel holds both back ends. `lib.rs` has the search logic. `cuda.rs` makes the CUDA calls, as before. `hip.rs` makes the
 HIP calls. Both compile the same `kernels.cu` at the first use. AMD gets the small file `hip_prelude.h` in front of it, which

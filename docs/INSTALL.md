@@ -164,7 +164,7 @@ Use `--device cuda|xpu|cpu` or the variable `PCBROUTE_DEVICE` to choose the devi
 | Intel GPU (PyTorch XPU), WSL2 or Linux | Works. Tested on one Lunar Lake iGPU (Arc 140V). Triton scans need `sudo apt install libze-dev` (Ubuntu). Use Intel compute runtime 26.40 or newer. Older versions return wrong results for four basic operations. pcbroute works around this, about 20 % slower. See [Intel XPU](platforms/INTEL_XPU.md) |
 | Intel GPU, Windows without WSL | No gain, unless you set up a compiler by hand. See [Native Windows](platforms/NATIVE_WINDOWS.md) |
 | Apple GPU (`--device mps`) | Opt-in. It was no faster than the CPU in one test. See [Apple GPU](platforms/APPLE_MPS.md) |
-| AMD (ROCm) | Prepared but untested, never run on AMD. `scripts/setup_env.sh` installs the ROCm build for a supported card: [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) |
+| AMD (ROCm) | Works on Linux on the one card that we tested, a Radeon RX 6700 XT, with small boards. `scripts/setup_env.sh` installs the ROCm build for a card on AMD's list. For an RX 6600 to 6750, set `PCBROUTE_AMD_TRY=1` first. On Windows pcbroute uses the CPU. To help us test your card: [AMD test](platforms/AMD_TEST.md). Details: [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) |
 
 On WSL2 and Linux, the setup installs the Intel XPU build of PyTorch when it sees no Nvidia GPU. That build also runs
 on the CPU.

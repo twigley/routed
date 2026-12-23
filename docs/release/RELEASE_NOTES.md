@@ -46,7 +46,7 @@ a fab. It has a web page on your PC (nothing is uploaded) and a command line.
   connected. FPGA, SoC and BGA boards are not qualified.
 - **Placement from a schematic.** 8 of 28 and 7 of 28 runs were fully connected. Place the key parts yourself.
 - **RF, fast memory, high-speed serial buses and high-current power stages.** Do not use pcbroute for them.
-- **Other systems.** macOS, native Linux and AMD GPUs have no full run. Native Windows has full runs on one laptop only.
+- **Other systems.** macOS has no run. Native Linux and AMD have one short test, on a Radeon RX 6700 XT. Native Windows has full runs on one laptop only.
 - **No signature.** Windows can warn you when you start `Start-pcbroute`.
 - **KiCad 10 only.** Older files are upgraded on a copy.
 

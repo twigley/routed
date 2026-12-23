@@ -71,7 +71,7 @@ def test_the_hip_core_is_opt_in_and_falls_back_with_one_warning(amd, monkeypatch
     assert core.load() is m and seen == [("gfx942", 0)]
     monkeypatch.setattr(core, "_CORE", False)
     monkeypatch.setattr(core, "_self_test", lambda *_: (_ for _ in ()).throw(RuntimeError("wrong result")))
-    with pytest.warns(UserWarning, match="Triton scans run instead: RuntimeError: wrong result") as w:
+    with pytest.warns(UserWarning, match="run.? instead: RuntimeError: wrong result") as w:
         assert core.load() is None and core.load() is None
     assert len(w) == 1
 
@@ -132,12 +132,14 @@ def test_doctor_names_the_amd_card(amd):
     assert level == doctor.OK
     for word in ("AMD Instinct MI300X", "gfx942", "ROCm 10.2.0", "Triton scans"):
         assert word in what
-    assert "untested" in fix and "nvidia" not in (what + fix).lower() and "intel" not in (what + fix).lower()
+    assert "one AMD card" in fix and "nvidia" not in (what + fix).lower() and "intel" not in (what + fix).lower()
 
 
 @no_amd
 def test_doctor_on_amd_without_triton_or_without_a_gpu(monkeypatch):
     _gpu(monkeypatch, "10.2.0", None, "AMD Radeon RX 7900 XTX", "gfx1100", triton=False)
+    monkeypatch.setattr(doctor, "is_windows", lambda: False)  # (Linux; tests/test_windows_amd.py has the Windows texts)
+    monkeypatch.setattr(device, "_cuda_beats_cpu", lambda: True)
     level, what, fix = doctor._torch()
     assert level == doctor.WARN and "plain relaxation" in what and "gcc" in fix
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
@@ -180,7 +182,7 @@ def test_card_names_from_the_kernel_driver(tmp_path):
     assert device.amd_cards(str(tmp_path / "none")) == []
 
 
-def _setup_env(tmp_path, *versions, nvidia=False, image=False):
+def _setup_env(tmp_path, *versions, nvidia=False, image=False, session=()):
     b = tmp_path / "bin"
     b.mkdir()
     fakes = {"nvidia-smi": f"exit {0 if nvidia else 9}"}
@@ -189,7 +191,9 @@ def _setup_env(tmp_path, *versions, nvidia=False, image=False):
     for name, body in fakes.items():
         (b / name).write_text(f"#!/bin/sh\n{body}\n")
         (b / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work"),
+    # (without the settings of a test session around it: on the first real AMD card they changed what these tests saw)
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("PCBROUTE_") or k in session}
+    env = {**clean, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work"),
            "PCBROUTE_KFD_NODES": str(_kfd(tmp_path, *versions) if versions else tmp_path / "none")}
     env.pop("PCBROUTE_PYTHON", None)
     r = subprocess.run(["bash", str(ROOT / "scripts/setup_env.sh"), "--dry-run"], capture_output=True, text=True, env=env)
@@ -200,7 +204,27 @@ def _setup_env(tmp_path, *versions, nvidia=False, image=False):
 @needs_posix_shell
 def test_setup_installs_the_rocm_build_on_amd(tmp_path):
     out = _setup_env(tmp_path, 90402)
-    assert "whl/rocm10.0" in out and "cupy" not in out and "whl/xpu" not in out and "gfx942" in out
+    assert "torch[device-gfx942]==2.15.0+rocm10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/" in out
+    assert "cupy" not in out and "whl/xpu" not in out
+
+
+@needs_posix_shell
+@pytest.mark.parametrize("version,gfx", [(100301, "gfx1031"), (100302, "gfx1032"), (100304, "gfx1034")])
+def test_setup_takes_an_unlisted_card_only_for_the_test(tmp_path, monkeypatch, version, gfx):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    out = _setup_env(tmp_path / "a", version)
+    assert "whl/xpu" in out and f"{gfx} is not on AMD's list" in out  # a normal install does not change
+    monkeypatch.setenv("PCBROUTE_AMD_TRY", "1")
+    out = _setup_env(tmp_path / "b", 100306, version, session=("PCBROUTE_AMD_TRY",))  # with the graphics of a Ryzen before it
+    assert f"torch[device-{gfx}]==2.15.0+rocm10.2.0" in out and "gfx1036" not in out
+    assert out.index("install -q numba") < out.index("--no-deps triton==3.8.0")  # last: another pip step would bring 3.9 back
+
+
+@needs_posix_shell
+@pytest.mark.parametrize("version,old", [(100300, True), (90402, False), (110000, False), (120001, False)])
+def test_only_the_gfx103_family_gets_the_older_triton(tmp_path, version, old):
+    assert ("triton==3.8.0" in _setup_env(tmp_path, version)) == old
 
 
 @needs_posix_shell
@@ -214,7 +238,7 @@ def test_setup_keeps_the_torch_of_a_rocm_image(tmp_path):
                                                   ((), False, "whl/xpu"), ((90012,), False, "whl/xpu")])  # (the last: an integrated GPU)
 def test_setup_of_other_machines_is_unchanged(tmp_path, versions, nvidia, want):
     out = _setup_env(tmp_path, *versions, nvidia=nvidia)
-    assert want in out and "rocm10.0" not in out
+    assert want in out and "rocm" not in out.replace("no ROCm", "").lower().split("==> pytorch")[1].split("==>")[0]
 
 
 @pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/amd_run.sh", "pcbroute/bench/pod_run.sh"])
@@ -223,6 +247,7 @@ def test_shell_scripts_parse(script):
 
 
 @no_amd
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has its own steps: tests/test_windows_amd.py")
 @pytest.mark.timeout(300)
 def test_the_session_script_on_a_pretend_amd_machine(tmp_path):
     """The checks that need no routing, with a mocked HIP torch: a typing error must not cost rented hours."""
@@ -266,7 +291,7 @@ KERNELS = {**{f"scan {dy:+d}{dx:+d}": ("_scan_vertical", dict(D=F, Wt=F, Flag="*
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Triton's AMD linker step opens a temporary file twice, which Windows refuses")
-@pytest.mark.parametrize("arch,wave", [("gfx942", 64), ("gfx1100", 32), ("gfx1201", 32)])
+@pytest.mark.parametrize("arch,wave", [("gfx942", 64), ("gfx1030", 32), ("gfx1031", 32), ("gfx1032", 32), ("gfx1034", 32), ("gfx1100", 32), ("gfx1201", 32)])
 def test_kernels_compile_for_amd_without_float_contraction(tmp_path, monkeypatch, arch, wave):
     pytest.importorskip("triton.backends.amd.compiler")
     monkeypatch.setenv("TRITON_CACHE_DIR", str(tmp_path))

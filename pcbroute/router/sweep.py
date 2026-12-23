@@ -210,7 +210,7 @@ def scan_opts() -> dict:
     global _OPTS
     if _OPTS is None:
         _OPTS = {}
-        if getattr(torch.version, "hip", None):
+        if triton is not None and getattr(torch.version, "hip", None):  # (no Triton on Windows)
             from triton.runtime import driver
             _OPTS = {"num_warps": max(1, BLOCK // int(driver.active.get_current_target().warp_size))}
     return _OPTS
