@@ -66,8 +66,9 @@ d.part("SW1", "Switch:SW_Push", "Button_Switch_SMD:SW_SPST_B3U-1000P", "BOOT", {
 d.part("J1", "Connector:USB_C_Receptacle_USB2.0_16P", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12", "USB-C",
        {"VBUS": "VBUS", "GND": "GND", "CC1": "CC1", "CC2": "CC2", "D+": "USB_CON_D+", "D-": "USB_CON_D-",
         "SHIELD": "GND"}, nc=("SBU1", "SBU2"), at=(CX, 4.6, 180), block="USB and supply")
-d.R("R1", "27R", "USB_CON_D+", "USB_D+", (CX + 1.7, CY - 10, 90), "USB and supply", size=s)
-d.R("R2", "27R", "USB_CON_D-", "USB_D-", (CX + 0.5, CY - 10, 90), "USB and supply", size=s)
+# R1 (D+) is left of R2 (D-), as the pads of U1 and J1 are: no half of the pair crosses the other
+d.R("R1", "27R", "USB_CON_D+", "USB_D+", (CX + 0.5, CY - 10, 90), "USB and supply", size=s)
+d.R("R2", "27R", "USB_CON_D-", "USB_D-", (CX + 1.7, CY - 10, 90), "USB and supply", size=s)
 d.R("R3", "5k1", "CC1", "GND", (27, 12, 0), "USB and supply", size=s)
 d.R("R4", "5k1", "CC2", "GND", (39, 12, 0), "USB and supply", size=s)
 d.part("D1", "Device:D_Schottky", "Diode_SMD:D_SOD-123", "B5819W", {"A": "VBUS", "K": "+5V"},

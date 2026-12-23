@@ -4602,7 +4602,7 @@
 		)
 		(uuid "7ca0f7b0-cb3f-5240-9a36-0e9737545b18")
 	)
-	(label "USB_D-"
+	(label "USB_D+"
 		(at 111.76 48.26 180)
 		(effects
 			(font
@@ -4696,7 +4696,7 @@
 		)
 		(uuid "89a22e4d-90e6-5f8b-8126-e6b6609a1948")
 	)
-	(label "USB_D+"
+	(label "USB_D-"
 		(at 111.76 50.80 180)
 		(effects
 			(font
@@ -4717,7 +4717,7 @@
 		)
 		(uuid "c2e2eeef-6d3e-5b75-b523-2a1ce84a560f")
 	)
-	(label "USB_D+"
+	(label "USB_D-"
 		(at 127.00 50.80 0)
 		(effects
 			(font
@@ -4811,7 +4811,7 @@
 		)
 		(uuid "adee04c1-6496-510c-ab0e-5d7ff7abcb9e")
 	)
-	(label "USB_D-"
+	(label "USB_D+"
 		(at 127.00 48.26 0)
 		(effects
 			(font
@@ -8421,7 +8421,7 @@
 			)
 		)
 	)
-	(text "J1 is a USB-C device port: 5k1 on CC1 and CC2 asks the host for 5 V.\nU2 runs from 3.3 V, so V3 connects to VCC and the UART levels are 3.3 V.\nUSB_D+ and USB_D- pass through U1 (pins 3-4 and 1-6) on the way to U2. Keep the pair short and coupled.\nJ2 pin 2 (+5V) and pin 3 (+3V3) are both outputs. Use only one of them to power the target, and never feed either pin.\nF1 has no part number: hold current and trip current are not checked."
+	(text "J1 is a USB-C device port: 5k1 on CC1 and CC2 asks the host for 5 V.\nU2 runs from 3.3 V, so V3 connects to VCC and the UART levels are 3.3 V.\nUSB_D+ and USB_D- pass through U1 (pins 1-6 and 3-4) on the way to U2. Keep the pair short and coupled.\nJ2 pin 2 (+5V) and pin 3 (+3V3) are both outputs. Use only one of them to power the target, and never feed either pin.\nF1 has no part number: hold current and trip current are not checked."
 		(exclude_from_sim no)
 		(at 15.00 168.00 0)
 		(effects
