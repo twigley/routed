@@ -15,5 +15,6 @@ checks:
   - {id: short_links, what: "Each key connects to its diode with a track shorter than 15 mm"}
   - {id: edge, what: "No copper is closer than 0.3 mm to the round corners"}
 budget: 5m
+remeasure: "The board files were made again on 2026-12-23. The parts and their places did not change, only the note text. The result below is from the old files."
 rules_file: none
 status: routes_clean

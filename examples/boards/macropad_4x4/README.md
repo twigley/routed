@@ -24,6 +24,8 @@ Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display
 
 ## Last result
 
+**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text. The result below is from the old files.
+
 pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
 
 - 65 connections, 0 open, 0 KiCad DRC errors, 193 s.
