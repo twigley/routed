@@ -23,6 +23,8 @@ USB-C to 3.3 V UART adapter. CH340C, ESD protection on the data pair, polyfuse, 
 
 ## Last result
 
+**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files.
+
 pcbroute at commit `7f08f70`, on the CPU of a laptop with 8 threads, budget 5m:
 
 - 55 connections, 0 open, 0 KiCad DRC errors, 282 s.
