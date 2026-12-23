@@ -368,9 +368,8 @@ def pads_touching(poly, stroke: float, pads: list[Pad]) -> list[Pad]:
     P = np.asarray(poly, float)
     if len(P) < 3 or not pads:
         return []
-    lo, hi = P.min(0) - stroke / 2, P.max(0) + stroke / 2
-    reach = lambda p: math.hypot(p.w, p.h) / 2  # noqa: E731
-    near = [p for p in pads if (lo - reach(p) <= (p.x, p.y)).all() and (hi + reach(p) >= (p.x, p.y)).all()]
+    (x0, y0), (x1, y1) = (P.min(0) - stroke / 2).tolist(), (P.max(0) + stroke / 2).tolist()
+    near = [p for p in pads if x0 <= p.x + (e := (p.w + p.h) / 2) and p.x - e <= x1 and y0 <= p.y + e and p.y - e <= y1]
     if not near:
         return []
     n = len(P) // 2  # (an outline without a fill is there and back: _shape)
@@ -753,10 +752,12 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         if fp.child("net_tie_pad_groups") is None:
             closed.update(range(len(cu), len(cu) + len(shapes)))
         cu += [(*s, own) for s in shapes]
-    netted = [q for q in pads if q.net]
+    netted, facing = [q for q in pads if q.net], {}
 
     def under(lay, poly, sw):  # a board-level shape on pads of one net only: that net's (a pad drawn larger, i3cblaster)
-        hit = {q.net for q in pads_touching(poly, sw, [q for q in netted if faces(lay, q)])}
+        if lay not in facing:
+            facing[lay] = [q for q in netted if faces(lay, q)]
+        hit = {q.net for q in pads_touching(poly, sw, facing[lay])}
         return tuple(hit) if len(hit) == 1 else ()
     masks[:n_masks] = [(lay, poly, sw, (net,) if net else under(lay, poly, sw) or None) for lay, poly, sw, net in bm]
     # the opening of a pad without copper, over a pad that has copper and none of its own (mm32's power transistors)

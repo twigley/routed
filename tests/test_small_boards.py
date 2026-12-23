@@ -140,18 +140,3 @@ def test_a_starved_pad_gets_a_spoke_that_adds_copper(tmp_path):
     # only another zone of the net is near: KiCad would not count a track into it
     b = _load(p, pads + zone("z1", fill(14, 2, 18, 9)) + zone("z2", fill(4, 6.8, 9, 9.4)))
     assert thermal_spokes(p, err, Grid(b, 0.05, "cpu")) == []
-
-
-@pytest.mark.parametrize("pour, left", [("A", ["A"]), ("", None)])
-def test_a_track_beside_a_pour_of_its_net_gives_way(tmp_path, pour, left):
-    # mm32-clion-project: motor supplies drawn as pours got tracks too, which took the room of other nets
-    outline = "(polygon (pts (xy 0 0) (xy 20 0) (xy 20 12) (xy 0 12)))"
-    shut = f'(zone (net 0) (net_name "") (layer "B.Cu") (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) {outline})'  # noqa: E501
-    body = (_fp("U1", 1, 6, _smd(1, 0, 0, 1, 1, "A")) + _fp("U2", 19, 6, _smd(1, 0, 0, 1, 1, "A"))
-            + _fp("U3", 10, 2, _smd(1, 0, 0, 1, 3, "B")) + _fp("U4", 10, 10, _smd(1, 0, 0, 1, 3, "B")) + shut
-            + (f'(zone (net 1) (net_name "A") (layer "F.Cu") {outline})' if pour else ""))
-    r = Router(_load(tmp_path / "p.kicad_pcb", body), 0.1, "cpu")  # one of the two nets only: they cross on one layer
-    rep = r.run(iters=15, budget_s=60, log=lambda *_: None)
-    assert rep["unrouted"] == 1 and not any(len(c) for c in r.all_conflicts())
-    if left:
-        assert [r.b.nets[j["net"]] for j in r.jobs if j["path"] is None] == left

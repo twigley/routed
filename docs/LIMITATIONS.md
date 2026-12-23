@@ -42,7 +42,7 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 - **Kept copper.** The GPU router keeps existing tracks, arcs and vias as fixed copper (`--keep-tracks`). It never
   moves them, so a kept track that blocks a connection leaves that connection open. A new track joins kept copper at
   a pad, or at a free end of a kept track, not in the middle of a track. Pours count as no connection: two pads that
-  only a pour joins still get a track. If another connection stays open at the end, such a track gives way to it, at most one for one. The free half of a pair follows a kept half, at the pair gap, as far as the kept tracks go. We tested
+  only a pour joins still get a track. The free half of a pair follows a kept half, at the pair gap, as far as the kept tracks go. We tested
   kept copper on two small boards only (ecc83 and pic_programmer), not on the benchmark set.
 - **Drawn copper.** A track may cross a copper shape that is drawn on the board, or run beside it, only if the track and
   the shape have the same net. The router keeps all tracks away from the drawn copper of a footprint, because KiCad gives it no net
