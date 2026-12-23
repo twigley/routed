@@ -45,6 +45,7 @@ class Pad:
     # filled polygon, ("path", points, width) a line / arc of that width, ("disk", (cx, cy, r), width)
     prims: tuple = ()
     fp: int = -1            # index of its footprint (references can repeat: blank, REF**)
+    ringless: tuple[str, ...] = ()  # copper layers with no ring until a track reaches the hole ("remove unused layers")
 
 
 @dataclass
@@ -293,12 +294,15 @@ def _pad(fp, p, codes, copper, ref) -> Pad | None:
         dd = min(float(v) for v in vals) if vals else 0.0
         hole = (float(vals[0]), float(vals[1])) if len(vals) > 1 else (dd, dd)
     local = max(_f(n.child(h)) for n in (p, fp) for h in ("clearance", "local_clearance"))
+    on = lambda h: (c := p.child(h)) is not None and c[1:] != ["no"]  # noqa: E731
+    ringless = () if kind != "thru_hole" or not on("remove_unused_layers") else \
+        tuple(copper[1:-1]) if on("keep_end_layers") else tuple(copper)
     return Pad(ref, sexpr.unquote(p[1]), _net(p, codes), fx + dx + ox, fy + dy + oy, w, h, _f(at, 3), rr,
                # a plated through-hole pad is copper on every layer whatever its list says (KiCad's DRC: scalenode-cm4's
                # spacer pads list B.Cu only, and a track on F.Cu across one is a short)
                tuple(copper) if kind == "thru_hole" else _layers(p.child("layers"), copper) if kind != "np_thru_hole" else (),
                dd, kind == "np_thru_hole", local,
-               hole if dd else (0.0, 0.0), (-ox, -oy), tuple(prims))
+               hole if dd else (0.0, 0.0), (-ox, -oy), tuple(prims), ringless=ringless)
 
 
 def _outline_segments(items, tf=lambda x, y: (x, y)) -> list[tuple[float, float, float, float]]:
@@ -314,8 +318,8 @@ def _outline_segments(items, tf=lambda x, y: (x, y)) -> list[tuple[float, float,
 
 def _shapes(items, layers, tf=lambda x, y: (x, y), codes=None) -> list[tuple]:
     """Rectangles / polygons / circles / lines / arcs drawn on one of `layers`, as (layer, polygon, stroke width);
-    the stroke widens them by half its width. A line or an arc is a zero-area outline traced there and back (its
-    stroke is all there is: sf-motion draws mask openings as lines). shortcut: closed outlines count as filled."""
+    the stroke widens them by half its width. A line, an arc or a shape without a fill is a zero-area outline traced
+    there and back: its stroke is all there is (sf-motion draws mask openings as lines, a microphone has a copper ring)."""
     out = []
     for g in items:
         lay = g.child("layer") or g.child("layers")  # (KiCad 9: one shape on several layers, pocketmage's key rings)
@@ -344,11 +348,38 @@ def _shape(g, name, tf, codes) -> list[tuple]:
     else:
         pts = g.child("pts")
         poly = _pts(pts)
+    if (fill := g.child("fill")) is not None and fill[1:] and sexpr.unquote(fill[1]) in ("no", "none") \
+            and g.head[3:] not in ("line", "arc") and poly:
+        poly = [*poly, poly[0]]
+        poly = poly + poly[::-1]
     if len(poly) >= 3:
         st = g.child("stroke")
         out.append((name, [tf(x, y) for x, y in poly], _f((st if st is not None else g).child("width"))))
         if codes is not None:  # (and the shape's own net, if it has one: KiCad 9 lets board shapes carry a net)
             out[-1] += ((_net(g, codes) or None) if g.child("net") is not None else None,)
+    return out
+
+
+def pads_touching(poly, stroke: float, pads: list[Pad]) -> list[Pad]:
+    """The pads whose copper overlaps a drawn shape: its inside, or its outline with its stroke. The centre of a pad is
+    not enough: a line has no inside, and an opening can cover half a pad. A pad inside a ring counts too: its tracks
+    must cross the ring (i3cblaster)."""
+    from .grid import pad_dist  # (it imports this module)
+    P = np.asarray(poly, float)
+    if len(P) < 3 or not pads:
+        return []
+    (x0, y0), (x1, y1) = (P.min(0) - stroke / 2).tolist(), (P.max(0) + stroke / 2).tolist()
+    near = [p for p in pads if x0 <= p.x + (e := (p.w + p.h) / 2) and p.x - e <= x1 and y0 <= p.y + e and p.y - e <= y1]
+    if not near:
+        return []
+    n = len(P) // 2  # (an outline without a fill is there and back: _shape)
+    ring = n >= 4 and len(P) == 2 * n and (P[0] == P[n - 1]).all() and (P[:n] == P[n:][::-1]).all()
+    inside, out = MplPath(P[:n] if ring else P), []
+    edge = np.concatenate([a + np.linspace(0, 1, max(2, int(math.dist(a, c) / 0.05) + 2))[:, None] * (c - a)
+                           for a, c in zip(P, np.roll(P, -1, 0))])
+    for p in near:
+        if inside.contains_point((p.x, p.y)) or pad_dist(p, edge[:, 0], edge[:, 1]).min() < stroke / 2 - 1e-6:
+            out.append(p)
     return out
 
 
@@ -405,27 +436,55 @@ def _split(cond: str, op: str) -> list[str]:
     return [*out, bare(t[at:])]
 
 
-def _net_pairs(cond: str, named) -> tuple[list[tuple[set, set]], bool] | None:
-    """A clearance condition as pairs of net groups: ([(nets of A, nets of B)], exact). None: it is not certain that the
-    pairs hold every case of the condition (one side has no name, a negation, an || that mixes the sides), so the rule
-    must count against all nets. Other tests in the condition only make it apply less often: the pairs are then
-    stricter, and not exact. named(what, name): the nets with this class or name."""
-    if re.search(r"!(?!=)", cond):
+_NAME = re.compile(_SIDE.replace("==", "(==|!=)"))
+
+
+def _holds(cond: str, side: str, nets: frozenset, other: frozenset) -> bool | None:
+    """Whether a condition holds for two nets, each given by the name tests ("A.Net == 'X'") that are true for it: one
+    as A, the other as B. None: that depends on a test that is not a name (a type, a layer, a courtyard)."""
+    parts = _split(cond, "||")
+    if len(parts) > 1:
+        got = [_holds(x, side, nets, other) for x in parts]
+        return True if True in got else None if None in got else False
+    parts = _split(cond, "&&")
+    if len(parts) > 1:
+        got = [_holds(x, side, nets, other) for x in parts]
+        return False if False in got else None if None in got else True
+    t = parts[0]
+    if t.startswith("!"):
+        got = _holds(t[1:], side, nets, other)
+        return None if got is None else not got
+    if (m := _NAME.fullmatch(t)) is None:
         return None
-    out, exact = [], True
-    for term in _split(cond, "||"):
-        for part in _split(term, "&&"):
-            if "||" in part and len(set(re.findall(r"\b([AB])\.", part))) != 1:
-                return None
-        side: dict[str, set] = {"A": set(), "B": set()}
-        found = re.findall(_SIDE, term)
-        if {ab for ab, _, _ in found} != {"A", "B"}:
-            return None
-        for ab, what, name in found:
-            side[ab] |= named(what, name)
-        out.append((side["A"], side["B"]))
-        exact &= len(found) == 2 and not re.sub(_SIDE + r"|&&|[()\s]", "", term)
-    return out, exact
+    return ((m[2], m[4]) in (nets if m[1] == side else other)) == (m[3] == "==")
+
+
+def _net_pairs(cond: str, named, nets) -> tuple[list[tuple[set, set]], bool] | None:
+    """A clearance condition as pairs of net groups: ([(nets of A, nets of B)], exact). None: the condition does not name
+    nets or classes on both sides, so the rule counts against all nets. The names are evaluated with their &&, ||, !
+    and brackets. Another test (a type, a courtyard) can only make the rule apply less often: the pairs are then
+    stricter, and not exact. named(what, name): the nets with this class or name. nets: all nets, "" for no net."""
+    found = {(m[1], m[2], m[4]) for m in _NAME.finditer(cond)}
+    if {ab for ab, _, _ in found} != {"A", "B"}:
+        return None
+    # nets for which the same tests are true behave alike
+    kinds: dict[str, dict[frozenset, set]] = {"A": {}, "B": {}}
+    for ab in "AB":
+        true_for = {(what, name): named(what, name) for side, what, name in found if side == ab}
+        for n in nets:
+            kinds[ab].setdefault(frozenset(t for t, ns in true_for.items() if n in ns), set()).add(n)
+    pairs, exact = {}, True
+    for ka, a in kinds["A"].items():
+        for kb, b in kinds["B"].items():
+            if (got := _holds(cond, "A", ka, kb)) is not False:
+                exact &= got is True
+                pairs.setdefault(ka, set()).update(b)
+    out: dict[frozenset, set] = {}
+    for ka, b in pairs.items():  # (groups with the same other side are one)
+        out.setdefault(frozenset(b), set()).update(kinds["A"][ka])
+    if any(len(a) == len(b) == len(nets) for b, a in out.items()):
+        return None  # it holds for every pair of nets as far as the names tell
+    return [(a, set(b)) for b, a in out.items()], exact
 
 
 def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
@@ -433,7 +492,7 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
     condition names (by NetClass / NetName / Net) to its minimum, against all nets. If it names nets on both sides (A
     and B), it holds between those two groups only (Rules.apart). A hole_clearance, hole_to_hole or edge_clearance
     rule raises the board's.
-    shortcut: conditions are scanned for names, not evaluated; relaxations and rules naming no nets (areas,
+    shortcut: names on both sides are evaluated (_net_pairs), other conditions are scanned for names; relaxations and rules naming no nets (areas,
     courtyards) are ignored, which is stricter than KiCad or misses a rule; evaluate them if a board needs it."""
     if not path.exists():
         return
@@ -488,20 +547,28 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
             if cond and con[1] != "clearance":
                 r.skipped.append(f"{rn}: {con[1]} has a condition; applied board-wide")
             if con[1] == "clearance":
-                why = []
+                def named(what, name):
+                    rx = wildcard(name)
+                    return {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
+                pairs, why = _net_pairs(cond, named, {*member, ""}), []
+                if re.search(r"\b[AB]\.Net\s*[!=]=\s*'", cond):
+                    r.skipped.append(f"{rn}: KiCad 10 never finds a name equal to A.Net, so its check (DRC) does not "
+                                     "test this rule as it reads; the router keeps it. Write A.NetName in the rule")
                 if v < r.clearance:
                     why.append("is below the board's clearance (a relaxation)")
                 if rule.child("layer") is not None:
                     why.append("has a (layer ...) clause")
-                if "||" in cond:
+                if "||" in cond and pairs is None:
                     why.append("uses ||")
-                if "!=" in re.sub(r"[AB]\.Type\s*!=\s*'pad'", "", cond, flags=re.I):
+                if pairs is None and "!=" in re.sub(r"[AB]\.Type\s*!=\s*'pad'", "", cond, flags=re.I):
                     why.append("uses !=")
                 why += [f"uses {w}" for w in ("insideArea", "intersectsArea", "A.Layer", "B.Layer", "Reference", "courtyard",
                                               "Component_Class", "ComponentClass") if w.lower() in cond.lower()]
                 if why:
-                    r.skipped.append(f"{rn}: clearance {'; '.join(why)}; conditions are only scanned for net names and "
-                                     "item types, so it is applied to the nets/types it names (ignored if none)")
+                    r.skipped.append(f"{rn}: clearance {'; '.join(why)}; " + (
+                        "conditions are only scanned for net names and item types, so it is applied to the nets/types it "
+                        "names (ignored if none)" if pairs is None else
+                        "only the net names in the condition are evaluated, so the router can keep it in more places than KiCad"))
             if con[1] == "hole_clearance":
                 r.hole_clearance = max(r.hole_clearance, v)
             elif con[1] == "hole_to_hole":
@@ -509,9 +576,6 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
             elif con[1] == "edge_clearance":  # (cm4-baseboard: tracks 0.4 mm from the edge; raised for all our copper)
                 r.edge = max(r.edge, v)
             elif con[1] == "clearance":
-                def named(what, name):
-                    rx = wildcard(name)
-                    return {n for n, cs in member.items() if (any(rx.match(c) for c in cs) if what == "NetClass" else rx.match(n))}
                 # "A.Type != 'Pad'": tracks and vias only (clearbell: 0.3 mm for audio nets, which its 0.5 mm QFN
                 # pins cannot give; the pads keep the class value)
                 no_pad = re.search(r"[AB]\.Type\s*!=\s*'pad'", cond, re.I)
@@ -519,7 +583,7 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 # the 0.65 mm pins of an op-amp on B.Cu). shortcut: tracks and vias keep the clearance on every layer
                 on = [sexpr.unquote(x) for lay in rule.children("layer") for x in lay[1:]]
                 inner = bool(on) and all(re.fullmatch(r"inner|In\d+\.Cu", x) for x in on)
-                if (pairs := _net_pairs(cond, named)) is not None:  # between two groups of nets (rs485_isolated)
+                if pairs is not None:  # between two groups of nets (rs485_isolated)
                     groups, exact = pairs
                     r.apart += [Apart(frozenset(a), frozenset(c), v, not no_pad, not inner) for a, c in groups if a and c and v > r.clearance]
                     row.update(scope="net_pairs", net_pairs=[[sorted(a), sorted(c)] for a, c in groups], effective_mm=v,
@@ -659,6 +723,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     pads, edges = [], _outline_segments(root.children())
     bm, bc = _shapes(root.children(), MASK, codes=codes), _shapes(root.children(), copper, codes=codes)
     masks, cu = [(*s[:3], None) for s in bm], [(*s[:3], ()) for s in bc]
+    faces = lambda lay, q: {"F.Mask": copper[0], "B.Mask": copper[-1]}.get(lay, lay) in q.layers  # noqa: E731
     closed: set[int] = set()
     n_masks, n_cu = len(masks), len(cu)  # (board-level ones: their nets once the pads are known, below)
     for fi, fp in enumerate(root.children("footprint")):
@@ -681,20 +746,24 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         mine = [q for q in pads if q.fp == fi and q.net]
         tie = fp.child("net_tie_pad_groups") is not None or "nettie" in sexpr.unquote(fp[1]).lower()
         own = tuple({q.net for q in mine}) if tie else ()  # a net tie's copper joins its pads' nets; other copper is no net's
-        for s in _shapes(fp.children(), MASK, tf):  # a footprint's opening exposes the pads inside it
-            inside = MplPath(s[1]).contains_points([(q.x, q.y) for q in mine]) if mine else []
-            masks.append((*s, tuple({q.net for q, ok in zip(mine, inside) if ok})))
+        for s in _shapes(fp.children(), MASK, tf):  # a footprint's opening exposes the pads that it touches
+            masks.append((*s, tuple(sorted({q.net for q in pads_touching(s[1], s[2], [q for q in mine if faces(s[0], q)])}))))
         shapes = _shapes(fp.children(), copper, tf)
         if fp.child("net_tie_pad_groups") is None:
             closed.update(range(len(cu), len(cu) + len(shapes)))
         cu += [(*s, own) for s in shapes]
-    netted = [q for q in pads if q.net]
+    netted, facing = [q for q in pads if q.net], {}
 
-    def under(poly):  # a board-level shape over pads of one net only: that net's (a pad drawn larger, i3cblaster)
-        hit = {q.net for q, ok in zip(netted, MplPath(poly).contains_points([(q.x, q.y) for q in netted])) if ok} if netted else set()
+    def under(lay, poly, sw):  # a board-level shape on pads of one net only: that net's (a pad drawn larger, i3cblaster)
+        if lay not in facing:
+            facing[lay] = [q for q in netted if faces(lay, q)]
+        hit = {q.net for q in pads_touching(poly, sw, facing[lay])}
         return tuple(hit) if len(hit) == 1 else ()
-    masks[:n_masks] = [(lay, poly, sw, (net,) if net else under(poly) or None) for lay, poly, sw, net in bm]
-    cu[:n_cu] = [(lay, poly, sw, (net,) if net else under(poly)) for lay, poly, sw, net in bc]
+    masks[:n_masks] = [(lay, poly, sw, (net,) if net else under(lay, poly, sw) or None) for lay, poly, sw, net in bm]
+    # the opening of a pad without copper, over a pad that has copper and none of its own (mm32's power transistors)
+    masks = [(lay, poly, sw, under(lay, poly, sw) or None if nets is None and n >= n_masks else nets)
+             for n, (lay, poly, sw, nets) in enumerate(masks)]
+    cu[:n_cu] = [(lay, poly, sw, (net,) if net else under(lay, poly, sw)) for lay, poly, sw, net in bc]
     keepouts, zones, no_pour = [], [], []
     ko_skipped: set = set()
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute

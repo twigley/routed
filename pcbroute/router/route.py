@@ -2539,21 +2539,54 @@ def _stitch_spot(g: Grid, v, clear, reach: float = 2.5):
     return None
 
 
+SPOKE_WAYS = 32  # directions of a spoke that are tried from each start
+SPOKE_GAP = 0.05  # mm of bare board that a spoke must cross between the pad and the pour
+
+
+def _spoke_starts(p, w: float) -> list[tuple[float, float]]:
+    """Where on pad p a spoke of width w may start: its centre first, then points near its edge. A pad with a track on
+    its axis, or a long one, often has room beside the centre only."""
+    a = math.radians(p.angle)
+    out = [(p.x, p.y)]
+    for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        x, y = sx * max(p.w / 2 - w, 0), sy * max(p.h / 2 - w, 0)
+        q = p.x + x * math.cos(a) + y * math.sin(a), p.y - x * math.sin(a) + y * math.cos(a)
+        if q not in out and pad_dist(p, np.array([q[0]]), np.array([q[1]]))[0] <= -w / 2:
+            out.append(q)
+    return out
+
+
+def _zone_fill(board: Path, uid: str, b: bmod.Board) -> tuple[dict[int, list], float]:
+    """The filled polygons of one zone of a written board, {layer index: [path]}, and its gap around a pad (mm)."""
+    out: dict[int, list] = {}
+    gap = 0.0
+    for z in sexpr.parse(Path(board).read_text(encoding="utf-8")).children("zone"):
+        if bmod._uid(z) == uid:
+            gap = bmod._f(z.child("fill").child("thermal_gap") if z.child("fill") is not None else None)
+            for f in z.children("filled_polygon"):
+                lay, pts = sexpr.unquote(f.child("layer")[1]), bmod._pts(f.child("pts"))
+                if lay in b.copper and len(pts) >= 3:
+                    out.setdefault(b.copper.index(lay), []).append(MplPath(np.array(pts)))
+    return out, gap
+
+
 def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0) -> list:
-    """For each starved thermal in `errors`: a straight track from the pad's centre into its net's pour, which KiCad
+    """For each starved thermal in `errors`: a straight track from the pad into its net's pour, which KiCad
     counts as one more spoke (our own track often stops short of the fill, or is cut at a tee). Only into a filled piece
     that reaches another pad or via of the net, or a track that leads out of it: a pocket ending at this pad carries
     nothing. `board` is the written board with its pours filled."""
     from .quality import _copper
     b, r = g.board, g.board.rules
-    todo = [(b.copper_layer(m[1]), i["pos"]) for v in errors if v.get("type") == "starved_thermal"
+    is_zone = lambda i: i.get("description", "").startswith("Zone")  # noqa: E731
+    todo = [(b.copper_layer(m[1]), i["pos"], next((z.get("uuid") for z in v["items"] if is_zone(z)), None))
+            for v in errors if v.get("type") == "starved_thermal"
             and (m := re.search(r"layer ([^;)]+)", v.get("description", "")))
-            for i in v.get("items", []) if not i.get("description", "").startswith("Zone")]
+            for i in v.get("items", []) if not is_zone(i)]
     if not todo:
         return []
     tracks, vias, fills = _copper(board, b)
     out = []
-    for layer, pos in todo:
+    for layer, pos, zone in todo:
         li, at = b.copper.index(layer), (pos["x"], pos["y"])
         p = next((q for q in b.pads if layer in q.layers and math.dist((q.x + q.hole_off[0], q.y + q.hole_off[1]), at) < 0.01), None)
         k = g.net_id.get(p.net) if p is not None else None
@@ -2562,41 +2595,119 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
         # the net's tracks on this layer that do not start at this pad, their ends in a row
         away = np.array([t[:4] for t in tracks if t[5] == li and t[6] == p.net], float).reshape(-1, 4)
         off = lambda E: pad_dist(p, E[:, 0], E[:, 1]) > 0  # noqa: E731
-        away = away[off(away[:, :2]) & off(away[:, 2:])]
-        leads = lambda path: bool((path.contains_points(away[:, :2]) != path.contains_points(away[:, 2:])).any())  # noqa: E731
+        a_off, e_off = off(away[:, :2]), off(away[:, 2:])
+        # one that starts at the pad, crosses the fill and ends behind it leads out of it too (olimex-esp32-poe2)
+        own = np.concatenate([away[a_off < e_off], away[e_off < a_off][:, [2, 3, 0, 1]]])
+        along = own[:, None, :2] + np.linspace(0, 1, 20)[None, :, None] * (own[:, 2:] - own[:, :2])[:, None]
+        away = away[a_off & e_off]
+
+        def leads(path):
+            if (path.contains_points(away[:, :2]) != path.contains_points(away[:, 2:])).any():
+                return True
+            through = path.contains_points(along.reshape(-1, 2)).reshape(along.shape[:2])
+            return bool((through.any(1) & ~through[:, -1]).any())
+
+        def on_via(path):  # the ring of a via of the net touches the fill, its centre can lie outside
+            rim = np.concatenate([path.vertices, path.vertices[:1]])
+            return any(n == p.net and (path.contains_point((x, y)) or _pt_seg(
+                np.array([[x, y]]), np.concatenate([rim[:-1], rim[1:]], 1)).min() < d / 2) for x, y, d, n in vias)
         pours = [path for net, path in fills.get(li, []) if net == p.net and (
-            any(n == p.net and path.contains_point((x, y)) for x, y, _, n in vias) or len(away) and leads(path)
+            on_via(path) or leads(path)
             or any(q is not p and q.net == p.net and layer in q.layers  # (a solid pad lies in it, a spoke ends on it)
                    and (path.contains_point((q.x, q.y)) or pad_dist(q, *path.vertices.T).min() <= 0) for q in b.pads))]
+        # KiCad counts a track that starts at the pad and ends in the fill of the zone that it names: a teardrop, or
+        # another zone of the net, does not count
+        named, wide = _zone_fill(board, zone, b) if zone else ({}, 0.0)
+        if named.get(li):
+            filled = named[li]
+            pours = [q for q in pours if any(len(q) == len(o) and np.allclose(q.vertices, o.vertices) for o in filled)]
+        else:
+            filled = [path for net, path in fills.get(li, []) if net == p.net]
         w, step = r.neck, g.pitch / 2
-        S = [t for t in tracks if t[5] == li and t[6] != p.net]
-        V = [v for v in vias if v[3] != p.net]
+        far = math.hypot(p.w, p.h) / 2 + reach + 1.0
+        S = [t for t in tracks if t[5] == li and t[6] != p.net and _pt_seg(np.array([[p.x, p.y]]), np.array([t[:4]], float))[0, 0] < far + t[4]]
+        V = [v for v in vias if v[3] != p.net and math.dist(v[:2], (p.x, p.y)) < far + v[2]]
         S_xy = np.array([t[:4] for t in S], float).reshape(-1, 4)
         S_need = np.array([max(r.clr(p.net), r.clr(t[6]), r.between(p.net, t[6])) + (w + t[4]) / 2 for t in S])
         V_xy = np.array([v[:2] for v in V], float).reshape(-1, 2)
         V_need = np.array([max(r.clr(p.net), r.clr(v[3]), r.between(p.net, v[3])) + (w + v[2]) / 2 for v in V])
         owner = g.owner_n[g.net_cls[k], li].cpu().numpy()
         t, best = np.arange(0.0, reach, step), None
-        for d in range(8):
-            P = np.array([p.x, p.y]) + t[:, None] * [math.cos(d * math.pi / 4), math.sin(d * math.pi / 4)]
-            i = np.clip(np.round((P[:, 1] - g.y0) / g.pitch).astype(int), 0, g.H - 1)
-            j = np.clip(np.round((P[:, 0] - g.x0) / g.pitch).astype(int), 0, g.W - 1)
+        deep = int(math.ceil(0.1 / step))  # 0.1 mm into the fill, not just touching it
+        turn = np.arange(SPOKE_WAYS) * 2 * math.pi / SPOKE_WAYS
+        for x0, y0 in _spoke_starts(p, w):
+            P = np.array([x0, y0]) + t[None, :, None] * np.stack([np.cos(turn), np.sin(turn)], -1)[:, None]
+            Q = P.reshape(-1, 2)
+            i = np.clip(np.round((Q[:, 1] - g.y0) / g.pitch).astype(int), 0, g.H - 1)
+            j = np.clip(np.round((Q[:, 0] - g.x0) / g.pitch).astype(int), 0, g.W - 1)
             ok = (owner[i, j] == FREE) | (owner[i, j] == k)
-            ok &= ~(_pt_seg(P, S_xy) < S_need - 1e-4).any(1)
-            ok &= ~(np.hypot(*np.moveaxis(P[:, None] - V_xy[None], -1, 0)) < V_need - 1e-4).any(1)
-            inside = np.zeros(len(P), bool)
+            ok &= ~(_pt_seg(Q, S_xy) < S_need - 1e-4).any(1)
+            ok &= ~(np.hypot(*np.moveaxis(Q[:, None] - V_xy[None], -1, 0)) < V_need - 1e-4).any(1)
+            away_from_pad = pad_dist(p, Q[:, 0], Q[:, 1])
+            out_of_pad = away_from_pad > 0
+            inside, poured = np.zeros(len(Q), bool), np.zeros(len(Q), bool)
             for path in pours:
-                inside |= path.contains_points(P)
-            inside &= pad_dist(p, P[:, 0], P[:, 1]) > 0
-            deep = int(math.ceil(0.1 / step))  # 0.1 mm into the fill, not just touching it
-            for e in range(deep, len(P) if ok.all() else int(np.argmin(ok))):
-                if inside[e - deep:e + 1].all():
-                    if best is None or t[e] < best[0]:
-                        best = t[e], P[e]
-                    break
+                inside |= path.contains_points(Q)
+            for path in filled:
+                poured |= path.contains_points(Q)
+            inside &= out_of_pad
+            # a track that lies on a spoke of the pour, or ends in one, adds nothing: it must cross the gap around the
+            # pad, at least half of it beside the pour, and end in the pour behind the gap
+            inside &= away_from_pad >= wide
+            gap = (out_of_pad & ~poured).reshape(P.shape[:2]).cumsum(1) * step
+            ok, inside, out_of_pad = (m.reshape(P.shape[:2]) for m in (ok, inside, out_of_pad))
+            for d in range(SPOKE_WAYS):
+                for e in range(deep, len(t) if ok[d].all() else int(np.argmin(ok[d]))):
+                    if inside[d, e - deep:e + 1].all():
+                        # the shortest; of two alike, one at 45 degrees from the centre
+                        cost = (out_of_pad[d, :e + 1].sum() + 2 * (d % (SPOKE_WAYS // 8) > 0) + 2 * ((x0, y0) != (p.x, p.y))) * step
+                        if gap[d, e] >= max(SPOKE_GAP, wide / 2) and (best is None or cost < best[0] - 1e-9):
+                            best = cost, P[d, e], (x0, y0)
+                        break
         if best is not None:
-            out.append((p.x, p.y, round(float(best[1][0]), 4), round(float(best[1][1]), 4), layer, p.net, w))
-    return out
+            out.append((round(best[2][0], 4), round(best[2][1], 4), round(float(best[1][0]), 4), round(float(best[1][1]), 4), layer, p.net, w))
+    return list(dict.fromkeys(out))  # (two pads at one place, as in a USB-C connector, share a track)
+
+
+def repair(r, src: Path, dst: Path, d, segs: list, vias: list, kept: list, fresh, check, going) -> tuple:
+    """Two repairs in turn on the written board dst, each kept only if KiCad's check agrees, until neither helps:
+    - nets that KiCad finds in more pieces than the router (a cut pour), and pads whose spokes end on a pocket of the
+      pour: one more track or via each (rejoin.py)
+    - a pad our tracks left with one pour spoke: a track from it into the pour
+    d: the check of dst. fresh(d): its errors that the input did not have. check(): a new check of dst, None if it
+    failed. going(turn): whether there is time for one more. Returns (d, segs, vias, kept, spokes, joined)."""
+    from . import rejoin
+    b, spokes, joined, turn, idle = r.b, [], 0, 0, 0
+    while idle < 2 and going(turn):
+        faults, new, more, pockets = fresh(d), [], [], []
+        if turn % 2:
+            more = thermal_spokes(dst, faults, r.g)
+        elif not d.unconnected_capped:
+            new = rejoin.jobs(r, dst, d.unconnected, REPAIR_S / 2) if d.unconnected else []
+            pockets = rejoin.pocket_vias(r, dst, faults, REPAIR_S / 2)
+            new += pockets
+        turn, idle = turn + 1, idle + 1
+        if not new and not more:
+            continue
+        segs2, vias2, kept2, before = segs + more, vias, kept, dst.read_bytes()
+        if new:
+            segs2, vias2 = r.items()
+            segs2 = segs2 + spokes
+            kept2 = rejoin.stitching(lambda v: stitching_that_fits(v, segs2, vias2, b.rules, r.g), kept)
+        write(src, dst, segs2, vias2, b.rules, kept2, b.kept)
+        d2 = check()
+        if d2 is None:
+            rejoin.drop(r, new)
+            dst.write_bytes(before)
+            break
+        now, then = ((len(x.unconnected), len(fresh(x))) for x in (d2, d))
+        # (a pocket with one spoke still counts one when it is joined: the track of the next turn is the second)
+        if now == then and not pockets or now[0] > then[0] or now[1] > then[1]:
+            rejoin.drop(r, new)
+            dst.write_bytes(before)
+            continue
+        d, segs, vias, kept, spokes, joined, idle = d2, segs2, vias2, kept2, spokes + more, joined + len(new), 0
+    return d, segs, vias, kept, spokes, joined
 
 
 def _stitch_counts(before: list, kept: list) -> dict:
@@ -3022,46 +3133,18 @@ def _route_board(a, dst: Path, progress) -> dict:
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
         ids = frozenset(it.uid for it in b.kept if it.uid)
-        fresh = lambda x: len(drc_new_and_routing(x.errors, was, ids)[0])  # noqa: E731
-        # two repairs in turn, each kept only if the DRC agrees, until neither helps:
-        # - nets that KiCad finds in more pieces than the router (a cut pour), and pads whose spokes end on a pocket of
-        #   the pour: one more track or via each (rejoin.py)
-        # - a pad our tracks left with one pour spoke: a track from it into the pour
-        from . import rejoin
-        spokes, joined, turn, idle, repair_end = [], 0, 0, 0, time.monotonic() + REPAIR_S
-        while checked and idle < 2 and time.monotonic() < kicad_end and (
-                turn < 2 or time.monotonic() < repair_end and not stop.requested()):
-            faults, new, more, pockets = drc_new_and_routing(d.errors, was, ids)[0], [], [], []
-            if turn % 2:
-                more = thermal_spokes(dst, faults, r.g)
-            elif not d.unconnected_capped:
-                new = rejoin.jobs(r, dst, d.unconnected, REPAIR_S / 2) if d.unconnected else []
-                pockets = rejoin.pocket_vias(r, dst, faults, REPAIR_S / 2)
-                new += pockets
-            turn, idle = turn + 1, idle + 1
-            if not new and not more:
-                continue
-            segs2, vias2, kept2, before = segs + more, vias, kept, dst.read_bytes()
-            if new:
-                segs2, vias2 = r.items()
-                segs2 = segs2 + spokes
-                kept2 = rejoin.stitching(lambda v: stitching_that_fits(v, segs2, vias2, b.rules, r.g), kept)
-            write(a.board, dst, segs2, vias2, b.rules, kept2, b.kept)
-            kicad("the check of a repair")
-            try:
-                d2 = drc_kicad.run_drc(dst, save=True, timeout=left())
-            except failed as e:  # keep the board that was checked
-                rejoin.drop(r, new)
-                dst.write_bytes(before)
-                print(f"warning: a repair was not checked, so it is left out: {_drc_failure(e)}")
-                break
-            now, then = ((len(x.unconnected), fresh(x)) for x in (d2, d))
-            # (a pocket with one spoke still counts one when it is joined: the track of the next turn is the second)
-            if now == then and not pockets or now[0] > then[0] or now[1] > then[1]:
-                rejoin.drop(r, new)
-                dst.write_bytes(before)
-                continue
-            d, segs, vias, kept, spokes, joined, idle = d2, segs2, vias2, kept2, spokes + more, joined + len(new), 0
+        spokes, joined = [], 0
+        if checked:
+            def check():
+                kicad("the check of a repair")
+                try:
+                    return drc_kicad.run_drc(dst, save=True, timeout=left())
+                except failed as e:  # keep the board that was checked
+                    print(f"warning: a repair was not checked, so it is left out: {_drc_failure(e)}")
+            repair_end = time.monotonic() + REPAIR_S
+            d, segs, vias, kept, spokes, joined = repair(
+                r, a.board, dst, d, segs, vias, kept, lambda x: drc_new_and_routing(x.errors, was, ids)[0], check,
+                lambda turn: time.monotonic() < kicad_end and (turn < 2 or time.monotonic() < repair_end and not stop.requested()))
         if spokes:
             rep["thermal_spokes"] = len(spokes)
         if joined:

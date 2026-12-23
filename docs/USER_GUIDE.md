@@ -412,6 +412,8 @@ clearance. Keep the matching `.kicad_pro` beside the schematic.
 - **`skipped_rules` is not empty.** Your `.kicad_dru` or Board Setup asks for something the router does not do. An
   example is a rule that applies only inside an area. The list says which rules. The DRC after the run shows whether it
   matters. Details: [DRU audit](design/DRU_AUDIT.md).
+- **`skipped_rules` says "Write A.NetName in the rule".** KiCad 10 never finds `A.Net == 'name'` true, so its DRC does
+  not test that rule. The router keeps the rule. Change `A.Net` to `A.NetName` in the `.kicad_dru`, and KiCad tests it too.
 - **`kicad_cli.by_type` lists types such as `silk_overlap`, `silk_over_copper` or `lib_footprint_issues`.** The list
   counts warnings and errors. The count `errors` decides `board_clean`. Silkscreen overlaps are cosmetic: move or hide
   a label. `lib_footprint_issues` comes only from `pcbroute verify`: a footprint differs from the library copy, or its
