@@ -2,7 +2,7 @@
 
 **Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
-Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, surge diodes, termination.
+Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, two ferrite beads as the data sheet asks, surge diodes, termination.
 
 - Copper layers: 2 (1.6 mm FR4, 35 um copper)
 - Rules file: none
@@ -22,6 +22,8 @@ Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, s
 - `no_cross`: No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right
 
 ## Last result
+
+**To measure again:** The board files changed on 2026-12-23 (two ferrite beads, new nets GND2C and VISOOUT, a notch in the GND2 pour). The result below is from the old files.
 
 pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
 

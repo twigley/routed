@@ -1,6 +1,6 @@
 # What this board is for and what a good result looks like. pcbroute does not read this file.
 board: rs485_isolated
-purpose: Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, surge diodes, termination.
+purpose: Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, two ferrite beads as the data sheet asks, surge diodes, termination.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
 connections: 50        # as pcbroute counts them, after the pours
@@ -14,5 +14,6 @@ checks:
   - {id: clearance_6mm, what: "KiCad DRC reports no error for the rules 'isolation gap' and 'isolation creepage'"}
   - {id: no_cross, what: "No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right"}
 budget: 5m
+remeasure: "The board files changed on 2026-12-23 (two ferrite beads, new nets GND2C and VISOOUT, a notch in the GND2 pour). The result below is from the old files."
 rules_file: none
 status: known_hard
