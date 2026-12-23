@@ -149,7 +149,7 @@ card during the timed runs. The laptop was plugged in. Everything ran in its own
 **Routes.** Five of the boards of [`examples/boards`](../../examples/boards/README.md) and the fixture `pic_programmer`, with
 `pcbroute auto` and a budget of 5 minutes. One run each, one after the other. The files that a board has (`rules.yaml`) were given
 with `-c`. The result was the same in all 18 runs: 0 open connections, KiCad found 0 errors. "Windows GPU" is the Rust core.
-"WSL GPU" is Ubuntu in WSL2 on the same laptop with the Triton scans (the Linux wheel of the core is not installed there).
+"WSL GPU" is Ubuntu in WSL2 on the same laptop. It ran the plain path (this laptop has no C compiler, so Triton did not start; inferred from the machine, not logged). The Linux wheel of the core was not installed there either.
 The time is the whole run in seconds. The time in brackets is the search only.
 
 | Board | Connections | Windows GPU | Windows CPU (numba) | WSL GPU |
@@ -164,10 +164,11 @@ The time is the whole run in seconds. The time in brackets is the search only.
 - The search on the Windows GPU is faster than on the Windows CPU on every board: 1.1 to 4.3 times, and more on larger boards.
   The whole run has about 25 s of fixed cost (reading, KiCad's two checks), so small boards gain less. For the whole run the
   gain is 0.98 to 2.3 times: `buck_5v` took 51 s on the GPU and 50 s on the CPU.
-- The Triton path in WSL2 on the same card was the slowest of the three here. On the two largest boards it used the whole
-  budget of 300 s and was still clean. We did not measure the CPU in WSL2, so we cannot say that the GPU lost there. The Rust core was not
-  installed in WSL2: `scripts/setup_env.sh` did not install it (it does now, from `wheels/`). All three columns of the table
-  therefore compare different paths, and the WSL2 column is not the speed of the card with the core.
+- The WSL2 column was the slowest of the three. It ran the plain path (no C compiler on that laptop, so Triton did not start; inferred
+  from the machine, not logged). It says nothing about Triton, and nothing about the card with the core. On the two largest boards
+  it used the whole budget of 300 s and was still clean. We did not measure the CPU in WSL2. `scripts/setup_env.sh` did not
+  install the core there (it does now, from `wheels/`), and it did not install a compiler. The WSL2 column and the three-order FPGA
+  run in `examples/boards/README.md` are plain-path numbers.
 - Another program used the card from 08:30 to 09:23 of the same day. We discarded every time taken before that.
 
 **Tests.** `pytest` on native Windows over the files that touch the device (`test_router`, `test_blocked_skip`, `test_core`,
@@ -489,7 +490,8 @@ Measured on a laptop with an Arc 140V: `si` takes 99 s on the GPU plain path and
 
 Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.
 
-An Nvidia card without the compiled search core says so at the start of a run and in the doctor (`device.core_note`). On native
-Windows `pick_device()` then takes the CPU. On Linux and WSL2 it still takes the card with the Triton scans: we have no run of the CPU
-and the Triton path on the same system and card, and the one earlier comparison was on an Intel GPU (`si`: 3.9 s with Triton, 3.1 s on the CPU with numba), not on an Nvidia card. `--device cuda` is
-never changed. Measure the CPU in WSL2 first, then decide.
+An Nvidia card without the compiled search core says so at the start of a run and in the doctor (`device.core_note`). The words name the path that runs. With the Triton scans the note is mild: they were about 1.4 times
+slower than the core on an RTX 3070 (`docs/history/M10_REPORT.md`, `hackrf` 94.8 s against 66.7 s). Without Triton the card runs the plain path,
+which is much slower than the core (60 to 140 times in `gpu_test.py`) and slower than the CPU with numba. Since 2026-12-23
+`pick_device()` takes the CPU with numba on every system when the card has neither the core nor working Triton (before, only on Windows).
+Triton needs a C compiler, which `setup_env.sh` now installs into the environment when an Nvidia card has no core file. `--device cuda` is never changed.

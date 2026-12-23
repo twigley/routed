@@ -76,7 +76,7 @@ $py = "$env:USERPROFILE\pcbroute\mamba\envs\pcbroute\python.exe"
 
 For example: `.\Start-pcbroute.cmd -CheckOnly`.
 
-For an Nvidia card, on Windows, WSL2 or Linux, use the ZIP file of a release, not the ZIP file of the main branch. Only a release has the folder `wheels` with the compiled search core. `-Gpu` needs it, and `scripts/setup_env.sh` installs the Linux file from it. Without the core the card runs a much slower path, and pcbroute says so at the start of a run and in the doctor.
+For an Nvidia card, on Windows, WSL2 or Linux, use the ZIP file of a release, not the ZIP file of the main branch. Only a release has the folder `wheels` with the compiled search core. `-Gpu` needs it, and `scripts/setup_env.sh` installs the Linux file from it. Without the core the card runs a slower path (the Triton scans, or the plain path without a C compiler), and pcbroute says so at the start of a run and in the doctor.
 
 To install in a different folder, set the variable `PCBROUTE_WORK` first: `setx PCBROUTE_WORK "D:\pcbroute"`. Then open a
 new window. Developers can call `scripts\setup_env.ps1` directly. See [Native Windows](platforms/NATIVE_WINDOWS.md).
@@ -163,7 +163,7 @@ Use `--device cuda|xpu|cpu` or the variable `PCBROUTE_DEVICE` to choose the devi
 | Hardware | Status |
 |---|---|
 | CPU with numba | Works on all platforms. The setup installs numba |
-| Nvidia (CUDA), WSL2 with the Windows Nvidia driver | Fastest, with the compiled search core. The setup installs CUDA torch and CuPy when `nvidia-smi` works. It installs the core from the folder `wheels` of a release ZIP file. Without the file the Triton scans run, which are much slower, and pcbroute says so |
+| Nvidia (CUDA), WSL2 with the Windows Nvidia driver | Fastest, with the compiled search core. The setup installs CUDA torch and CuPy when `nvidia-smi` works. It installs the core from the folder `wheels` of a release ZIP file. Without the file the Triton scans run (about 1.4 times slower), or the plain path if there is no C compiler, and then the CPU is used. pcbroute says so |
 | Nvidia (CUDA), Windows without WSL | New. It ran clean on one card (RTX 3070 Ti, 2026-12-23), 1.1 to 4.3 times faster than the CPU in the search, 0.98 to 2.3 times for the whole run. The setup offers it when it sees a card, or run `.\Start-pcbroute.cmd -Gpu`. It needs driver 595 or newer, 2.4 GB of download, 5.4 GB of disk (10 GB free during the setup), and the ZIP file of a release, which has the compiled search core. If the core does not start, pcbroute uses the CPU. See [Native Windows](platforms/NATIVE_WINDOWS.md#gpu-facts) |
 | Intel GPU (PyTorch XPU), WSL2 or Linux | Works. Tested on one Lunar Lake iGPU (Arc 140V). Triton scans need `sudo apt install libze-dev` (Ubuntu). Use Intel compute runtime 26.40 or newer. Older versions return wrong results for four basic operations. pcbroute works around this, about 20 % slower. See [Intel XPU](platforms/INTEL_XPU.md) |
 | Intel GPU, Windows without WSL | No gain, unless you set up a compiler by hand. See [Native Windows](platforms/NATIVE_WINDOWS.md) |

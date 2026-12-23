@@ -65,11 +65,16 @@ def _torch():
             return WARN, what, f"Reason: {core.WHY}. Then start pcbroute again. Until then routing works, without the GPU."
         return WARN, what, (f"Reason: {core.WHY or 'unknown'}. To repair it, use the ZIP file of a pcbroute release (it has the folder "
                             "wheels), and run Start-pcbroute.cmd -Gpu. Until then routing works, without the GPU.")
-    if nvidia and dev == "cuda" and not is_windows():  # Linux and WSL2: Triton scans run, but the core is much faster
+    if nvidia and not is_windows() and nvidia["path"] == "plain relaxation (slow)":  # no core, and Triton does not start (no C compiler?)
+        from ..device import core_note
+        what = f"PyTorch {torch.__version__}: {nvidia['name']} found, but the fast GPU path does not start"
+        what += ", routing on the CPU" if dev == "cpu" else " (plain path, slow)"
+        return WARN, what, (core_note("cuda") or "") + " Until then routing works" + (", on the CPU." if dev == "cpu" else ", but slowly.")
+    if nvidia and dev == "cuda" and nvidia["path"] == "Triton scans":  # no core: Triton runs, a little slower
         from ..device import core_note
         note = core_note(dev)
         if note:
-            return WARN, f"PyTorch {torch.__version__} on cuda: {nvidia['name']}, search path: {nvidia['path']} (slower than the core)", note
+            return OK, f"PyTorch {torch.__version__} on cuda: {nvidia['name']}, search path: Triton scans", note
     if cuda_build and not nvidia and dev == "cpu" and is_windows():
         return WARN, f"PyTorch {torch.__version__} is the build for Nvidia cards, but it sees no card: routing on the CPU", \
             ("Install or update the Nvidia driver (595 or newer): https://www.nvidia.com/drivers. No Nvidia card in this PC? Run "
