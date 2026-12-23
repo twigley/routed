@@ -19,3 +19,8 @@ We keep the change only if all four points hold:
 
 A first measurement, of `d3cbf3f`, stopped after three runs of `usbc_uart`: the pair was coupled less than before (18 %, old 28 %),
 because a supply connection ripped it. `e868ac6` holds the correction. The rule did not change.
+
+Note, written before the runs that it names: the development boards ran with a search time of 100 s. On `antmicro-m2-pcie-adapter`
+(old 13, 15 and 12 open connections, new 19, 16 and 15) and `twistedfields-rp2040-debugger` (3, 4 and 5; 6, 5 and 6) all runs
+stopped at the limit with unsettled conflicts. These two boards run again with 400 s and 300 s. The benchmark uses 300 s.
+Those runs decide point 2 for them.
