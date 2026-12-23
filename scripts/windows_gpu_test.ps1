@@ -29,7 +29,7 @@ $t = Get-Date
 $log = Join-Path $Results 'windows-setup.txt'
 Write-Host "Installing the GPU build into $Folder (2.4 GB of download). The log is $log"
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-& (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'setup_env.ps1') -TorchIndex cu132 -ReplaceTorch *> $log
+& (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'setup_env.ps1') -TorchIndex cu132 -ReplaceTorch 2>&1 | Out-File -FilePath $log -Encoding utf8   # (`*>` writes UTF-16 in PowerShell 5.1)
 $code = $LASTEXITCODE
 if ($code -ne 0 -or -not (Test-Path $Py)) { Get-Content $log -Tail 15; Write-Host 'PROBLEM: the setup failed. Start the same command again: it keeps the finished steps.'; exit 1 }
 $gb = [math]::Round((Get-ChildItem $Folder -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1e9, 1)

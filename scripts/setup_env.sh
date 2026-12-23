@@ -190,6 +190,35 @@ elif ! "$PY" -m pip install -q numba; then
     echo "    WARNING: numba could not be installed; routing on the CPU stays slow (optional: $PY -m pip install numba)" >&2
 fi
 
+if [ "$HAS_NV" = 1 ] && [ "$MM_PLAT" = linux-64 ] && [ -z "$IMG_PY" ]; then
+    # The compiled search core is the fast path on an Nvidia card. Without it the Triton scans run, which were much slower on
+    # one RTX 3070 Ti (docs/platforms/NATIVE_WINDOWS.md). Nothing is built on this PC: the wheel comes with a release.
+    step "GPU search core (pcbroute_core, a ready-made file: nothing is built on this PC)"
+    CORE_WHEEL="${PCBROUTE_CORE_WHEEL:-}"
+    if [ -z "$CORE_WHEEL" ]; then
+        for d in "$ROOT/wheels" "$ROOT"; do
+            CORE_WHEEL="$(ls -t "$d"/pcbroute_core-*manylinux*x86_64.whl 2>/dev/null | head -n 1 || true)"
+            if [ -n "$CORE_WHEEL" ]; then break; fi
+        done
+    fi
+    if [ -n "$CORE_WHEEL" ] && [ ! -f "$CORE_WHEEL" ]; then echo "ERROR: the file $CORE_WHEEL does not exist" >&2; exit 1; fi
+    if [ -z "$CORE_WHEEL" ]; then
+        echo "    WARNING: this folder has no file wheels/pcbroute_core-...-manylinux...whl. Without it pcbroute runs the GPU with the Triton scans, which are much slower." >&2
+        echo "    The ZIP file of a pcbroute release has the file. Then run this script again." >&2
+    elif [ "$DRY" = 1 ]; then
+        echo "    would check that $CORE_WHEEL fits these sources and starts (scripts/amd_session.py --check-wheel), then run: $PY -m pip install -q --no-deps --force-reinstall $CORE_WHEEL"
+    elif ! "$PY" "$ROOT/scripts/amd_session.py" --check-wheel "$CORE_WHEEL"; then
+        echo "    WARNING: $(basename "$CORE_WHEEL") was not installed: it was built from other sources, or it does not start on this PC. pcbroute runs the GPU with the Triton scans, which are much slower." >&2
+    else
+        "$PY" -m pip install -q --no-deps --force-reinstall "$CORE_WHEEL"
+        if "$PY" -W ignore -c "import sys; from pcbroute.router import core; sys.exit(0 if core.load() else 1)" >/dev/null 2>&1; then
+            echo "    the core starts on this GPU"
+        else
+            echo "    WARNING: the core is installed but does not start: $("$PY" -W ignore -c "from pcbroute.router import core; core.load(); print(core.WHY or 'unknown')" 2>/dev/null | tail -n 1). pcbroute runs the GPU with the Triton scans, which are much slower." >&2
+        fi
+    fi
+fi
+
 case "$AMD_GFX" in gfx103*)
     # Triton 3.9.0 refuses these chips ("unsupported target"): AMD's build, PyTorch's and the one on PyPI. 3.8.0 compiles for them.
     # torch asks for 3.9, so this comes after all other pip steps, and pip prints a conflict that is expected.
