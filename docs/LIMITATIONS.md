@@ -54,6 +54,8 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
     distance, KiCad reports them: the router cannot move pads.
   - Length groups get bumps after routing, at most 32 for each net, each at most 1 mm out from the track. A group that
     needs more length, or that has no straight run with room, stays out of its skew. KiCad DRC then reports it.
+    The bumps come after the search, also when the search used all the time (at most 30 seconds more). A group with an
+    open connection gets none.
   - One width serves all layers. A current on a board with inner layers is sized for an inner layer, so outer tracks
     are wider than they need to be.
   - `lock_on_success` holds a net like a differential pair: the router releases it when another connection has no

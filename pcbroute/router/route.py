@@ -1490,7 +1490,10 @@ class Router:
         try:
             straightened = self._straighten(t0, budget_s)
             coupled = self._first_coupled + self._couple(t0, budget_s)
-            tuned = self._tune_pairs(t0, budget_s)
+            # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
+            # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
+            late = budget_s + min(30.0, max(5.0, 0.05 * budget_s))
+            tuned = self._tune_pairs(t0, late)
             improved = self._improve(t0, budget_s)
             unvia = self._unvia(t0, budget_s)
             fattened = self._fatten(t0, budget_s)
@@ -1499,7 +1502,10 @@ class Router:
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
             necks = self._neck_repair(t0, budget_s) if self.necks else None  # (before the bumps: no new vias there)
-            grouped = self._tune_groups(t0, budget_s)  # (after every pass that can shorten a path)
+            grouped = self._tune_groups(t0, late)  # (after every pass that can shorten a path)
+            # each net of a group was tuned on its own: the two halves of a pair can differ by the skew of the group
+            if any(x["kind"] == "skew" for x in (self.b.rules.rules_file or {}).get("rules", [])):
+                self._tune_pairs(t0, late)
             widened = self._widen()
         finally:
             gridmod.TIE = 0.0
