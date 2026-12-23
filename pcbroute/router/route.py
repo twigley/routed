@@ -48,6 +48,7 @@ from ..io.outputs import COMPANIONS, check_destination, publish
 from ..io.outputs import refuse_overwrite
 from ..place.footprints import _arc
 from ..constraints import rules_file
+from ..verify import drc_kicad
 from .apart import Apart
 from . import board as bmod
 from . import copper_rules
@@ -2284,7 +2285,7 @@ class Router:
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, kept = sorted(segs), []
         for size in sorted({r.via(n) for *_, n in vias}):  # (vias merge within a net, so size by size)
-            segs, some = merge_vias(segs, sorted(v for v in vias if r.via(v[2]) == size), size[1] + r.hole_to_hole, size[0])
+            segs, some = merge_vias(segs, sorted(v for v in vias if r.via(v[2]) == size), size[1] + r.hole_to_hole, size[0], r.neck)
             kept += some
         vias = sorted(kept)
         return drop_doubles(split_at_tees(segs)), vias
@@ -2356,9 +2357,10 @@ def drop_doubles(segs):
     return sorted(out.values())
 
 
-def merge_vias(segs, vias, lim: float, via_d: float):
+def merge_vias(segs, vias, lim: float, via_d: float, least: float = math.inf):
     """Same-net vias closer than lim (centre to centre) become one: the dropped via's tracks get a stub to the kept
-    one. Only where every stub stays inside the two via pads (no new copper near other nets), and never a via no
+    one. Only where every stub stays inside the two via pads (no new copper near other nets): a wide track gets a stub
+    as narrow as that asks, down to `least` (moteus-r5: 0.5 mm tracks on 0.458 mm vias). Never a via no
     track ends at (a pad's own via, e.g. in a thermal pad): those stay (shortcut: a hole_to_hole error then
     remains; keep same-net vias apart while routing if a board shows it)."""
     ends: dict = {}
@@ -2370,10 +2372,11 @@ def merge_vias(segs, vias, lim: float, via_d: float):
         d, a, b = min(((math.dist((x, y), v[:2]), *v[:2]) for v in kept if v[2] == n), default=(INF, 0, 0))
         mine = ends.get((x, y, n), {})
         waist = math.sqrt(max(via_d * via_d / 4 - d * d / 4, 0.0))  # half-width of the two pads' overlap, mid-way
-        if d >= lim or not mine or any(w / 2 > waist for w in mine.values()):
+        slim = math.floor(2 * waist * 1e4) / 1e4
+        if d >= lim or not mine or any(w > slim and slim < least for w in mine.values()):
             kept.append((x, y, n))
             continue
-        extra += [(x, y, a, b, lay, n, w) for lay, w in sorted(mine.items())]
+        extra += [(x, y, a, b, lay, n, min(w, slim)) for lay, w in sorted(mine.items())]
     return sorted(segs + extra), kept
 
 
@@ -2585,6 +2588,8 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
     if not todo:
         return []
     tracks, vias, fills = _copper(board, b)
+    drills = {(round(x, 3), round(y, 3)): d for x, y, _, d, *_ in b.kept_vias} | {
+        (round(it.pts[0][0], 3), round(it.pts[0][1], 3)): it.drill for it in b.kept if it.kind == "via"}  # (else ours)
     out = []
     for layer, pos, zone in todo:
         li, at = b.copper.index(layer), (pos["x"], pos["y"])
@@ -2628,9 +2633,10 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
         S = [t for t in tracks if t[5] == li and t[6] != p.net and _pt_seg(np.array([[p.x, p.y]]), np.array([t[:4]], float))[0, 0] < far + t[4]]
         V = [v for v in vias if v[3] != p.net and math.dist(v[:2], (p.x, p.y)) < far + v[2]]
         S_xy = np.array([t[:4] for t in S], float).reshape(-1, 4)
-        S_need = np.array([max(r.clr(p.net), r.clr(t[6]), r.between(p.net, t[6])) + (w + t[4]) / 2 for t in S])
+        S_need = np.array([max(r.clr(p.net), r.clr(t[6]), r.between(p.net, t[6]), r.pair("track", "track")) + (w + t[4]) / 2 for t in S])
         V_xy = np.array([v[:2] for v in V], float).reshape(-1, 2)
-        V_need = np.array([max(r.clr(p.net), r.clr(v[3]), r.between(p.net, v[3])) + (w + v[2]) / 2 for v in V])
+        V_need = np.array([max(max(r.clr(p.net), r.clr(v[3]), r.between(p.net, v[3]), r.pair("track", "via")) + v[2] / 2,
+                               r.hole_clearance + drills.get((round(v[0], 3), round(v[1], 3)), r.via(v[3])[1]) / 2) + w / 2 for v in V])
         owner = g.owner_n[g.net_cls[k], li].cpu().numpy()
         t, best = np.arange(0.0, reach, step), None
         deep = int(math.ceil(0.1 / step))  # 0.1 mm into the fill, not just touching it
@@ -2835,10 +2841,38 @@ def kept_changes(kept: list, board: Path) -> list[str]:
     return out
 
 
+PAIR_TYPES = ("clearance", "hole_clearance", "hole_to_hole")  # errors between two items, which nothing else can cause
+
+
+def input_copper(board: Path, rules: bmod.Rules) -> dict[str, tuple[float, float]]:
+    """The uuids of the tracks, arcs and vias of the input board, each with the point that KiCad reports for a via (its
+    centre). Our own copper has new uuids, so one that is still on the written board is the designer's. Vias that are
+    written larger (bmod._stitching_vias) are left out."""
+    out = {}
+    min_d, min_h, ring = rules.via_min
+    for n in sexpr.parse(Path(board).read_text(encoding="utf-8")).children():
+        if n.head in ("segment", "arc", "via") and (uid := bmod._uid(n)):
+            at = n.child("at" if n.head == "via" else "start")
+            size, drill = bmod._f(n.child("size")), bmod._f(n.child("drill"))
+            if n.head != "via" or drill >= min_h - 1e-9 and size >= max(min_d, drill + 2 * ring) - 1e-9:
+                out[uid] = bmod._f(at, 1), bmod._f(at, 2)
+    return out
+
+
 def drc_new_and_routing(errors: list[dict], was: list[dict], kept_ids=frozenset()) -> tuple[list[dict], list[dict]]:
     """(errors the input did not have, errors to blame on the routing: those and any on a track / via, but not an
-    old one whose tracks and vias are all kept copper, kept_ids being their uuids). An error is the same one only if
-    its type and its items (what and where) match: a count by type hid one fixed and one introduced."""
+    old one whose tracks and vias are all the designer's, kept_ids being their uuids). An error is the same one only if
+    its type and its items (what and where) match: a count by type hid one fixed and one introduced.
+    KiCad stops after 199 errors of a type. If the list of the input ends there, an error between two pads or vias that
+    stand where the input has them is old too, although the list does not show it (kept_ids: input_copper)."""
+    full = {t for t, n in Counter(v.get("type") for v in was).items() if n >= drc_kicad.ERROR_LIMIT and t in PAIR_TYPES}
+
+    def unmoved(i):
+        if i.get("description", "").startswith(("Pad ", "PTH pad", "NPTH pad")):
+            return True
+        at = kept_ids.get(i.get("uuid")) if isinstance(kept_ids, dict) else None
+        return at is not None and i["description"].startswith("Via") and math.dist(at, (i["pos"]["x"], i["pos"]["y"])) < 2e-3
+
     def key(v):
         return v.get("type"), tuple(sorted((i.get("description", ""), round(i["pos"]["x"], 3), round(i["pos"]["y"], 3))
                                            for i in v.get("items", [])))
@@ -2848,6 +2882,8 @@ def drc_new_and_routing(errors: list[dict], was: list[dict], kept_ids=frozenset(
         k = key(v)
         fresh = not left[k]
         left[k] -= not fresh
+        if fresh and v.get("type") in full and v.get("items") and all(map(unmoved, v["items"])):
+            continue
         if fresh:
             new.append(v)
         if fresh or any(i.get("description", "").startswith(("Track", "Via")) and i.get("uuid") not in kept_ids
@@ -2889,6 +2925,8 @@ def _verdict(rep: dict) -> dict:
                f"the router left {rep['unrouted']} not settled)"]
     if k and k["routing_errors"]:
         bad.append(f"KiCad found {k['routing_errors']} design-rule error(s) from the routing")
+    if k and (capped := k.get("capped_types")):
+        bad.append(f"KiCad stopped at {drc_kicad.ERROR_LIMIT} errors of the type {', '.join(capped)}, so errors from the routing can be missing")
     if bad:
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". Open the board in KiCad and run Inspect > Design Rules "
                "Checker to see where." + why)
@@ -3132,7 +3170,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
-        ids = frozenset(it.uid for it in b.kept if it.uid)
+        ids = input_copper(a.board, b.rules)
         spokes, joined = [], 0
         if checked:
             def check():
@@ -3156,6 +3194,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was, ids))
         rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "unconnected_capped": d.unconnected_capped,  # KiCad stops at 499: "at least"
+                            "capped_types": d.capped_types,  # and at 199 errors of a type: ours may be missing
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         rep["open_connections"] = open_connections(d.unconnected)  # (no key with --no-drc: nobody looked)

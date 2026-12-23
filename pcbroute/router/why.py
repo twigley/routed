@@ -231,9 +231,10 @@ class _Explain:
             if it.kind != "generated" and it.net != net:
                 add("kept copper", it.kind, it.net, layer(it.layers) & (
                     _line_dist(it.pts, X, Y) < it.width / 2 + reach(max(cl, r.clr(it.net), r.between(net, it.net)))))
-        for vx, vy, size, _, vnet, in_pad in b.kept_vias:
+        for vx, vy, size, hole, vnet, in_pad in b.kept_vias:
             if in_pad and vnet != net:
-                add("kept copper", "via", vnet, np.hypot(X - vx, Y - vy) < size / 2 + reach(cl))
+                add("kept copper", "via", vnet, np.hypot(X - vx, Y - vy) < max(
+                    size / 2 + reach(max(cl, r.clr(vnet), r.between(net, vnet))), hole / 2 + reach(r.hole_clearance)))
         for n, (name, poly, sw, nets) in enumerate(b.copper_shapes):
             if gridmod.shape_net(b, n) != net:  # (its tracks may cross it)
                 add("copper graphic", None, ", ".join(sorted(nets)), layer([name]) & _in_reach(poly, X, Y, sw / 2 + reach(cl)))

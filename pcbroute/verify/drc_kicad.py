@@ -90,6 +90,7 @@ def quiet_off() -> None:
 # KiCad stops after this many "unconnected items" in one DRC run (its limit for this check is 499; other checks stop
 # at 199). A count at the limit is "at least this many", not an exact count.
 UNCONNECTED_LIMIT = 499
+ERROR_LIMIT = 199
 
 
 @dataclass
@@ -107,6 +108,14 @@ class DrcResult:
     def unconnected_capped(self) -> bool:
         """True when KiCad stopped listing: the real number of open connections is not smaller than the count."""
         return len(self.unconnected) >= UNCONNECTED_LIMIT
+
+    @property
+    def capped_types(self) -> list[str]:
+        """The error types of which KiCad stopped listing more."""
+        count: dict[str, int] = {}
+        for v in self.errors:
+            count[v["type"]] = count.get(v["type"], 0) + 1
+        return sorted(t for t, n in count.items() if n >= ERROR_LIMIT)
 
     @property
     def clean(self) -> bool:
