@@ -16,5 +16,6 @@ checks:
   - {id: pour_whole, what: "The ground pour on B.Cu is whole under U1, U2 and the analogue tracks"}
   - {id: outline, what: "No copper is closer than 0.3 mm to the cut corner"}
 budget: 5m
+remeasure: "The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files."
 rules_file: rules.yaml
 status: known_hard

@@ -25,6 +25,8 @@ Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 
 
 ## Last result
 
+**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files.
+
 pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
 
 - 47 connections, 1 open, 0 KiCad DRC errors, 181 s.
