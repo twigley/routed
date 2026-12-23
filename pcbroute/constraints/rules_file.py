@@ -371,8 +371,13 @@ def check_routed(board: Path, applied: dict) -> dict:
     specs = derive_rules.specs_json(applied["specs"])
     tracks, vias, layers = si_rules.board_copper(Path(board))
     out = si_rules.run_checks(tracks, vias, Path(board), specs, applied["rules"], applied["stackup"], layers)
+    if any(s.get("width_mm") for s in specs.values()):
+        from ..router import board as bmod
+        out["widths"] = si_rules.check_widths(tracks, specs, bmod.load(Path(board)).pads)
+        out["ok"] &= out["widths"]["ok"]
     if applied.get("via_necks"):
         out["via_necks"] = check_necks(board, applied)
+        out["ok"] &= out["via_necks"]["ok"]
     return out
 
 

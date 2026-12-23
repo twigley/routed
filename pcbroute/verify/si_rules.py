@@ -9,6 +9,7 @@ Checks (each returns {"ok": bool, ...}):
   keepaway       parallel run length of aggressor/victim closer than min_mm (DRC already enforces clearance)
   reference      impedance-controlled outer-layer tracks: share of sample points over a pour on the adjacent layer
   via_stubs      through vias on nets with impedance targets on boards with > 2 layers (stub = unused barrel)
+  widths         nets with a current or a width: the length that is narrower, and how much of it is away from the pads
 
 The last two are advice (ADVICE): no key of the rules file asks for them, and the router makes through vias only. They
 do not count in the overall `ok`. unmet() says in words which of the asked rules a board does not meet."""
@@ -270,6 +271,29 @@ def run_checks(tracks, vias, board: Path, specs: dict, rules: list[dict], stacku
     return out
 
 
+def check_widths(tracks, specs: dict, pads, reach_mm: float = 1.0) -> dict:
+    """Nets with a width from the file (a current, a width): how much track is narrower. A neck beside a pad of the net
+    is allowed, within reach_mm or one width of the pad, whichever is more: a wide track cannot enter a small pad."""
+    from ..router.grid import pad_dist
+    import numpy as np
+    rows = []
+    for net, s in sorted(specs.items()):
+        want = s.get("width_mm")
+        if not want or s.get("zdiff_ohm") or s.get("z0_ohm"):  # (check_impedance judges those)
+            continue
+        thin = [t for t in tracks if t.net_name == net and t.width_mm < want - 1e-3]
+        if not thin:
+            continue
+        far, mine, reach = 0.0, [p for p in pads if p.net == net], max(want, reach_mm) + 0.1  # (+ the grid)
+        for t in thin:
+            P = np.array(list(_samples(t)))
+            near = min((np.maximum(pad_dist(p, P[:, 0], P[:, 1]), 0) for p in mine), key=lambda d: d.mean(), default=np.full(len(P), np.inf))
+            far += seg_len(t) * float((near > reach * math.sqrt(2)).mean())  # (the router's neck zone is a square)
+        rows.append({"net": net, "width_mm": want, "narrower_mm": round(sum(map(seg_len, thin)), 2),
+                     "narrowest_mm": min(t.width_mm for t in thin), "away_from_pads_mm": round(far, 2), "ok": far < 0.05})
+    return {"ok": all(r["ok"] for r in rows), "nets": rows}
+
+
 def unmet(checks: dict) -> list[str]:
     """The rules of the user's file that the board does not meet, one plain sentence part each, with the amount."""
     out = []
@@ -299,6 +323,10 @@ def unmet(checks: dict) -> list[str]:
     for k in (checks.get("keepaway") or {}).get("rules", []):
         if not k["ok"]:
             out.append(f"keep-away {k['a']} to {k['b']}: {k['violating_run_mm']:g} mm of track is closer than {k['min_mm']:g} mm")
+    for w in (checks.get("widths") or {}).get("nets", []):
+        if not w["ok"]:
+            out.append(f"{w['net']}: {w['away_from_pads_mm']:g} mm of track away from its pads is narrower than the {w['width_mm']:g} mm "
+                       f"that the rule asks for (down to {w['narrowest_mm']:g} mm)")
     if n := len((checks.get("via_necks") or {}).get("violations", [])):
         out.append(f"via necks: {n} via(s) leave less copper than asked")
     return out

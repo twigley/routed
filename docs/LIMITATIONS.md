@@ -23,7 +23,9 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 - **Power.** The router does not know currents. It finds supply nets by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` and
   similar). It gives them 2x the track width (0.5 to 1 mm), or the width of their net class. A net class
   width can narrow only within 1 mm of one of the net's pads (or one track width, if that is more), where a track
-  enters the pad. The router warns about each net that does. Give high-current nets a wide net class.
+  enters the pad. There it takes the widest track that fits between the neighbours, not the normal width. The router
+  warns about each net that does, with the length and the narrowest width. It does not know how much current each
+  branch of a net carries. Give high-current nets a wide net class.
 - **Design rules.** The router reads clearance, hole and edge rules from `.kicad_dru`. Later global rules
   override earlier rules of the same type. It handles identical scopes and ignored rules, but only scans
   conditions for names and item types. Partially overlapping scopes can give different results in KiCad.

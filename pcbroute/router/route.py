@@ -58,6 +58,7 @@ from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
 NECK_REACH = 1.0  # mm from a pad within which a net class width may narrow
+NECK_STEP = 1.4  # a neck of a net with a required width is as wide as fits, in widths that grow by this factor (_steps)
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
@@ -657,9 +658,11 @@ class Router:
     def _widen(self) -> int:
         """Nets with a wider width (a netclass, or supplies) route at the normal width; here they widen wherever
         the wide track fits (_room). Net by net, footprints refreshed in between, so two wide nets see each other.
-        Returns cells."""
+        Then a net with a required width gets the widest track that fits where its whole width does not (_steps: beside
+        pads), so that a neck takes no other net's whole width. Returns cells."""
         g, n, L = self.g, 0, self.g.L
-        for k in sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}, key=lambda k: (-self.width[k], k)):  # widest first
+        order = sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}, key=lambda k: (-self.width[k], k))  # widest first
+        for k, necks in [(k, False) for k in order] + [(k, True) for k in order if self.must[k]]:
             m = self.extra[k] + self.grow[g.net_cls[k]] + 1
             for j in self.by_net.get(k, []):
                 P = j["path"]
@@ -667,6 +670,11 @@ class Router:
                     continue
                 i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
                 j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
+                if necks:
+                    j["step"] = (P, self._steps(k, P, (i0, i1, j0, j1)))
+                    j.pop("_foot", None)
+                    n += int((j["step"][1] > 0).sum())
+                    continue
                 ok = self._room(k, (i0, i1, j0, j1))
                 mask = ok[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].cpu().numpy()
                 j["wide"] = (P, mask)
@@ -675,6 +683,23 @@ class Router:
             self._refresh({k})
         return n
 
+
+    def _steps(self, k: int, P: np.ndarray, win) -> np.ndarray:
+        """Per path cell of net k: how many cells wider on each side than the normal track fits there, short of the
+        net's whole width (_room with smaller widths). The widths grow by NECK_STEP, so that a neck has few pieces."""
+        g, r, (i0, i1, j0, j1) = self.g, self.b.rules, win
+        o = g.owner_t[g.net_cls[k], :, i0:i1, j0:j1]
+        room = ((o == FREE) | (o == k)) & (self._others(k, win)[0] <= 0)
+        at = torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)
+        out, w = np.zeros(len(P), np.int64), r.track * NECK_STEP
+        while (e := int((w - r.track) / 2 / g.pitch + 1e-9)) < self.extra[k]:
+            if e:
+                fits = self._wide_ok(room, e)[at].cpu().numpy()
+                if not fits.any():
+                    break
+                out[fits] = e
+            w *= NECK_STEP
+        return out
 
     def _wide_kernels(self, ci: int, w: float):
         """Footprint offsets for a track of width w (wider than normal): tracks, then vias, of other nets."""
@@ -723,6 +748,12 @@ class Router:
             kw, kwv = self._wide_kernels(int(g.net_cls[k]), self.width[k])
             ft.append(dil(Pt[lv == 2], kw, "own"))
             fv.append(dil(Pt[lv == 2], kwv, None))
+        if j.get("step") is not None and j["step"][0] is P:  # (_widen: necks as wide as they fit)
+            step = torch.as_tensor(j["step"][1], device=self.dev)
+            for e in sorted(set(j["step"][1].tolist()) - {0}):
+                kw, kwv = self._wide_kernels(int(g.net_cls[k]), self.b.rules.track + 2 * e * g.pitch)
+                ft.append(dil(Pt[(lv == 1) & (step == e)], kw, "own"))
+                fv.append(dil(Pt[(lv == 1) & (step == e)], kwv, None))
         it_, iv = torch.unique(torch.cat(ft)), torch.unique(torch.cat(fv))
         j["_foot"] = (P, (it_, iv))
         return it_, iv
@@ -2190,11 +2221,16 @@ class Router:
             # a tuning profile's width per layer is KiCad's maximum there; routed with the normal footprints (room for
             # the wider track), written no wider than the profile
             cap = r.net_layer_max.get(net, {})
+            more = j["step"][1] if j.get("step") is not None and j["step"][0] is p else None  # (_widen)
             run = None  # [first cell, last cell, step, width]
             for t in range(1, len(p) + 1):
                 step = tuple(p[t][1:] - p[t - 1][1:]) if t < len(p) and p[t][0] == p[t - 1][0] else None
-                w = min((r.neck, r.track, wk)[min(lv[t - 1], lv[t])] if step else r.track,
-                        cap.get(self.b.copper[p[t - 1][0]], math.inf))
+                level = min(lv[t - 1], lv[t]) if step else 1
+                w = (r.neck, r.track, wk)[level]
+                if level == 1 and step and more is not None:  # (a cell at the whole width fits every step)
+                    a, c = (more[x] if lv[x] == 1 else self.extra[j["net"]] for x in (t - 1, t))
+                    w = round(r.track + 2 * min(a, c) * g.pitch, 4)
+                w = min(w, cap.get(self.b.copper[p[t - 1][0]], math.inf))
                 if run and step == run[2] and w == run[3]:
                     run[1] = t
                     continue
@@ -2980,7 +3016,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     # all vias of the written board (routed + kept stitching) against all of the designer's, after the DRC's drops
     q["via_ratio"] = round(design_stats(dst)["vias"] / d0["vias"], 2) if d0["vias"] else None
     if narrow := q.get("below_class_width"):
-        warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm" for n, mm in narrow.items())
+        least = {n: min(s[6] for s in segs if s[5] == n) for n in narrow}
+        warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm (down to {least[n]:g} mm wide)" for n, mm in narrow.items())
         rep["skipped_rules"] = [*rep["skipped_rules"], warn]
         print(f"warning: {warn}")
     for pair, x in q.get("pair_gap", {}).items():
