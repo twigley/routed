@@ -1,6 +1,7 @@
 """Torch device selection: cuda -> xpu -> cpu (override with PCBROUTE_DEVICE, e.g. mps: opt-in). An Intel GPU without
 working Triton scans loses to the CPU with numba scans (docs/platforms/CPU_SCAN.md), so then the CPU is chosen. So does an
-Nvidia GPU on native Windows without the Rust core."""
+Nvidia GPU without the Rust core and without working Triton scans (native Windows has no Triton; Linux and WSL2 lack it
+when no C compiler is there): the GPU would run the plain path."""
 from __future__ import annotations
 
 import os
@@ -37,9 +38,10 @@ def gpu_info() -> dict:
 
 
 def core_note(dev: str | None = None) -> str | None:
-    """Plain words for the user when an Nvidia card runs without the compiled search core, else None. The core is the fast path.
-    Without it, native Windows runs the plain path, which is slow beyond use (pick_device then takes the CPU), and Linux and
-    WSL2 run the Triton scans, which were much slower than the core in the one test (docs/platforms/NATIVE_WINDOWS.md).
+    """Plain words for the user when an Nvidia card runs without the compiled search core, else None. The words say which path runs
+    instead (gpu_info()["path"]). Triton scans: about 1.4 times slower than the core on an RTX 3070 (docs/history/M10_REPORT.md:
+    hackrf 94.8 s against 66.7 s). The plain path is slow beyond use: 60 to 140 times slower than the core on one RTX 3070 Ti
+    (docs/platforms/NATIVE_WINDOWS.md), and slower than the CPU with numba.
     PCBROUTE_CORE=0 asks for that on purpose: no note then."""
     import torch
     if (dev is not None and not str(dev).startswith("cuda")) or not torch.cuda.is_available() or is_hip():
@@ -49,10 +51,14 @@ def core_note(dev: str | None = None) -> str | None:
     from .router import core
     if core.load() is not None:
         return None
-    how = ("Use the ZIP file of a pcbroute release (it has the folder wheels), then run Start-pcbroute.cmd -Gpu." if sys.platform == "win32"
-           else "Use the ZIP file of a pcbroute release (it has the folder wheels), then run scripts/setup_env.sh again.")
-    return (f"The compiled search core is missing ({core.WHY or 'not installed'}), so the Nvidia card runs the slow path and the run "
-            f"takes much longer. {how}")
+    zip_ = "Use the ZIP file of a pcbroute release (it has the folder wheels), then " + (
+        "run Start-pcbroute.cmd -Gpu." if sys.platform == "win32" else "run scripts/setup_env.sh again.")
+    why = core.WHY or "not installed"
+    if gpu_info()["path"] == "Triton scans":
+        return f"The compiled search core is missing ({why}). The Triton scans run instead, about 1.4 times slower on an RTX 3070. {zip_}"
+    cc = "" if sys.platform == "win32" else " Or install a C compiler (Ubuntu: sudo apt install gcc), so that Triton starts."
+    return (f"The compiled search core is missing ({why}) and Triton does not start, so the Nvidia card runs the plain path. "
+            f"The run takes much longer, longer than on the CPU. {zip_}{cc}")
 
 
 def amd_cards(root: str = "/sys/class/kfd/kfd/topology/nodes") -> list[str]:
@@ -83,12 +89,13 @@ def pick_device(prefer: str | None = None) -> str:
 
 
 def _cuda_beats_cpu() -> bool:
-    """False on native Windows when the Rust core does not start: there is no Triton, so the GPU (Nvidia or AMD) would run the
-    slow plain path, while the CPU has the numba scans."""
-    if sys.platform != "win32":
-        return True
+    """False when the GPU (Nvidia or AMD) would run the plain path, one cell in each round: no Rust core, and no Triton scans (no
+    Triton on Windows, no C compiler on Linux or WSL2), while the CPU has the numba scans. The core is asked first: it costs
+    nothing more, because the router loads it anyway, and it saves the trial launch of Triton."""
     import torch
-    from .router import cpu_scan, sweep
+    from .router import core, cpu_scan, sweep
+    if not is_hip() and os.environ.get("PCBROUTE_CORE", "1") != "0" and core.load() is not None:
+        return True
     return bool(sweep.available(torch.zeros(1, device="cuda")) or not cpu_scan.available(torch.zeros(1)))
 
 

@@ -154,9 +154,9 @@ def test_doctor_on_nvidia_names_the_search_path(nvidia, monkeypatch):
     monkeypatch.setattr(device, "_cuda_beats_cpu", lambda: True)
     monkeypatch.setitem(sys.modules, "pcbroute_core", None)  # (not installed: Triton)
     monkeypatch.setattr(doctor, "is_windows", lambda: False)
-    level, what, fix = doctor._torch()  # (the core is missing: it says so, and what to do)
-    assert level == doctor.WARN and what.startswith(f"PyTorch {torch.__version__} on cuda: NVIDIA GeForce RTX 3070, search path: Triton scans")
-    assert "core is missing" in fix and "wheels" in fix
+    level, what, fix = doctor._torch()  # (the core is missing: a mild note, Triton runs)
+    assert level == doctor.OK and what == f"PyTorch {torch.__version__} on cuda: NVIDIA GeForce RTX 3070, search path: Triton scans"
+    assert "core is missing" in fix and "wheels" in fix and "1.4 times" in fix
     _core(monkeypatch)
     monkeypatch.setattr(core, "_CORE", False)
     monkeypatch.setattr(core, "_load_nvrtc", lambda d: None)

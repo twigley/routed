@@ -169,12 +169,28 @@ else
     do_ "$PY" -m pip install -q 'askiff @ https://github.com/antmicro/askiff/archive/11f1820fa90761f1106159b62a0001d6d979ef99.zip' pytest matplotlib
 fi
 
-if [ -n "$AMD_GFX" ] && ! command -v gcc >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
+# The compiled GPU search core for an Nvidia card (a release has it in wheels/); where it is, the next two steps need it.
+CORE_WHEEL=""
+if [ "$HAS_NV" = 1 ] && [ "$MM_PLAT" = linux-64 ] && [ -z "$IMG_PY" ]; then
+    CORE_WHEEL="${PCBROUTE_CORE_WHEEL:-}"
+    if [ -z "$CORE_WHEEL" ]; then
+        for d in "$ROOT/wheels" "$ROOT"; do
+            CORE_WHEEL="$(ls -t "$d"/pcbroute_core-*manylinux*x86_64.whl 2>/dev/null | head -n 1 || true)"
+            if [ -n "$CORE_WHEEL" ]; then break; fi
+        done
+    fi
+fi
+
+# A C compiler: Triton needs one. AMD always (Triton is its fast path). Nvidia only without the core: with it, Triton is not used.
+NEED_CC=0
+if [ -n "$AMD_GFX" ]; then NEED_CC=1; fi
+if [ "$HAS_NV" = 1 ] && [ "$MM_PLAT" = linux-64 ] && [ -z "$IMG_PY" ] && [ -z "$CORE_WHEEL" ]; then NEED_CC=1; fi
+if [ "$NEED_CC" = 1 ] && ! command -v gcc >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
     if [ -z "$IMG_PY" ] && { [ "$DRY" = 1 ] || [ ! -x "$ENV_DIR/bin/gcc" ]; }; then
         step "a C compiler inside the environment (Triton needs one, and this PC has none)"
-        do_ "$MM" install -y -p "$ENV_DIR" -c conda-forge gcc || echo "    WARNING: no C compiler; without it Triton does not start" >&2
+        do_ "$MM" install -y -p "$ENV_DIR" -c conda-forge gcc || echo "    WARNING: no C compiler; without it Triton does not start, and the GPU runs the plain path, which is slower than the CPU" >&2
     elif [ -n "$IMG_PY" ]; then
-        echo "    WARNING: no C compiler (gcc). Triton needs one on AMD; without it routing is very slow. Ubuntu: apt install gcc" >&2
+        echo "    WARNING: no C compiler (gcc). Triton needs one; without it routing is very slow. Ubuntu: apt install gcc" >&2
     fi
 fi
 
@@ -191,30 +207,23 @@ elif ! "$PY" -m pip install -q numba; then
 fi
 
 if [ "$HAS_NV" = 1 ] && [ "$MM_PLAT" = linux-64 ] && [ -z "$IMG_PY" ]; then
-    # The compiled search core is the fast path on an Nvidia card. Without it the Triton scans run, which were much slower on
-    # one RTX 3070 Ti (docs/platforms/NATIVE_WINDOWS.md). Nothing is built on this PC: the wheel comes with a release.
+    # The compiled search core is the fast path on an Nvidia card. Without it the Triton scans run (about 1.4 times slower on an
+    # RTX 3070, docs/history/M10_REPORT.md), or the plain path if Triton has no C compiler. Nothing is built on this PC.
     step "GPU search core (pcbroute_core, a ready-made file: nothing is built on this PC)"
-    CORE_WHEEL="${PCBROUTE_CORE_WHEEL:-}"
-    if [ -z "$CORE_WHEEL" ]; then
-        for d in "$ROOT/wheels" "$ROOT"; do
-            CORE_WHEEL="$(ls -t "$d"/pcbroute_core-*manylinux*x86_64.whl 2>/dev/null | head -n 1 || true)"
-            if [ -n "$CORE_WHEEL" ]; then break; fi
-        done
-    fi
     if [ -n "$CORE_WHEEL" ] && [ ! -f "$CORE_WHEEL" ]; then echo "ERROR: the file $CORE_WHEEL does not exist" >&2; exit 1; fi
     if [ -z "$CORE_WHEEL" ]; then
-        echo "    WARNING: this folder has no file wheels/pcbroute_core-...-manylinux...whl. Without it pcbroute runs the GPU with the Triton scans, which are much slower." >&2
-        echo "    The ZIP file of a pcbroute release has the file. Then run this script again." >&2
+        echo "    WARNING: this folder has no file wheels/pcbroute_core-...-manylinux...whl. Without it pcbroute runs the GPU with the Triton scans (about 1.4 times slower;" >&2
+        echo "    the plain path, much slower than the CPU, if Triton finds no C compiler). The ZIP file of a pcbroute release has the file. Then run this script again." >&2
     elif [ "$DRY" = 1 ]; then
         echo "    would check that $CORE_WHEEL fits these sources and starts (scripts/amd_session.py --check-wheel), then run: $PY -m pip install -q --no-deps --force-reinstall $CORE_WHEEL"
     elif ! "$PY" "$ROOT/scripts/amd_session.py" --check-wheel "$CORE_WHEEL"; then
-        echo "    WARNING: $(basename "$CORE_WHEEL") was not installed: it was built from other sources, or it does not start on this PC. pcbroute runs the GPU with the Triton scans, which are much slower." >&2
+        echo "    WARNING: $(basename "$CORE_WHEEL") was not installed: it was built from other sources, or it does not start on this PC. pcbroute runs the GPU with the Triton scans (about 1.4 times slower), or the plain path if there is no C compiler." >&2
     else
         "$PY" -m pip install -q --no-deps --force-reinstall "$CORE_WHEEL"
         if "$PY" -W ignore -c "import sys; from pcbroute.router import core; sys.exit(0 if core.load() else 1)" >/dev/null 2>&1; then
             echo "    the core starts on this GPU"
         else
-            echo "    WARNING: the core is installed but does not start: $("$PY" -W ignore -c "from pcbroute.router import core; core.load(); print(core.WHY or 'unknown')" 2>/dev/null | tail -n 1). pcbroute runs the GPU with the Triton scans, which are much slower." >&2
+            echo "    WARNING: the core is installed but does not start: $("$PY" -W ignore -c "from pcbroute.router import core; core.load(); print(core.WHY or 'unknown')" 2>/dev/null | tail -n 1). pcbroute runs the GPU with the Triton scans (about 1.4 times slower), or the plain path if there is no C compiler." >&2
         fi
     fi
 fi

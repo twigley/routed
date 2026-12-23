@@ -17,7 +17,7 @@ Status: draft, 2026-12-22. The owner decides the version, the date and the place
   users have installed it and the clean-PC test passes.
 
 - **GPU search core.** The ZIP file must also hold the two compiled files, the Windows one and the Linux one. Without
-  them Nvidia cards get no fast path on native Windows, and WSL2 and Linux run the much slower Triton scans
+  them Nvidia cards get no fast path on native Windows, and WSL2 and Linux run the Triton scans (about 1.4 times slower), or the plain path if the PC has no C compiler
   ([GPU facts](../platforms/NATIVE_WINDOWS.md#gpu-facts)). Git does not track them. Add them when you make the ZIP file:
 
       git archive --format=zip -o pcbroute-0.1.0.zip --prefix=pcbroute-0.1.0/wheels/ \
