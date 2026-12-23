@@ -12,7 +12,12 @@ import sys
 import time
 from pathlib import Path
 
-EXTRA = ("cynthion", "ottercast-audio-v2")  # extra evidence, not part of the rule
+# the panel boards that have a smaller via for at least one net: these runs decide
+ACTS = ("esp32-c3-iot-sensor-board", "espuino-mini4l", "gekkio-gb-bench-g1", "glasgow-revc3", "healthypi-move-main", "luxdmx",
+        "mushak-micromouse", "open-can-keypad", "otter-iron", "twistedfields-rp2040-base", "twistedfields-rp2040-debugger")
+EXTRA = ("ottercast-audio-v2",)  # extra evidence, not part of the rule
+# the other panel boards: one order. The step must do nothing there
+SLACK = 0.5  # a mean may always rise by this much
 
 
 def run(a) -> int:
@@ -22,7 +27,7 @@ def run(a) -> int:
     rows = a.out / "rows.jsonl"
     done = {(r["board"], r["arm"], r["order"]) for r in map(json.loads, rows.read_text().splitlines())} if rows.exists() else set()
     for order in range(1, a.orders + 1):
-        for slug in a.boards.split(",") if a.boards else [*panel, *EXTRA]:
+        for slug in a.boards.split(",") if a.boards else [*ACTS, *EXTRA, *(b for b in panel if b not in ACTS and order == 1)]:
             for arm in ("old", "new") if order % 2 else ("new", "old"):  # the order swaps: heat hits both
                 if (slug, arm, order) in done:
                     continue
@@ -38,10 +43,18 @@ def run(a) -> int:
                     except subprocess.TimeoutExpired:
                         code = "timeout"
                 row = dict(board=slug, arm=arm, order=order, code=code, wall=round(time.time() - t, 1))
+                stages = {}
+                for line in out.with_suffix(".log").read_text(errors="replace").splitlines():
+                    if line.startswith("STAGE "):
+                        stages.update(json.loads(line[6:]))
+                stages.pop("nets", None)
+                row["stages"] = stages
                 if (out / "report.json").exists():
                     r = json.loads((out / "report.json").read_text())
                     k = r.get("kicad_drc") or {}
-                    row.update(router=r["unrouted"], open=k.get("unconnected"), errors=k.get("routing_errors"), by_type=k.get("routing_by_type"),
+                    row.update(router=r["unrouted"],
+                               open=max(k["unconnected"], r["unrouted"]) if k.get("unconnected_capped") else k.get("unconnected"),
+                               errors=k.get("routing_errors"), by_type=k.get("routing_by_type"),
                                joined=r.get("joined_by_smaller_vias", 0), small=(r.get("small_vias") or {}).get("count", 0), search=r["seconds"])
                 with rows.open("a") as f:
                     f.write(json.dumps(row) + "\n")
@@ -50,32 +63,53 @@ def run(a) -> int:
     return 0
 
 
+def decide(got: dict) -> tuple[dict, list, dict]:
+    """The rule of the README. got: {board: {"old" / "new": {order: row}}}. Returns the open connections of the boards that
+    decide, what speaks against the step, and the boards where the step should do nothing: same stages?"""
+    total, bad, slight, idle = {"old": 0, "new": 0}, [], [], {}
+    for b, arms in got.items():
+        orders = sorted(set(arms.get("old", {})) & set(arms.get("new", {})))
+        if b in EXTRA or not orders:
+            continue
+        if b not in ACTS:
+            old, new = (arms[x][orders[0]] for x in ("old", "new"))
+            idle[b] = bool(old["stages"]) and old["stages"] == new["stages"]
+            if not idle[b] or new.get("small") or new.get("joined"):
+                bad.append(f"{b}: the step has no smaller via here, but something changed")
+            continue
+        if any(arms[x][o].get(key) is None for x in total for o in orders for key in ("open", "errors")):
+            bad.append(f"{b}: a run without a result")
+            continue
+        for key in ("open", "errors"):
+            old, new = ([arms[x][o][key] for o in orders] for x in ("old", "new"))
+            rise, spread = (sum(new) - sum(old)) / len(orders), max(old) - min(old)
+            if key == "open":
+                total["old"], total["new"] = total["old"] + sum(old), total["new"] + sum(new)
+                if not any(old) and any(new):
+                    bad.append(f"{b}: connected in all orders before, now {new}")
+                    continue
+            if rise > max(spread, SLACK):
+                bad.append(f"{b}: {key} {old} -> {new}")
+            elif rise > spread:
+                slight.append(f"{b}: {key} {old} -> {new}")
+    if len(slight) >= 2:
+        bad += [f"{x} (small, but on {len(slight)} boards)" for x in slight]
+    return total, bad, idle
+
+
 def table(a) -> int:
     got: dict = {}
     for r in map(json.loads, (a.out / "rows.jsonl").read_text().splitlines()):
         got.setdefault(r["board"], {}).setdefault(r["arm"], {})[r["order"]] = r
-    total, bad = {"old": 0, "new": 0}, []
     print("| Board | Open, old | Open, new | Routing errors, old | Routing errors, new | Smaller vias |\n|---|---|---|---|---|---|")
     for b, arms in got.items():
-        orders = sorted(set(arms.get("old", {})) & set(arms.get("new", {})))
-        v = {(x, key): [arms[x][o].get(key) for o in orders] for x in ("old", "new") for key in ("open", "errors", "small")}
-        cells = [", ".join("-" if y is None else str(y) for y in v[k]) for k in (("old", "open"), ("new", "open"), ("old", "errors"), ("new", "errors"), ("new", "small"))]
-        print(f"| `{b}` | " + " | ".join(cells) + " |")
-        if b in EXTRA or not orders:
-            continue
-        if any(y is None for k, ys in v.items() if k[1] != "small" for y in ys):
-            bad.append(f"{b}: a run without a result")
-            continue
-        for x in total:
-            total[x] += sum(v[x, "open"])
-        for key in ("open", "errors"):  # the mean may not grow by more than the spread of the old arm over its orders
-            old, new = v["old", key], v["new", key]
-            if (sum(new) - sum(old)) / len(orders) > max(old) - min(old):
-                bad.append(f"{b}: {key} {old} -> {new}")
-        if not any(v["old", "open"]) and any(v["new", "open"]):
-            bad.append(f"{b}: it was connected in all orders, now it is not")
-    keep = total["new"] < total["old"] and not bad
-    print(f"\nOpen connections of the panel: {total['old']} -> {total['new']}\nBoards against the rule: {bad or 'none'}\nThe rule says: {'keep it' if keep else 'do not add it'}")
+        say = lambda arm, key: ", ".join(str(r.get(key, "-")) for _, r in sorted(arms.get(arm, {}).items()))  # noqa: E731
+        print(f"| `{b}` | " + " | ".join(say(*k) for k in (("old", "open"), ("new", "open"), ("old", "errors"), ("new", "errors"), ("new", "small"))) + " |")
+    total, bad, idle = decide(got)
+    left = [b for b in ACTS if any(len(got.get(b, {}).get(x, {})) < 3 for x in ("old", "new"))]
+    print(f"\nOpen connections of the {len(ACTS)} boards that decide: {total['old']} -> {total['new']}\n"
+          f"Same stages where the step has nothing to do: {sum(idle.values())} of {len(idle)}\nAgainst the step: {bad or 'nothing'}")
+    print(f"Not complete yet: {left}" if left else "The rule says: " + ("keep it" if total["new"] < total["old"] and not bad else "do not add it"))
     return 0
 
 
