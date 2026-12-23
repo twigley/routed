@@ -1496,6 +1496,7 @@ class Router:
             todo = [j for j in self.jobs if j["path"] is None]
             if progress:
                 progress.stage("resolving", f"trying again to connect the last {left} of {len(self.jobs)} connections", settled())
+        yielded = self._yield_to_pour(t0, budget_s)
         if progress:
             n, total, _, left = settled()
             progress.stage("finishing", (f"{n} of {total} connections settled, {left} not settled" if left else
@@ -1526,8 +1527,69 @@ class Router:
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                **({"via_necks": necks} if necks is not None else {}),
+                **({"via_necks": necks} if necks is not None else {}), **({"left_to_pour": yielded} if yielded else {}),
                 "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "length_groups_tuned": grouped, "widened": widened, "profile": prof}
+
+    def _poured(self, j) -> bool:
+        """Whether a pour of its net covers both pads of connection j on one layer: KiCad then joins them without a
+        track, as long as the fill between them stays in one piece."""
+        b, pads = self.b, j["pads"]
+        if j.get("via_end") or j.get("island") or max(pads) >= len(b.pads):
+            return False
+        one, two = (b.pads[q] for q in pads)
+        at = [(one.x, one.y), (two.x, two.y)]
+        for net, lays, poly, prio in b.zones:
+            both = set(lays) & set(one.layers) & set(two.layers) if net == one.net and len(poly) >= 3 else ()
+            if not both or not MplPath(poly).contains_points(at).all():
+                continue
+            for lay in both:
+                cuts = [q for n, ls, q, pr in b.zones if n != net and lay in ls and pr > prio] + [q for ls, q in b.no_pour if lay in ls]
+                if not any(len(q) >= 3 and MplPath(q).contains_points(at).any() for q in cuts):
+                    return True
+        return False
+
+    def _yield_to_pour(self, t0: float, budget_s: float) -> int:
+        """Each connection that is still open, once more without the tracks beside it that only repeat a pour. The ones that
+        it then needs the room of get another way, or stay open here: KiCad's check of the filled board says whether the pour
+        joins them (mm32-clion-project: motor supplies drawn as pours). Returns how many stay open, at most one for
+        each connection that this step makes."""
+        out = 0
+        for j in [j for j in self.jobs if j["path"] is None]:
+            if _late(t0, budget_s) or stop.requested():
+                break
+            w = j["win"]
+            near = [v for v in self.jobs if v["net"] != j["net"] and v["path"] is not None and v["win"][0] < w[1]
+                    and w[0] < v["win"][1] and v["win"][2] < w[3] and w[2] < v["win"][3] and self._poured(v)]
+            if not near or self._poured(j):
+                continue
+            old = {id(v): v["path"] for v in near}
+            for v in near:
+                v["path"] = None
+            self._refresh({v["net"] for v in near})
+            self.route_batch([j], 1000.0, hard=True)
+            for v in near:
+                v["path"] = old[id(v)]
+            self._refresh({j["net"]} | {v["net"] for v in near})
+            if j["path"] is None:
+                continue
+            hit = [v for v in self._blockers(j) if id(v) in old]
+            for v in hit:
+                v["path"] = None
+            self._refresh({v["net"] for v in hit})
+            for v in hit:
+                self.route_batch([v], 1000.0, hard=True)
+                self._refresh({v["net"]})
+            lost = [v for v in hit if v["path"] is None]
+            if len(lost) > 1:  # one for one at most: a pour that is cut must not cost more than it gives
+                j["path"] = None
+                for v in hit:
+                    v["path"] = old[id(v)]
+                self._refresh({j["net"]} | {v["net"] for v in hit})
+                continue
+            for v in lost:
+                out += 1
+                v["end"] = {**v.get("end", {}), "clean": True, "ripped_by": j["net"]}
+        return out
 
     # --- after routing: straight runs
     def _straighten(self, t0: float, budget_s: float) -> int:

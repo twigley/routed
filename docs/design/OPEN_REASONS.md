@@ -149,7 +149,7 @@ means a gap of 0.05 mm.
 | Drawn on the board, over a pad of another net too | Over it | Clearance error | Closed |
 | In a footprint, over its pad or not | Over it, or beside it | Clearance error | Closed |
 | In a net tie (`net_tie_pad_groups`) with pads of one net | Over it, or beside it | No error. The pads count as connected | Open |
-| In a net tie with pads of two nets | Over it, or beside it | No error, but a track that ends in the shape does not connect | Closed: the map holds one net for each cell |
+| In a net tie with pads of two nets | Over it, or beside it | No error, but a track that ends in the shape does not connect | Open around each pad for its net, else closed: the map holds one net for each cell |
 | In a footprint that only its name calls a net tie | Over it, or beside it | Clearance and short errors | Closed |
 
 Three boards routed on the CPU, with KiCad's DRC, show no new error: `i3cblaster`, `2dof-tilt-platform-ecad` and

@@ -333,7 +333,7 @@ change a route. The [design note](design/OPEN_REASONS.md) says how the router pr
 | `no_way` | No way exists past the pads, keep-outs, kept copper and board edge with these rules, even without the other nets |
 | `no_via_spot` | A pad must reach a pour, but there is no place for its via |
 | `congestion` | A way exists, but the tracks and vias of other nets hold it |
-| `ripped` | The connection had a path without conflicts. The router removed the path to connect another net, and found no other |
+| `ripped` | The connection had a path without conflicts. The router removed the path to connect another net, and found no other. If a pour of its net covers both pads, KiCad can still find it connected (`left_to_pour` in the report counts these) |
 | `outside_window` | The only way is outside the area that the router searched for this connection |
 | `time` | The time limit came before the router finished with this connection |
 | `way_left` | A legal way is left on the finished board, but the router did not find it |
