@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..platform_env import is_wsl, kicad_cli_candidates, user_kicad_config_dirs
+from ..stop import run_child
 
 def find_kicad_cli() -> str | None:
     """First of platform_env.kicad_cli_candidates(): $PCBROUTE_KICAD_CLI, PATH, then the platform's usual installs.
@@ -187,8 +188,7 @@ def run_drc(board: Path, cli: str | None = None, timeout: float = 600, save: boo
             cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", *flags,
                    "-o", _arg_path(cli, out), _arg_path(cli, board)]
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                   timeout=timeout, env=env)
+                r = run_child(cmd, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
             except subprocess.TimeoutExpired:
                 if before is not None:
                     board.write_bytes(before)

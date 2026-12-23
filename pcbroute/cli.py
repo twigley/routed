@@ -5,6 +5,7 @@ import argparse
 import json
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -168,7 +169,9 @@ def _auto_schematic(args, result_stream=None) -> int:
     frame (fixed outline) more spacing and another seed. Prefer a route that passes the fab checks.
     Otherwise keep the best routing, then the smallest board."""
     import os
+    import shutil
     import time
+    from . import stop
     from .io.outputs import fresh_attempt, publish_auto, write_summary
     from .progress import run as progress_run
     os.environ["PCBROUTE_REFILL_POURS"] = "1"  # KiCad refills the pours before the DRC (verify/drc_kicad.py)
@@ -190,7 +193,7 @@ def _auto_schematic(args, result_stream=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     tries, best, failure = [], None, None
     for k, (u, spread, grow) in enumerate(steps):
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= deadline or stop.requested():
             break
         name = f"u{round(u * 100)}" if u else f"framed_s{spread:g}" + (f"_g{round(grow * 100)}" if grow else "")
         d = fresh_attempt(out / name)
@@ -212,8 +215,12 @@ def _auto_schematic(args, result_stream=None) -> int:
         # and DRC can use more, but no stage starts new work after the hard limit near the end of the budget.
         cutoff = _placement_cutoff(attempt_start, deadline)
         try:
-            log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff,
-                         stop=_placement_stop(attempt_start, deadline))
+            with stop.interruptible():
+                log = _place(args, d / "placed", u or 0.5, spread, seed=args.seed + k, frame=frame, deadline=cutoff,
+                             stop=_placement_stop(attempt_start, deadline))
+        except stop.Stopped:  # half a placement is of no use; the best earlier attempt stays
+            shutil.rmtree(d, ignore_errors=True)
+            break
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             failure = f"Placement failed: {exc}"
             print(failure, file=sys.stderr)
@@ -252,6 +259,8 @@ def _auto_schematic(args, result_stream=None) -> int:
         except RouteStopped as exc:  # a rule that does not fit the placed board: the router printed why
             failure = str(exc)
             break
+        except stop.Stopped:  # before the first track
+            break
         entry["route_wall_s"] = round(time.monotonic() - route_start, 3)
         if rep.get("timing_s"):
             entry["timing_s"] = rep["timing_s"]
@@ -278,19 +287,23 @@ def _auto_schematic(args, result_stream=None) -> int:
         if best is None or key < best[0]:
             best = (key, entry, d)
         # (only a rule of the rules file is not met: a new placement would use up the time for a chance)
-        if _auto_ok(rep["clean_pass"], {**lab, "rules_ok": True}):
+        if _auto_ok(rep["clean_pass"], {**lab, "rules_ok": True}) or stop.requested():
             break
     now = time.monotonic()
     summary = {"attempts": tries, "best": best[1] if best else None, "budget_s": total,
                "budget_expired": now >= deadline, "attempts_wall_s": round(now - start, 3)}
+    if stop.requested():
+        summary["stopped"] = stop.info()
     if failure:
         summary["attempt_error"] = failure
     if not best:
         last_problem = tries[-1].get("placement_error") if tries else None
-        summary["reason"] = failure or last_problem or (
+        placed = tries[-1]["placed"] if tries and not last_problem else None
+        summary["reason"] = failure or (f"{stop.said(stop.info())} There is no routed board yet." + (
+            f" The placed board, without tracks, is {placed}" if placed else "") if stop.requested() else None) or last_problem or (
             "The time budget expired before routing could start. Try a longer budget."
             if now >= deadline else "No routable placement. Check the placement attempts.")
-        if last_problem and now >= deadline:
+        if last_problem and now >= deadline and not stop.requested():
             summary["reason"] += ". The time budget expired before routing could start."
     if best:  # the same top-level fields as a board run's report (output, unrouted, drv, kicad_cli, router, labels)
         summary.update({k: v for k, v in best[1].items() if k not in ("util", "spread", "grow")},
@@ -300,12 +313,23 @@ def _auto_schematic(args, result_stream=None) -> int:
     else:
         write_summary(out, summary)
     b = summary["best"]
+    if b and stop.requested():
+        print(_stop_note(summary), file=sys.stderr if args.json else result_stream)
     print(json.dumps(summary, indent=2, default=str) if args.json else
           (f"{_status(b)}: {out / 'best'} ({b['outline_mm'][0]} x {b['outline_mm'][1]} mm, "
            f"unrouted {_count(b)}, DRV {b['drv']}); report: {out / 'report.json'}"
            + ("" if b.get("rules_ok", True) else "\n" + b["result"]["message"]) + _open_hint(b, out) if b else summary["reason"]),
           file=result_stream)
+    if stop.requested() and not b and not failure:
+        return stop.EXIT
     return 1 if failure and not b else 0 if b and b["clean"] else 2
+
+
+def _stop_note(rep: dict) -> str:
+    """What the user reads first after a stop: which work ended, and how much is open."""
+    from .stop import said
+    n = rep.get("unrouted")
+    return f"{said(rep['stopped'])} " + ("No connection is open." if n == 0 else f"{_count(rep)} connection(s) are open.")
 
 
 def _count(rep: dict) -> str:
@@ -432,6 +456,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
             "rules_file": r.get("rules_file"), "guides": r.get("guides"),
             **({"rules_not_met": r["rules_file"]["not_met"]} if "not_met" in (r.get("rules_file") or {}) else {}),
             "rules_from_copper": r.get("rules_from_copper"),
+            **({"stopped": r["stopped"]} if r.get("stopped") else {}),
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s"), "report": r}
 
 
@@ -456,8 +481,12 @@ def _cmd_place(args) -> int:
 
 def _cmd_auto(args) -> int:
     from .progress import run
-    with run(_seconds(args.budget)):
-        return _auto_streams(args)
+    from .stop import guard
+
+    def command():
+        with run(_seconds(args.budget)):
+            return _auto_streams(args)
+    return guard(command)
 
 
 def _auto_streams(args) -> int:
@@ -486,6 +515,7 @@ def _input_problem(board: str) -> str | None:
 
 def _run_auto(args, result_stream) -> int:
     import os
+    from . import stop
     from .progress import current
     if problem := _input_problem(args.board):
         print(f"pcbroute auto: {problem}", file=sys.stderr)
@@ -496,7 +526,9 @@ def _run_auto(args, result_stream) -> int:
     os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
     if args.board.endswith(".kicad_sch"):
         return _auto_schematic(args, result_stream)
-    if (code := _import_foreign(args)) is not None:
+    with stop.interruptible():
+        code = _import_foreign(args)
+    if code is not None:
         return code
     bad = _rules_problems(args)
     if bad:
@@ -509,8 +541,9 @@ def _run_auto(args, result_stream) -> int:
     final = out / "best" / board.name
     refuse_overwrite(board, final)
     check_destination(board, final.parent)
+    ours = not out.exists()
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
+    with _remove_if_empty(out if ours else None), tempfile.TemporaryDirectory(dir=out, prefix=".auto-") as td:
         try:
             rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
                              constraints=args.constraints, guides=args.guides,
@@ -522,12 +555,28 @@ def _run_auto(args, result_stream) -> int:
         rep = {"router": "gpu", "board": args.board, **rep, **labels(rep), "output": str(final),
                "checks": _checks(rep, args.fab)}
         publish_auto(src, out, rep)
+    if rep.get("stopped") and rep["fab_ok"] and rep.get("rules_ok", True):  # (else the message below says it)
+        print(_stop_note(rep), file=sys.stderr if args.json else result_stream)
     print(json.dumps(rep, indent=2, default=str) if args.json else
           f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
           f"report: {out / 'report.json'}"
           + ("" if rep["fab_ok"] and rep.get("rules_ok", True) else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
           file=result_stream)
     return 0 if _auto_ok(rep["clean_pass"], rep) else 2
+
+
+@contextmanager
+def _remove_if_empty(folder: Path | None):
+    """After a stop without a result, do not leave an empty output folder."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        if folder:
+            try:
+                folder.rmdir()
+            except OSError:  # (not empty)
+                pass
+        raise
 
 
 def _cmd_verify(args) -> int:
@@ -663,6 +712,8 @@ def _cmd_report(args) -> int:
     if "best" in rep and rep["best"] is None:
         print(rep.get("reason") or "Nothing could be placed. Check the placement attempts.")
         return 0
+    if rep.get("stopped"):
+        print(f"stopped: {_stop_note(rep)}")
     print(f"output:  {rep.get('output')}")
     checks = rep.get("checks") or _checks(rep)
     lab = {**labels(rep), "checks": checks}
@@ -695,6 +746,7 @@ def _cmd_report(args) -> int:
 def _gpu_revise(args, out: Path, rep: dict) -> int:
     """Route a GPU run's result again with guides: the unlocked tracks and vias of the guided nets go, the other copper
     stays (--keep-tracks all). Writes out/revise-N/ (best/ and report.json)."""
+    import shutil
     from .io.outputs import fresh_attempt
     from .router import guides as gmod
     from .router import reroute
@@ -719,6 +771,11 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
         new = _route_gpu(stripped, rd / "best", _seconds(args.budget), fab, "all", constraints=rf, guides=args.guides)
     except RouteStopped:
         return 1
+    except KeyboardInterrupt:  # (the user stopped it: no half-made revision stays)
+        shutil.rmtree(rd, ignore_errors=True)
+        raise
+    if new.get("stopped"):
+        print(_stop_note(new))
     before = (rep.get("best") or rep).get("unrouted")
     print(f"{_status({**labels(new), 'checks': _checks(new, fab)})}: {new['output']} (unconnected {new['unrouted']}, "
           f"was {before}; removed {removed} track(s) / via(s) of {len(g.get('nets') or {})} guided net(s)); "
@@ -733,7 +790,8 @@ def _cmd_revise(args) -> int:
         print(f"pcbroute revise: {out / 'report.json'} not found. Give the output folder of pcbroute auto", file=sys.stderr)
         return 1
     rep = json.loads((out / "report.json").read_text())
-    return _gpu_revise(args, out, rep)
+    from .stop import guard
+    return guard(lambda: _gpu_revise(args, out, rep))
 
 
 def _place_opts(p) -> None:
@@ -794,7 +852,9 @@ def main(argv: list[str] | None = None) -> int:
                       "a part can resolve block the attempt. Other DRC errors are reported in kicad_check and "
                       "do not block routing. A missing or invalid KiCad check stops placement. "
                       "Pad spacing uses the largest applicable net class clearance from the schematic project.")
-    p = sub.add_parser("auto", description=placement_help, help="unattended: place (a .kicad_sch), route, check. "
+    p = sub.add_parser("auto", description=placement_help + " Ctrl+C ends the search early: the run keeps the finished "
+                       "tracks, and writes and checks the board (exit 130 if there is no routed board yet). A second "
+                       "Ctrl+C ends the run at once.", help="unattended: place (a .kicad_sch), route, check. "
                                     "The command to use")
     p.add_argument("board", help=".kicad_pcb, a .kicad_sch to place and route, or a board of another tool "
                                  "(Altium, Eagle, PADS, Allegro, EasyEDA, gEDA), imported with kicad-cli first")

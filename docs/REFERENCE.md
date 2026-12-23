@@ -49,6 +49,20 @@ after the routing share one limit: as long as the budget, but at least 2 minutes
 `waiting for KiCad` and shows the time that is left. If KiCad needs longer, the board is written and the result is
 `NOT CHECKED`.
 If time runs out between attempts, `auto` keeps the best completed route.
+
+**Stop a run.** Ctrl+C during `auto` or `revise` brings the end of the time budget forward. The negotiation ends after the
+current batch of searches, the router has at most 30 seconds more to settle and tidy, and the run then writes and checks
+the board as at the end of the budget. No new placement attempt starts. The web page does the same through a file: the run
+looks for the file named in the environment variable `PCBROUTE_STOP_FILE`, so this works on Windows and on Linux. `pcbroute
+place`, `import` and `verify` have no such stop: Ctrl+C ends them.
+
+| When the stop comes | Result | Exit code |
+|---|---|---|
+| During the search or the final checks | The board, with `stopped` in both reports | 0 if the board is clean, else 2 |
+| Before the first track, with a routed board from an earlier attempt | That board, with `stopped` in `out/report.json` | 0 if the board is clean, else 2 |
+| Before the first track, with no routed board | None. A schematic run writes `out/report.json` with the `reason` | 130 |
+| A second Ctrl+C | None. The temporary folders are removed | 130 |
+
 Schematic runs limit the optional placement iterations of each attempt: they stop at 40 % of the time left at the start
 of the attempt, at most 600 seconds, and always keep a third of the time left (up to 30 seconds) for routing. For a
 300-second budget, the first attempt stops its iterations after 120 seconds. If the limit stops the iterations,
@@ -251,6 +265,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `rules_ok` | Only with a rules file: the board meets each rule of it (pairs, impedance, equal lengths, keep-aways, via necks). KiCad's own result stays in `board_clean` |
 | `rules_not_met` | The rules that the board does not meet, one sentence each, with the amount. The measured values are in `rules_file.checks`. Its `reference` and `via_stubs` parts are advice: they do not change the result |
 | `drc_error` | Only if KiCad's check did not finish: the reason. The routed board is written, but nobody checked it. `router_clean` is then `false`, and the exit code is 2 |
+| `stopped` | Only if the user stopped the run: `stage` (the progress stage at that time) and `after_s` (seconds since the start of the run). The other fields describe the board as always, so a stopped run is `connected` or `router_clean` only if the board is |
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
 | `open_connections` | The connections that KiCad reports as unconnected: see [Open connections](#open-connections) |

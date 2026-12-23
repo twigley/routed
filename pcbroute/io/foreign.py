@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sexpr
+from ..stop import run_child
 
 # `--format auto` reads more than the help text lists (Allegro, EasyEDA, gEDA); see docs/design/INTEGRATION_OPTIONS.md
 FOREIGN_SUFFIXES = (".brd", ".pcbdoc", ".asc", ".pcb", ".json", ".zip")
@@ -69,9 +70,9 @@ def import_board(src: str | Path, out_dir: str | Path, cli: str | None = None) -
         shutil.copy2(src, local)
         dest = tmp / (src.stem + ".kicad_pcb")
         rep_file = tmp / "import_report.json"
-        r = subprocess.run([cli, "pcb", "import", _arg(cli, local), "-o", _arg(cli, dest), "--report-format", "json",
-                            "--report-file", _arg(cli, rep_file)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        r = run_child([cli, "pcb", "import", _arg(cli, local), "-o", _arg(cli, dest), "--report-format", "json",
+                       "--report-file", _arg(cli, rep_file)],
+                      text=True, encoding="utf-8", errors="replace", timeout=600)
         report = {}
         if rep_file.exists():
             try:

@@ -164,7 +164,7 @@ See the [M10 report](../history/M10_REPORT.md).
     fits after routing; power width comes from the net name unless a rules file gives the current; blind / buried / micro vias (through
     only); `.kicad_dru` rules other than clearance, hole_clearance, hole_to_hole and edge_clearance are not used and
     conditions are scanned for names, not evaluated; spreading tracks into free space; return paths (not slicing
-    ground pours); merge touching collinear track pieces when writing the board; save the best result on Ctrl+C;
+    ground pours); merge touching collinear track pieces when writing the board;
     big FPGA / SoC / DDR boards are not qualified ([thread follow-ups plan](../history/THREAD_FOLLOWUPS_PLAN.md)).
   - Open, older and still valid: custom pads as bounding boxes; the negotiation does not always settle (rvpc: 2
     connections conflict for 40 rounds, then the one-by-one pass); the densest boards (pico-ice 21 left,

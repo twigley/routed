@@ -62,6 +62,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Search time on dense boards](design/DENSE_BOARD_SPEED.md) | Where the search time goes on dense boards, and the skip of connections that have no way | design note (2026-12-21) |
 | [Why a connection stays open](design/OPEN_REASONS.md) | The reason that the router records for each open connection, how it proves it, and the time limit inside a round | design note (2026-12-22) |
 | [Confirmation runs of 2026-12-21](design/CONFIRM_2026-12-21.md) | GPU runs of the fixes: dual_smd, held-out boards, pairs, placement, baseline seeds 2 and 3, rules from the copper | design note (2026-12-21) |
+| [Retry order trial](design/trials/retry_order/README.md) | Do connections that failed go first on a retry? Tested on 8 boards, rule not met, not added | design note (2026-12-23) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |
