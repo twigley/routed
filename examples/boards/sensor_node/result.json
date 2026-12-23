@@ -1,10 +1,10 @@
 {
   "board": "sensor_node",
   "budget": "3m",
-  "seconds": 51,
+  "seconds": 36,
   "exit_code": 0,
-  "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "c6feec1",
+  "device": "cpu (laptop, 4 threads)",
+  "pcbroute_commit": "da2d1db",
   "pads": 71,
   "nets": 17,
   "connections": 50,
@@ -20,7 +20,7 @@
   },
   "message": "All connections routed, no design-rule errors from the routing.",
   "skipped_rules": [
-    "narrower than the net class width: +3V3 3.43 mm (down to 0.25 mm wide)"
+    "narrower than the net class width: +3V3 3.65 mm (down to 0.25 mm wide)"
   ],
   "open_reasons": {},
   "rules_not_met": null,

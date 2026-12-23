@@ -14,6 +14,5 @@ checks:
   - {id: pour_whole, what: "The ground pour on B.Cu is one piece. Long tracks on B.Cu do not cut it into islands"}
   - {id: decoupling, what: "C3 connects to U1 pins 1 and 14 with short tracks. C4 and C5 are close to U3"}
 budget: 3m
-remeasure: "The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files."
 rules_file: none
 status: routes_clean
