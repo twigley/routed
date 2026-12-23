@@ -28,7 +28,7 @@ for exp in sorted(HERE.glob("*/expected.yaml")):
         if again:
             out += [f"**To measure again:** {again.group(1).strip().strip(chr(34))}", ""]
         out += [
-                f"pcbroute at commit `{r['pcbroute_commit']}`, on the CPU of a laptop with 8 threads, budget {r['budget']}:",
+                f"pcbroute at commit `{r['pcbroute_commit']}`, on the CPU of a laptop with {(re.search(r'(\d+) threads', r.get('device', '')) or [0, 8])[1]} threads, budget {r['budget']}:",
                 "",
                 f"- {r.get('connections', '?')} connections, {r.get('unrouted', '?')} open, "
                 f"{r.get('kicad_errors', '?')} KiCad DRC errors, {r['seconds']} s.",
