@@ -140,7 +140,9 @@ The first runs used pcbroute at commit `7f08f70`. They showed five faults, which
 These limits stay:
 
 - **The creepage constraint is ignored**, with a message. The clearance rule covers `rs485_isolated`, and KiCad's DRC checks both.
-- **Short pairs with many pads are not coupled** on most of their length (`usbc_uart`, `rp2040_4layer`).
+- **Short pairs with many pads are not coupled** on most of their length (`usbc_uart`, `rp2040_4layer`). The
+  [note on pairs](../../docs/design/PAIR_COUPLING.md) gives the causes. The table above has the numbers of the check before its
+  correction: the lengths on `usbc_uart` differ by 0.04 mm, and those of `USB_CON` on `rp2040_4layer` by 2.09 mm.
 - **A power track to a small load takes the full width.** `buck_5v`: the branch of +5V to the LED D2 is as wide as
   the 2 A output. This is correct by the rule and odd to look at. A person would not draw it.
 

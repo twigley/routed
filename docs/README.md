@@ -55,12 +55,15 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Benchmark protocol](design/BENCHMARK_PROTOCOL.md) | Reproduce paired placement and routing trials | current |
 | [Corpus coverage and standard sets](design/CORPUS_COVERAGE.md) | Profile of the 282 corpus boards, coverage by size, layers and density, the new development, held-out, daily and weekly sets, and what a larger corpus can tell | design note (2026-12-22) |
 | [How much the result of a dense board varies](design/ROUTER_VARIATION.md) | Why one run is not evidence, and what made `zynq-som-pinguz` worse | design note |
+| [Comparison with KiCadRoutingTools](design/trials/krt/README.md) | Protocol of a sealed test on 14 boards, stopped after one run each. [Results](design/trials/krt/RESULTS.md): where it is better, why, and what we can take | design note |
 | [Benchmark of 2026-12-20](design/BENCHMARK_2026-12-20.md) | Net class changes against the commit before them, 43 boards | current |
 | [Benchmark of 2026-12-23](design/BENCHMARK_2026-12-23.md) | The set of 135 boards, by size, with the spread over connection orders | current |
 | [Benchmark of 2026-12-21](design/BENCHMARK_2026-12-21.md) | Kept copper, memory and pitch fixes on 43 boards, the held-out set and a baseline subset | current |
 | [Memory after the search and the zynq-som loss](design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md) | The fab check memory fix and the grid pitch fix, with the runs behind them | design note (2026-12-21) |
 | [Research targets](design/RESEARCH_TARGETS.md) | Placement from a schematic and dense boards that stop improving: open research for the strongest model | plan |
+| [Differential pairs side by side](design/PAIR_COUPLING.md) | Why short pairs are not coupled, what USB 2.0, chip makers and KiCad ask for, and a trial that is not in the code | design note (2026-12-23) |
 | [Search time on dense boards](design/DENSE_BOARD_SPEED.md) | Where the search time goes on dense boards, and the skip of connections that have no way | design note (2026-12-21) |
+| [Why small and mid-size boards fail](design/SMALL_BOARD_FAILURES.md) | The cause of each open connection and routing error on 28 boards, what this fixed, and what remains | design note (2026-12-23) |
 | [Why a connection stays open](design/OPEN_REASONS.md) | The reason that the router records for each open connection, how it proves it, and the time limit inside a round | design note (2026-12-22) |
 | [Confirmation runs of 2026-12-21](design/CONFIRM_2026-12-21.md) | GPU runs of the fixes: dual_smd, held-out boards, pairs, placement, baseline seeds 2 and 3, rules from the copper | design note (2026-12-21) |
 | [Retry order trial](design/trials/retry_order/README.md) | Do connections that failed go first on a retry? Tested on 8 boards, rule not met, not added | design note (2026-12-23) |
