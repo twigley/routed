@@ -26,6 +26,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Feedback form](release/FEEDBACK.md) | Questions for testers, and what to send and not to send | draft |
 | [Clean-PC test](release/CLEAN_PC_TEST.md) | Checklist of 15 to 20 minutes on a PC that never had pcbroute | draft |
 | [Package check](release/PACKAGE_CHECK.md) | What must not ship: paths, names, keys, large files, boards without a licence | draft |
+| [Sample circuit check](release/SAMPLE_CIRCUIT_CHECK.md) | The nine example boards read against the data sheets of their parts, with findings by level | draft |
 
 ## Platforms and hardware (`platforms/`)
 
