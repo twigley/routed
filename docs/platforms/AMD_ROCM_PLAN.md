@@ -55,10 +55,32 @@ We compared the machine code of both paths for gfx1031 on 2026-12-23. Nobody has
 - **Other reasons that we checked and do not see:** both paths use wavefronts of 32 threads in the same processor mode. Both start about
   the same number of kernels in a round. The big search needs 11 rounds, and the core starts 12.
 
-**Proposed correction**, in `scan_dir` of `kernels.cu`: read all four values first, each from a cell that is always valid
-(`Wp[ok ? off : 0]`), and select the value after that. With this change the compiler starts the four reads one after the other, on
-gfx1031. A trial copy gives the same bits as the CPU in all 14 kernel checks on the pretend runtime. The change needs new wheels and
-a measurement on AMD and on Nvidia, which uses the same kernels.
+**The correction** is on the branch `core-scan-loads`. **Its gain on AMD is not measured:** we have no AMD card. It also waits for a
+speed check on Nvidia.
+
+- **Cause:** AMD's compiler moves the arithmetic on a loaded value into the branch of its load, and then waits there.
+- **Change:** the four loads come first, and an empty instruction, `AFTER_LOADS`, uses all four values. So the arithmetic comes after
+  them. HIP allows [assembly in kernels](https://rocm.docs.amd.com/projects/HIP/en/latest/how-to/kernel_language_cpp_support.html), and
+  `v` is [LLVM's name for a vector register](https://llvm.org/docs/LangRef.html). It is defined for AMD only, in `hip_prelude.h`.
+- **Result in the machine code:** one wait for each diagonal step in place of four, for gfx1031, gfx1100 and gfx1201, and fewer
+  instructions. The test `test_real_hiprtc_compiles_every_kernel` checks it.
+- **Nvidia (`sm_86`, RTX 3070):** all loops keep their number of instructions. The straight scans and all other kernels have the same
+  instructions. In the diagonal scans one compare and one move of a constant differ.
+- **Aliasing:** the kernel does not promise the compiler that `D` and `Wt` are apart (`__restrict__`), so
+  [the compiler must keep the order of loads and stores](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cpp-language-extensions.html)
+  where they could overlap. The change needs no such promise: in each step all loads come before the one store, as before.
+
+We rejected a first version that read a safe cell (index 0) without a branch:
+
+- A lane outside the window would read `D[0]` while another lane can write it. The value is thrown away, but
+  [CUDA calls each data race undefined behaviour](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cuda-cpp-memory-model.html).
+- Without that read of `D`, the diagonal loop for `sm_86` grew from 74 to 107 instructions.
+
+The version on the branch reads the same cells as before under the same conditions. So a grid of one row, one column or one cell needs
+no special case. The kernel comparison with the CPU now includes such grids.
+
+To measure on Nvidia, run `python scripts/core_ab.py OLD.whl NEW.whl`. The rule for keeping the change is in the script: all tracks are
+identical, and no time is above the old one by more than the spread of the old runs.
 
 ## Run the AMD test on a rented machine
 

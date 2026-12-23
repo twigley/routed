@@ -431,7 +431,8 @@ def child_core_kernels(a) -> dict:
         finally:
             os.environ["PCBROUTE_CORE"] = "1"
     stream = torch.cuda.current_stream().cuda_stream
-    for s, shape in enumerate(((1, 1, 4, 4), (3, 2, 70, 50), (1, 4, 257, 131), (2, 1, 3, 700), (4, 4, 512, 384), (150, 2, 33, 31))):
+    for s, shape in enumerate(((1, 1, 4, 4), (3, 2, 70, 50), (1, 4, 257, 131), (2, 1, 3, 700), (4, 4, 512, 384), (150, 2, 33, 31),
+                               (1, 1, 1, 1), (2, 2, 1, 200), (2, 2, 200, 1), (1, 2, 2, 129))):  # (one row, one column, one cell)
         B, L, H, W = shape
         D, C, CV = _case(shape, s)
         Cd, CVd = C.to(dev), CV.to(dev)
@@ -557,8 +558,8 @@ def child_route(a) -> dict:
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)  # an old report must never pass for a new one
     args = [a.board, str(out), "--device", a.device, "--budget", str(a.budget), *(["--iters", str(a.iters)] if a.iters else [])]
-    if not find_kicad_cli():
-        print("warning: no kicad-cli, so no design rule check", flush=True)
+    if a.no_drc or not find_kicad_cli():
+        print("no design rule check: " + ("not asked for" if a.no_drc else "there is no kicad-cli"), flush=True)
         args.append("--no-drc")
     t = time.monotonic()
     code = route.main(args)
@@ -591,6 +592,7 @@ def run_child(argv) -> int:
     ap.add_argument("--budget", type=float, default=60)
     ap.add_argument("--iters", type=int, help="route: a fixed number of rounds, so that the time limit decides nothing")
     ap.add_argument("--repeat", type=int, default=200)
+    ap.add_argument("--no-drc", action="store_true", help="route: leave out the design rule check")
     a = ap.parse_args(argv)
     sys.path.insert(0, str(ROOT))
     if site := os.environ.get("PCBROUTE_CORE_SITE"):  # the core lives apart, so that no Triton step can see it

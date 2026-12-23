@@ -216,6 +216,11 @@ def test_real_hiprtc_compiles_every_kernel(sdk, site, tmp_path, arch, wave):
     fused = [x for x in asm.splitlines() if re.search(r"\b[vs]_\w*(fma|fmac|mad|fmaak|fmamk|madak|madmk)\w*_f32", x)]
     # the only ones left belong to the integer divisions: their constants are 2^32 and its neighbours
     assert not [x for x in fused if not re.search(r"0x[4c]f(800000|7ffffe)", x)] and len(fused) < 40
+    if wave == 32:  # a diagonal step starts its four loads, then waits: no wait between them (AFTER_LOADS)
+        for name in ("scan_pp", "scan_pm", "scan_mp", "scan_mm"):
+            body = asm.split(f"<{name}>:")[1].split(">:")[0]
+            order = ["load" if "global_load" in x else "wait" for x in re.findall(r"global_load|s_waitcnt vmcnt|s_wait_loadcnt", body)]
+            assert order[:5] == ["load"] * 4 + ["wait"], (name, order)
 
 
 @linux
