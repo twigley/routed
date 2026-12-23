@@ -1,6 +1,6 @@
 # fpga_bga_6layer
 
-**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
+**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
 FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, two regulators, 64 I/O on headers, five LVDS inputs.
 

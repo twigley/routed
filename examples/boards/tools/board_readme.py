@@ -11,8 +11,9 @@ for exp in sorted(HERE.glob("*/expected.yaml")):
     shows = re.findall(r"^  - ([^{].*)$", t, re.M)
     checks = re.findall(r'id: (\w+), what: "(.*)"\}', t)
     out = [f"# {name}", "",
-           "**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit "
-           "against the data sheets before you use any part of it.", "",
+           "**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets "
+           "by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or "
+           "tested it. Check the circuit again before you use any part of it.", "",
            one("purpose"), "",
            f"- Copper layers: {one('layers')} ({one('stackup')})",
            f"- Rules file: {'`rules.yaml`, give it with `-c`' if one('rules_file') != 'none' else 'none'}",
@@ -22,7 +23,11 @@ for exp in sorted(HERE.glob("*/expected.yaml")):
     res = exp.parent / "result.json"
     if res.exists():
         r = json.loads(res.read_text(encoding="utf-8"))
-        out += ["", "## Last result", "",
+        out += ["", "## Last result", ""]
+        again = re.search(r"^remeasure:\s*(.*)$", t, re.M)
+        if again:
+            out += [f"**To measure again:** {again.group(1).strip().strip(chr(34))}", ""]
+        out += [
                 f"pcbroute at commit `{r['pcbroute_commit']}`, on the CPU of a laptop with 8 threads, budget {r['budget']}:",
                 "",
                 f"- {r.get('connections', '?')} connections, {r.get('unrouted', '?')} open, "

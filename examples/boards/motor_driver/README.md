@@ -1,6 +1,6 @@
 # motor_driver
 
-**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
+**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
 Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2.5 A each, fuse, surge diode, bulk capacitor.
 

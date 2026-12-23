@@ -3,9 +3,10 @@
 Status: current, 2026-12-22. Nine boards that we made for pcbroute. Each board is a complete KiCad 10 project with a
 schematic and a placed board that has no tracks. Seven have a routed copy from pcbroute.
 
-**Warning:** These boards are examples, not proven designs. Nobody built or tested them. The circuits follow the
-usual application circuits of their parts, but nobody checked them against the data sheets line by line. Do not order
-one of these boards for real use before you check it yourself.
+**Warning:** These boards are examples, not proven designs. Nobody built or tested them. We checked the circuits
+against the data sheets by reading only: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md) for
+the findings, what we fixed, and what we did not check. Do not order one of these boards for real use before you
+check it yourself.
 
 ## What the boards are for
 

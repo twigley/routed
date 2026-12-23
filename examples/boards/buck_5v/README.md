@@ -1,6 +1,6 @@
 # buck_5v
 
-**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
+**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
 Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and surge diode.
 
