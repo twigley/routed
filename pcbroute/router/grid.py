@@ -195,7 +195,7 @@ class Grid:
         # (a rule can raise a net's clearance to tracks and vias but not to pads: a class is the pair)
         key = lambda n: (r.clr(n), r.clr_pad(n), *r.via(n), r.clr_smd(n), r.far(n))  # noqa: E731
         keys = sorted({key(n) for n in board.nets}) or [(r.clearance, r.clearance, r.via_d, r.via_drill, r.clearance, ())]
-        self.classes = [k[0] for k in keys]  # the track / via clearance of each
+        self.keys, self.classes = keys, [k[0] for k in keys]  # the track / via clearance of each
         self.vias = [(k[2], k[3]) for k in keys]  # its via (diameter, drill)
         self.far = [far_mm(k[5]) for k in keys]  # the nets that it keeps farther from (Rules.apart)
         self.net_cls = np.array([keys.index(key(n)) for n in board.nets], np.int64)

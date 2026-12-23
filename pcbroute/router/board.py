@@ -83,6 +83,9 @@ class Rules:
     via_drill: float = 0.3
     net_via: dict = field(default_factory=dict)  # net -> (diameter, drill) where its class differs from Default's
     via_min: tuple = (0.0, 0.0, 0.0)  # board / fab minimum (diameter, drill, annular ring)
+    via_least: tuple | None = None  # the same with the custom rules, and KiCad's minimum where the project has none (small_via.py)
+    fab: str | None = None  # the fab profile that these rules follow
+    via_at: dict = field(default_factory=dict, repr=False, compare=False)  # (net, x, y) -> size of a via smaller than its class's
     pair_gap: dict = field(default_factory=dict)  # pair net -> the gap its class asks for (edge to edge)
     edge: float = 0.5       # copper to board edge; KiCad's default when the project sets none
     hole_clearance: float = 0.25
@@ -115,8 +118,9 @@ class Rules:
     def clr(self, net: str) -> float:
         return max(self.clearance, self.net_clr.get(net, 0.0))
 
-    def via(self, net: str) -> tuple[float, float]:
-        return self.net_via.get(net, (self.via_d, self.via_drill))
+    def via(self, net: str, x: float | None = None, y: float | None = None) -> tuple[float, float]:
+        """(diameter, drill) of the net's vias, or of the one at (x, y)."""
+        return self.via_at.get((net, x, y)) or self.net_via.get(net, (self.via_d, self.via_drill))
 
     def clr_pad(self, net: str) -> float:
         """The net's clearance where the other item (or itself) is a pad."""
@@ -799,6 +803,9 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         if gap < rules.clr(n) - 1e-9:
             rules.skipped.append(f"{n}: differential pair gap {gap:g} mm is smaller than the clearance "
                                  f"{rules.clr(n):g} mm; the pair keeps the clearance")
+    if project.exists() and not rules.copper:  # (rules from copper: the output project gets their via as its minimum)
+        from .small_via import least
+        rules.fab, rules.via_least = fab, least(pj, floors, _via_minimums(rules.audit.get("custom_rules", [])))
     from .rule_audit import record
     record(rules, pj, project.exists(), member, fab, floors, holes, len(copper), _stackup(root))
     if applied is not None:
@@ -833,6 +840,16 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
                  no_pour=no_pour, kept_vias=[v for v in _stitching_vias(root, codes, copper, pads, zones, rules)
                                              if (round(v[0], 4), round(v[1], 4), v[4]) not in held], kept=kept,
                  layer_alias=alias, closed_shapes=closed)
+
+
+def _via_minimums(rows: list[dict]) -> list[tuple[str, float]]:
+    """(constraint, mm) of the custom rules that set a smallest via, hole or annular ring."""
+    out = []
+    for row in rows:
+        m = re.search(r"\(min\s+\"?([\d.]+)\s*(mm|mil|um|in)?", row["requested"])
+        if m and row["constraint"] in ("via_diameter", "hole_size", "annular_width") and row["severity"].lower() != "ignore":
+            out.append((row["constraint"], float(m[1]) * _UNIT[m[2] or "mm"]))
+    return out
 
 
 def is_locked(n) -> bool:

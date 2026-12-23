@@ -42,7 +42,7 @@ class Apart:
         r, g, k, P = self.r, self.r.g, j["net"], j["path"]
         _, mm, via = key
         width = max(r.width[k], r.b.rules.track)
-        V, own = r._vias(j), r.b.rules.via(r.b.nets[k])[0]
+        V, own = r._vias(j), r._via_size(j)[0]
         track = lambda half: r._e(mm + half + r.b.rules.track / 2)  # noqa: E731  cells, with the raster's margin
         hole = lambda half: r._e(mm + half + via / 2)  # noqa: E731
         m = math.ceil(max(track(max(width, own) / 2), hole(max(width, own) / 2))) + 1

@@ -453,6 +453,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
             "open_connections": r.get("open_connections"), "open_reasons": r.get("open_reasons"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
+            **({"small_vias": r["small_vias"]} if r.get("small_vias") else {}),
             "rules_file": r.get("rules_file"), "guides": r.get("guides"),
             **({"rules_not_met": r["rules_file"]["not_met"]} if "not_met" in (r.get("rules_file") or {}) else {}),
             "rules_from_copper": r.get("rules_from_copper"),
@@ -724,6 +725,8 @@ def _cmd_report(args) -> int:
           + (f", rules file {checks['rules_file']}" if "rules_file" in checks else ""))
     if version := (rep.get("kicad_cli") or {}).get("version"):
         print(f"kicad-cli version: {version}")
+    if rep.get("small_vias"):
+        print("vias:   ", rep["small_vias"]["message"])
     for warning in rep.get("skipped_rules", []):
         print("rule:   ", warning)
     for ph in rep.get("phases", []):
