@@ -32,6 +32,7 @@ from types import SimpleNamespace
 
 from . import mps_env
 from .. import progress as progress_mod
+from .. import stop
 from ..progress import clock
 
 mps_env.prime()  # before the first torch import: the MPS CPU-fallback switch is read when torch loads
@@ -122,6 +123,13 @@ def _disk(r: float, device) -> torch.Tensor:
 def _offsets(K: torch.Tensor) -> torch.Tensor:
     """A (1, 1, s, s) kernel's cells as (m, 2) offsets from its centre."""
     return torch.nonzero(K[0, 0] > 0.5) - K.shape[-1] // 2
+
+
+def _late(t0: float, budget_s: float) -> bool:
+    """The time budget of a run that began at t0 is used up, or its end came forward because the user stopped the run
+    (Router.run)."""
+    now = time.monotonic()
+    return now - t0 > budget_s or gridmod.DEADLINE is not None and now > gridmod.DEADLINE
 
 
 def _box_max(t: torch.Tensor, e: int, pad: bool = True) -> torch.Tensor:
@@ -397,7 +405,7 @@ class Router:
         re-routed there, the old path kept if not. Pairs and connections something else ends on stay."""
         for j in self.jobs:
             k, P, level = j["net"], j["path"], j.get("via_level", 0)
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s):
                 return
             if not level or P is None or not len(self._vias(j)) or k in self.follow or k in self.follow.values():
                 continue
@@ -596,7 +604,7 @@ class Router:
                 continue
             for j in self.by_net.get(k, []):
                 P = j["path"]
-                if time.monotonic() - t0 > budget_s:
+                if _late(t0, budget_s):
                     return n
                 if P is None or len(P) < 3:
                     continue
@@ -634,7 +642,7 @@ class Router:
             ci = g.net_cls[k]
             for j in jobs:
                 P = j["path"]
-                if time.monotonic() - t0 > budget_s:
+                if _late(t0, budget_s):
                     return gone
                 if P is None or len(P) < 4:
                     continue
@@ -984,7 +992,7 @@ class Router:
                 j["path"] = None
                 j.setdefault("end", {})["removed"] = "via_necks"
             self._refresh({j["net"] for j in guilty})
-            if n == rounds or time.monotonic() - t0 > budget_s:
+            if n == rounds or _late(t0, budget_s):
                 left = len(guilty)
                 break
             for j in guilty:
@@ -1039,8 +1047,8 @@ class Router:
         """Route jobs in batches of similar window size (bounded memory). apart: a batch only holds connections
         whose windows (+ a footprint) do not overlap, and the occupancy is refreshed after each batch, so
         connections that can meet see each other's new paths, as in sequential PathFinder; the GPU still runs the
-        independent ones together. until: time.monotonic() after which no further batch starts; the connections of
-        the batches left keep their paths and are marked "cut"."""
+        independent ones together. until: time.monotonic() after which no further batch starts, nor after a stop by
+        the user; the connections of the batches left keep their paths and are marked "cut"."""
         jobs = sorted(jobs, key=lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2]))
         m, L = self.k_pad, self.g.L
         far = (lambda a, c: max(m, self.apart.cells(a["net"], c["net"]))) if self.apart is not None else (lambda a, c: m)
@@ -1057,7 +1065,7 @@ class Router:
                 batches.append([[j], h, w])
         out = 0
         for n, (batch, _, _) in enumerate(batches):
-            if until is not None and n and time.monotonic() > until:
+            if until is not None and n and (time.monotonic() > until or stop.requested()):
                 for j in (j for bt in batches[n:] for j in bt[0]):
                     j["cut"] = True
                 break
@@ -1317,8 +1325,12 @@ class Router:
         """log gets one dict per negotiation round (also in the report's `rounds`), and one for each return to an
         earlier state. progress: a pcbroute.progress.Progress that tells a person what happens."""
         gridmod.DEADLINE = time.monotonic() + budget_s  # searches stop relaxing past the budget (grid._late)
+
+        def hurry():  # the user stops the run: the negotiation ends, and the end of the budget comes forward
+            gridmod.DEADLINE = min(gridmod.DEADLINE, time.monotonic() + stop.GRACE_S)
         try:
-            return self._run(iters, budget_s, log, progress)
+            with stop.on_request(hurry):
+                return self._run(iters, budget_s, log, progress)
         finally:
             gridmod.DEADLINE = self.on_batch = None
 
@@ -1328,16 +1340,18 @@ class Router:
         nets = set(self.follow) | set(self.follow.values())
         jobs = [j for j in self.jobs if j["net"] in nets]
         for j in jobs:
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s) or stop.requested():
                 break
             self.route_batch([j], 0.0, hard=True)
             self._refresh({j["net"]})
-        self._first_coupled = self._couple(t0, budget_s)
+        self._first_coupled = self._couple(t0, budget_s) if not stop.requested() else 0
         self.locked = {id(j) for j in jobs if j["path"] is not None}
         # guides: these nets next, in their order, each on the board as it stands; a held net (lock_on_success) is
         # held like the pairs once every connection of it has a path
         self.pre = set()
         for k in self.g_first:
+            if stop.requested():
+                break
             mine = [j for j in self.by_net.get(k, []) if id(j) not in self.locked]
             for j in mine:
                 self.route_batch([j], 0.0, hard=True)
@@ -1402,7 +1416,7 @@ class Router:
                 if best is None or len(bad) + len(failed) < best:
                     best, best_at = len(bad) + len(failed), it
                     snap = {id(j): j["path"] for j in self.jobs}
-                timed_out = time.monotonic() - t0 > budget_s * 0.8
+                timed_out = time.monotonic() - t0 > budget_s * 0.8 or stop.requested()
                 if (not bad and not grown) or timed_out:
                     break
                 # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
@@ -1432,8 +1446,8 @@ class Router:
                 j["path"] = None
             self._refresh({j["net"] for j in bad})
             queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
-            roomy = time.monotonic() - t0 < budget_s * 0.8  # negotiation ended before its time: room for wider searches
-            while queue and time.monotonic() - t0 <= budget_s:
+            roomy = time.monotonic() - t0 < budget_s * 0.8 and not stop.requested()  # negotiation ended before its time: room for wider searches
+            while queue and not _late(t0, budget_s):
                 if progress:
                     progress.counts("resolving", settled)
                 j = queue.pop(0)
@@ -1456,7 +1470,7 @@ class Router:
                         queue.append(v)
                     self._refresh({v["net"] for v in victims})
                 self._refresh({j["net"]})
-                if j["path"] is None and time.monotonic() - t0 > budget_s:
+                if j["path"] is None and _late(t0, budget_s):
                     j["end"]["waiting"] = True  # (its searches stopped at the time limit)
             for j in queue:
                 j["end"]["waiting"] = True
@@ -1476,7 +1490,7 @@ class Router:
                         break
                 else:
                     misses = 0
-            if not left or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
+            if not left or stop.requested() or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
                 break
             kept = (left, {id(j): j["path"] for j in self.jobs}, {id(j): j.get("end") for j in self.jobs})
             todo = [j for j in self.jobs if j["path"] is None]
@@ -1492,7 +1506,7 @@ class Router:
             coupled = self._first_coupled + self._couple(t0, budget_s)
             # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
             # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
-            late = budget_s + min(30.0, max(5.0, 0.05 * budget_s))
+            late = min(budget_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
             tuned = self._tune_pairs(t0, late)
             improved = self._improve(t0, budget_s)
             unvia = self._unvia(t0, budget_s)
@@ -1533,7 +1547,7 @@ class Router:
             level[n] = level[:n][ov].max() + 1 if ov.any() else 0
         changed = 0
         for lv in range(level.max() + 1 if len(cand) else 0):
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s):
                 break
             group = [j for j, x in zip(cand, level) if x == lv]
             old = [(j["path"], self._cost(j["path"], j)) for j in group]
@@ -1563,7 +1577,7 @@ class Router:
         to follow N instead, kept if more of it runs alongside. Returns how many connections moved."""
         moved = 0
         for n, p in self.follow.items():
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s):
                 break
             if any(id(j) in self.locked for j in self.by_net.get(n, [])):  # coupled on the empty board and held
                 continue
@@ -1581,7 +1595,7 @@ class Router:
                         j["path"] = start[1][id(j)]
                 self._refresh({n, p})
             moved += self._couple_pair(n, p, t0, budget_s, False)
-            if self._coupling(n, p) < ROOM_BELOW and time.monotonic() - t0 <= budget_s:
+            if self._coupling(n, p) < ROOM_BELOW and not _late(t0, budget_s):
                 moved += self._couple_with_room(n, p, t0, budget_s)
         return moved
 
@@ -1625,7 +1639,7 @@ class Router:
         old_must, old_zone = self.must[a], self._zone.get(a)
         moved = 0
         for j in self.by_net.get(a, []):
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s):
                 break
             if j["path"] is None or j.get("via_end"):
                 continue
@@ -1687,7 +1701,7 @@ class Router:
         lb = self._main_layer(b) if split else None  # (a pair on one layer already: the preference only distorts)
         self._pair_layer = lb if lb is not None and self._main_layer(a) != lb else None
         for j in self.by_net.get(a, []):
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s):
                 break
             if j["path"] is None or j.get("via_end") or not self._has_copper(b):
                 continue
@@ -1960,7 +1974,7 @@ class Router:
         try:
             fixed = lambda v: id(v) in tied or v["net"] in self.follow or v["net"] in self.follow.values()  # noqa: E731
             for j in cand:
-                if time.monotonic() - t0 > budget_s:
+                if _late(t0, budget_s):
                     break
                 if j["path"] is None or not len(self._vias(j)):  # (moved as another's blocker meanwhile)
                     continue
@@ -2027,7 +2041,7 @@ class Router:
             for o in pairs:
                 o.setdefault("att", (("pad", o["pads"][0]), ("pad", o["pads"][1])))
             for j in pairs:
-                if time.monotonic() - t0 > budget_s:
+                if _late(t0, budget_s):
                     return better
                 if any(("job", id(j)) in o["att"] for o in pairs if o is not j):
                     continue  # something hangs on its track
@@ -2097,7 +2111,7 @@ class Router:
             jobs = self.by_net.get(k, [])
             for j in jobs:
                 P = j["path"]
-                if time.monotonic() - t0 > budget_s:
+                if _late(t0, budget_s):
                     return gone
                 if P is None or not j.get("via_end") or id(j) in hosts or len(self._vias(j)) != 1:
                     continue
@@ -2184,7 +2198,7 @@ class Router:
                     todo.append(({"net": k, "src": cells, "dst": np.stack([np.full(len(ii), l), ii + i0, jj + j0], 1),
                                   "win": (int(i0), int(i1), int(j0), int(j1)), "pads": (q, q), "path": None, "island": True}, None))
         for j, new in todo:  # one at a time, the budget checked before anything changes
-            if time.monotonic() - t0 > budget_s:
+            if _late(t0, budget_s):
                 break
             if new is None:
                 self._island_pads.add(j["pads"][0])
@@ -2741,6 +2755,17 @@ def _drc_failure(e: Exception) -> str:
 
 
 def outcome(rep: dict) -> dict:
+    """The verdict of a run (_verdict). If the user stopped it, the message says so first, and how much is open."""
+    out = _verdict(rep)
+    if rep.get("stopped"):
+        k = rep.get("kicad_drc") or {}
+        n = k.get("unconnected", rep["unrouted"])
+        many = f"{'At least ' if k.get('unconnected_capped') else ''}{n} connection(s) are" if n else "No connection is"
+        out["message"] = f"{stop.said(rep['stopped'])} {many} open. {out['message']}"
+    return out
+
+
+def _verdict(rep: dict) -> dict:
     """The run's result in plain words; ok = every connection routed, no routing error found, and every rule of the
     user's rules file met."""
     k = rep.get("kicad_drc")
@@ -2830,6 +2855,10 @@ def main(argv=None) -> int:
     except (rules_file.RulesFileError, guides_mod.GuidesError) as e:
         print(f"pcbroute: {e}", file=sys.stderr)
         return 1
+    return stop.guard(lambda: _run(a))
+
+
+def _run(a) -> int:
     a.fab = a.fab or (rules_file.fab_profile(a.rules) if a.rules else None) or "jlcpcb"
     dst = a.out / a.board.name
     refuse_overwrite(a.board, dst)
@@ -2868,7 +2897,8 @@ def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout
         return drc_kicad.run_drc(copy, timeout=timeout).errors
 
 
-def _route_board(a, dst: Path, progress) -> dict:
+def _load(a, progress):
+    """The board, the router and the guides, ready to route: (b, r, guide, name of the rules, seconds)."""
     t0 = time.monotonic()
     if progress.now == "placing":  # `auto` placed this board: the run has passed its reading stage
         progress.stage("routing", "reading the placed board", next=progress_mod.NEXT["reading"])
@@ -2906,7 +2936,17 @@ def _route_board(a, dst: Path, progress) -> dict:
     if copper:
         print(f"keeping {sum(it.kind == 'track' for it in copper)} track(s) and {sum(it.kind == 'via' for it in copper)} "
               f"via(s) as they are ({'all' if a.keep_tracks == 'all' else 'the locked ones'}); routing around them")
+    return b, r, guide, name, t_grid
+
+
+def _route_board(a, dst: Path, progress) -> dict:
+    t0 = time.monotonic()
+    with stop.interruptible():  # no track yet: a stop ends the run here
+        b, r, guide, name, t_grid = _load(a, progress)
+    pitch = r.g.pitch
     rep = r.run(a.iters, a.budget, log=lambda _: None, progress=progress)  # (the rounds are in the report)
+    if stop.requested() and rep["connections"] and rep["unrouted"] == rep["connections"]:
+        raise stop.Stopped  # not one connection has a path: the board would be the input
     search_end = time.monotonic()
     segs, vias = r.items()
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
@@ -2989,7 +3029,8 @@ def _route_board(a, dst: Path, progress) -> dict:
         # - a pad our tracks left with one pour spoke: a track from it into the pour
         from . import rejoin
         spokes, joined, turn, idle, repair_end = [], 0, 0, 0, time.monotonic() + REPAIR_S
-        while checked and idle < 2 and time.monotonic() < kicad_end and (turn < 2 or time.monotonic() < repair_end):
+        while checked and idle < 2 and time.monotonic() < kicad_end and (
+                turn < 2 or time.monotonic() < repair_end and not stop.requested()):
             faults, new, more, pockets = drc_new_and_routing(d.errors, was, ids)[0], [], [], []
             if turn % 2:
                 more = thermal_spokes(dst, faults, r.g)
@@ -3088,6 +3129,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     rep["timing_s"] = dict(setup=round(t_grid, 3), route_and_repair=round(search_end - t0 - t_grid, 3),
                            write=round(why_start - search_end, 3),
                            explain=round(verify_start - why_start, 3), verify_and_score=round(end - verify_start, 3))
+    if stop.requested():
+        rep["stopped"] = stop.info()
     rep["result"] = outcome(rep)
     (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
     return rep

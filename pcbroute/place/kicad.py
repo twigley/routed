@@ -4,6 +4,7 @@ from __future__ import annotations
 import subprocess
 import time
 
+from ..stop import run_child
 from ..verify.drc_kicad import quiet_off
 
 
@@ -22,8 +23,8 @@ def run_cli(cmd: list[str], what: str, limit: float, undo=None,
         if stop is not None:
             limit = min(limit, max(LEAST_S, round(stop - time.monotonic())))
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                    timeout=limit, env=None if again else env)
+            result = run_child(cmd, text=True, encoding="utf-8", errors="replace", timeout=limit,
+                               env=None if again else env)
         except subprocess.TimeoutExpired:
             result = None
         if result is not None and not result.returncode:

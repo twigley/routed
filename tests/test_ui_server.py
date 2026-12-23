@@ -37,11 +37,21 @@ import os
 assert os.environ["PCBROUTE_PROGRESS"] == "json"
 print("KiCad DRC: a line of text must not change the stage", flush=True)
 print("@pcbroute-progress " + json.dumps({"stage": "resolving", "settled": 3, "total": 4, "message": "3 of 4"}), flush=True)
-if mode == "slow":
-    time.sleep(60)
+stop = Path(os.environ["PCBROUTE_STOP_FILE"])
+if mode in ("slow", "deaf", "none"):
+    (out / ".auto-x").mkdir(parents=True)  # the work folder of a run
+    for _ in range(600):
+        if stop.exists() and mode != "deaf":
+            break
+        time.sleep(0.1)
+    if mode == "none":
+        sys.exit(130)
+stopped = {"stopped": {"stage": "resolving", "after_s": 3.0}} if stop.exists() else {}
+n = 4 if stopped else 0
 (out / "best").mkdir(parents=True)
 (out / "best" / "x.kicad_pcb").write_text("(kicad_pcb\n  (via (at 1 1))\n)")
-rep = {"best": {"unrouted": 0, "drv": 0, "outline_mm": [40, 30], "kicad_cli": {"unconnected": 0, "errors": 0}},
+rep = {"best": {"unrouted": n, "drv": 0, "outline_mm": [40, 30], "kicad_cli": {"unconnected": n, "errors": 0}},
+       "unrouted": n, "drv": 0, "kicad_cli": {"unconnected": n, "errors": 0}, **stopped,
        "output": str(out / "best" / "x.kicad_pcb")}
 (out / "report.json").write_text(json.dumps(rep))
 print("BOARD CLEAN: done", flush=True)
@@ -75,7 +85,7 @@ def server(tmp_path, monkeypatch):
         return r.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
     call.mode = mode
     yield call
-    ui.stop_job()
+    ui.stop_job(now=True)
     srv.shutdown()
 
 
@@ -216,8 +226,44 @@ def test_stop_and_one_job_at_a_time(server, tmp_path):
         time.sleep(0.05)
     assert st["phase"] == "resolving" and st["progress"]["settled"] == 3
     assert "KiCad DRC" in st["log"][-1] and not any("@pcbroute" in line for line in st["log"])
+    assert not st["stopping"]
+    flag = ui.JOB["stop_file"]
     assert server("POST", "/api/stop", {})[1] == {"ok": True}
-    assert wait_state(server, {"stopped"})["result"] is None
+    st = wait_state(server, {"stopped"})  # the run keeps what it has
+    assert st["result"]["board"].endswith("x.kicad_pcb") and st["result"]["verdict"] == "INCOMPLETE"
+    assert st["result"]["stopped"] == "You stopped the run while it was resolving conflicts."
+    assert st["result"]["headline"].startswith("4 connection(s) are still open") and st["result"]["tone"] == "bad"
+    assert not ui.Path(flag).exists() and not st["stopping"]
+
+
+@pytest.mark.parametrize("mode, stops", [("none", 1), ("deaf", 2)])
+def test_stop_without_a_result(server, tmp_path, mode, stops):
+    """The run has nothing to keep yet; or it does not end by itself, and the second stop ends the process."""
+    make_project(tmp_path / "a")
+    server.mode["m"] = mode
+    out = ui.Path(server("POST", "/api/run", {"path": str(tmp_path / "a")})[1]["out"])
+    for _ in range(200):
+        if (out / ".auto-x").exists():
+            break
+        time.sleep(0.05)
+    flag = ui.JOB["stop_file"]
+    for n in range(stops):
+        assert server("GET", "/api/status")[1]["stopping"] == (n > 0)
+        assert server("POST", "/api/stop", {})[1] == {"ok": True}
+    st = wait_state(server, {"stopped"})
+    assert st["result"] is None and not ui.Path(flag).exists() and not list(out.rglob("*.kicad_pcb"))
+    assert (out / ".auto-x").exists() == (stops == 1)  # what a killed run leaves behind goes
+
+
+def test_a_run_that_ends_before_it_sees_the_stop_is_a_normal_result(server, tmp_path, monkeypatch):
+    make_project(tmp_path / "a")
+    monkeypatch.setattr(ui.stop, "ENV", "PCBROUTE_OTHER")  # (the run never learns of the stop)
+    monkeypatch.setenv("PCBROUTE_STOP_FILE", str(tmp_path / "never"))
+    real = ui.compute_result
+    monkeypatch.setattr(ui, "compute_result", lambda *a: ui.JOB.update(stopping=True) or real(*a))
+    server("POST", "/api/run", {"path": str(tmp_path / "a")})
+    st = wait_state(server, {"done", "stopped"})
+    assert st["state"] == "done" and st["result"]["verdict"] == "BOARD CLEAN" and st["result"]["stopped"] is None
 
 
 def test_schematic_only_project_is_placed_with_an_auto_outline(server, tmp_path):

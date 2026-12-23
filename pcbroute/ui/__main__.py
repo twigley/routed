@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .. import progress
+from .. import stop
 from ..platform_env import is_wsl, job_popen_kwargs, open_path, open_url, terminate_job
 from . import to_wsl_path
 from .page import PAGE
@@ -33,7 +34,8 @@ from .projects import has_tracks, listing, resolve, win_path, windows_users
 TOKEN = secrets.token_urlsafe(16)  # a web page you visit cannot start jobs on your machine without it
 LOCK = threading.Lock()
 IDLE = {"state": "idle", "proc": None, "log": [], "warnings": [], "project": None, "out": None, "started": 0.0,
-        "ended": 0.0, "phase": "", "progress": None, "result": None, "image": None, "stopped": False, "gen": 0}
+        "ended": 0.0, "phase": "", "progress": None, "result": None, "image": None, "gen": 0,
+        "stopping": False, "killed": False, "stop_file": None}
 JOB: dict = dict(IDLE)
 
 
@@ -79,13 +81,15 @@ def start_job(d: dict) -> dict:
         if JOB["state"] == "running":
             return {"ok": False, "error": "A run is already going. Wait for it to finish or press Stop."}
         gen, kwargs = JOB["gen"] + 1, job_popen_kwargs()
+        flag = Path(tempfile.gettempdir()) / f"pcbroute-stop-{secrets.token_hex(8)}"  # Stop makes this file (stop.py)
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
-                                    **{**kwargs, "env": {**(kwargs.get("env") or os.environ), progress.ENV: "json"}})
+                                    **{**kwargs, "env": {**(kwargs.get("env") or os.environ), progress.ENV: "json",
+                                                         stop.ENV: str(flag)}})
         except OSError as e:
             return {"ok": False, "error": f"Could not start pcbroute: {e}"}
         JOB.update(IDLE, state="running", proc=proc, log=[], warnings=warnings, project=proj, out=str(out), gen=gen,
-                   started=time.time(), phase="placing" if sch else "reading")
+                   stop_file=str(flag), started=time.time(), phase="placing" if sch else "reading")
     threading.Thread(target=_pump, args=(proc, gen), daemon=True).start()
     return {"ok": True, "warnings": warnings, "out": str(out), "out_win": win_path(out)}
 
@@ -104,12 +108,27 @@ def _pump(proc, gen: int) -> None:
     with LOCK:
         if JOB["gen"] != gen:
             return
-        res = None if JOB["stopped"] else compute_result(Path(JOB["out"]), time.time() - JOB["started"])
-        JOB.update(state="stopped" if JOB["stopped"] else "done" if res and res["verdict"] != "FAILED" else "failed",
-                   result=res, ended=time.time())
+        Path(JOB["stop_file"]).unlink(missing_ok=True)
+        if JOB["killed"]:
+            _sweep(Path(JOB["out"]))
+        res = compute_result(Path(JOB["out"]), time.time() - JOB["started"])
+        # stopped: the run says so (in its report, or by its exit code). A run that ended on its own before it saw the
+        # stop is a normal result, and one that failed is a failure
+        state = "stopped" if JOB["killed"] or proc.returncode == stop.EXIT or res["stopped"] else \
+            "done" if res["verdict"] != "FAILED" else "failed"
+        if state == "stopped" and not res["board"]:
+            res = None
+        JOB.update(state=state, result=res, ended=time.time())
         JOB["log"].append(f"-- finished (exit code {proc.returncode})")
     if res and res.get("board"):
         threading.Thread(target=_render, args=(gen, res["board"], Path(JOB["out"]) / "preview.png"), daemon=True).start()
+
+
+def _sweep(out: Path) -> None:
+    """The work folders of a run that was ended at once. The output folder is always new, so they belong to that run."""
+    for name in (".auto-*", ".route-*", "*/.route-*"):
+        for d in out.glob(name):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def _copper_warning(pcb: str) -> str | None:
@@ -123,13 +142,14 @@ def compute_result(out: Path, seconds: float) -> dict:
     from ..verify.opens import listing
     bad = {"verdict": "FAILED", "tone": "bad", "headline": "Routing did not finish: see the log for why.", "unrouted": None,
            "drv": None, "vias": None, "size_mm": None, "seconds": round(seconds, 1), "board": None, "board_win": None,
-           "report": None, "open_connections": [], "open_hidden": 0}
+           "report": None, "open_connections": [], "open_hidden": 0, "stopped": None}
     rp = out / "report.json"
     try:
         rep = json.loads(rp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return bad
     best = rep.get("best") or {}
+    bad["stopped"] = stop.said(rep["stopped"]) if rep.get("stopped") else None
     if "attempts" in rep and not best:
         reason = rep.get("reason") or "Nothing could be placed on your floorplan: see the log for why."
         return {**bad, "headline": reason, "report": str(rp)}
@@ -148,6 +168,9 @@ def compute_result(out: Path, seconds: float) -> dict:
            "CONNECTED": ("warn", "Every connection is routed, but some tracks break the design rules: open the board in KiCad to see where."),
            "INCOMPLETE": ("bad", f"{unrouted if unrouted is not None else 'Some'} connection(s) could not be routed. "
                                  "Try a bigger outline, more time, or move parts apart in KiCad.")}[verdict]
+    if verdict == "INCOMPLETE" and rep.get("stopped"):  # (nobody knows yet whether more time would route them)
+        least = "At least " if (rep.get("kicad_cli") or {}).get("unconnected_capped") else ""
+        say = ("bad", f"{least}{unrouted} connection(s) are still open. The tracks that were finished are on the board.")
     if not lab.get("rules_ok", True):
         say = ("bad", (rep.get("result") or {}).get("message") or "Rules of your rules file are not met (see the report).")
     if lab.get("drc_error"):
@@ -159,7 +182,7 @@ def compute_result(out: Path, seconds: float) -> dict:
     return {"verdict": verdict, "open_connections": shown, "open_hidden": hidden, "routed": verdict != "INCOMPLETE", "fab_ok": bool(lab["fab_ok"]), "rules_ok": lab.get("rules_ok", True), "tone": say[0], "headline": say[1], "unrouted": unrouted, "drv": rep.get("drv"),
             "vias": rep.get("vias") if rep.get("vias") is not None else _count_vias(board),
             "size_mm": best.get("outline_mm"), "seconds": round(seconds, 1), "board": str(board) if board else None,
-            "board_win": win_path(board) if board else None, "report": str(rp)}
+            "board_win": win_path(board) if board else None, "report": str(rp), "stopped": bad["stopped"]}
 
 
 def _count_vias(board: Path | None) -> int | None:
@@ -197,12 +220,20 @@ def _render(gen: int, board: str, png: Path) -> None:
         pass
 
 
-def stop_job() -> dict:
+def stop_job(now: bool = False) -> dict:
+    """The first stop asks the run to end its search and to keep what it has. The second one, or `now`, ends it at once."""
     with LOCK:
         p = JOB["proc"]
         if JOB["state"] != "running" or not p:
             return {"ok": True}
-        JOB["stopped"] = True
+        if not JOB["stopping"] and not now:
+            try:
+                Path(JOB["stop_file"]).touch()
+                JOB["stopping"] = True
+                return {"ok": True}
+            except OSError:  # no way to ask: end it
+                pass
+        JOB.update(stopping=True, killed=True)
     terminate_job(p)
     return {"ok": True}
 
@@ -214,6 +245,7 @@ def status() -> dict:
     end = j["ended"] if j["state"] != "running" else time.time()
     out = j["out"]
     return {"state": j["state"], "phase": j["phase"] if j["state"] == "running" else "",
+            "stopping": j["state"] == "running" and j["stopping"],
             "progress": j["progress"] if j["state"] == "running" else None,
             "elapsed_s": round(end - j["started"], 1) if j["started"] else 0.0, "log": log, "warnings": j["warnings"],
             "project": j["project"], "out": out, "out_win": win_path(out) if out else None, "result": j["result"],
@@ -343,7 +375,7 @@ def main(argv=None) -> int:
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        stop_job()
+        stop_job(now=True)  # nobody is left to read the output of the run
     return 0
 
 

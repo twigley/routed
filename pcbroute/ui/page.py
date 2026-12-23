@@ -167,6 +167,7 @@ pre.log{background:var(--code);color:var(--code-ink);font:12.5px/1.55 var(--mono
 <div id="v-run" hidden>
  <section class="panel">
   <div class="bar"><div><div class="runproj" id="runproj"></div><div class="timer" id="timer" role="timer">0:00</div><div class="runproj" id="limit"></div></div><button class="btn" id="stop">Stop</button></div>
+  <p class="det" id="stopnote" role="status">Stop ends the search and keeps the tracks that are finished.</p>
   <ol class="steps" id="steps" aria-label="Progress"></ol>
   <div class="now"><b id="nowtitle" role="status"></b><div id="nowmsg"></div><div class="det" id="nownext"></div></div>
   <div id="runwarn"></div>
@@ -290,19 +291,22 @@ function render(s){
  const st=str(s.state||"idle");
  if(st==="running"){ignoreDone=false;show("run");
   $("runproj").textContent=str((s.project||{}).name);t0=Date.now()-(+s.elapsed_s||0)*1000;$("stop").disabled=false;
+  $("stop").textContent=s.stopping?"End at once":"Stop";$("stopnote").textContent=s.stopping?"Stopping. If there are finished tracks, pcbroute keeps them, then writes and checks the board. This can take some minutes on a large board. To end now without a result, press End at once.":"Stop ends the search and keeps the tracks that are finished.";
   renderSteps(str(s.phase),!!(s.project||{}).sch);renderNow(s.progress);warnBox($("runwarn"),arr(s.warnings).length?s.warnings:pendingWarn);setLog($("log"),arr(s.log).map(str));
   if(!tick)tick=setInterval(()=>{$("timer").textContent=fmt((Date.now()-t0)/1000)},500);$("timer").textContent=fmt((Date.now()-t0)/1000);return}
  if(tick){clearInterval(tick);tick=null}
  if(st==="idle"||ignoreDone){if(st==="idle")ignoreDone=false;show("pick");$("go").disabled=!(cur&&cur.project);return}
  show("res");renderResult(s,st)}
 function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
- if(st==="stopped"){tone="warn";kind="Stopped";verdict="You stopped the run";head="Nothing is finished. You can route again at any time."}
- else if(st!=="done"||!r){tone="bad";kind="Error";verdict="The run failed";head=r&&r.headline?str(r.headline):"The run ended before a board came out. The last log lines usually say why."}
+ const has=st==="done"||(st==="stopped"&&!!r);
+ if(st==="stopped"&&!r){tone="warn";kind="Stopped";verdict="You stopped the run";head="There is no routed board yet, so there is no result. Your own files are not changed. You can route again at any time."}
+ else if(!has||!r){tone="bad";kind="Error";verdict="The run failed";head=r&&r.headline?str(r.headline):"The run ended before a board came out. The last log lines usually say why."}
  else if(r.routed===false||r.verdict==="INCOMPLETE"){tone="bad";kind="Incomplete";verdict="Not fully routed";head=str(r.headline)}
  else if(r.fab_ok===false){tone="bad";kind="Routed";verdict="Not ready to order";head=str(r.headline).replace(/^NOT READY TO ORDER:\s*/i,"")}
  else if(r.rules_ok===false){tone="bad";kind="Routed";verdict="Your rules are not met";head=str(r.headline).replace(/^RULES NOT MET:\s*/i,"")}
  else if(r.tone==="good"){tone="good";kind="Routed";verdict="Ready to order";head=str(r.headline)}
  else{tone="warn";kind="Routed";verdict="Check the board in KiCad";head=str(r.headline)}
+ if(r&&r.stopped){kind="Stopped";if(!head.startsWith(str(r.stopped)))head=str(r.stopped)+" "+head}
  const b=$("banner");b.className="banner "+tone;put(b,ico(tone==="good"?"ok":tone==="warn"?"warn":"fail"),h("div",{},h("div",{class:"k"},kind),h("h2",{},verdict),h("p",{},head)));
  warnBox($("reswarn"),s.warnings);
  const tiles=[];
@@ -315,22 +319,23 @@ function renderResult(s,st){const r=s.result||null;let tone,kind,verdict,head;
  $("opensum").textContent="Open connections ("+(open_.length+hid)+")";
  put($("opens"),open_.map(x=>h("li",{},str(x))),hid?h("li",{},hid+" more not shown. See open_connections in "+str(r.report)):null);
  const pic=$("pic"),key=str(s.image)+"|"+str(s.out);
- if(s.image&&st==="done"){if(pic.dataset.src!==key){pic.dataset.src=key;pic.hidden=false;put(pic,h("span",{},"Rendering the picture\u2026"));
+ if(s.image&&has){if(pic.dataset.src!==key){pic.dataset.src=key;pic.hidden=false;put(pic,h("span",{},"Rendering the picture\u2026"));
    const img=new Image();img.alt="The routed board";img.onload=()=>put(pic,img);img.onerror=()=>put(pic,h("span",{},"No picture available."));
    img.src=str(s.image)+(str(s.image).includes("?")?"&":"?")+"t="+Date.now()}}
  else{pic.hidden=true;pic.dataset.src=""}
  const bt=[];const open=what=>async e=>{const bb=e.currentTarget;try{const j=await api("/api/open",{what});if(!j.ok)bb.lastChild.textContent="Could not open; copy the path instead"}catch(x){}};
- if(st==="done"&&(s.out||r)){bt.push(h("button",{class:"btn pri",type:"button",onclick:open("folder")},ico("folder"),"Open output folder"));
+ if(has&&(s.out||r)){bt.push(h("button",{class:"btn pri",type:"button",onclick:open("folder")},ico("folder"),"Open output folder"));
   bt.push(h("button",{class:"btn",type:"button",onclick:open("board")},ico("open"),"Open board in KiCad"));
   if(r&&r.board_win)bt.push(h("button",{class:"btn",type:"button",onclick:e=>copy(str(r.board_win),e.currentTarget)},ico("copy"),"Copy board path"))}
  put($("btns"),bt);$("btns").hidden=!bt.length;
- const fix=st==="done"&&r&&(r.routed===false||r.fab_ok===false||r.rules_ok===false);
- if(st==="done"&&!fix)put($("next"),h("b",{},"What next"),h("ol",{},h("li",{},"Open the board in KiCad."),h("li",{},"Run Inspect > Design Rules Checker (DRC) and read anything it flags."),h("li",{},"Check the silkscreen text and part labels. Then order or export.")),
+ const fix=has&&r&&(r.routed===false||r.fab_ok===false||r.rules_ok===false);
+ if(has&&!fix)put($("next"),h("b",{},"What next"),h("ol",{},h("li",{},"Open the board in KiCad."),h("li",{},"Run Inspect > Design Rules Checker (DRC) and read anything it flags."),h("li",{},"Check the silkscreen text and part labels. Then order or export.")),
   r&&r.board_win?h("p",{class:"det"},"Board file: ",h("code",{},str(r.board_win))):null);
- else if(fix)put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"Do not order this board yet. Open it in KiCad and read the check results. Give the router more time, enlarge the outline or move parts apart. Then route again."),
+ else if(fix)put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},r.stopped?"Do not order this board yet. To go on, choose this board file, keep all tracks and route again. Then the router only looks for the open connections.":"Do not order this board yet. Open it in KiCad and read the check results. Give the router more time, enlarge the outline or move parts apart. Then route again."),
   r&&r.board_win?h("p",{class:"det"},"Board file: ",h("code",{},str(r.board_win))):null);
+ else if(st==="stopped")put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"To keep a result next time, wait until the run shows Routing, and press Stop only once."));
  else put($("next"),h("b",{},"What next"),h("p",{style:"margin:4px 0 0"},"Read the log. Check that the setup check is green. Then try again. A longer time limit helps on hard boards."));
- const lg=arr(s.log).map(str);const box=$("reslogbox");if(st!=="done")box.open=true;setLog($("reslog"),st==="done"?lg:lg.slice(-25));box.hidden=!lg.length}
+ const lg=arr(s.log).map(str);const box=$("reslogbox");if(!has)box.open=true;setLog($("reslog"),has?lg:lg.slice(-25));box.hidden=!lg.length}
 
 /* ---- polling ---- */
 let timer=null,failures=0;

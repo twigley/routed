@@ -98,6 +98,12 @@ class Progress:
         elif t - self._event_at >= EVENT_S:
             self._show(None)
 
+    def say(self, text: str) -> None:
+        """One line about the run itself, at the current stage."""
+        with self._lock:
+            if self.now:
+                self._show(f"{text}.")
+
     def beat(self) -> None:
         """Say that the run is alive after a silence. Only the time is new: the state is the last one known."""
         with self._lock:

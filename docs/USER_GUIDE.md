@@ -143,6 +143,30 @@ What happens during the run:
 5. If the first attempt is not clean and time is left, pcbroute places the parts again with more spacing and routes
    again. It keeps the best attempt.
 
+### Stop a run early
+
+You can end the search before the time limit and keep the tracks that are finished.
+
+- On the web page, press **Stop** once.
+- On the command line, press **Ctrl+C** once.
+
+The router ends its search. It uses at most about 30 seconds more to settle the connections that still compete for space
+and to tidy the tracks. Then the run ends as always: it writes the board, KiCad checks it, and you get the report and the
+picture. The check can take some minutes on a large board. The result says that you stopped the run and how many
+connections are open:
+
+```
+You stopped the run while it was resolving conflicts. 12 connection(s) are open.
+```
+
+- **To route the rest later**, route the board from the `best` folder and keep all tracks
+  ([Route a board that already has tracks](#route-a-board-that-already-has-tracks)).
+- **If the run has no tracks yet** (it reads the board or places the parts), there is no result to keep. The run says so
+  and ends. If an earlier attempt of the same run has a routed board, you get that one.
+- **To end the run at once**, press **End at once** on the page, or press **Ctrl+C** a second time. Then you get no result.
+
+A stop never changes your own files.
+
 ### Start from a board of another tool
 
 `pcbroute auto` also takes a board file from Altium (`.PcbDoc`), Eagle (`.brd`), PADS (`.asc`),
