@@ -1,10 +1,10 @@
 {
   "board": "buck_5v",
   "budget": "5m",
-  "seconds": 25,
+  "seconds": 19,
   "exit_code": 0,
-  "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "c6feec1",
+  "device": "cpu (laptop, 4 threads)",
+  "pcbroute_commit": "da2d1db",
   "pads": 42,
   "nets": 9,
   "connections": 29,

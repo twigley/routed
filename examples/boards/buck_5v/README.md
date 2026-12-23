@@ -1,8 +1,8 @@
 # buck_5v
 
-**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
+**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
-Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and surge diode.
+Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and a TVS diode for small transients only.
 
 - Copper layers: 2 (1.6 mm FR4, 35 um copper)
 - Rules file: `rules.yaml`, give it with `-c`
@@ -26,9 +26,9 @@ Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and su
 
 ## Last result
 
-pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
+pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
-- 29 connections, 0 open, 0 KiCad DRC errors, 25 s.
+- 29 connections, 0 open, 0 KiCad DRC errors, 19 s.
 - Message: All connections routed, no design-rule errors from the routing.
 - Note from the router: narrower than the net class width: /SW 0.95 mm (down to 0.586 mm wide), /VIN 0.45 mm (down to 0.586 mm wide).
 

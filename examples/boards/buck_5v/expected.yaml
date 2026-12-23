@@ -17,6 +17,5 @@ checks:
   - {id: fb_away, what: "FB stays 1 mm away from SW and does not run under L1"}
   - {id: pour_whole, what: "The ground pour on B.Cu is not cut under U1 and L1"}
 budget: 5m
-remeasure: "The board files were made again on 2026-12-23. The parts and their places did not change, only the note text. The result below is from the old files."
 rules_file: rules.yaml
 status: routes_clean
