@@ -77,7 +77,8 @@ def plan(g, built, forced: list[int]) -> dict:
     if not groups:
         return {}
     PX, PY = np.array([p.x for p in b.pads]), np.array([p.y for p in b.pads])
-    PEXT = np.array([math.hypot(p.w, p.h) / 2 + max(r.clr(p.net), p.clearance, r.hole_clearance) for p in b.pads]) + w
+    far = max((a.mm for a in r.apart), default=0.0)  # (clearances between two groups of nets)
+    PEXT = np.array([math.hypot(p.w, p.h) / 2 + max(r.clr(p.net), p.clearance, r.hole_clearance, far) for p in b.pads]) + w
     # accepted so far, as arrays: segments (start, end, layer, net, net clearance, width) and end points (the same).
     # Kept copper (board.kept) comes first: a track piece by piece, a via as a point on each of its layers
     kept = []
@@ -107,14 +108,17 @@ def plan(g, built, forced: list[int]) -> dict:
             p = b.pads[o]
             if p.net == net and net or b.copper[l] not in p.layers and not p.drill:
                 continue
-            req = max(r.clr_pad(net), r.clr_pad(p.net), p.clearance, r.pair("pad", "track"))
+            req = max(r.clr_pad(net), r.clr_pad(p.net), p.clearance, r.pair("pad", "track"),
+                      r.between(net, p.net, pad=True, smd=not p.drill))
             if p.npth:
                 req = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)
             if float(pad_dist(p, X, Y).min()) < req + w / 2 - EPS:
                 return False
         m = (SL == l) & (SN != net)
-        return not m.any() or bool((_seg_segs(a, e, S0[m], S1[m]) >= np.maximum(SC[m], max(r.clr(net), tt)) + w / 2
-                                    + SW[m] / 2 - EPS).all())
+        need = np.maximum(SC[m], max(r.clr(net), tt))
+        if r.apart:
+            need = np.maximum(need, [r.between(net, n) for n in SN[m]])
+        return not m.any() or bool((_seg_segs(a, e, S0[m], S1[m]) >= need + w / 2 + SW[m] / 2 - EPS).all())
 
     def attempt(q, u, sgn, later):
         p, k = b.pads[q], g.net_id[b.pads[q].net]
@@ -191,8 +195,8 @@ def plan(g, built, forced: list[int]) -> dict:
         half = margin(g.pitch, cl + r.track / 2)
         for q, (l, pts, _, _) in out.items():
             net = b.pads[q].net
-            c = max(cl, r.clr(net), r.pair("track", "track"))
-            cv = max(cl, r.clr(net), r.pair("track", "via"))
+            c = max(cl, r.clr(net), r.pair("track", "track"), g.far[ci].get(net, 0.0))
+            cv = max(cl, r.clr(net), r.pair("track", "via"), g.far[ci].get(net, 0.0))
             vd, vh = g.vias[ci]
             Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + w / 2 + half
             for R, owner in ((c + w / 2 + r.track / 2 + half, ot), (c + w / 2 + r.neck / 2 + margin(g.pitch, c + r.neck / 2), on), *((Rv, o) for o in vias)):

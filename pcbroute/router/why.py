@@ -215,7 +215,8 @@ class _Explain:
                 held[key] = held[key] | m if key in held else m
         for p in b.pads:
             of = r.clr_pad if p.drill else r.clr_smd
-            c = max(of(net), of(p.net), p.clearance, r.pair("pad", "track"), r.hole_clearance if p.drill else 0.0)
+            c = max(of(net), of(p.net), p.clearance, r.pair("pad", "track"), r.hole_clearance if p.drill else 0.0,
+                    r.between(net, p.net, pad=True, smd=not p.drill))
             e = math.hypot(p.w, p.h) / 2 + reach(c)
             if p.net == net or p.x < X.min() - e or p.x > X.max() + e or p.y < Y.min() - e or p.y > Y.max() + e:
                 continue
@@ -229,7 +230,7 @@ class _Explain:
         for it in b.kept:
             if it.kind != "generated" and it.net != net:
                 add("kept copper", it.kind, it.net, layer(it.layers) & (
-                    _line_dist(it.pts, X, Y) < it.width / 2 + reach(max(cl, r.clr(it.net)))))
+                    _line_dist(it.pts, X, Y) < it.width / 2 + reach(max(cl, r.clr(it.net), r.between(net, it.net)))))
         for vx, vy, size, _, vnet, in_pad in b.kept_vias:
             if in_pad and vnet != net:
                 add("kept copper", "via", vnet, np.hypot(X - vx, Y - vy) < size / 2 + reach(cl))
@@ -282,7 +283,7 @@ class _Explain:
         rules = replace(r0, track=r0.track * track, neck=r0.neck * track, clearance=r0.clearance * clr,
                         net_clr=scale(r0.net_clr), net_pad_clr=scale(r0.net_pad_clr),
                         net_smd_clr=scale(r0.net_smd_clr), pair_clr=scale(r0.pair_clr))
-        reach = max([r0.clearance, r0.hole_clearance, *r0.net_clr.values()]) + r0.via_d + 1.0
+        reach = max([r0.clearance, r0.hole_clearance, *r0.net_clr.values(), *(a.mm for a in r0.apart)]) + r0.via_d + 1.0
         x1, y1 = s.x0 + s.W * s.pitch, s.y0 + s.H * s.pitch
         size = lambda p: math.hypot(p.w, p.h) + reach + p.clearance  # noqa: E731
         near = {p.fp for p in b.pads if s.x0 - size(p) < p.x < x1 + size(p) and s.y0 - size(p) < p.y < y1 + size(p)}
@@ -290,7 +291,8 @@ class _Explain:
         bands = g.__dict__.get("_edge_masks", {}).get(vd)
         s.board = replace(b, rules=rules, pads=[p for p in b.pads if p.fp in near], edges=b.edges if bands else [])
         s._edge_masks = {vd * via: tuple(m[i0:i1, j0:j1].repeat(div, 0).repeat(div, 1)[:s.H, :s.W] for m in bands)} if bands else {}
-        _, on, _, _, ov = s._raster(r0.clr(net) * clr, r0.clr_pad(net) * clr, vd * via, vh * via, r0.clr_smd(net) * clr)
+        _, on, _, _, ov = s._raster(r0.clr(net) * clr, r0.clr_pad(net) * clr, vd * via, vh * via, r0.clr_smd(net) * clr,
+                                    tuple((names, mm * clr, *rest) for names, mm, *rest in r0.far(net)))
         ok_t, vias = (on == FREE) | (on == k), gridmod._combine(ov)
         pad = b.pads[q]
         li = [b.copper.index(x) for x in pad.layers]

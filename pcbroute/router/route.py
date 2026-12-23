@@ -47,6 +47,7 @@ from ..io.outputs import COMPANIONS, check_destination, publish
 from ..io.outputs import refuse_overwrite
 from ..place.footprints import _arc
 from ..constraints import rules_file
+from .apart import Apart
 from . import board as bmod
 from . import copper_rules
 from . import core as _core
@@ -122,6 +123,8 @@ def _offsets(K: torch.Tensor) -> torch.Tensor:
 
 
 class Router:
+    apart: Apart | None = None  # clearances between two groups of nets, for the routed copper (apart.py)
+
     def __init__(self, b: bmod.Board, pitch: float, device: str, guides: dict | None = None):
         if str(device).startswith("xpu"):
             from . import xpu_compat  # (stock XPU nonzero / boolean indexing / unique are wrong on some stacks)
@@ -273,6 +276,7 @@ class Router:
         self.occ_t = torch.zeros((L * H * W,), device=dev)
         self.occ_v = torch.zeros((H * W,), device=dev)
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        self.apart = Apart(self) if r.apart else None
         self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0, "blocked_skips": 0}
         # guides (router/guides.py): nets routed first, nets held once routed, and where a net's tracks and vias
         # cost nothing extra
@@ -550,6 +554,9 @@ class Router:
         partner = self.gap.get(k, (None,))[0]
         if partner is not None:  # its pair's class gap: the partner keeps farther than another net
             t = t + (self._near_partner(k, win) & ~self._pair_pads(k)[i0:i1, j0:j1]).float()
+        if self.apart is not None and k in self.apart.of:
+            far_t, far_v = self.apart.window(k, win)
+            t, v = t + far_t, v + far_v
         return t, v
 
     def _room(self, k: int, win) -> torch.Tensor:
@@ -802,6 +809,8 @@ class Router:
                 self.foot[k] = f
                 self.occ_t.index_add_(0, f[0], torch.ones_like(f[0], dtype=torch.float))
                 self.occ_v.index_add_(0, f[1], torch.ones_like(f[1], dtype=torch.float))
+            if self.apart is not None:
+                self.apart.refresh(k)
 
     # --- one batch of searches
     def _costs(self, jobs, pres: float, hard: bool, couple: bool = False, like=None):
@@ -815,6 +824,8 @@ class Router:
         # shortcut: the core's kernel has no pair gap; port it to kernels.cu if pair batches get slow
         if any(j["net"] in self.gap or j["net"] in self.g_track or j["net"] in self.g_via for j in like):
             pc = None  # (nor guides)
+        if self.apart is not None and any(j["net"] in self.apart.of for j in like):
+            pc = None  # (nor a clearance between two groups of nets)
         if pc is not None and not (couple and any(self._has_copper(self._lead.get(j["net"], -1)) for j in like)) \
                 and not any(j.get("via_level") or j.get("fat") is not None for j in like):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
@@ -983,12 +994,13 @@ class Router:
         the batches left keep their paths and are marked "cut"."""
         jobs = sorted(jobs, key=lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2]))
         m, L = self.k_pad, self.g.L
+        far = (lambda a, c: max(m, self.apart.cells(a["net"], c["net"]))) if self.apart is not None else (lambda a, c: m)
         batches: list[list] = []  # [jobs, max h, max w]
         for j in jobs:
             h, w = j["win"][1] - j["win"][0], j["win"][3] - j["win"][2]
             for bt in reversed(batches) if apart else batches[-1:]:
                 hb, wb = max(bt[1], h), max(bt[2], w)
-                if (len(bt[0]) + 1) * L * hb * wb <= max_cells and not (apart and any(_overlap(j["win"], q["win"], m) for q in bt[0])):
+                if (len(bt[0]) + 1) * L * hb * wb <= max_cells and not (apart and any(_overlap(j["win"], q["win"], far(j, q)) for q in bt[0])):
                     bt[0].append(j)
                     bt[1], bt[2] = hb, wb
                     break
@@ -1101,7 +1113,14 @@ class Router:
         return out
 
     def _blockers(self, j) -> list:
-        """Other nets' connections j runs into, or that run into j's footprint (all candidates in one pass)."""
+        """Other nets' connections j runs into, or that run into j's footprint (all candidates in one pass), and those
+        that stand nearer than a clearance between two groups of nets allows."""
+        near = self._touching(j)
+        if self.apart is not None and j["net"] in self.apart.of:
+            near += [v for v in self.apart.blockers(j) if not any(v is x for x in near)]
+        return near
+
+    def _touching(self, j) -> list:
         (jt, jv), (pt, pv), m = self._job_foot(j), self._flat(j), self.k_pad
         g, w = self.g, j["win"]
         cand = [v for v in self.jobs if v["net"] != j["net"] and v["path"] is not None and not (
@@ -1228,7 +1247,11 @@ class Router:
         a = b = 0
         for j, v in zip(live, V):
             n = len(j["path"])
-            out[id(j)] = np.concatenate([j["path"][bad[a:a + n]], v[vbad[b:b + len(v)]]])
+            on, von = bad[a:a + n], vbad[b:b + len(v)]
+            if self.apart is not None and j["net"] in self.apart.of:
+                far_t, far_v = self.apart.hits(j)
+                on, von = on | far_t, von | far_v
+            out[id(j)] = np.concatenate([j["path"][on], v[von]])
             a, b = a + n, b + len(v)
         for k, jobs in self.by_net.items():  # same-net vias of different connections too close (not the same cell)
             vv = [(j, c) for j in jobs if j["path"] is not None for c in self._vias(j)]
@@ -2057,6 +2080,8 @@ class Router:
         f = self.foot.get(k)
         if f is not None:
             others.view(-1).index_add_(0, f[0], -torch.ones_like(f[0], dtype=torch.float))
+        if self.apart is not None and k in self.apart.of:
+            others += self.apart.window(k, (0, g.H, 0, g.W))[0]
         out = {}
         for l, area in g.plane_layers.get(k, {}).items():
             o = g.owner_t[ci, l]
@@ -2317,7 +2342,7 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
     seen: dict = {}  # the arrays of one `others` list (it stays the same over many calls of clear)
 
     def gaps(n, nets, kind):  # per net of `nets`: the clearance between a via of net n and `kind` copper of it
-        return np.array([max(rules.clr(n), rules.clr(o), rules.pair(kind, "via")) for o in nets])
+        return np.array([max(rules.clr(n), rules.clr(o), rules.pair(kind, "via"), rules.between(n, o)) for o in nets])
 
     def arrays(others):
         if seen.get("id") is not others:
@@ -2473,9 +2498,9 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
         S = [t for t in tracks if t[5] == li and t[6] != p.net]
         V = [v for v in vias if v[3] != p.net]
         S_xy = np.array([t[:4] for t in S], float).reshape(-1, 4)
-        S_need = np.array([max(r.clr(p.net), r.clr(t[6])) + (w + t[4]) / 2 for t in S])
+        S_need = np.array([max(r.clr(p.net), r.clr(t[6]), r.between(p.net, t[6])) + (w + t[4]) / 2 for t in S])
         V_xy = np.array([v[:2] for v in V], float).reshape(-1, 2)
-        V_need = np.array([max(r.clr(p.net), r.clr(v[3])) + (w + v[2]) / 2 for v in V])
+        V_need = np.array([max(r.clr(p.net), r.clr(v[3]), r.between(p.net, v[3])) + (w + v[2]) / 2 for v in V])
         owner = g.owner_n[g.net_cls[k], li].cpu().numpy()
         t, best = np.arange(0.0, reach, step), None
         for d in range(8):

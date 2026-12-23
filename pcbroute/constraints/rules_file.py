@@ -16,8 +16,8 @@ checks the routed board. Each key is used, mapped to a router mechanism, or refu
                               the two nets route as a pair; gap_mm sets the gap, zdiff_ohm the width
   length_groups (name, nets, max_skew_mm)
                               shorter nets of a group get bumps after routing; checked, and written as a KiCad skew rule
-  keepaway (a, b, min_mm)     the clearance of the side with fewer nets is raised to min_mm against every net
-                              (stricter than asked), and a KiCad rule checks the exact pair
+  keepaway (a, b, min_mm)     a clearance of min_mm between the nets of a and the nets of b (tracks, vias and pads),
+                              and a KiCad rule in the output checks it
   via_necks (net, min_mm, across, weights, probe_mm, window)
                               a via of another net may hole the net's pour only where min_mm of it is left across
                               the bus (router/necks.py); checked after routing. KiCad has no such rule
@@ -244,6 +244,7 @@ def derive(intent: dict, board: Path, name: str = "rules file") -> dict:
 def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: str = "rules file") -> dict:
     """Put the file's rules into the router's Rules r (router/board.py), before the board's base track width is
     set. member: net -> its KiCad net classes. Returns the audit section `rules_file`."""
+    from ..router.board import Apart  # (that module calls this function)
     d = derive(intent, board, name)
     errors, rows = [], []
     for n, s in sorted(d["specs"].items()):
@@ -275,15 +276,11 @@ def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: s
     for ka in intent.get("keepaway") or []:
         A = [n for n in nets if derive_rules.matches(ka["a"], n)]
         B = [n for n in nets if derive_rules.matches(ka["b"], n)]
-        side = A if len(A) <= len(B) else B
-        for n in side:
-            if ka["min_mm"] > r.clr(n):
-                r.net_clr[n] = ka["min_mm"]
-            if n in r.net_pad_clr:
-                r.net_pad_clr[n] = max(r.net_pad_clr[n], ka["min_mm"])
-        rows.append({"net": f"{ka['a']} <-> {ka['b']}", "rule": "keepaway", "mm": ka["min_mm"], "nets": side,
-                     "status": "approximated", "note": "the clearance of these nets is raised against every net; "
-                     "a KiCad rule in the output checks the exact pair"})
+        if ka["min_mm"] > r.clearance:
+            r.apart.append(Apart(frozenset(A), frozenset(B), float(ka["min_mm"])))
+        rows.append({"net": f"{ka['a']} <-> {ka['b']}", "rule": "keepaway", "mm": ka["min_mm"], "nets": sorted({*A, *B}),
+                     "status": "enforced", "note": "between the nets of a and the nets of b only, to pads too; "
+                     "a KiCad rule in the output checks it"})
     for lg in (x for x in d["rules"] if x["kind"] == "skew"):
         rows.append({"net": ", ".join(lg["nets"]), "rule": "length_group", "name": lg["name"], "mm": lg["max_mm"],
                      "status": "enforced", "note": "after routing, shorter nets get bumps; checked after "

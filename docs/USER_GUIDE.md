@@ -250,7 +250,7 @@ What the router does with each key:
 | `nets.<pattern>.role` | Recorded in the report only. It changes no routing |
 | `diff_pairs` | The two nets route as a pair. `gap_mm` sets the gap, `zdiff_ohm` sets the width |
 | `length_groups` | After routing, the shorter nets of the group get bumps until the group is within `max_skew_mm` |
-| `keepaway` | The clearance of the side with fewer nets goes up to `min_mm` against all nets. This is stricter than you asked |
+| `keepaway` | The nets of `a` and the nets of `b` stay `min_mm` apart: tracks, vias and pads. Other nets are not affected |
 | `fab` | `profile` selects the fab when you do not give `--fab`. The other values feed the widths and clearances above |
 | `via_necks` | A via of another net may cut a hole in the net's pour (a bus) only where at least `min_mm` of copper stays across the bus. See [Via necks](#via-necks) |
 

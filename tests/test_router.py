@@ -451,8 +451,9 @@ def test_custom_rules_raise_clearances_and_copper_text_is_copper(tmp_path):
         '(rule pad_clearance (condition "A.Pad_Type == \'SMD\'") (constraint clearance (min 0.27mm)))\n'
         '(rule audio (condition "A.NetName == \'GND\' && A.Type != \'Pad\' && B.Type != \'Pad\'") (constraint clearance (min 0.4mm)))\n')
     b = bmod.load(p)
-    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.5, 0.2, 0.4, 0.3)
-    assert (b.rules.clr_pad("GND"), b.rules.clr_pad("POE1")) == (0.2, 0.5)  # (clearbell: not against pads)
+    assert (b.rules.clr("POE1"), b.rules.clr("D"), b.rules.clr("GND"), b.rules.hole_clearance) == (0.2, 0.2, 0.4, 0.3)
+    assert [b.rules.between("POE1", n) for n in ("D", "GND", "POE1")] == [0.5, 0.5, 0]  # (the two classes, not all nets)
+    assert (b.rules.clr_pad("GND"), b.rules.between("POE1", "D", pad=True)) == (0.2, 0.5)  # (clearbell: not against pads)
     assert b.rules.pair_clr == {"track/via": 0.25, "track/track": 0.22, "pad/track": 0.27, "pad/via": 0.27} \
         and b.rules.hole_to_hole == 0.5 and b.rules.edge == 0.8  # (default 0.5; zynq-som-pinguz: SMD pads 0.127)
     (layer, poly, th, nets), = b.copper_shapes
