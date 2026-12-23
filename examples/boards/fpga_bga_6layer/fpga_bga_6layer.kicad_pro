@@ -397,11 +397,19 @@
       },
       {
         "netclass": "Power",
+        "pattern": "+2V5"
+      },
+      {
+        "netclass": "Power",
         "pattern": "+1V2"
       },
       {
         "netclass": "Power",
-        "pattern": "/VCCPLL"
+        "pattern": "/VCCPLL0"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "/VCCPLL1"
       }
     ]
   },

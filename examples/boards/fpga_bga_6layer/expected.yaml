@@ -1,6 +1,6 @@
 # What this board is for and what a good result looks like. pcbroute does not read this file.
 board: fpga_bga_6layer
-purpose: FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, two regulators, 64 I/O on headers, five LVDS inputs.
+purpose: FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, three regulators, 64 I/O on headers, five LVDS inputs.
 layers: 6
 stackup: "1.6 mm: F.Cu, In1 ground, In2 signal, In3 power, In4 ground, B.Cu. 0.1 mm prepreg below each outer layer"
 connections: 209        # as pcbroute counts them, after the pours
@@ -17,5 +17,6 @@ checks:
   - {id: pair_length, what: "The ten LVDS nets are equal in length within 2 mm"}
   - {id: decoupling, what: "Each of C1 to C12 connects to a power ball and a ground ball of U1 through vias inside the BGA area"}
 budget: 20m
+remeasure: "The board files changed on 2026-12-23 (a 2.5 V supply for bank 3, a PLL filter on each PLL ground ball, CLK12 on another bank). The result below is from the old files."
 rules_file: rules.yaml
 status: known_hard

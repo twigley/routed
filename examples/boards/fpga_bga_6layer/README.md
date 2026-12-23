@@ -2,7 +2,7 @@
 
 **Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
-FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, two regulators, 64 I/O on headers, five LVDS inputs.
+FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, three regulators, 64 I/O on headers, five LVDS inputs.
 
 - Copper layers: 6 (1.6 mm: F.Cu, In1 ground, In2 signal, In3 power, In4 ground, B.Cu. 0.1 mm prepreg below each outer layer)
 - Rules file: `rules.yaml`, give it with `-c`
@@ -25,6 +25,8 @@ FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, t
 - `decoupling`: Each of C1 to C12 connects to a power ball and a ground ball of U1 through vias inside the BGA area
 
 ## Last result
+
+**To measure again:** The board files changed on 2026-12-23 (a 2.5 V supply for bank 3, a PLL filter on each PLL ground ball, CLK12 on another bank). The result below is from the old files.
 
 pcbroute at commit `b3aaf65`, on the CPU of a laptop with 8 threads, budget 20m:
 
