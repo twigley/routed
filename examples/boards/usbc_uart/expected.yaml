@@ -14,7 +14,6 @@ checks:
   - {id: pair_reference, what: "The ground pour on B.Cu is whole under the pair"}
   - {id: power_width, what: "VBUS, +5V and +3V3 are 0.4 mm wide"}
 budget: 5m
-remeasure: "The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files."
 rules_file: rules.yaml
 erc_accepted: [pin_to_pin]
 status: rules_not_met
