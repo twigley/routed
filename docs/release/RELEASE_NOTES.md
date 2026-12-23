@@ -30,8 +30,8 @@ a fab. It has a web page on your PC (nothing is uploaded) and a command line.
 
 ## What works well
 
-- Small and mid-size boards with 2 or 4 copper layers and up to about 400 connections. On 2026-12-21, 32 of 40 such
-  boards were fully connected, in a median of about 32 s (Nvidia RTX 3070 Laptop GPU, in WSL2).
+- Small and mid-size boards with 2 or 4 copper layers and up to about 400 connections. On 2026-12-23, 47 of 78 such
+  boards were fully connected, in a median of about 50 s (Nvidia RTX 3070 Laptop GPU, in WSL2).
 - Windows install without git, WSL, Python or administrator rights: double-click `Start-pcbroute`. It checks the PC
   before it downloads. A full install took 168 s on 2026-12-22.
 - No Nvidia GPU needed. On 2026-12-22, on an Intel laptop with no Nvidia GPU, 8, 20 and 125 connections took 10, 11 and
@@ -42,8 +42,8 @@ a fab. It has a web page on your PC (nothing is uploaded) and a command line.
 
 ## What does not work well yet
 
-- **Large boards and big BGA chips.** On 2026-12-21, 27 of 43 development boards and 10 of 25 held-out boards were fully
-  connected. FPGA, SoC and BGA boards are not qualified.
+- **Large boards and big BGA chips.** On 2026-12-23, 64 of 135 test boards of all sizes were fully connected, and 8 of
+  the 36 boards with more than 500 connections. FPGA, SoC and BGA boards are not qualified.
 - **Placement from a schematic.** 8 of 28 and 7 of 28 runs were fully connected. Place the key parts yourself.
 - **RF, fast memory, high-speed serial buses and high-current power stages.** Do not use pcbroute for them.
 - **Other systems.** macOS has no run. Native Linux and AMD have one short test, on a Radeon RX 6700 XT. Native Windows has full runs on one laptop only.

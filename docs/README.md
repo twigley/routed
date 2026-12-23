@@ -56,6 +56,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Corpus coverage and standard sets](design/CORPUS_COVERAGE.md) | Profile of the 282 corpus boards, coverage by size, layers and density, the new development, held-out, daily and weekly sets, and what a larger corpus can tell | design note (2026-12-22) |
 | [How much the result of a dense board varies](design/ROUTER_VARIATION.md) | Why one run is not evidence, and what made `zynq-som-pinguz` worse | design note |
 | [Benchmark of 2026-12-20](design/BENCHMARK_2026-12-20.md) | Net class changes against the commit before them, 43 boards | current |
+| [Benchmark of 2026-12-23](design/BENCHMARK_2026-12-23.md) | The set of 135 boards, by size, with the spread over connection orders | current |
 | [Benchmark of 2026-12-21](design/BENCHMARK_2026-12-21.md) | Kept copper, memory and pitch fixes on 43 boards, the held-out set and a baseline subset | current |
 | [Memory after the search and the zynq-som loss](design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md) | The fab check memory fix and the grid pitch fix, with the runs behind them | design note (2026-12-21) |
 | [Research targets](design/RESEARCH_TARGETS.md) | Placement from a schematic and dense boards that stop improving: open research for the strongest model | plan |
