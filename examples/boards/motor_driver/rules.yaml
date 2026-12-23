@@ -1,6 +1,6 @@
 # Rules that KiCad does not hold: the currents. The router makes each net wide enough for its current.
 fab: {outer_copper_mm: 0.035}
 nets:
-  "/VM_RAW": {current_a: 5}
-  "/VM": {current_a: 5}
-  "/OUT*": {current_a: 2.5}
+  "/VM_RAW": {current_a: 4}
+  "/VM": {current_a: 4}
+  "/OUT*": {current_a: 2}

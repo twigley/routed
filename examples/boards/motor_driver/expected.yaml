@@ -1,19 +1,20 @@
 # What this board is for and what a good result looks like. pcbroute does not read this file.
 board: motor_driver
-purpose: Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2.5 A each, fuse, surge diode, bulk capacitor.
+purpose: Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2 A each, fuse, TVS diode for small transients only, bulk capacitor.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
 connections: 44        # as pcbroute counts them, after the pours
 shows:
-  - a high current (5 A supply, 2.5 A for each motor) that needs wide tracks
+  - a high current (4 A supply, 2 A for each motor) that needs wide tracks
   - wide tracks that must neck down at pads with 1.27 mm pitch
   - thermal pads with vias, which join the ground pours on both layers
 checks:
   - {id: all_routed, what: "All connections are routed and KiCad DRC has no error"}
-  - {id: width_current, what: "VM_RAW and VM are 2.5 mm wide or wider (5 A, 35 um copper, 10 C rise), OUT nets 1.0 mm or wider, except necks shorter than 3 mm at U1 and U2"}
+  - {id: width_current, what: "VM_RAW and VM are 2.0 mm wide or wider (4 A, 35 um copper, 10 C rise), OUT nets 1.0 mm or wider, except necks shorter than 3 mm at U1 and U2"}
   - {id: thermal, what: "Pad 9 of U1 and U2 joins the ground pour on F.Cu and B.Cu. The pour under each driver is not cut by tracks"}
   - {id: decoupling, what: "C2 and C3 connect to pin 5 (VM) and to ground within 5 mm"}
   - {id: vm_path, what: "VM goes from F1 to C1 and then to both drivers. A layer change of VM uses two or more vias"}
 budget: 5m
+remeasure: "The rules file and the circuit values changed on 2026-12-23 (4 A supply, 2 A for each motor). The result below is from the old files."
 rules_file: rules.yaml
 status: routes_clean

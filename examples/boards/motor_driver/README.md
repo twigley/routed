@@ -2,7 +2,7 @@
 
 **Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
 
-Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2.5 A each, fuse, surge diode, bulk capacitor.
+Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2 A each, fuse, TVS diode for small transients only, bulk capacitor.
 
 - Copper layers: 2 (1.6 mm FR4, 35 um copper)
 - Rules file: `rules.yaml`, give it with `-c`
@@ -10,19 +10,21 @@ Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2.5 A each, fuse, 
 
 ## What it shows
 
-- A high current (5 A supply, 2.5 A for each motor) that needs wide tracks
+- A high current (4 A supply, 2 A for each motor) that needs wide tracks
 - Wide tracks that must neck down at pads with 1.27 mm pitch
 - Thermal pads with vias, which join the ground pours on both layers
 
 ## What to check in the routed board
 
 - `all_routed`: All connections are routed and KiCad DRC has no error
-- `width_current`: VM_RAW and VM are 2.5 mm wide or wider (5 A, 35 um copper, 10 C rise), OUT nets 1.0 mm or wider, except necks shorter than 3 mm at U1 and U2
+- `width_current`: VM_RAW and VM are 2.0 mm wide or wider (4 A, 35 um copper, 10 C rise), OUT nets 1.0 mm or wider, except necks shorter than 3 mm at U1 and U2
 - `thermal`: Pad 9 of U1 and U2 joins the ground pour on F.Cu and B.Cu. The pour under each driver is not cut by tracks
 - `decoupling`: C2 and C3 connect to pin 5 (VM) and to ground within 5 mm
 - `vm_path`: VM goes from F1 to C1 and then to both drivers. A layer change of VM uses two or more vias
 
 ## Last result
+
+**To measure again:** The rules file and the circuit values changed on 2026-12-23 (4 A supply, 2 A for each motor). The result below is from the old files.
 
 pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
 

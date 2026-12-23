@@ -7,12 +7,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
 from kgen import Design  # noqa: E402
 
-d = Design("motor_driver", "Dual DC motor driver: 2 x DRV8871, 6.5-45 V, 2.5 A", layers=2)
+d = Design("motor_driver", "Dual DC motor driver: 2 x DRV8871, 6.5-45 V, 2 A each", layers=2)
 d.rect(60, 46, r=1.5)
-d.notes = ["Current limit: about 64 kV / R(ILIM). R1 and R2 = 27k give about 2.4 A. Check the data sheet of U1.",
+d.notes = ["Current limit: 64 kV / R(ILIM). R1 and R2 = 27k give a trip current of 2.2 A to 2.6 A (the data sheet gives 59 kV to 69 kV).",
+           "The data sheet says that U1 handles 2 A RMS at 25 C on a standard FR-4 board, and 3.6 A peak. Each motor must take 2 A or less.",
            "Pad 9 of U1 and U2 is the heat path: it joins the ground pours on both layers through the vias of the footprint.",
            "C1 supplies the current peaks. C2 and C3 sit at the VM pins.",
-           "F1 and D1 protect the supply input. The inputs IN1 and IN2 have pull-down resistors inside U1 and U2."]
+           "F1 (5 A) is above the 4 A load of two motors. D1 clips small transients only: its clamp voltage is above the 50 V absolute maximum of VM.",
+           "No TVS diode fits the 6.5 V to 45 V range. A real design needs a limited supply range or another surge part.",
+           "The inputs IN1 and IN2 have pull-down resistors inside U1 and U2."]
 
 d.part("J1", "Connector:Screw_Terminal_01x02", "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
        "VM 6.5-45V", {1: "VM_RAW", 2: "GND"}, at=(6, 20.5, 270), block="Supply")
