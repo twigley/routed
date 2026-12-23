@@ -174,9 +174,12 @@ card.
 
 `mm32-clion-project` is worse than the benchmark in KiCad's count, although the router's own count falls from 15 to 6. The benchmark gave
 up 15 connections of the motor supplies at once, and pours joined 13 of them. Now these nets get tracks up to 1 mm
-wide, which take the room of other nets. The first of three
-connection orders on the CPU, with 300 seconds for each version, gives another picture: KiCad finds 10 open connections before this
-change and 6 after it. The other two orders have not finished, so the effect on this board is open.
+wide, which take the room of other nets.
+
+A fair comparison gives another picture. With three connection orders on the same CPU and 300 seconds for each run,
+KiCad finds 10, 9 and 10 open connections before this change, and 6, 5 and 2 after it. Each order is better. Three
+orders cannot prove more than that: chance alone gives such a difference in 10 % of cases. The 2 of the benchmark came
+from a graphics card, so this board needs a run there.
 
 We also tried a last step that takes such a track out if a pour covers both of its pads and another connection is
 open. It changed nothing on `mm32-clion-project` and `sf-motion`, so it is not in the code.
