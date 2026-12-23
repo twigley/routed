@@ -375,9 +375,10 @@ class Grid:
         for x, y, size, drill, net, in_pad in board.kept_vias:  # the design's thermal vias: copper and a hole
             if not in_pad:
                 continue
-            k, c = self.net_id.get(net, BLOCKED), max(cl, r.pair("track", "via"), far_t(net, 0.0))
+            k, base = self.net_id.get(net, BLOCKED), max(cl, r.clr(net), far_t(net, 0.0))  # (the larger class: moteus-r5)
             # a small ring: the clearance to the hole reaches farther than the one to the copper (imu-array-sensor)
-            c, cv = max(c + size / 2, r.hole_clearance + drill / 2), max(cl, r.pair("via", "via"), far_t(net, 0.0))
+            c = max(max(base, r.pair("track", "via")) + size / 2, r.hole_clearance + drill / 2)
+            cv = max(base, r.pair("via", "via"))
             for owner, R in ((ot, c + r.track / 2 + half), (on, c + r.neck / 2 + marg(c - size / 2 + r.neck / 2))):
                 sl, px, py = self._window(x - R, y - R, x + R, y + R)
                 if sl is not None:
@@ -407,6 +408,14 @@ class Grid:
                     near[l][sl] |= d < gap
                     ov_near[l][sl][d <= vh / 2] = BLOCKED
         ov[near & ~under] = BLOCKED
+        if r.via_hole_pad:  # a custom rule: a via's hole keeps this from every SMD pad, its own net's and exposed ones too
+            R = vh / 2 + r.via_hole_pad + half
+            for p in board.pads:
+                sl, d = self._sdf(p, R) if not p.drill else (None, None)
+                # (a pad of paste only counts for KiCad too; a through via is refused if one layer refuses it)
+                for l in [board.copper.index(x) for x in p.layers] or [0] if sl is not None else ():
+                    for o in (ov, ov_near, ov_any):
+                        o[l][sl][d < R] = BLOCKED
         return ot, on, ov, ov_near, ov_any
 
     def _kept(self, ot, on, ov, cl: float, vd: float, vh: float, half: float, far_t=lambda net, none: none) -> None:
@@ -483,9 +492,13 @@ class Grid:
     def _in_hole(self, p: Pad, i, j) -> np.ndarray:
         """Which of the cells lie in the pad's hole (round, or a slot). A pad with "remove unused layers" gets its ring
         on such a layer only if a track reaches the hole: KiCad finds a track that ends on the missing ring open."""
+        return self.hole_dist(p, self.x0 + j * self.pitch, self.y0 + i * self.pitch) <= 0
+
+    @staticmethod
+    def hole_dist(p: Pad, x, y):
+        """Signed distance from points (x, y) to the wall of the pad's hole (round, or a slot)."""
         hw, hh = p.hole
-        hole = replace(p, x=p.x + p.hole_off[0], y=p.y + p.hole_off[1], w=hw, h=hh, rr=min(hw, hh) / 2, prims=())
-        return pad_dist(hole, self.x0 + j * self.pitch, self.y0 + i * self.pitch) <= 0
+        return pad_dist(replace(p, x=p.x + p.hole_off[0], y=p.y + p.hole_off[1], w=hw, h=hh, rr=min(hw, hh) / 2, prims=()), x, y)
 
     def _hole_all(self, owner, p: Pad, R, layers=None, keep=None):
         """Cells within R of the pad's drill (round, or a slot), on every layer (or the given ones), blocked; with

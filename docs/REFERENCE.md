@@ -275,7 +275,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `frame_kept` | Symbols with an empty footprint field whose part stays as drawn in the frame (a mounting hole). Not an error |
 | `placement_error` | Why a schematic attempt was rejected before routing |
 | `outline_mm` | Board size: width and height |
-| `kicad_cli` | `unconnected`, `unconnected_capped`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included). KiCad stops listing unconnected items at 499. At that count `unconnected_capped` is `true`: the count means "at least", and messages say so |
+| `kicad_cli` | `unconnected`, `unconnected_capped`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included). KiCad stops listing unconnected items at 499. At that count `unconnected_capped` is `true`. KiCad stops at 199 errors of one type. `capped_types` lists these types: errors from the routing can be missing there, so the board does not count as clean: the count means "at least", and messages say so |
 | `kept_copper` | GPU router: the existing copper that it kept. See [Kept copper](#kept-copper) |
 
 `pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,

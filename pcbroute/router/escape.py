@@ -90,11 +90,14 @@ def plan(g, built, forced: list[int]) -> dict:
     far = max((a.mm for a in r.apart), default=0.0)  # (clearances between two groups of nets)
     PEXT = np.array([math.hypot(p.w, p.h) / 2 + max(r.clr(p.net), p.clearance, r.hole_clearance, far) for p in b.pads]) + w
     # accepted so far, as arrays: segments (start, end, layer, net, net clearance, width) and end points (the same).
-    # Kept copper (board.kept) comes first: a track piece by piece, a via as a point on each of its layers
-    kept = []
+    # Kept copper (board.kept) comes first: a track piece by piece, a via as a point on each of its layers. So do the
+    # design's vias in pads. A small ring counts as large as the clearance to its hole asks
+    ring = lambda size, drill: max(size, drill + 2 * (r.hole_clearance - r.clearance))  # noqa: E731
+    kept = [((x, y), (x, y), l, net, r.clr(net), ring(size, drill))
+            for x, y, size, drill, net, in_pad in b.kept_vias if in_pad for l in range(g.L)]
     for it in b.kept:
         line = it.pts if it.kind == "track" else it.pts * 2  # (a "generated" tuning pattern has no points)
-        kept += [(a, e, b.copper.index(lay), it.net, r.clr(it.net), it.width)
+        kept += [(a, e, b.copper.index(lay), it.net, r.clr(it.net), ring(it.width, it.drill) if it.kind == "via" else it.width)
                  for a, e in zip(line, line[1:]) for lay in it.layers]
     S0, S1 = np.array([x[0] for x in kept], float).reshape(-1, 2), np.array([x[1] for x in kept], float).reshape(-1, 2)
     SL, SN = np.array([x[2] for x in kept], int), np.array([x[3] for x in kept] + [None], object)[:-1]
@@ -123,6 +126,9 @@ def plan(g, built, forced: list[int]) -> dict:
             if p.npth:
                 req = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)
             if float(pad_dist(p, X, Y).min()) < req + w / 2 - EPS:
+                return False
+            # (a plated pad barely wider than its hole)
+            if p.drill and not p.npth and float(g.hole_dist(p, X, Y).min()) < max(r.hole_clearance, r.pth_clearance) + w / 2 - EPS:
                 return False
         m = (SL == l) & (SN != net)
         need = np.maximum(SC[m], max(r.clr(net), tt))

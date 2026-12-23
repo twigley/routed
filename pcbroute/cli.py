@@ -448,7 +448,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
     r = json.loads((out / "report.json").read_text())
     drc = r.get("kicad_drc", {})
     unrouted = drc.get("unconnected", r["unrouted"])
-    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors") and not r.get("drc_error"), "unrouted": unrouted,
+    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors") and not drc.get("capped_types") and not r.get("drc_error"), "unrouted": unrouted,
             **({"drc_error": r["drc_error"]} if r.get("drc_error") else {}),
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
             "open_connections": r.get("open_connections"), "open_reasons": r.get("open_reasons"), "kept_copper": r.get("kept_copper"),

@@ -88,6 +88,7 @@ class Rules:
     edge: float = 0.5       # copper to board edge; KiCad's default when the project sets none
     hole_clearance: float = 0.25
     hole_to_hole: float = 0.25
+    via_hole_pad: float = 0.0  # a custom rule (physical_hole_clearance): a via's hole to any SMD pad, 0: no rule
     pth_clearance: float = 0.0  # fab: plated pad hole to our copper, where above hole_clearance
     mask_web: float = 0.0   # board setup solder_mask_min_width: copper this close to a mask opening bridges it
     mask_exp: float = 0.0   # board setup pad_to_mask_clearance: openings grow by this (KiCad does it for drawn ones too)
@@ -487,6 +488,16 @@ def _net_pairs(cond: str, named, nets) -> tuple[list[tuple[set, set]], bool] | N
     return [(a, set(b)) for b, a in out.items()], exact
 
 
+def _via_and_smd_pad(cond: str) -> bool:
+    """Whether a condition says exactly this: one item is a via, the other an SMD pad (or any pad)."""
+    tests = [re.fullmatch(r"([AB])\.(Type|Pad_Type)\s*==\s*'([^']*)'", x) for x in _split(cond, "&&")]
+    if not all(tests) or {m[1] for m in tests} != {"A", "B"}:
+        return False
+    side = {ab: {(m[2], m[3].lower()) for m in tests if m[1] == ab} for ab in "AB"}
+    pad = {("Type", "pad"), ("Pad_Type", "smd")}
+    return any(side[a] == {("Type", "via")} and side[c] <= pad for a, c in ("AB", "BA"))
+
+
 def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
     """Custom rules (.kicad_dru), the part that makes clearances larger. A clearance rule raises the nets its
     condition names (by NetClass / NetName / Net) to its minimum, against all nets. If it names nets on both sides (A
@@ -508,7 +519,9 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
         cond, layer = scopes[i]
         severity = sexpr.unquote(rule.child("severity")[1]) if rule.child("severity") else "error"
         rn = f"rule '{sexpr.unquote(rule[1])}'" if len(rule) > 1 else "an unnamed rule"
-        unused = [con[1] for con in rule.children("constraint") if con[1] not in _DRU_USED]
+        via_pad = _via_and_smd_pad(cond)
+        used = _DRU_USED | ({"physical_hole_clearance"} if via_pad else set())
+        unused = [con[1] for con in rule.children("constraint") if con[1] not in used]
         if unused:
             r.skipped.append(f"{rn}: constraint type {', '.join(dict.fromkeys(unused))} is not used by the router; ignored")
         for con in rule.children("constraint"):
@@ -518,9 +531,9 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                        layer=layer, severity=severity, order=i + 1,
                        status="ignored", scope=None, effective_mm=None)
             r.audit.setdefault("custom_rules", []).append(row)
-            if m and con[1] in _DRU_USED:
+            if m and con[1] in used:
                 row["requested_mm"] = float(m[1]) * _UNIT[m[2] or "mm"]
-            if con[1] not in _DRU_USED:
+            if con[1] not in used:
                 continue
             winner = max(last.get((con[1], c, l), -1) for c in ("", cond) for l in (None, layer))
             if winner > i:
@@ -542,9 +555,9 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                     r.net_smd_clr[net] = max(v, r.net_smd_clr[net])
                 row.update(scope="board", status="approximated" if severity != "error" else "enforced")
                 continue
-            if con[1] != "clearance":
+            if con[1] not in ("clearance", "physical_hole_clearance"):
                 row.update(scope="board", status="approximated" if cond or layer or severity != "error" else "enforced")
-            if cond and con[1] != "clearance":
+            if cond and con[1] not in ("clearance", "physical_hole_clearance"):
                 r.skipped.append(f"{rn}: {con[1]} has a condition; applied board-wide")
             if con[1] == "clearance":
                 def named(what, name):
@@ -569,6 +582,10 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                         "conditions are only scanned for net names and item types, so it is applied to the nets/types it "
                         "names (ignored if none)" if pairs is None else
                         "only the net names in the condition are evaluated, so the router can keep it in more places than KiCad"))
+            if con[1] == "physical_hole_clearance":  # (controlpanelv3s: no via in an SMD pad)
+                r.via_hole_pad = max(r.via_hole_pad, v)
+                row.update(scope="via_smd_pad", effective_mm=v, status="enforced" if severity == "error" and not layer else "approximated")
+                continue
             if con[1] == "hole_clearance":
                 r.hole_clearance = max(r.hole_clearance, v)
             elif con[1] == "hole_to_hole":

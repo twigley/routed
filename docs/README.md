@@ -63,6 +63,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Research targets](design/RESEARCH_TARGETS.md) | Placement from a schematic and dense boards that stop improving: open research for the strongest model | plan |
 | [Differential pairs side by side](design/PAIR_COUPLING.md) | Why short pairs are not coupled, what USB 2.0, chip makers and KiCad ask for, and a trial that is not in the code | design note (2026-12-23) |
 | [Search time on dense boards](design/DENSE_BOARD_SPEED.md) | Where the search time goes on dense boards, and the skip of connections that have no way | design note (2026-12-21) |
+| [Where the hole clearance errors come from](design/HOLE_CLEARANCE_ERRORS.md) | Which tracks and vias stood too near to a hole on five boards, and what closed each cause | design note (2026-12-23) |
 | [Why small and mid-size boards fail](design/SMALL_BOARD_FAILURES.md) | The cause of each open connection and routing error on 28 boards, what this fixed, and what remains | design note (2026-12-23) |
 | [Why a connection stays open](design/OPEN_REASONS.md) | The reason that the router records for each open connection, how it proves it, and the time limit inside a round | design note (2026-12-22) |
 | [Confirmation runs of 2026-12-21](design/CONFIRM_2026-12-21.md) | GPU runs of the fixes: dual_smd, held-out boards, pairs, placement, baseline seeds 2 and 3, rules from the copper | design note (2026-12-21) |
