@@ -1641,3 +1641,13 @@ def test_a_narrower_netclass_does_not_make_the_grid_finer(tmp_path):
     r = bmod.load(p).rules
     assert r.track == 0.104 and r.net_width == {"A": 0.104}  # (the class width is still the limit for its nets)
     assert r.pitch() == 0.026  # (0.12 + 0.09) / 8, not (0.104 + 0.09) / 8 = 0.025
+
+
+@pytest.mark.parametrize("e", [0, 1, 2, 3, 7, 40])
+def test_a_large_window_is_pooled_by_rows_and_columns_with_the_same_values(e):
+    import torch.nn.functional as F
+    from pcbroute.router.route import _box_max
+    t = torch.rand((2, 37, 91), generator=torch.Generator().manual_seed(e))
+    assert torch.equal(_box_max(t, e), torch.nn.functional.max_pool2d(t, 2 * e + 1, 1, e)) if e < 19 else torch.equal(_box_max(t, e)[0, 0], torch.stack([t[0, :e + 1, max(0, x - e):x + e + 1].max() for x in range(91)]))
+    z = F.pad(t, (e, e, e, e), value=1.0)
+    assert torch.equal(_box_max(z, e, pad=False), F.max_pool2d(z, 2 * e + 1, 1))

@@ -44,7 +44,10 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--rules-from-copper auto\|off` | Where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 
-The time budget is approximate: the writes and the final checks can finish some seconds after the deadline.
+The time budget is approximate: the writes and the final checks can finish after the deadline. All calls of KiCad's DRC
+after the routing share one limit: as long as the budget, but at least 2 minutes. The progress line says
+`waiting for KiCad` and shows the time that is left. If KiCad needs longer, the board is written and the result is
+`NOT CHECKED`.
 If time runs out between attempts, `auto` keeps the best completed route.
 Schematic runs limit the optional placement iterations of each attempt: they stop at 40 % of the time left at the start
 of the attempt, at most 600 seconds, and always keep a third of the time left (up to 30 seconds) for routing. For a

@@ -77,6 +77,7 @@ RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for anothe
 ROUND_CUT = 0.9  # share of the budget after which a negotiation round stops between two batches (it ends at 0.8 between rounds)
 RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
+KICAD_S = 120.0  # all calls of KiCad's DRC together get as long as the budget, but at least this many seconds
 REPAIR_S = 60.0  # seconds after which no new repair of what KiCad's DRC finds starts, once each kind had a turn
 # a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
 # cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
@@ -121,6 +122,23 @@ def _disk(r: float, device) -> torch.Tensor:
 def _offsets(K: torch.Tensor) -> torch.Tensor:
     """A (1, 1, s, s) kernel's cells as (m, 2) offsets from its centre."""
     return torch.nonzero(K[0, 0] > 0.5) - K.shape[-1] // 2
+
+
+def _box_max(t: torch.Tensor, e: int, pad: bool = True) -> torch.Tensor:
+    """max_pool2d with a window of 2 e + 1 (pad: the same size as t) and the same values. A large window is built from
+    windows of half the size, first over the rows, then over the columns. A 6 mm clearance is a window of 200 x 200 cells:
+    this pooling took 95 % of the time on rs485_isolated, also after the time limit."""
+    if e < 3:
+        return F.max_pool2d(t, 2 * e + 1, 1, e if pad else 0)
+    if pad:
+        t = F.pad(t, (e, e, e, e), value=-INF)
+    for d in (-2, -1):
+        size, want = 1, 2 * e + 1  # each cell of t holds the maximum of `size` cells from itself on
+        while size < want:
+            step = min(size, want - size)
+            n = t.shape[d] - step
+            t, size = torch.maximum(t.narrow(d, 0, n), t.narrow(d, step, n)), size + step
+    return t
 
 
 class Router:
@@ -423,7 +441,7 @@ class Router:
         """Where a track e cells wider on each side still fits: full (L, h, w) eroded by e (beyond the window counts
         as not fitting)."""
         bad = F.pad((~full).float(), (e, e, e, e), value=1.0)
-        return F.max_pool2d(bad, 2 * e + 1, 1) <= 0
+        return _box_max(bad, e, pad=False) <= 0
 
     def _escape(self, k: int) -> torch.Tensor:
         """(H, W) cells near net k's pads where it may be narrower than its required width: a track necks down as it
@@ -483,7 +501,7 @@ class Router:
         if self.gap.get(k, (None,))[0] != other:
             return foot
         m = self.must[k]
-        return F.max_pool2d(self._near_partner(k, win).float(), 2 * m + 1, 1, m)
+        return _box_max(self._near_partner(k, win).float(), m)
 
     def _kept_near(self, k: int, pk: int) -> torch.Tensor:
         """(L, H, W): cells where net k's track centre is nearer to the kept tracks of its partner pk than the pair's
@@ -502,7 +520,7 @@ class Router:
                         m[b.copper.index(name)][sl] |= d < R
             t = torch.as_tensor(m, device=self.dev).float()
             if self.must[k]:  # a required width: its centre keeps the added cells farther out
-                t = F.max_pool2d(t, 2 * self.must[k] + 1, 1, self.must[k])
+                t = _box_max(t, self.must[k])
             self._kept_near_c[key] = t
         return self._kept_near_c[key]
 
@@ -531,7 +549,7 @@ class Router:
                     c = torch.as_tensor(g.pad_cells[q], device=self.dev)
                     z[c[:, 1], c[:, 2]] = 1.0
             n = math.ceil((self.width[k] + self.b.rules.pair_gap[self.b.nets[k]]) / g.pitch)
-            z = self._beside[k] = F.max_pool2d(z[None], 2 * n + 1, 1, n)[0] > 0
+            z = self._beside[k] = _box_max(z[None], n)[0] > 0
         return z
 
     def _others(self, k: int, win) -> tuple[torch.Tensor, torch.Tensor]:
@@ -549,9 +567,9 @@ class Router:
                 tgt[(*at, ii[m], jj[m])] -= 1
         d = self.grow[g.net_cls[k]]
         if d > 0:
-            t = F.max_pool2d(t, 2 * d + 1, 1, d)
+            t = _box_max(t, d)
         if dv := d + self.vgrow[g.net_cls[k]]:
-            v = F.max_pool2d(v[None], 2 * dv + 1, 1, dv)[0]
+            v = _box_max(v[None], dv)[0]
         partner = self.gap.get(k, (None,))[0]
         if partner is not None:  # its pair's class gap: the partner keeps farther than another net
             t = t + (self._near_partner(k, win) & ~self._pair_pads(k)[i0:i1, j0:j1]).float()
@@ -628,7 +646,7 @@ class Router:
                 if self.extra[k]:
                     lv = torch.where(self._room(k, j["win"]), 2, lv)
                 if m := self.must[k]:  # a required width is written outside the zone: only where it fits, as in _costs
-                    fits = self._wide_ok(mine(g.owner_t), m) & (F.max_pool2d(others, 2 * m + 1, 1, m) <= 0)
+                    fits = self._wide_ok(mine(g.owner_t), m) & (_box_max(others, m) <= 0)
                     lv = torch.where(self._escape(k)[i0:i1, j0:j1], lv, torch.where(fits, 2, -1))
                 lv = torch.where(others > 0, -1, lv).cpu().numpy()
                 hold = {tuple(o["path"][i].tolist()) for o in jobs if o is not j and o["path"] is not None for i in (0, -1)}
@@ -876,7 +894,7 @@ class Router:
                 fits = self._wide_ok(full, m) | zone
                 ok_t &= fits
                 ok_v &= fits.all(0)  # the wide track ending at a via fits too
-                others_t = torch.where(zone, others_t, F.max_pool2d(others_t, 2 * m + 1, 1, m))
+                others_t = torch.where(zone, others_t, _box_max(others_t, m))
             if hard:
                 ok_t &= others_t <= 0
                 ok_v &= others_v <= 0
@@ -1595,7 +1613,7 @@ class Router:
                 t = torch.as_tensor(cells, device=self.dev).reshape(-1, 3)
                 z[t[:, 1], t[:, 2]] = 1.0
         reach = math.ceil(max(NECK_REACH, 2 * (self.width[a] + gap + self.width[c])) / g.pitch)
-        zone = F.max_pool2d(z[None], 2 * reach + 1, 1, reach)[0] > 0
+        zone = _box_max(z[None], reach)[0] > 0
         if self.must[a]:
             zone |= self._escape(a)
         old_must, old_zone = self.must[a], self._zone.get(a)
@@ -2710,7 +2728,7 @@ def drc_new_and_routing(errors: list[dict], was: list[dict], kept_ids=frozenset(
 def _drc_failure(e: Exception) -> str:
     """One sentence on why KiCad's check has no result."""
     if isinstance(e, subprocess.TimeoutExpired):
-        return f"kicad-cli did not finish in {e.timeout:g} s"
+        return f"kicad-cli did not finish in {e.timeout:.0f} s"
     if isinstance(e, FileNotFoundError):
         return "kicad-cli was not found"
     return " ".join(str(e).split())[:300] or type(e).__name__
@@ -2826,12 +2844,12 @@ def main(argv=None) -> int:
     return 0 if rep["result"]["ok"] else 2
 
 
-def _input_drc(board: Path, applied: dict | None, copper: object = None) -> list:
+def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout: float = 600) -> list:
     """KiCad DRC errors of the input board. With a rules file: of a copy with the same rules as the output, so that
     an old problem that only the file's rules show is not counted as a routing error."""
     from ..verify import drc_kicad
     if applied is None and copper is None:
-        return drc_kicad.run_drc(board).errors
+        return drc_kicad.run_drc(board, timeout=timeout).errors
     with tempfile.TemporaryDirectory(prefix="pcbroute-input-") as td:
         copy = Path(td) / board.name
         for ext in (".kicad_pcb", *COMPANIONS):
@@ -2841,7 +2859,7 @@ def _input_drc(board: Path, applied: dict | None, copper: object = None) -> list
             copper_rules.write_project(copy, copper)
         if applied is not None:
             rules_file.write_project(copy, applied)
-        return drc_kicad.run_drc(copy).errors
+        return drc_kicad.run_drc(copy, timeout=timeout).errors
 
 
 def _route_board(a, dst: Path, progress) -> dict:
@@ -2913,7 +2931,11 @@ def _route_board(a, dst: Path, progress) -> dict:
         rep["open_reasons"] = {"error": f"{type(e).__name__}: {e}"}
         print(f"warning: the reasons for the open connections are not available: {e}")
     verify_start = time.monotonic()
-    progress.stage("checking", "measuring the new board" if a.no_drc else "running KiCad's design rule check (DRC) on the new board")
+    # all calls of KiCad together get as long as the search had, at least KICAD_S. The user sees whose turn it is
+    kicad_end = verify_start + max(KICAD_S, a.budget)
+    left = lambda: max(20.0, kicad_end - time.monotonic())  # noqa: E731
+    kicad = lambda what: progress.stage("checking", f"waiting for KiCad: {what} (at most {clock(left())})")  # noqa: E731
+    progress.stage("checking", "measuring the new board")
     q, d0 = r.quality(segs, vias), design_stats(a.board)
     ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
     q.update(designer={"length_mm": d0["length_mm"], "vias": d0["vias"]},
@@ -2927,8 +2949,9 @@ def _route_board(a, dst: Path, progress) -> dict:
         from ..verify.opens import open_connections
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         failed = OSError, RuntimeError, ValueError, subprocess.SubprocessError  # (a stopped check leaves the board as written)
+        kicad("its design rule check (DRC) of the new board")
         try:
-            d = drc_kicad.run_drc(dst, save=True)
+            d = drc_kicad.run_drc(dst, save=True, timeout=left())
         except failed as e:  # the routed board is there: the user gets it, with a report that says it is not checked
             d, rep["drc_error"] = None, _drc_failure(e)
     if not a.no_drc and d is not None:
@@ -2939,14 +2962,16 @@ def _route_board(a, dst: Path, progress) -> dict:
             kept = [v for v in kept if v not in drop]
             write(a.board, dst, segs, vias, b.rules, kept, b.kept)
             rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
+            kicad("the check again, without vias that joined nothing")
             try:
-                d = drc_kicad.run_drc(dst, save=True)
+                d = drc_kicad.run_drc(dst, save=True, timeout=left())
             except failed as e:  # (the result so far is of the board with these vias)
                 d, rep["drc_error"] = None, _drc_failure(e)
     if not a.no_drc and d is not None:
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
+        kicad("its check of your board before routing, to compare")
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
-            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None), True
+            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None, left()), True
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
@@ -2958,7 +2983,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         # - a pad our tracks left with one pour spoke: a track from it into the pour
         from . import rejoin
         spokes, joined, turn, idle, repair_end = [], 0, 0, 0, time.monotonic() + REPAIR_S
-        while checked and idle < 2 and (turn < 2 or time.monotonic() < repair_end):
+        while checked and idle < 2 and time.monotonic() < kicad_end and (turn < 2 or time.monotonic() < repair_end):
             faults, new, more, pockets = drc_new_and_routing(d.errors, was, ids)[0], [], [], []
             if turn % 2:
                 more = thermal_spokes(dst, faults, r.g)
@@ -2975,8 +3000,9 @@ def _route_board(a, dst: Path, progress) -> dict:
                 segs2 = segs2 + spokes
                 kept2 = rejoin.stitching(lambda v: stitching_that_fits(v, segs2, vias2, b.rules, r.g), kept)
             write(a.board, dst, segs2, vias2, b.rules, kept2, b.kept)
+            kicad("the check of a repair")
             try:
-                d2 = drc_kicad.run_drc(dst, save=True)
+                d2 = drc_kicad.run_drc(dst, save=True, timeout=left())
             except failed as e:  # keep the board that was checked
                 rejoin.drop(r, new)
                 dst.write_bytes(before)
@@ -2996,6 +3022,7 @@ def _route_board(a, dst: Path, progress) -> dict:
             q.update(r.quality(segs, vias))
             q["length_ratio"] = round(q["length_mm"] / max(d0["length_mm"], 1e-9), 2) if d0["length_mm"] else None
         rep["segments"] = len(segs)
+        progress.stage("checking", "measuring the new board")
         new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was, ids))
         rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "unconnected_capped": d.unconnected_capped,  # KiCad stops at 499: "at least"
