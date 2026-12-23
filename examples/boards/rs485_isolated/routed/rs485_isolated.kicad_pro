@@ -360,7 +360,15 @@
       },
       {
         "netclass": "Bus",
+        "pattern": "/GND2C"
+      },
+      {
+        "netclass": "Bus",
         "pattern": "/VISO"
+      },
+      {
+        "netclass": "Bus",
+        "pattern": "/VISOOUT"
       },
       {
         "netclass": "Bus",

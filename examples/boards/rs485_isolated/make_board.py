@@ -28,7 +28,7 @@ d.part("U1", "Interface_UART:ADM2587E", "Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm"
 d.part("FB1", "Device:FerriteBead", "Inductor_SMD:L_0603_1608Metric", "2k at 100MHz", {1: "VISOOUT", 2: "VISO"},
        at=(39.8, 20.3, 0), block="Isolator")
 d.part("FB2", "Device:FerriteBead", "Inductor_SMD:L_0603_1608Metric", "2k at 100MHz", {1: "GND2C", 2: "GND2"},
-       at=(40.3, 27.2, 0), block="Isolator")
+       at=(41.2, 27.6, 0), block="Isolator")
 d.C("C1", "100n", "+3V3", "GND", (21.5, 13.5, 0), "Logic side")
 d.C("C2", "10n", "+3V3", "GND", (21.5, 11.5, 0), "Logic side")
 d.C("C3", "100n", "+3V3", "GND", (21.5, 21.2, 0), "Logic side")
@@ -42,8 +42,8 @@ d.C("C8", "10n", "VISO", "GND2", (38.5, 11.3, 180), "Bus side")
 d.R("R1", "120R", "RS485_A", "TERM", (44.5, 8, 0), "Bus side", size="1206_3216")
 d.part("JP1", "Jumper:SolderJumper_2_Open", "Jumper:SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm", "TERM",
        {1: "TERM", 2: "RS485_B"}, at=(49.5, 8, 0), block="Bus side")
-d.R("R2", "390R", "VISO", "RS485_A", (43.5, 28, 0), "Bus side")
-d.R("R3", "390R", "RS485_B", "GND2", (43.5, 30, 0), "Bus side")
+d.R("R2", "390R", "VISO", "RS485_A", (45.0, 28.4, 0), "Bus side")
+d.R("R3", "390R", "RS485_B", "GND2", (45.0, 30.4, 0), "Bus side")
 d.part("D1", "Device:D_TVS", "Diode_SMD:D_SMB", "SMBJ12CA", {1: "RS485_A", 2: "GND2"}, at=(43.8, 14.5, 90),
        block="Bus side")
 d.part("D2", "Device:D_TVS", "Diode_SMD:D_SMB", "SMBJ12CA", {1: "RS485_B", 2: "GND2"}, at=(43.8, 22, 90),

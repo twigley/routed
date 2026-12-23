@@ -14,6 +14,5 @@ checks:
   - {id: clearance_6mm, what: "KiCad DRC reports no error for the rules 'isolation gap' and 'isolation creepage'"}
   - {id: no_cross, what: "No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right"}
 budget: 5m
-remeasure: "The board files changed on 2026-12-23 (two ferrite beads, new nets GND2C and VISOOUT, a notch in the GND2 pour). The result below is from the old files."
 rules_file: none
 status: routes_clean
