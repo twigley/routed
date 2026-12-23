@@ -161,8 +161,9 @@ What changes with this proposal, measured on the runs above. Without the trial r
 
 ## Open
 
-- **Crossings in the samples.** Exchange the two channels of U1 on `usbc_uart` and the places of R1 and R2 on `rp2040_4layer`. Then
-  no half needs a via or a detour. This is a change in `make_board.py`.
+- **Crossings in the samples.** Done on 2026-12-23, after the runs of this document: the two channels of U1 on `usbc_uart` are exchanged, and
+  R1 and R2 on `rp2040_4layer` changed places and are turned. The numbers here are of the old boards. For the new ones, read
+  the [sample circuit check](../release/SAMPLE_CIRCUIT_CHECK.md#two-boards-without-a-crossing-in-the-usb-pair-2026-12-23-later).
 - **Who gives way in legalisation.** A connection without a way still rips the held pair (`self.locked = set()`). In the trial the pair goes
   back afterwards if there is time and at most 8 connections must move (`_put_back`). On `usbc_uart` it did not work in two of
   three orders. On `fpga_bga_6layer` with 400 s the search ended before this step, so we did not measure the change for the pairs that
