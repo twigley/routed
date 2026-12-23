@@ -122,6 +122,10 @@ as history.
 - **Held pairs are taken apart when time gets short** — open (2026-12-23). A pair is routed first and held. If another
   connection finds no legal way, the router lets go of all pairs. On `fpga_bga_6layer` this gives fewer open connections, but the
   pairs then run side by side on 12 % to 59 % of their length.
+- **Short pairs with many pads are mostly not coupled** — open (2026-12-23). Five causes are known, first a class width that the
+  search counts twice between the halves of a pair. A trial raised the coupled share from 0.27 to 0.38 on 13 boards, but it failed its
+  rule on `machdyne-werkzeug` (7 open connections against 4), so it is not in the code. See
+  [pairs side by side](PAIR_COUPLING.md).
 - **Deadline inside a search of the Rust core** — open (2026-12-22). `classic-repair-toolbox` overran its 300 s budget by
   about 290 s in one round.
 
