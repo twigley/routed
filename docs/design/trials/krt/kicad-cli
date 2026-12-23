@@ -1,0 +1,6 @@
+#!/bin/bash
+# KiCad 10.0.9 (Linux, the official image as a folder) with no network. It sees the files at their own paths.
+# Called from ours.sh (nested), so it only binds what it needs.
+K=$(cd "$(dirname "$0")/.." && pwd); R=$K/parts/kicadroot
+exec env -i PATH=/usr/bin:/bin HOME=/tmp LANG=C.UTF-8 ${KICAD_CONFIG_HOME:+KICAD_CONFIG_HOME="$KICAD_CONFIG_HOME"} \
+  bwrap --ro-bind $R / --tmpfs /tmp --tmpfs /home --proc /proc --dev /dev --bind "$K" "$K" --unshare-net --die-with-parent --chdir "$PWD" -- /usr/bin/kicad-cli "$@"
