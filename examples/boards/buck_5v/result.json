@@ -1,10 +1,10 @@
 {
   "board": "buck_5v",
   "budget": "5m",
-  "seconds": 41,
+  "seconds": 25,
   "exit_code": 0,
   "device": "cpu (laptop, 8 threads)",
-  "pcbroute_commit": "78189e4",
+  "pcbroute_commit": "c6feec1",
   "pads": 42,
   "nets": 9,
   "connections": 29,
@@ -20,15 +20,17 @@
   },
   "message": "All connections routed, no design-rule errors from the routing.",
   "skipped_rules": [
-    "narrower than the net class width: /SW 0.95 mm, /VIN 0.45 mm"
+    "narrower than the net class width: /SW 0.95 mm (down to 0.586 mm wide), /VIN 0.45 mm (down to 0.586 mm wide)"
   ],
   "open_reasons": {},
+  "rules_not_met": [],
   "rules_checks": {
     "impedance": {
       "ok": true,
       "segments": 0,
       "out_of_tolerance": 0,
-      "worst": []
+      "worst": [],
+      "nets_off": []
     },
     "diff_pairs": {
       "ok": true,
@@ -40,7 +42,15 @@
     },
     "keepaway": {
       "ok": true,
-      "rules": []
+      "rules": [
+        {
+          "a": "/FB",
+          "b": "/SW",
+          "min_mm": 1.0,
+          "violating_run_mm": 0.0,
+          "ok": true
+        }
+      ]
     },
     "reference": {
       "ok": true
@@ -49,6 +59,27 @@
       "ok": true,
       "note": "2-layer board: through vias have no stubs"
     },
-    "ok": true
+    "ok": true,
+    "widths": {
+      "ok": true,
+      "nets": [
+        {
+          "net": "/SW",
+          "width_mm": 1.0,
+          "narrower_mm": 0.95,
+          "narrowest_mm": 0.586,
+          "away_from_pads_mm": 0.0,
+          "ok": true
+        },
+        {
+          "net": "/VIN",
+          "width_mm": 1.0,
+          "narrower_mm": 0.45,
+          "narrowest_mm": 0.586,
+          "away_from_pads_mm": 0.0,
+          "ok": true
+        }
+      ]
+    }
   }
 }

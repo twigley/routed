@@ -18,4 +18,4 @@ checks:
   - {id: qspi, what: "The six QSPI tracks from U1 to U2 are shorter than 25 mm"}
 budget: 15m
 rules_file: rules.yaml
-status: routes_clean
+status: rules_not_met

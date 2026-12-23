@@ -16,4 +16,4 @@ checks:
 budget: 5m
 rules_file: rules.yaml
 erc_accepted: [pin_to_pin]
-status: routes_clean
+status: rules_not_met

@@ -24,9 +24,9 @@ Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display
 
 ## Last result
 
-pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-- 65 connections, 0 open, 0 KiCad DRC errors, 193 s.
+- 65 connections, 0 open, 0 KiCad DRC errors, 39 s.
 - Message: All connections routed, no design-rule errors from the routing.
 - Note from the router: a keepout forbids pads; the router does not enforce that.
 

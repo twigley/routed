@@ -17,4 +17,4 @@ checks:
   - {id: outline, what: "No copper is closer than 0.3 mm to the cut corner"}
 budget: 5m
 rules_file: rules.yaml
-status: known_hard
+status: routes_clean

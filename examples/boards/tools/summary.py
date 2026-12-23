@@ -10,6 +10,6 @@ for f in sorted(HERE.glob("*/result.json")):
     exp = (f.parent / "expected.yaml").read_text(encoding="utf-8")
     layers = [ln.split(":")[1].strip() for ln in exp.splitlines() if ln.startswith("layers:")][0]
     print(f"| `{r['board']}` | {layers} | {r.get('connections', '?')} | {r.get('unrouted', '?')} | "
-          f"{r.get('kicad_errors', '?')} | {r['seconds']} s | {'clean' if r.get('board_clean') else 'not complete'} |")
+          f"{r.get('kicad_errors', '?')} | {r['seconds']} s | {'clean' if r['exit_code'] == 0 else r.get('message')} |")
     for s in r.get("skipped_rules") or []:
         print(f"|  | | | | | | {s} |")

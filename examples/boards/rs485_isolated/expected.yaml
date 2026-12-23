@@ -15,4 +15,4 @@ checks:
   - {id: no_cross, what: "No net of the class Bus has copper on the left of the slot. No net of the class Logic has copper on the right"}
 budget: 5m
 rules_file: none
-status: known_hard
+status: routes_clean

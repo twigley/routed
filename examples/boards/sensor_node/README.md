@@ -23,11 +23,11 @@ Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, 
 
 ## Last result
 
-pcbroute at commit `7f08f70`, on the CPU of a laptop with 8 threads, budget 3m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 3m:
 
 - 50 connections, 0 open, 0 KiCad DRC errors, 51 s.
 - Message: All connections routed, no design-rule errors from the routing.
-- Note from the router: narrower than the net class width: +3V3 3.43 mm.
+- Note from the router: narrower than the net class width: +3V3 3.43 mm (down to 0.25 mm wide).
 
 The routed board is `routed/sensor_node.kicad_pcb`.
 

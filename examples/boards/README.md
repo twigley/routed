@@ -1,7 +1,7 @@
 # Example boards
 
-Status: current, 2026-12-22. Nine boards that we made for pcbroute. Each board is a complete KiCad 10 project with a
-schematic and a placed board that has no tracks. Seven have a routed copy from pcbroute.
+Status: current, 2026-12-23. Nine boards that we made for pcbroute. Each board is a complete KiCad 10 project with a
+schematic and a placed board that has no tracks. Eight have a routed copy from pcbroute.
 
 **Warning:** These boards are examples, not proven designs. Nobody built or tested them. The circuits follow the
 usual application circuits of their parts, but nobody checked them against the data sheets line by line. Do not order
@@ -65,33 +65,30 @@ pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/u
 | `rules.yaml` | Rules that KiCad does not hold: currents, impedances, pairs, equal lengths, keep-aways. Give it with `-c` |
 | `expected.yaml` | The purpose, the problems that the board shows, the checks that matter and the time budget. For people and test scripts. pcbroute does not read it |
 | `result.json` | What pcbroute did with the board on the date of the file |
-| `routed/` | The routed board from that run, with its project file. `routed_no_rules/` and `routed_no_dru/` are from a run without the rule that the router cannot keep |
+| `routed/` | The routed board from that run, with its project file |
 | `README.md`, `NOTES.md` | A short page for the board. `tools/board_readme.py` writes `README.md` from the other files |
 | `*.png` | Pictures from `kicad-cli pcb render` |
 | `make_board.py` | The script that wrote the project. It is the source of the board: change it, then run it again |
 
 ## Results
 
-pcbroute at commit `7f08f70`, 2026-12-22, on the CPU of one laptop (8 threads, no graphics card used). Other jobs
-ran on the laptop at the same time, so the times are upper values. "Connections" is the number that pcbroute counts
-after it reads the pours.
+pcbroute at commit `c6feec1`, 2026-12-23, on the CPU of one laptop (8 threads, no graphics card used). "Connections" is the
+number that pcbroute counts after it reads the pours.
 
 | Board | Connections | Budget | Time | Open | KiCad DRC errors | Result |
 |---|---|---|---|---|---|---|
 | `sensor_node` | 50 | 3 min | 51 s | 0 | 0 | Clean |
-| `usbc_uart` | 55 | 5 min | 282 s | 0 | 0 | Clean. The USB pair is coupled on 37 % of its length |
-| `buck_5v` | 29 | 5 min | 41 s | 0 | 0 | Clean. With the keep-away of `rules_with_keepaway.yaml`: 2 open (known hard case) |
-| `motor_driver` | 44 | 5 min | 319 s | 0 | 0 | Routed. VM is too narrow for 13.8 mm. The fab check rejects the thermal vias of the library footprint |
-| `macropad_4x4` | 65 | 5 min | 193 s | 0 | 0 | Clean |
-| `rp2040_4layer` | 133 | 15 min | 215 s | 0 | 0 | Routed. The USB pair fails the checks of the rules file (coupling, impedance) |
-| `adc_frontend` | 47 | 5 min | 181 s | 1 | 0 | Known hard case: the keep-away leaves SCK open. Without the rules file: clean in 22 s (`routed_no_rules/`) |
-| `rs485_isolated` | 50 | 5 min | 697 s | 41 | 0 | Known hard case: the isolation rule. Without the `.kicad_dru` file: clean in 33 s (`routed_no_dru/`), and that board passes KiCad's DRC with the isolation rules |
-| `fpga_bga_6layer` | 209 | 20 min | 1291 s | 40 | 8 | Known hard case: not finished in the time. 8 skew errors of the LVDS pairs |
+| `usbc_uart` | 55 | 5 min | 55 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair is coupled on 24 % of its length, and its lengths differ by 0.59 mm |
+| `buck_5v` | 29 | 5 min | 25 s | 0 | 0 | Clean, with a keep-away between FB and SW |
+| `motor_driver` | 44 | 5 min | 90 s | 0 | 0 | Routed. The fab check rejects the thermal vias of the library footprint. VM is narrower than its rule on 13.8 mm beside pads, on most of it 0.9 mm or wider |
+| `macropad_4x4` | 65 | 5 min | 39 s | 0 | 0 | Clean |
+| `rp2040_4layer` | 133 | 15 min | 73 s | 0 | 0 | Routed, but `RULES NOT MET`: the USB pair (coupling, and 102 ohm on up to 2.1 mm beside its pads) |
+| `adc_frontend` | 47 | 5 min | 23 s | 0 | 0 | Clean, with the keep-away of SCK |
+| `rs485_isolated` | 50 | 5 min | 88 s | 0 | 0 | Clean, with the 6 mm isolation rule. KiCad's DRC checks the clearance and the creepage |
+| `fpga_bga_6layer` | 209 | 20 min | 1283 s | 23 | 7 | Known hard case: not finished in the time. The errors are skew errors of the LVDS nets |
 
-After the runs, we checked each routed copy again with KiCad's DRC (`tools/check.py <folder> <routed board>`): no
-error and no open connection on the seven boards that have a routed copy. The details of each run are in
-`result.json` and in the `README.md` of each board. `result.json` holds the commit of this branch at the time of the
-run (`7f08f70`, `78189e4` or `b3aaf65`). The pcbroute code is the same in all three.
+The details of each run are in `result.json` and in the `README.md` of each board. Each run ends with KiCad's DRC on
+the routed board.
 
 ## Checks we ran, and checks for a person
 
@@ -122,34 +119,29 @@ A person must still check these things by eye. No tool here checks them:
   track width at high current. pcbroute reports some of them in `result.json`. The others need a look in KiCad.
 - **The stackup values**, against your fab.
 
-## Faults and limits that the boards showed in pcbroute
+## Faults that the boards showed in pcbroute
 
-All runs used pcbroute at commit `7f08f70` on the CPU of one laptop (8 threads), while other jobs ran on the same
-laptop. The times are therefore upper values.
+The first runs used pcbroute at commit `7f08f70`. They showed five faults, which are fixed since 2026-12-23:
 
-1. **A keep-away raises the clearance of a net against all nets.** The user guide says so. On a pin with fine pitch
-   this leaves the pin without a way out. `buck_5v` with `rules_with_keepaway.yaml`: FB gets 1.0 mm, the pads of U1
-   are 0.95 mm apart, and FB and its neighbour EN stay open. `adc_frontend` with `rules.yaml`: SCK gets 1.0 mm, the
-   pads of U2 are 1.27 mm apart, and SCK stays open. A keep-away between two named nets must apply only between those
-   two nets, or at least not at the pads of the net.
-2. **A clearance rule between two net classes becomes a clearance against all nets.** `rs485_isolated` has the custom
-   rule `A.NetClass == 'Bus' && B.NetClass == 'Logic'` with 6 mm. The router prints "clearance approximated (scope:
-   nets)" and gives each `Bus` net 6.0 mm against all nets, also against the other `Bus` nets. 41 of 50 connections
-   stay open. This is the normal way to write an isolation gap in KiCad, so users will bring such boards.
-3. **The creepage constraint is ignored**, with a message. That is honest, and the clearance rule covers this board.
-4. **The run passed its time budget by far on `rs485_isolated`**: 697 s for a budget of 5 minutes. The last progress
-   lines say "Checking: running KiCad's design rule check", more than 10 minutes past the limit. KiCad's DRC is
-   slow on this board, probably because of the creepage rule, and the laptop was busy.
-5. **"BOARD CLEAN" with failed rule checks.** `rp2040_4layer` ends with "All connections routed, no design-rule
-   errors" and "BOARD CLEAN", but the same run reports that the impedance, pair, reference and via stub checks of
-   the rules file failed. The pairs are coupled on about one third of their length. The track width stays at the
-   0.2 mm of the net class (102 ohm) where the rules file asks for 90 ohm. `usbc_uart` shows the same for its pair
-   (37 % coupled). A user who reads only the last line does not see this.
-6. **Wide nets are necked over long distances.** `motor_driver`: VM (5 A in the rules file) is narrower than its
-   net class for 13.8 mm. The router reports it as a warning. For a current rule, a long neck is a fault of the
-   result, not a detail.
-7. **A power track to a small load takes the full width.** `buck_5v`: the branch of +5V to the LED D2 is as wide as
-   the 2 A output. This is correct by the rule and odd to look at. No action needed, but a person would not draw it.
+1. **A clearance between two groups of nets counted against all nets.** This was so for a keep-away of the rules file and for
+   a KiCad rule such as `A.NetClass == 'Bus' && B.NetClass == 'Logic'`. `rs485_isolated` had 41 open connections,
+   `buck_5v` 2 and `adc_frontend` 1. The clearance now holds between the two groups only, and the three boards route clean.
+2. **"BOARD CLEAN" with failed rule checks.** The result now says `RULES NOT MET`, names each rule and by how much, and
+   the exit code is 2. `rp2040_4layer` and `usbc_uart` end like this.
+3. **Long thin necks on a wide net.** `motor_driver` had 13.8 mm of its 5 A supply at 0.25 mm. A neck is now as wide as its
+   neighbours allow.
+4. **The run passed its time budget.** `rs485_isolated` took 697 s for a budget of 300 s. The cause was the router: with a
+   6 mm clearance, one step took most of a minute. KiCad's check of this board takes about 5 s. The step is now fast, and KiCad's
+   part has a limit that follows the budget.
+5. **Pairs of unequal length on `fpga_bga_6layer`.** The length tuning came after the time limit and was skipped. It now
+   runs in any case.
+
+These limits stay:
+
+- **The creepage constraint is ignored**, with a message. The clearance rule covers `rs485_isolated`, and KiCad's DRC checks both.
+- **Short pairs with many pads are not coupled** on most of their length (`usbc_uart`, `rp2040_4layer`).
+- **A power track to a small load takes the full width.** `buck_5v`: the branch of +5V to the LED D2 is as wide as
+  the 2 A output. This is correct by the rule and odd to look at. A person would not draw it.
 
 Three more things that we saw on the way, not faults of the router:
 
