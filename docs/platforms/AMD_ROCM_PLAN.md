@@ -76,11 +76,14 @@ We rejected a first version that read a safe cell (index 0) without a branch:
   [CUDA calls each data race undefined behaviour](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cuda-cpp-memory-model.html).
 - Without that read of `D`, the diagonal loop for `sm_86` grew from 74 to 107 instructions.
 
-The version on the branch reads the same cells as before under the same conditions. So a grid of one row, one column or one cell needs
+The version in use reads the same cells as before under the same conditions. So a grid of one row, one column or one cell needs
 no special case. The kernel comparison with the CPU now includes such grids.
 
 To measure on Nvidia, run `python scripts/core_ab.py OLD.whl NEW.whl`. The rule for keeping the change is in the script: all tracks are
 identical, and no time is above the old one by more than the spread of the old runs.
+
+**Result on Nvidia, 2026-12-23 (RTX 3070 Laptop GPU, 6 repeats): keep.** All tracks are identical. The diagonal scans take 111.4 ms
+(111.6 ms before), and four whole boards change by -0.9 to +1.4 %, within the spread. The gain on AMD is not measured yet.
 
 ## Run the AMD test on a rented machine
 
