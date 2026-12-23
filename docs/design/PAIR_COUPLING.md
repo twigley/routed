@@ -5,7 +5,7 @@ by side. The document uses `coupled` for the length on which the two tracks run 
 
 ## Rule for the change, set before the measurement
 
-We compare commit `5ab12a4` (old) with `d3cbf3f` (new). `scripts/compare_versions.py spread --drc` routes each board with three
+We compare commit `5ab12a4` (old) with `e868ac6` (new). `scripts/compare_versions.py spread --drc` routes each board with three
 orders of the connections. The boards are `usbc_uart`, `rp2040_4layer`, `fpga_bga_6layer` and the ten development boards with
 pairs that have the fewest connections. `bm-badge-purplewizard-art-spells` is left out, because one pair pass takes more
 than 10 minutes on this computer. We use no held-out board.
@@ -16,3 +16,6 @@ We keep the change only if all four points hold:
 2. KiCad finds no more open connections in total. No board has more than the spread between its orders explains.
 3. KiCad finds no new kind of routing error, and not more routing errors in total.
 4. A board without pairs goes through the same stages (`compare_versions.py stages`).
+
+A first measurement, of `d3cbf3f`, stopped after three runs of `usbc_uart`: the pair was coupled less than before (18 %, old 28 %),
+because a supply connection ripped it. `e868ac6` holds the correction. The rule did not change.
