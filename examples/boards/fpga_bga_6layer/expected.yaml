@@ -17,6 +17,5 @@ checks:
   - {id: pair_length, what: "The ten LVDS nets are equal in length within 2 mm"}
   - {id: decoupling, what: "Each of C1 to C12 connects to a power ball and a ground ball of U1 through vias inside the BGA area"}
 budget: 20m
-remeasure: "The board files changed on 2026-12-23 (a 2.5 V supply for bank 3, a PLL filter on each PLL ground ball, CLK12 on another bank). The result below is from the old files."
 rules_file: rules.yaml
 status: known_hard
