@@ -79,7 +79,7 @@ RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for anothe
 ROUND_CUT = 0.9  # share of the budget after which a negotiation round stops between two batches (it ends at 0.8 between rounds)
 RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
-KICAD_S = 120.0  # all calls of KiCad's DRC together get as long as the budget, but at least this many seconds
+KICAD_S = 120.0  # all calls of KiCad's DRC share as long as the budget, at least this many seconds (`needed`: a check may get more)
 REPAIR_S = 60.0  # seconds after which no new repair of what KiCad's DRC finds starts, once each kind had a turn
 # a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
 # cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
@@ -3145,7 +3145,7 @@ def _route_board(a, dst: Path, progress) -> dict:
     # all calls of KiCad together get as long as the search had, at least KICAD_S. The user sees whose turn it is
     kicad_end = verify_start + max(KICAD_S, a.budget)
     left = lambda: max(20.0, kicad_end - time.monotonic())  # noqa: E731
-    kicad = lambda what: progress.stage("checking", f"waiting for KiCad: {what} (at most {clock(left())})")  # noqa: E731
+    kicad = lambda what, s=None: progress.stage("checking", f"waiting for KiCad: {what} (at most {clock(s or left())})")  # noqa: E731
     progress.stage("checking", "measuring the new board")
     q, d0 = r.quality(segs, vias), design_stats(a.board)
     ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
@@ -3161,28 +3161,35 @@ def _route_board(a, dst: Path, progress) -> dict:
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         failed = OSError, RuntimeError, ValueError, subprocess.SubprocessError  # (a stopped check leaves the board as written)
         kicad("its design rule check (DRC) of the new board")
+        first_start = time.monotonic()
         try:
             d = drc_kicad.run_drc(dst, save=True, timeout=left())
         except failed as e:  # the routed board is there: the user gets it, with a report that says it is not checked
             d, rep["drc_error"] = None, _drc_failure(e)
+        # the verdict needs the next two checks. KiCad needs about as long for each as for the first one, so the rest of
+        # the shared time can be too short (key-ripper: 200 s for the first, 100 s left)
+        first_s = time.monotonic() - first_start
+        needed = lambda: max(left(), 1.5 * first_s)  # noqa: E731
     if not a.no_drc and d is not None:
         # a kept stitching or thermal via that KiCad finds open or dangling (a track of the input that held it is gone,
         # or our tracks cut it off its pour) connects nothing: take it out and check again
         drop = loose_kept_vias(kept, d)
         if drop:
-            kept = [v for v in kept if v not in drop]
-            write(a.board, dst, segs, vias, b.rules, kept, b.kept)
-            rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
-            kicad("the check again, without vias that joined nothing")
+            checked_board, fewer = dst.read_bytes(), [v for v in kept if v not in drop]
+            write(a.board, dst, segs, vias, b.rules, fewer, b.kept)
+            kicad("the check again, without vias that joined nothing", needed())
             try:
-                d = drc_kicad.run_drc(dst, save=True, timeout=left())
-            except failed as e:  # (the result so far is of the board with these vias)
-                d, rep["drc_error"] = None, _drc_failure(e)
+                d = drc_kicad.run_drc(dst, save=True, timeout=needed())
+                kept = fewer
+                rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
+            except failed as e:  # keep the board that was checked, with these vias and its result
+                dst.write_bytes(checked_board)
+                print(f"warning: the board without {len(drop)} via(s) that joined nothing was not checked, so they stay: {_drc_failure(e)}")
     if not a.no_drc and d is not None:
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
-        kicad("its check of your board before routing, to compare")
+        kicad("its check of your board before routing, to compare", needed())
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
-            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None, left()), True
+            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None, needed()), True
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")

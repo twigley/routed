@@ -64,8 +64,9 @@ def test_the_status_words():
 
 
 @pytest.mark.parametrize("budget, least", [("20", 120), ("200", 200)])
-def test_all_kicad_calls_share_a_limit_that_follows_the_budget(board, tmp_path, monkeypatch, capsys, budget, least):
-    # rs485_isolated: 697 s for a budget of 300 s, most of it in KiCad. Each call had its own 600 s
+def test_the_first_kicad_call_follows_the_budget_and_the_next_gets_enough_for_the_same_work(board, tmp_path, monkeypatch, capsys, budget, least):
+    # rs485_isolated: 697 s for a budget of 300 s, most of it in KiCad. Each call had its own 600 s.
+    # key-ripper: the first check took 200 of 300 s, so a second one in the rest of the time could never finish
     now, seen = [0.0], []
     monkeypatch.setattr(route.time, "monotonic", lambda real=route.time.monotonic: real() + now[0])
 
@@ -77,5 +78,31 @@ def test_all_kicad_calls_share_a_limit_that_follows_the_budget(board, tmp_path, 
     monkeypatch.setattr(drc_kicad, "run_drc", slow)
     out = tmp_path / "out"
     assert route.main([str(board), str(out), "--budget", budget, "--device", "cpu", "--fab", "none"]) == 0
-    assert least - 5 < seen[0] <= least and len(seen) == 2 and 20 <= seen[1] <= 0.11 * least + 9
+    assert least - 5 < seen[0] <= least and len(seen) == 2 and 1.35 * least <= seen[1] <= 1.35 * least + 9
     assert "waiting for KiCad: its design rule check (DRC) of the new board (at most " in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_second_check_that_fails_keeps_the_first_result(board, tmp_path, monkeypatch, capsys, late):
+    via = '(zone (net 1) (net_name "A") (layer "B.Cu") (polygon (pts (xy 1 1) (xy 11 1) (xy 11 7) (xy 1 7))))' \
+          '(via (at 6 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))'
+    board.write_text(BOARD[:-1] + via + ")", encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(route, "loose_kept_vias", lambda k, d: list(k) if len(seen) == 1 else [])
+    monkeypatch.setattr(route, "stitching_that_fits", lambda vias, *_: list(vias))
+
+    def check(b, *_, **__):
+        seen.append(Path(b).read_text(encoding="utf-8"))
+        if late and len(seen) == 2:
+            raise LATE
+        return drc_kicad.parse_drc_json({"violations": [], "unconnected_items": []})
+
+    monkeypatch.setattr(drc_kicad, "run_drc", check)
+    out = tmp_path / "out"
+    assert route.main([str(board), str(out), "--budget", "20", "--device", "cpu", "--fab", "none"]) == 0
+    rep, final = json.loads((out / "report.json").read_text()), (out / "b.kicad_pcb").read_text(encoding="utf-8")
+    assert len(seen) == 3 and seen[0].count("(via") == 1 and seen[1].count("(via") == 0
+    assert final == seen[0 if late else 1]
+    assert "drc_error" not in rep and rep["kicad_drc"]["unconnected"] == 0 and rep["result"]["ok"]
+    assert ("so they stay" in capsys.readouterr().out) == late
+    assert rep["stitching_vias"]["kept"] == (1 if late else 0)

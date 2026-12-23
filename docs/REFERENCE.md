@@ -45,9 +45,10 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--rip-existing` | Placed board: remove the existing tracks first. The router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 
 The time budget is approximate: the writes and the final checks can finish after the deadline. All calls of KiCad's DRC
-after the routing share one limit: as long as the budget, but at least 2 minutes. The progress line says
-`waiting for KiCad` and shows the time that is left. If KiCad needs longer, the board is written and the result is
-`NOT CHECKED`.
+after the routing share one limit: as long as the budget, but at least 2 minutes. If less than that is left, a check
+that the result needs still gets 1.5 times as long as the first check took. The progress line says `waiting for KiCad`
+and shows the time that is left. If the first check does not finish, the board is written and the result is
+`NOT CHECKED`. If a later check does not finish, pcbroute keeps the last board that KiCad checked.
 If time runs out between attempts, `auto` keeps the best completed route.
 
 **Stop a run.** Ctrl+C during `auto` or `revise` brings the end of the time budget forward. The negotiation ends after the

@@ -14,8 +14,8 @@ the GPU router. Three things still limit it most:
 
 1. **Placement from a schematic.** From a schematic with a frame, 8 of 28 runs (seeds 0 and 1) and 7 of 28 runs
    (seeds 2 and 3) ended fully connected. The baseline of 2026-12-06 had 11 of 56.
-2. **Completion on dense and large boards.** On the wider set of 135 boards, 64 are fully connected and 50 are
-   routing-clean. On its small and mid-size boards, 47 of 78 are fully connected. More search time does not help the
+2. **Completion on dense and large boards.** On the wider set of 135 boards, 77 are fully connected and 72 are
+   routing-clean. On its small and mid-size boards, 54 of 78 are fully connected. More search time does not help the
    densest boards.
 3. **Proof outside the developer's machines.** Nobody outside the project has tried the normal install. macOS has no run.
    Native Linux and AMD have one short test on one card. Most results are single runs.
@@ -83,7 +83,7 @@ These are three boards on one machine. They do not change the 11 of 56 baseline.
 
 ### 2. Dense and large boards
 
-- On the set of 135 boards (300 s search, one run, 2026-12-23), 64 are fully connected and 50 are routing-clean. 19 of
+- On the set of 135 boards (300 s search, one run, 2026-12-23), 77 are fully connected and 72 are routing-clean. 15 of
   the others miss only 1 to 3 connections ([benchmark on 135 boards](design/BENCHMARK_2026-12-23.md)).
 - On the 43 development boards (300 s search, one run), 27 are fully connected and 22 are routing-clean. These are
   development boards, so this is not a general success rate ([benchmark](design/BENCHMARK_2026-12-21.md)).

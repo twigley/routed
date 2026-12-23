@@ -41,10 +41,10 @@ pcbroute is a first release. Read this section before you trust a result.
 **What works well now.** Small and mid-size boards with 2 or 4 copper layers and up to about 400 connections, with
 slow digital logic, microcontrollers and power parts that you place yourself or leave to pcbroute.
 
-- On 2026-12-23, 47 of 78 boards of this kind were fully connected, and 37 of them had no routing error. The median run
-  took about 50 s, on a laptop with an Nvidia RTX 3070 Laptop GPU, with pcbroute in WSL2 (Linux inside Windows). The
+- On 2026-12-23, 54 of 78 boards of this kind were fully connected, and 51 of them had no routing error. The median run
+  took about 57 s, on a laptop with an Nvidia RTX 3070 Laptop GPU, with pcbroute in WSL2 (Linux inside Windows). The
   Windows start file does not use that GPU: it installs the CPU build. The
-  [benchmark](docs/design/BENCHMARK_2026-12-23.md) has the details. <!-- RELEASE-NUMBERS: 47 of 78, 37, 50 s, 2026-12-23 -->
+  [benchmark](docs/design/BENCHMARK_2026-12-23.md) has the details. <!-- RELEASE-NUMBERS: 54 of 78, 51, 57 s, 2026-12-23 -->
 - **Without an Nvidia GPU,** the router runs on the CPU. On 2026-12-22, three small boards were fully connected on a
   laptop with an Intel Core Ultra 7 258V and no Nvidia GPU: 8 connections in 10 s, 20 connections in 11 s and 125
   connections in 121 s (the very first run took 16 s longer, because it prepares the router).
@@ -55,9 +55,9 @@ slow digital logic, microcontrollers and power parts that you place yourself or 
 
 **What does not work well yet.**
 
-- **Large boards.** Boards with more than about 400 connections often stay incomplete. On 2026-12-23, 64 of the 135
-  test boards of all sizes were fully connected. Of the 36 boards with more than 500 connections, 8 were.
-  <!-- RELEASE-NUMBERS: 64 of 135, 8 of 36, 2026-12-23 -->
+- **Large boards.** Boards with more than about 400 connections often stay incomplete. On 2026-12-23, 77 of the 135
+  test boards of all sizes were fully connected. Of the 36 boards with more than 500 connections, 11 were.
+  <!-- RELEASE-NUMBERS: 77 of 135, 11 of 36, 2026-12-23 -->
 - **Big BGA chips and FPGA or SoC boards.** We did not qualify them. Route them by hand, or expect many open connections.
 - **Placement from a schematic.** This is the weaker half. On 2026-12-21 and 2026-12-22, 8 of 28 runs and 7 of 28 runs
   from a schematic ended fully connected. <!-- RELEASE-NUMBERS: 8 of 28, 7 of 28 -->
