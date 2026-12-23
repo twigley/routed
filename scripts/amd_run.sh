@@ -75,7 +75,7 @@ OWN=0                                                                     # 1: a
 if [ "$IN_C" != 1 ] && { [ "$RANK" = 1 ] || [ "$RANK" = 2 ] || [ "${PCBROUTE_OWN_ENV:-}" = 1 ]; }; then OWN=1; fi
 
 own_folder() {  # nothing of this test outside its folder: caches, temporary files, package files
-    export PCBROUTE_OWN_ENV=1 PCBROUTE_AMD_TRY=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_WARN_SCRIPT_LOCATION=1
+    export PCBROUTE_OWN_ENV=1 PCBROUTE_AMD_TRY=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_WARN_SCRIPT_LOCATION=0
     local w="$ROOT/.work" c="$ROOT/.work/cache"
     mkdir -p "$w/tmp" "$c/triton" "$c/miopen" "$c/comgr" "$c/numba" "$c/xdg"
     export CONDA_PKGS_DIRS="$w/p" TMPDIR="$w/tmp" XDG_CACHE_HOME="$c/xdg" TRITON_CACHE_DIR="$c/triton" NUMBA_CACHE_DIR="$c/numba"

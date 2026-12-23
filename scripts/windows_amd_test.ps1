@@ -134,7 +134,7 @@ $env:PCBROUTE_WORK = $Work
 $env:NUMBA_CACHE_DIR = Join-Path $Work 'numba-cache'
 $env:AMD_COMGR_CACHE_DIR = Join-Path $Work 'comgr-cache'
 $env:PIP_NO_CACHE_DIR = '1'
-$env:PIP_NO_WARN_SCRIPT_LOCATION = '1'
+$env:PIP_NO_WARN_SCRIPT_LOCATION = '0'   # (pip reads it the other way round: 0 = no warnings)
 $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
 $env:PYTHONUTF8 = '1'
 $Results = Join-Path $Root 'amd-results'
