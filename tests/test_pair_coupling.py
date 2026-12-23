@@ -82,3 +82,45 @@ def test_series_resistors_end_a_pair_at_the_same_place(tmp_path):
     tracks = [t(2, 4, 12, 4, "USB_P"), t(5, 4, 5, 1, "USB_P"), t(2, 6, 12, 6, "USB_N")]
     lp, ln = pair_lengths(b, "USB_P", "USB_N", tracks, [])
     assert lp == pytest.approx(10) and ln == pytest.approx(10)
+
+
+def test_a_ripped_pair_goes_back_to_its_place(tmp_path):
+    """usbc_uart: a supply pin without a way ripped one half. What stands in the pair's place moves."""
+    x = [_pad("R1", [(1, 12, 2, 0.6, 0.6, 3, "X")]), _pad("R2", [(1, 12, 10, 0.6, 0.6, 3, "X")])]
+    b = _board(tmp_path, [_pad("J1", [(1, 6, 5, 0.6, 0.6, 1, "USB_P"), (2, 6, 7, 0.6, 0.6, 2, "USB_N")]),
+                          _pad("U1", [(1, 18, 5, 0.6, 0.6, 1, "USB_P"), (2, 18, 7, 0.6, 0.6, 2, "USB_N")]), *x])
+    r = Router(b, 0.05, "cpu")
+    r._pairs_first(time.monotonic(), 60)
+    n, p = next(iter(r.follow.items()))
+    good, first = r._coupling(n, p), r.by_net[n][0]["path"]
+    r.locked = set()
+    r.by_net[n][0]["path"] = None
+    r._refresh({n})
+    other = next(j for j in r.jobs if j["net"] not in (n, p))
+    other["win"] = (0, r.g.H, 0, r.g.W)
+    r.by_net[p][0]["path"], keep = None, r.by_net[p][0]["path"]
+    r._refresh({p})
+    r.route_batch([other], 0.0, hard=True)  # straight through the place of the pair
+    r._refresh({other["net"]})
+    r.by_net[p][0].update(path=None), r.by_net[n][0].update(path=None)
+    for k in (p, n):
+        r.by_net[k][0]["win"] = (0, r.g.H, 0, r.g.W)
+        r.route_batch([r.by_net[k][0]], 0.0, hard=True)
+        r._refresh({k})
+    assert keep is not None and all(j["path"] is not None for j in r.jobs)
+    was = r._coupling(n, p)
+    assert was < good - 0.05 and r._put_back(n, p)
+    assert (r.by_net[n][0]["path"] == first).all() and r._coupling(n, p) == pytest.approx(good)
+    assert not any(len(c) for c in r.all_conflicts()) and all(j["path"] is not None for j in r.jobs)
+
+
+def test_coupling_a_pair_never_makes_it_worse(tmp_path):
+    b = _board(tmp_path, [_pad("J1", [(1, 2, 4, 0.8, 0.8, 1, "USB_P"), (2, 2, 8, 0.8, 0.8, 2, "USB_N")]),
+                          _pad("U1", [(1, 22, 4, 0.8, 0.8, 2, "USB_N"), (2, 22, 8, 0.8, 0.8, 1, "USB_P")])])
+    r = Router(b, 0.05, "cpu")
+    r._pairs_first(time.monotonic(), 60)
+    n, p = next(iter(r.follow.items()))
+    was = r._coupling(n, p)
+    r.locked = set()
+    r._couple(time.monotonic(), 60)
+    assert r._coupling(n, p) >= was

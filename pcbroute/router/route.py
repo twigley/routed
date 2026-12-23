@@ -83,6 +83,7 @@ REPAIR_S = 60.0  # seconds after which no new repair of what KiCad's DRC finds s
 # cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
 FOLLOW_CAP = 2.0
 ROOM_BELOW = 0.9  # a pair less coupled than this after following tries again with room for both (_couple_with_room)
+PUT_BACK_MOVE = 8  # a pair goes back to its first place if at most this many connections must move for it (_put_back)
 PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cost x this
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
 GUIDE_COST = 4.0  # guides: a guided net's track cell off its corridors, or via outside its via regions, costs x this
@@ -269,6 +270,7 @@ class Router:
                 self.kept_tracks.setdefault(g.net_id[it.net], []).append(it)
         self._kept_near_c: dict = {}  # (net, kept partner) -> (L, H, W): _kept_near
         self.on_batch = None  # called with the size of each finished batch (first pass only: _run)
+        self._first_paths: dict = {}  # (id of a pair connection -> its path of the first pass)
         self.locked: set = set()  # (ids of pair connections routed first and held: _pairs_first)
         self._lead = self._partners()  # (net -> the net it follows; one direction only during _follow)
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
@@ -1386,6 +1388,7 @@ class Router:
             self._refresh({j["net"]})
         self._first_coupled = self._couple(t0, budget_s)
         self.locked = {id(j) for j in jobs if j["path"] is not None}
+        self._first_paths = {id(j): j["path"] for j in jobs}  # (_put_back)
         # guides: these nets next, in their order, each on the board as it stands; a held net (lock_on_success) is
         # held like the pairs once every connection of it has a path
         self.pre = set()
@@ -1619,6 +1622,9 @@ class Router:
                 break
             if any(id(j) in self.locked for j in self.by_net.get(n, [])):  # coupled on the empty board and held
                 continue
+            if self._put_back(n, p):
+                moved += 1
+                continue
             # a pair split across layers gets a layer preference and a looser cost cap (_follow); kept only if it ends
             # clearly more coupled and still matchable in length, else the pair is coupled as before (hdmi: joined a
             # layer, then 0.91 mm apart and tuning failed)
@@ -1636,6 +1642,41 @@ class Router:
             if self._coupling(n, p) < ROOM_BELOW and time.monotonic() - t0 <= budget_s:
                 moved += self._couple_with_room(n, p, t0, budget_s)
         return moved
+
+    def _put_back(self, n: int, p: int) -> bool:
+        """A pair that a connection without a way ripped (usbc_uart: the supply pin of the ESD part, between the two
+        halves) goes back to its place of the first pass, and what stands there now routes around it. Kept if every
+        connection has a path and the pair is clearly more coupled. True if it moved."""
+        pair = self.by_net.get(n, []) + self.by_net.get(p, [])
+        first = [self._first_paths.get(id(j)) for j in pair]
+        if any(x is None for x in first) or any(j["path"] is None for j in pair):
+            return False
+        was, old = self._coupling(n, p), [(j, dict(j)) for j in pair]
+        for j, x in zip(pair, first):
+            j["path"] = x
+        self._refresh({n, p})
+        if self._coupling(n, p) >= was + 0.05:
+            others = {id(v): v for j in pair for v in self._blockers(j)}
+            others = sorted((v for v in others.values() if v["net"] not in (n, p)), key=lambda v: len(v["path"]))
+            if len(others) <= PUT_BACK_MOVE and not any(v["net"] in self._lead or id(v) in self.locked for v in others):
+                old += [(v, dict(v)) for v in others]
+                for v in others:
+                    v["path"] = None
+                self._refresh({v["net"] for v in others})
+                for v in others:
+                    self.route_batch([v], 0.0, hard=True)
+                    while v["path"] is None and self._grow(v):
+                        self.route_batch([v], 0.0, hard=True)
+                    if v["path"] is None:
+                        break
+                    self._refresh({v["net"]})
+                else:
+                    return True
+        for j, x in old:
+            j.clear()
+            j.update(x)
+        self._refresh({j["net"] for j, _ in old})
+        return False
 
     def _coupling(self, n: int, p: int) -> float:
         """How much of the pair runs side by side: the mean of _alongside both ways."""
@@ -1704,6 +1745,7 @@ class Router:
         """N follows P; where less than half of it then runs beside P, P follows N, kept if more runs alongside.
         split: with the layer preference and FOLLOW_CAP (_follow). Returns how many connections moved."""
         side = n in self.kept_tracks or p in self.kept_tracks  # (a kept half: the other stays on its own side)
+        start = (self._coupling(n, p), {id(j): j["path"] for k in (n, p) for j in self.by_net.get(k, [])})
         moved = self._follow(n, p, t0, budget_s, split, side)
         before = self._alongside(n, p)
         if before < 0.5:
@@ -1715,6 +1757,11 @@ class Router:
                 self._refresh({p})
             else:
                 moved += got
+        if moved and self._coupling(n, p) < start[0]:  # (_follow looks at the cost only)
+            for j in self.by_net.get(n, []) + self.by_net.get(p, []):
+                j["path"] = start[1][id(j)]
+            self._refresh({n, p})
+            return 0
         return moved
 
     def _main_layer(self, k):
