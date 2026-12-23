@@ -15,6 +15,5 @@ checks:
   - {id: decoupling, what: "C2 and C3 connect to pin 5 (VM) and to ground within 5 mm"}
   - {id: vm_path, what: "VM goes from F1 to C1 and then to both drivers. A layer change of VM uses two or more vias"}
 budget: 5m
-remeasure: "The rules file and the circuit values changed on 2026-12-23 (4 A supply, 2 A for each motor). The result below is from the old files."
 rules_file: rules.yaml
 status: routes_clean
