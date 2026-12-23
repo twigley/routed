@@ -23,6 +23,8 @@ Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, 
 
 ## Last result
 
+**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files.
+
 pcbroute at commit `7f08f70`, on the CPU of a laptop with 8 threads, budget 3m:
 
 - 50 connections, 0 open, 0 KiCad DRC errors, 51 s.

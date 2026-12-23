@@ -10,7 +10,10 @@ d = Design("sensor_node", "Sensor node: ATtiny1614 with a BME280 climate sensor"
 d.rect(45, 30, r=2)
 d.notes = ["Supply: 3.6 V to 6 V at J1 (pin 1 positive). D1 blocks a reversed battery.",
            "U3 works in I2C mode: CSB is high. SDO low gives the address 0x76.",
-           "Program U1 through UPDI at J2 pin 3."]
+           "Program U1 through UPDI at J2 pin 3.",
+           "J2 pin 4 (TXD) is the TX output of U1 and pin 5 (RXD) is the RX input. Join pin 4 to the RX line of a USB-UART cable.",
+           "At the low end of the supply (3.6 V) the diode D1 and the dropout of U2 can bring the 3.3 V rail below 3.3 V. All parts still work.",
+           "D1 has no maker: the name B5819W is sold by several makers. LED D2 and switch SW1 have no data sheet in this check."]
 
 # power
 d.part("J1", "Connector_Generic:Conn_01x02", "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "VIN 3.6-6V",
