@@ -112,16 +112,17 @@ def _pairs(nets):
     return out
 
 
-def pair_lengths(b, p: str, n: str, tracks, vias) -> tuple[float, float]:
+def pair_lengths(b, p: str, n: str, tracks, vias, series: bool = False) -> tuple[float, float]:
     """Each pair net's copper length between the two parts both connect (pad centre to pad centre, a part's pads on
     the net averaged; the longest such span where they share more parts): the length a signal travels, without the
-    side branches (a second connector pin, a pull-up). Two series parts, one in each net (USB resistors), count as one
-    shared part. Sharing fewer than two parts: each net's whole copper."""
+    side branches (a second connector pin, a pull-up). Sharing fewer than two parts: each net's whole copper.
+    series: two parts, one in each net (USB series resistors), count as one shared part. Only the check of the rules
+    file asks for it: the length tuning does not (docs/design/PAIR_COUPLING.md)."""
     parts = [{x.fp for x in b.pads if x.net == net} for net in (p, n)]
     both = sorted(parts[0] & parts[1])
     own = [s - set(both) for s in parts]
     twin = {}  # the part of p's net -> the part in its place in n's net
-    if len(both) == 1 and len(own[0]) == len(own[1]) == 1:
+    if series and len(both) == 1 and len(own[0]) == len(own[1]) == 1:
         twin = {(p, "series"): own[0].pop(), (n, "series"): own[1].pop()}
         both.append("series")
     pads = lambda net, f: [q for q, x in enumerate(b.pads) if x.net == net and x.fp == twin.get((net, f), f)]

@@ -149,14 +149,14 @@ def _coupled(P, N, gap: float) -> float:
 
 def pair_spans(board: Path, tracks, vias, pairs) -> dict[tuple[str, str], tuple[float, float]]:
     """(p, n) -> the length of each net between the parts that both join, without side branches such as the loop
-    between the two pads of a USB-C connector (router/quality.pair_lengths: the length tuning uses the same)."""
+    between the two pads of a USB-C connector (router/quality.pair_lengths)."""
     from ..router import board as bmod
     from ..router.quality import pair_lengths
     b = bmod.load(Path(board))
     li = {layer_id(name): k for k, name in enumerate(b.copper)}
     T = [(t.x1_mm, t.y1_mm, t.x2_mm, t.y2_mm, t.width_mm, li[t.layer], t.net_name) for t in tracks]
     V = [(v.x_mm, v.y_mm, v.width_mm, v.net_name) for v in vias]
-    return {(p, n): pair_lengths(b, p, n, T, V) for p, n, _ in pairs}
+    return {(p, n): pair_lengths(b, p, n, T, V, series=True) for p, n, _ in pairs}
 
 
 def check_diff_pairs(tracks, pairs: list[tuple[str, str, float]], match_mm: float = 0.5, spans: dict | None = None) -> dict:
