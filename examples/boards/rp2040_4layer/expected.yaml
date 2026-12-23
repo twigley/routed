@@ -19,4 +19,4 @@ checks:
 budget: 15m
 remeasure: "The board files changed on 2026-12-23 (the class USB is 0.28 mm wide, for 90 ohm). The result below is from the old files."
 rules_file: rules.yaml
-status: routes_clean
+status: rules_not_met

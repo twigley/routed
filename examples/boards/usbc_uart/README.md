@@ -1,6 +1,6 @@
 # usbc_uart
 
-**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
+**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
 
 USB-C to 3.3 V UART adapter. CH340C, ESD protection on the data pair, polyfuse, 3.3 V regulator.
 
@@ -23,15 +23,14 @@ USB-C to 3.3 V UART adapter. CH340C, ESD protection on the data pair, polyfuse, 
 
 ## Last result
 
-**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files.
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-pcbroute at commit `7f08f70`, on the CPU of a laptop with 8 threads, budget 5m:
-
-- 55 connections, 0 open, 0 KiCad DRC errors, 282 s.
-- Message: All connections routed, no design-rule errors from the routing.
-- Note from the router: narrower than the net class width: +3V3 3.07 mm, +5V 1.18 mm, /USB_D+ 0.45 mm, /USB_D- 2.13 mm, VBUS 1.27 mm.
+- 55 connections, 0 open, 0 KiCad DRC errors, 55 s.
+- Message: RULES NOT MET: all connections are routed, but 2 of your own rules (rules file) are not met: pair /USB_D+ and /USB_D-: the two tracks run at the 0.2 mm gap on 24% of their length, at least 80% is needed; pair /USB_D+ and /USB_D-: the lengths differ by 0.59 mm, at most 0.5 mm is allowed. KiCad's design rule check does not look at these rules. It found no error from the routing.
+- Note from the router: narrower than the net class width: +3V3 3.07 mm (down to 0.25 mm wide), +5V 1.18 mm (down to 0.25 mm wide), /USB_D+ 0.45 mm (down to 0.15 mm wide), /USB_D- 2.13 mm (down to 0.15 mm wide), VBUS 1.27 mm (down to 0.25 mm wide).
 - Note from the router: differential pair /USB_D+//USB_D-: the 0.2 mm gap holds on 37% of its length; 0.0 mm is closer.
-- Note from the router: rules file: the diff pairs check failed (see rules_file.checks in the report).
+- Note from the router: rule not met: pair /USB_D+ and /USB_D-: the two tracks run at the 0.2 mm gap on 24% of their length, at least 80% is needed.
+- Note from the router: rule not met: pair /USB_D+ and /USB_D-: the lengths differ by 0.59 mm, at most 0.5 mm is allowed.
 
 The routed board is `routed/usbc_uart.kicad_pcb`.
 

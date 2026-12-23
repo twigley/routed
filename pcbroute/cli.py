@@ -128,8 +128,8 @@ def _frame_copper_warning(frame: Path) -> str | None:
 
 
 def _auto_ok(clean_pass: bool, lab: dict) -> bool:
-    """Require a passing route, confirmed connectivity and no fab violation."""
-    return clean_pass and lab["router_clean"] and lab["fab_ok"]
+    """Require a passing route, confirmed connectivity, no fab violation and every rule of the rules file."""
+    return clean_pass and lab["router_clean"] and lab["fab_ok"] and lab.get("rules_ok", True)
 
 
 def _placement_problem(log: dict) -> str | None:
@@ -270,13 +270,15 @@ def _auto_schematic(args, result_stream=None) -> int:
                      kicad_cli=rep.get("kicad_cli"), practice=(rep.get("practice") or {}).get("counts"),
                      router="gpu", **lab,
                      open_connections=rep.get("open_connections"), open_reasons=rep.get("open_reasons"),
-                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []))
+                     fab=rep.get("fab"), result=rep.get("result"), skipped_rules=rep.get("skipped_rules", []),
+                     **({"rules_not_met": rep["rules_not_met"]} if "rules_not_met" in rep else {}))
         print(f"  routed: {_status(lab)} (unrouted {_count(rep)}, DRV {rep['drv']})")
         key = (not entry["clean"], not rep["clean_pass"], rep["unrouted"] or 0, rep["drv"] or 0,
                log["outline_mm"][0] * log["outline_mm"][1])
         if best is None or key < best[0]:
             best = (key, entry, d)
-        if entry["clean"]:
+        # (only a rule of the rules file is not met: a new placement would use up the time for a chance)
+        if _auto_ok(rep["clean_pass"], {**lab, "rules_ok": True}):
             break
     now = time.monotonic()
     summary = {"attempts": tries, "best": best[1] if best else None, "budget_s": total,
@@ -300,7 +302,8 @@ def _auto_schematic(args, result_stream=None) -> int:
     b = summary["best"]
     print(json.dumps(summary, indent=2, default=str) if args.json else
           (f"{_status(b)}: {out / 'best'} ({b['outline_mm'][0]} x {b['outline_mm'][1]} mm, "
-           f"unrouted {_count(b)}, DRV {b['drv']}); report: {out / 'report.json'}" + _open_hint(b, out) if b else summary["reason"]),
+           f"unrouted {_count(b)}, DRV {b['drv']}); report: {out / 'report.json'}"
+           + ("" if b.get("rules_ok", True) else "\n" + b["result"]["message"]) + _open_hint(b, out) if b else summary["reason"]),
           file=result_stream)
     return 1 if failure and not b else 0 if b and b["clean"] else 2
 
@@ -333,20 +336,23 @@ def _checks(rep: dict, profile: str | None = None) -> dict:
         status = "disabled"
     elif violations == [] and selected and (profile is None or selected == profile):
         status = "passed"
-    return {"kicad_cli": drc, "fab": status}
+    rules = {"rules_file": "failed" if rep["rules_not_met"] else "passed"} if rep.get("rules_not_met") is not None else {}
+    return {"kicad_cli": drc, "fab": status, **rules}
 
 
 def labels(rep: dict) -> dict:
     """The three result words (docs/design/V5_DECISION.md), connected (no unconnected item),
     router_clean (connected, no DRC violation involving the router's copper), board_clean (connected, no KiCad DRC
-    error on the whole board; None when kicad-cli did not run)."""
+    error on the whole board; None when kicad-cli did not run). rules_ok (only with a rules file): every rule of it that
+    KiCad does not check is met too."""
     k = rep.get("kicad_cli") or {}
     connected = k.get("unconnected", rep.get("unrouted")) == 0
     failed = rep.get("drc_error")  # the check did not finish: nobody can call the board clean
     return {"connected": connected, "router_clean": connected and not rep.get("drv") and not failed,
             **({"drc_error": failed} if failed else {}),
             "board_clean": (connected and k["errors"] == 0) if "errors" in k else None,
-            "fab_ok": not (rep.get("fab") or {}).get("violations")}
+            "fab_ok": not (rep.get("fab") or {}).get("violations"),
+            **({"rules_ok": not rep["rules_not_met"]} if rep.get("rules_not_met") is not None else {})}
 
 
 def _status(lab: dict) -> str:
@@ -356,9 +362,13 @@ def _status(lab: dict) -> str:
         low = f"Fab check {fab}. "
     if lab.get("drc_error"):
         return low + ("CONNECTED" if lab["connected"] else "INCOMPLETE") + ", NOT CHECKED (KiCad's DRC did not finish)"
-    return low + ("BOARD CLEAN" if lab["board_clean"] else "ROUTER CLEAN (board DRC has errors)" if lab["router_clean"]
-            and lab["board_clean"] is False else "ROUTER CLEAN (board DRC not run)" if lab["router_clean"] else
-            "CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE")
+    kicad = "no KiCad error" if lab["board_clean"] else "board DRC has errors" if lab["board_clean"] is False else "board DRC not run"
+    if not lab.get("rules_ok", True):  # never "clean": the user asked for these rules
+        if lab["router_clean"]:
+            return low + f"RULES NOT MET ({kicad}, but rules of your rules file are not met)"
+        return low + ("CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE") + ", RULES NOT MET"
+    return low + ("BOARD CLEAN" if lab["board_clean"] else f"ROUTER CLEAN ({kicad})" if lab["router_clean"] else
+                  "CONNECTED, router DRC errors" if lab["connected"] else "INCOMPLETE")
 
 
 def _rules_problems(args) -> list[str]:
@@ -420,6 +430,7 @@ def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpc
             "open_connections": r.get("open_connections"), "open_reasons": r.get("open_reasons"), "kept_copper": r.get("kept_copper"),
             "result": r.get("result"), "rule_audit": r.get("rule_audit"), "skipped_rules": r.get("skipped_rules", []),
             "rules_file": r.get("rules_file"), "guides": r.get("guides"),
+            **({"rules_not_met": r["rules_file"]["not_met"]} if "not_met" in (r.get("rules_file") or {}) else {}),
             "rules_from_copper": r.get("rules_from_copper"),
             "timing_s": r.get("timing_s"), "total_s": r.get("total_s"), "report": r}
 
@@ -513,7 +524,8 @@ def _run_auto(args, result_stream) -> int:
         publish_auto(src, out, rep)
     print(json.dumps(rep, indent=2, default=str) if args.json else
           f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
-          f"report: {out / 'report.json'}" + ("" if rep["fab_ok"] else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
+          f"report: {out / 'report.json'}"
+          + ("" if rep["fab_ok"] and rep.get("rules_ok", True) else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
           file=result_stream)
     return 0 if _auto_ok(rep["clean_pass"], rep) else 2
 
@@ -579,22 +591,55 @@ def _verify_snapshot(args, board, res, have_cli):
             res["practice"] = practice.check(board, args.fab)
         except (OSError, RuntimeError, ValueError) as e:
             res["practice_error"] = str(e)
+    _verify_rules(args, board, res)
     checks = res["checks"] = _checks(res, args.fab)
-    errors = [res[k] for k in ("kicad_error", "practice_error", "critical_error") if k in res]
+    errors = [res[k] for k in ("kicad_error", "practice_error", "critical_error", "rules_error") if k in res]
     if errors:
         for error in errors:
             print(f"pcbroute verify: {error}", file=sys.stderr)
         rc = 1
+    elif args.strict and "rules_note" in res:  # (printed already)
+        rc = 1
     elif args.strict and checks["fab"] == "unavailable":
         print("pcbroute verify: missing result for the selected fab", file=sys.stderr)
         rc = 1
-    elif "failed" in (checks["kicad_cli"], res["parity"]["status"]) or (args.strict and checks["fab"] != "passed"):
+    elif "failed" in (checks["kicad_cli"], res["parity"]["status"], checks.get("rules_file")) \
+            or (args.strict and checks["fab"] != "passed"):
         rc = 2
     else:
         rc = 0
     res["ok"] = rc == 0
     print(json.dumps(res, indent=2))
     return rc
+
+
+def _verify_rules(args, board: Path, res: dict) -> None:
+    """The rules file on the board: `-c`, or the one that the run beside the board used (its report.json). Fills
+    res["rules_not_met"], or res["rules_error"] / res["rules_note"] if the rules cannot be checked."""
+    given = getattr(args, "constraints", None)
+    if given == "none":
+        return
+    run = {}
+    if (beside := Path(args.board).resolve().parent / "report.json").is_file():
+        try:
+            run = json.loads(beside.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    used = run.get("rules_file") or {}
+    path = Path(given) if given else Path(used["file"]) if "not_met" in used and used.get("file") else None
+    if path is None:
+        return
+    if not given and not path.is_file():
+        res["rules_note"] = f"the run used the rules file {path}, which is not there now: its rules are not checked. Give it with -c"
+        print(f"pcbroute verify: {res['rules_note']}", file=sys.stderr)
+        return
+    from .constraints import rules_file
+    source = Path(run["board"]) if run.get("board") and Path(run["board"]).is_file() else None
+    try:
+        res["rules_file"] = got = rules_file.check_board(board, path, source)
+        res["rules_not_met"] = got["not_met"]
+    except (OSError, ValueError, KeyError, IndexError, AttributeError) as e:
+        res["rules_error"] = f"the rules file cannot be checked: {e}"
 
 
 def _via_count(rep: dict, folder: Path):
@@ -624,7 +669,8 @@ def _cmd_report(args) -> int:
     vias = _via_count(rep, Path(args.out))
     print(f"result:  {_status(lab)}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}"
           + (f"  vias {vias}" if vias is not None else ""))
-    print(f"checks:  kicad-cli {checks['kicad_cli']}, fab {checks['fab']}")
+    print(f"checks:  kicad-cli {checks['kicad_cli']}, fab {checks['fab']}"
+          + (f", rules file {checks['rules_file']}" if "rules_file" in checks else ""))
     if version := (rep.get("kicad_cli") or {}).get("version"):
         print(f"kicad-cli version: {version}")
     for warning in rep.get("skipped_rules", []):
@@ -677,7 +723,7 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
     print(f"{_status({**labels(new), 'checks': _checks(new, fab)})}: {new['output']} (unconnected {new['unrouted']}, "
           f"was {before}; removed {removed} track(s) / via(s) of {len(g.get('nets') or {})} guided net(s)); "
           f"report: {rd / 'best' / 'report.json'}")
-    return 0 if new["clean_pass"] else 2
+    return 0 if new["clean_pass"] and labels(new).get("rules_ok", True) else 2
 
 
 def _cmd_revise(args) -> int:
@@ -796,6 +842,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("board")
     p.add_argument("--strict", action="store_true",
                    help="require clean kicad-cli DRC and a passing fab check. --fab none cannot pass")
+    p.add_argument("-c", "--constraints", metavar="FILE",
+                   help="check the rules of this rules file too (default: the one that the run beside the board used; "
+                        "none: do not check them)")
     p.add_argument("--critical-nets", metavar="FILE", help="JSON file for an advisory critical-net review")
     p.add_argument("--schematic", metavar="FILE", help="check KiCad schematic parity on a refilled project copy")
     p.add_argument("--fab", default="jlcpcb", choices=["jlcpcb", "pcbway", "none"], help="fab whose minimums to check")

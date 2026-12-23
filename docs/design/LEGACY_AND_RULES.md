@@ -43,7 +43,7 @@ done. The other text still describes the code at `7f7de94`. What changed:
   `derive_rules.py` and the same derivation (`derive_rules.derive`), so a file gives the same widths and clearances in both
   routers. Each key is applied, mapped or refused by name. `width_mm`, `current_a`, `voltage_v`, `z0_ohm`,
   `diff_pairs`, `fab` and the length groups are applied. A length group gets bumps after routing (`_tune_groups`).
-  A keep-away raises the clearance of the side with fewer nets against all nets, which is stricter than asked.
+  A keep-away holds between its two sides only (since 2026-12-23; before, it counted against all nets).
   `role` is recorded only, as in the legacy router. `via_necks` is refused. A wrong key, a pattern that matches no
   net, or a current without a copper thickness stops the run. The rules go into the output project as `prt_*` net
   classes and `.kicad_dru` rules, and the input DRC uses the same rules ([Precedence](#precedence) and stage 1 to 4 of
@@ -174,7 +174,7 @@ Legacy-only capabilities after this change:
 |---|---|---|
 | Keep existing tracks, pair following of a kept half | Ported | Earlier updates |
 | `-c` widths, currents, voltages, impedances, pairs, length groups | Ported | Earlier updates |
-| `-c` keep-away | Ported, stricter than asked | The clearance of one side goes up against all nets. A KiCad rule checks the exact pair |
+| `-c` keep-away | Ported | Since 2026-12-23 the clearance holds between the two sides only (`router/apart.py`). A KiCad rule checks it |
 | `-c` `via_necks` | Ported | This update |
 | `--guides` `order`, `lock_on_success`, `corridors`, `via_regions` | Ported | Soft costs, not waypoints |
 | `--guides` `mode_pref` | Dropped on purpose | The GPU router has no shove or walk-around mode |

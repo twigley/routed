@@ -1,6 +1,6 @@
 # sensor_node
 
-**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
+**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
 
 Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, two headers.
 
@@ -23,13 +23,11 @@ Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, 
 
 ## Last result
 
-**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files.
-
-pcbroute at commit `7f08f70`, on the CPU of a laptop with 8 threads, budget 3m:
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 3m:
 
 - 50 connections, 0 open, 0 KiCad DRC errors, 51 s.
 - Message: All connections routed, no design-rule errors from the routing.
-- Note from the router: narrower than the net class width: +3V3 3.43 mm.
+- Note from the router: narrower than the net class width: +3V3 3.43 mm (down to 0.25 mm wide).
 
 The routed board is `routed/sensor_node.kicad_pcb`.
 

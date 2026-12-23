@@ -23,10 +23,15 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
 - **Power.** The router does not know currents. It finds supply nets by name (`3V3`, `+5V`, `VBUS`, `PWR3V3` and
   similar). It gives them 2x the track width (0.5 to 1 mm), or the width of their net class. A net class
   width can narrow only within 1 mm of one of the net's pads (or one track width, if that is more), where a track
-  enters the pad. The router warns about each net that does. Give high-current nets a wide net class.
+  enters the pad. There it takes the widest track that fits between the neighbours, not the normal width. The router
+  warns about each net that does, with the length and the narrowest width. It does not know how much current each
+  branch of a net carries. Give high-current nets a wide net class.
 - **Design rules.** The router reads clearance, hole and edge rules from `.kicad_dru`. Later global rules
   override earlier rules of the same type. It handles identical scopes and ignored rules, but only scans
   conditions for names and item types. Partially overlapping scopes can give different results in KiCad.
+  A clearance between two groups of nets (`A.NetClass == 'Bus' && B.NetClass == 'Logic'`, an isolation gap) holds
+  between these groups only. If the router cannot be sure of the two groups, for example with a negation, it keeps the
+  clearance against all nets. It does not use creepage rules: KiCad's DRC checks them.
   Check `rule_audit.custom_rules` for severity, order and approximation. Where a net class sets a track width or
   via size that differs from `Default`, the router uses it for the nets of that class. `Default` is more flexible:
   the router can make a large `Default` via smaller on tight boards. A class value that equals `Default`'s is
@@ -45,10 +50,12 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   near its hole. The router uses more vias than a designer: 63 against 41 on machdyne-werkzeug, with the
   via clean-up pass.
 - **Rules files.** The GPU router reads a rules file (`-c`) and guides (`--guides`), with these limits:
-  - A keep-away raises the clearance of one side against all nets, not only against the other side. This is stricter
-    than asked and can leave a connection open on a crowded board.
+  - A keep-away holds for tracks, vias and pads of the two sides. If two pads of the parts are nearer than the
+    distance, KiCad reports them: the router cannot move pads.
   - Length groups get bumps after routing, at most 32 for each net, each at most 1 mm out from the track. A group that
     needs more length, or that has no straight run with room, stays out of its skew. KiCad DRC then reports it.
+    The bumps come after the search, also when the search used all the time (at most 30 seconds more). A group with an
+    open connection gets none.
   - One width serves all layers. A current on a board with inner layers is sized for an inner layer, so outer tracks
     are wider than they need to be.
   - `lock_on_success` holds a net like a differential pair: the router releases it when another connection has no

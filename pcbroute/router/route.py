@@ -47,6 +47,7 @@ from ..io.outputs import COMPANIONS, check_destination, publish
 from ..io.outputs import refuse_overwrite
 from ..place.footprints import _arc
 from ..constraints import rules_file
+from .apart import Apart
 from . import board as bmod
 from . import copper_rules
 from . import core as _core
@@ -57,6 +58,7 @@ from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
 NECK_REACH = 1.0  # mm from a pad within which a net class width may narrow
+NECK_STEP = 1.4  # a neck of a net with a required width is as wide as fits, in widths that grow by this factor (_steps)
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
@@ -75,6 +77,7 @@ RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for anothe
 ROUND_CUT = 0.9  # share of the budget after which a negotiation round stops between two batches (it ends at 0.8 between rounds)
 RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
+KICAD_S = 120.0  # all calls of KiCad's DRC together get as long as the budget, but at least this many seconds
 REPAIR_S = 60.0  # seconds after which no new repair of what KiCad's DRC finds starts, once each kind had a turn
 # a pair split across layers (not coupled at all) re-routed onto its partner's layer is kept up to this x its old
 # cost: joining it costs vias and a detour (otter-iron: 1.55x and 1.57x, coupled 0.21); a pair on one layer: 1.5x
@@ -121,7 +124,26 @@ def _offsets(K: torch.Tensor) -> torch.Tensor:
     return torch.nonzero(K[0, 0] > 0.5) - K.shape[-1] // 2
 
 
+def _box_max(t: torch.Tensor, e: int, pad: bool = True) -> torch.Tensor:
+    """max_pool2d with a window of 2 e + 1 (pad: the same size as t) and the same values. A large window is built from
+    windows of half the size, first over the rows, then over the columns. A 6 mm clearance is a window of 200 x 200 cells:
+    this pooling took 95 % of the time on rs485_isolated, also after the time limit."""
+    if e < 3:
+        return F.max_pool2d(t, 2 * e + 1, 1, e if pad else 0)
+    if pad:
+        t = F.pad(t, (e, e, e, e), value=-INF)
+    for d in (-2, -1):
+        size, want = 1, 2 * e + 1  # each cell of t holds the maximum of `size` cells from itself on
+        while size < want:
+            step = min(size, want - size)
+            n = t.shape[d] - step
+            t, size = torch.maximum(t.narrow(d, 0, n), t.narrow(d, step, n)), size + step
+    return t
+
+
 class Router:
+    apart: Apart | None = None  # clearances between two groups of nets, for the routed copper (apart.py)
+
     def __init__(self, b: bmod.Board, pitch: float, device: str, guides: dict | None = None):
         if str(device).startswith("xpu"):
             from . import xpu_compat  # (stock XPU nonzero / boolean indexing / unique are wrong on some stacks)
@@ -273,6 +295,7 @@ class Router:
         self.occ_t = torch.zeros((L * H * W,), device=dev)
         self.occ_v = torch.zeros((H * W,), device=dev)
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        self.apart = Apart(self) if r.apart else None
         self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0, "blocked_skips": 0}
         # guides (router/guides.py): nets routed first, nets held once routed, and where a net's tracks and vias
         # cost nothing extra
@@ -418,7 +441,7 @@ class Router:
         """Where a track e cells wider on each side still fits: full (L, h, w) eroded by e (beyond the window counts
         as not fitting)."""
         bad = F.pad((~full).float(), (e, e, e, e), value=1.0)
-        return F.max_pool2d(bad, 2 * e + 1, 1) <= 0
+        return _box_max(bad, e, pad=False) <= 0
 
     def _escape(self, k: int) -> torch.Tensor:
         """(H, W) cells near net k's pads where it may be narrower than its required width: a track necks down as it
@@ -478,7 +501,7 @@ class Router:
         if self.gap.get(k, (None,))[0] != other:
             return foot
         m = self.must[k]
-        return F.max_pool2d(self._near_partner(k, win).float(), 2 * m + 1, 1, m)
+        return _box_max(self._near_partner(k, win).float(), m)
 
     def _kept_near(self, k: int, pk: int) -> torch.Tensor:
         """(L, H, W): cells where net k's track centre is nearer to the kept tracks of its partner pk than the pair's
@@ -497,7 +520,7 @@ class Router:
                         m[b.copper.index(name)][sl] |= d < R
             t = torch.as_tensor(m, device=self.dev).float()
             if self.must[k]:  # a required width: its centre keeps the added cells farther out
-                t = F.max_pool2d(t, 2 * self.must[k] + 1, 1, self.must[k])
+                t = _box_max(t, self.must[k])
             self._kept_near_c[key] = t
         return self._kept_near_c[key]
 
@@ -526,7 +549,7 @@ class Router:
                     c = torch.as_tensor(g.pad_cells[q], device=self.dev)
                     z[c[:, 1], c[:, 2]] = 1.0
             n = math.ceil((self.width[k] + self.b.rules.pair_gap[self.b.nets[k]]) / g.pitch)
-            z = self._beside[k] = F.max_pool2d(z[None], 2 * n + 1, 1, n)[0] > 0
+            z = self._beside[k] = _box_max(z[None], n)[0] > 0
         return z
 
     def _others(self, k: int, win) -> tuple[torch.Tensor, torch.Tensor]:
@@ -544,12 +567,15 @@ class Router:
                 tgt[(*at, ii[m], jj[m])] -= 1
         d = self.grow[g.net_cls[k]]
         if d > 0:
-            t = F.max_pool2d(t, 2 * d + 1, 1, d)
+            t = _box_max(t, d)
         if dv := d + self.vgrow[g.net_cls[k]]:
-            v = F.max_pool2d(v[None], 2 * dv + 1, 1, dv)[0]
+            v = _box_max(v[None], dv)[0]
         partner = self.gap.get(k, (None,))[0]
         if partner is not None:  # its pair's class gap: the partner keeps farther than another net
             t = t + (self._near_partner(k, win) & ~self._pair_pads(k)[i0:i1, j0:j1]).float()
+        if self.apart is not None and k in self.apart.of:
+            far_t, far_v = self.apart.window(k, win)
+            t, v = t + far_t, v + far_v
         return t, v
 
     def _room(self, k: int, win) -> torch.Tensor:
@@ -620,7 +646,7 @@ class Router:
                 if self.extra[k]:
                     lv = torch.where(self._room(k, j["win"]), 2, lv)
                 if m := self.must[k]:  # a required width is written outside the zone: only where it fits, as in _costs
-                    fits = self._wide_ok(mine(g.owner_t), m) & (F.max_pool2d(others, 2 * m + 1, 1, m) <= 0)
+                    fits = self._wide_ok(mine(g.owner_t), m) & (_box_max(others, m) <= 0)
                     lv = torch.where(self._escape(k)[i0:i1, j0:j1], lv, torch.where(fits, 2, -1))
                 lv = torch.where(others > 0, -1, lv).cpu().numpy()
                 hold = {tuple(o["path"][i].tolist()) for o in jobs if o is not j and o["path"] is not None for i in (0, -1)}
@@ -650,9 +676,11 @@ class Router:
     def _widen(self) -> int:
         """Nets with a wider width (a netclass, or supplies) route at the normal width; here they widen wherever
         the wide track fits (_room). Net by net, footprints refreshed in between, so two wide nets see each other.
-        Returns cells."""
+        Then a net with a required width gets the widest track that fits where its whole width does not (_steps: beside
+        pads), so that a neck takes no other net's whole width. Returns cells."""
         g, n, L = self.g, 0, self.g.L
-        for k in sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}, key=lambda k: (-self.width[k], k)):  # widest first
+        order = sorted({j["net"] for j in self.jobs if self.extra[j["net"]]}, key=lambda k: (-self.width[k], k))  # widest first
+        for k, necks in [(k, False) for k in order] + [(k, True) for k in order if self.must[k]]:
             m = self.extra[k] + self.grow[g.net_cls[k]] + 1
             for j in self.by_net.get(k, []):
                 P = j["path"]
@@ -660,6 +688,11 @@ class Router:
                     continue
                 i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
                 j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
+                if necks:
+                    j["step"] = (P, self._steps(k, P, (i0, i1, j0, j1)))
+                    j.pop("_foot", None)
+                    n += int((j["step"][1] > 0).sum())
+                    continue
                 ok = self._room(k, (i0, i1, j0, j1))
                 mask = ok[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].cpu().numpy()
                 j["wide"] = (P, mask)
@@ -668,6 +701,23 @@ class Router:
             self._refresh({k})
         return n
 
+
+    def _steps(self, k: int, P: np.ndarray, win) -> np.ndarray:
+        """Per path cell of net k: how many cells wider on each side than the normal track fits there, short of the
+        net's whole width (_room with smaller widths). The widths grow by NECK_STEP, so that a neck has few pieces."""
+        g, r, (i0, i1, j0, j1) = self.g, self.b.rules, win
+        o = g.owner_t[g.net_cls[k], :, i0:i1, j0:j1]
+        room = ((o == FREE) | (o == k)) & (self._others(k, win)[0] <= 0)
+        at = torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)
+        out, w = np.zeros(len(P), np.int64), r.track * NECK_STEP
+        while (e := int((w - r.track) / 2 / g.pitch + 1e-9)) < self.extra[k]:
+            if e:
+                fits = self._wide_ok(room, e)[at].cpu().numpy()
+                if not fits.any():
+                    break
+                out[fits] = e
+            w *= NECK_STEP
+        return out
 
     def _wide_kernels(self, ci: int, w: float):
         """Footprint offsets for a track of width w (wider than normal): tracks, then vias, of other nets."""
@@ -716,6 +766,12 @@ class Router:
             kw, kwv = self._wide_kernels(int(g.net_cls[k]), self.width[k])
             ft.append(dil(Pt[lv == 2], kw, "own"))
             fv.append(dil(Pt[lv == 2], kwv, None))
+        if j.get("step") is not None and j["step"][0] is P:  # (_widen: necks as wide as they fit)
+            step = torch.as_tensor(j["step"][1], device=self.dev)
+            for e in sorted(set(j["step"][1].tolist()) - {0}):
+                kw, kwv = self._wide_kernels(int(g.net_cls[k]), self.b.rules.track + 2 * e * g.pitch)
+                ft.append(dil(Pt[(lv == 1) & (step == e)], kw, "own"))
+                fv.append(dil(Pt[(lv == 1) & (step == e)], kwv, None))
         it_, iv = torch.unique(torch.cat(ft)), torch.unique(torch.cat(fv))
         j["_foot"] = (P, (it_, iv))
         return it_, iv
@@ -802,6 +858,8 @@ class Router:
                 self.foot[k] = f
                 self.occ_t.index_add_(0, f[0], torch.ones_like(f[0], dtype=torch.float))
                 self.occ_v.index_add_(0, f[1], torch.ones_like(f[1], dtype=torch.float))
+            if self.apart is not None:
+                self.apart.refresh(k)
 
     # --- one batch of searches
     def _costs(self, jobs, pres: float, hard: bool, couple: bool = False, like=None):
@@ -815,6 +873,8 @@ class Router:
         # shortcut: the core's kernel has no pair gap; port it to kernels.cu if pair batches get slow
         if any(j["net"] in self.gap or j["net"] in self.g_track or j["net"] in self.g_via for j in like):
             pc = None  # (nor guides)
+        if self.apart is not None and any(j["net"] in self.apart.of for j in like):
+            pc = None  # (nor a clearance between two groups of nets)
         if pc is not None and not (couple and any(self._has_copper(self._lead.get(j["net"], -1)) for j in like)) \
                 and not any(j.get("via_level") or j.get("fat") is not None for j in like):  # (the core knows neither)
             return self._costs_core(pc, jobs, C, CV, pres, hard)  # (the pair band stays here: _couple only)
@@ -834,7 +894,7 @@ class Router:
                 fits = self._wide_ok(full, m) | zone
                 ok_t &= fits
                 ok_v &= fits.all(0)  # the wide track ending at a via fits too
-                others_t = torch.where(zone, others_t, F.max_pool2d(others_t, 2 * m + 1, 1, m))
+                others_t = torch.where(zone, others_t, _box_max(others_t, m))
             if hard:
                 ok_t &= others_t <= 0
                 ok_v &= others_v <= 0
@@ -983,12 +1043,13 @@ class Router:
         the batches left keep their paths and are marked "cut"."""
         jobs = sorted(jobs, key=lambda j: (j["win"][1] - j["win"][0]) * (j["win"][3] - j["win"][2]))
         m, L = self.k_pad, self.g.L
+        far = (lambda a, c: max(m, self.apart.cells(a["net"], c["net"]))) if self.apart is not None else (lambda a, c: m)
         batches: list[list] = []  # [jobs, max h, max w]
         for j in jobs:
             h, w = j["win"][1] - j["win"][0], j["win"][3] - j["win"][2]
             for bt in reversed(batches) if apart else batches[-1:]:
                 hb, wb = max(bt[1], h), max(bt[2], w)
-                if (len(bt[0]) + 1) * L * hb * wb <= max_cells and not (apart and any(_overlap(j["win"], q["win"], m) for q in bt[0])):
+                if (len(bt[0]) + 1) * L * hb * wb <= max_cells and not (apart and any(_overlap(j["win"], q["win"], far(j, q)) for q in bt[0])):
                     bt[0].append(j)
                     bt[1], bt[2] = hb, wb
                     break
@@ -1101,7 +1162,14 @@ class Router:
         return out
 
     def _blockers(self, j) -> list:
-        """Other nets' connections j runs into, or that run into j's footprint (all candidates in one pass)."""
+        """Other nets' connections j runs into, or that run into j's footprint (all candidates in one pass), and those
+        that stand nearer than a clearance between two groups of nets allows."""
+        near = self._touching(j)
+        if self.apart is not None and j["net"] in self.apart.of:
+            near += [v for v in self.apart.blockers(j) if not any(v is x for x in near)]
+        return near
+
+    def _touching(self, j) -> list:
         (jt, jv), (pt, pv), m = self._job_foot(j), self._flat(j), self.k_pad
         g, w = self.g, j["win"]
         cand = [v for v in self.jobs if v["net"] != j["net"] and v["path"] is not None and not (
@@ -1228,7 +1296,11 @@ class Router:
         a = b = 0
         for j, v in zip(live, V):
             n = len(j["path"])
-            out[id(j)] = np.concatenate([j["path"][bad[a:a + n]], v[vbad[b:b + len(v)]]])
+            on, von = bad[a:a + n], vbad[b:b + len(v)]
+            if self.apart is not None and j["net"] in self.apart.of:
+                far_t, far_v = self.apart.hits(j)
+                on, von = on | far_t, von | far_v
+            out[id(j)] = np.concatenate([j["path"][on], v[von]])
             a, b = a + n, b + len(v)
         for k, jobs in self.by_net.items():  # same-net vias of different connections too close (not the same cell)
             vv = [(j, c) for j in jobs if j["path"] is not None for c in self._vias(j)]
@@ -1418,7 +1490,10 @@ class Router:
         try:
             straightened = self._straighten(t0, budget_s)
             coupled = self._first_coupled + self._couple(t0, budget_s)
-            tuned = self._tune_pairs(t0, budget_s)
+            # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
+            # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
+            late = budget_s + min(30.0, max(5.0, 0.05 * budget_s))
+            tuned = self._tune_pairs(t0, late)
             improved = self._improve(t0, budget_s)
             unvia = self._unvia(t0, budget_s)
             fattened = self._fatten(t0, budget_s)
@@ -1427,7 +1502,10 @@ class Router:
             self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
             shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
             necks = self._neck_repair(t0, budget_s) if self.necks else None  # (before the bumps: no new vias there)
-            grouped = self._tune_groups(t0, budget_s)  # (after every pass that can shorten a path)
+            grouped = self._tune_groups(t0, late)  # (after every pass that can shorten a path)
+            # each net of a group was tuned on its own: the two halves of a pair can differ by the skew of the group
+            if any(x["kind"] == "skew" for x in (self.b.rules.rules_file or {}).get("rules", [])):
+                self._tune_pairs(t0, late)
             widened = self._widen()
         finally:
             gridmod.TIE = 0.0
@@ -1541,7 +1619,7 @@ class Router:
                 t = torch.as_tensor(cells, device=self.dev).reshape(-1, 3)
                 z[t[:, 1], t[:, 2]] = 1.0
         reach = math.ceil(max(NECK_REACH, 2 * (self.width[a] + gap + self.width[c])) / g.pitch)
-        zone = F.max_pool2d(z[None], 2 * reach + 1, 1, reach)[0] > 0
+        zone = _box_max(z[None], reach)[0] > 0
         if self.must[a]:
             zone |= self._escape(a)
         old_must, old_zone = self.must[a], self._zone.get(a)
@@ -2057,6 +2135,8 @@ class Router:
         f = self.foot.get(k)
         if f is not None:
             others.view(-1).index_add_(0, f[0], -torch.ones_like(f[0], dtype=torch.float))
+        if self.apart is not None and k in self.apart.of:
+            others += self.apart.window(k, (0, g.H, 0, g.W))[0]
         out = {}
         for l, area in g.plane_layers.get(k, {}).items():
             o = g.owner_t[ci, l]
@@ -2165,11 +2245,16 @@ class Router:
             # a tuning profile's width per layer is KiCad's maximum there; routed with the normal footprints (room for
             # the wider track), written no wider than the profile
             cap = r.net_layer_max.get(net, {})
+            more = j["step"][1] if j.get("step") is not None and j["step"][0] is p else None  # (_widen)
             run = None  # [first cell, last cell, step, width]
             for t in range(1, len(p) + 1):
                 step = tuple(p[t][1:] - p[t - 1][1:]) if t < len(p) and p[t][0] == p[t - 1][0] else None
-                w = min((r.neck, r.track, wk)[min(lv[t - 1], lv[t])] if step else r.track,
-                        cap.get(self.b.copper[p[t - 1][0]], math.inf))
+                level = min(lv[t - 1], lv[t]) if step else 1
+                w = (r.neck, r.track, wk)[level]
+                if level == 1 and step and more is not None:  # (a cell at the whole width fits every step)
+                    a, c = (more[x] if lv[x] == 1 else self.extra[j["net"]] for x in (t - 1, t))
+                    w = round(r.track + 2 * min(a, c) * g.pitch, 4)
+                w = min(w, cap.get(self.b.copper[p[t - 1][0]], math.inf))
                 if run and step == run[2] and w == run[3]:
                     run[1] = t
                     continue
@@ -2317,7 +2402,7 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
     seen: dict = {}  # the arrays of one `others` list (it stays the same over many calls of clear)
 
     def gaps(n, nets, kind):  # per net of `nets`: the clearance between a via of net n and `kind` copper of it
-        return np.array([max(rules.clr(n), rules.clr(o), rules.pair(kind, "via")) for o in nets])
+        return np.array([max(rules.clr(n), rules.clr(o), rules.pair(kind, "via"), rules.between(n, o)) for o in nets])
 
     def arrays(others):
         if seen.get("id") is not others:
@@ -2473,9 +2558,9 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
         S = [t for t in tracks if t[5] == li and t[6] != p.net]
         V = [v for v in vias if v[3] != p.net]
         S_xy = np.array([t[:4] for t in S], float).reshape(-1, 4)
-        S_need = np.array([max(r.clr(p.net), r.clr(t[6])) + (w + t[4]) / 2 for t in S])
+        S_need = np.array([max(r.clr(p.net), r.clr(t[6]), r.between(p.net, t[6])) + (w + t[4]) / 2 for t in S])
         V_xy = np.array([v[:2] for v in V], float).reshape(-1, 2)
-        V_need = np.array([max(r.clr(p.net), r.clr(v[3])) + (w + v[2]) / 2 for v in V])
+        V_need = np.array([max(r.clr(p.net), r.clr(v[3]), r.between(p.net, v[3])) + (w + v[2]) / 2 for v in V])
         owner = g.owner_n[g.net_cls[k], li].cpu().numpy()
         t, best = np.arange(0.0, reach, step), None
         for d in range(8):
@@ -2649,14 +2734,15 @@ def drc_new_and_routing(errors: list[dict], was: list[dict], kept_ids=frozenset(
 def _drc_failure(e: Exception) -> str:
     """One sentence on why KiCad's check has no result."""
     if isinstance(e, subprocess.TimeoutExpired):
-        return f"kicad-cli did not finish in {e.timeout:g} s"
+        return f"kicad-cli did not finish in {e.timeout:.0f} s"
     if isinstance(e, FileNotFoundError):
         return "kicad-cli was not found"
     return " ".join(str(e).split())[:300] or type(e).__name__
 
 
 def outcome(rep: dict) -> dict:
-    """The run's result in plain words; ok = every connection routed and no routing error found."""
+    """The run's result in plain words; ok = every connection routed, no routing error found, and every rule of the
+    user's rules file met."""
     k = rep.get("kicad_drc")
     unrouted = k["unconnected"] if k else rep["unrouted"]
     from ..verify.opens import counts
@@ -2683,6 +2769,13 @@ def outcome(rep: dict) -> dict:
         msg = (f"NOT CHECKED: KiCad's design rule check did not finish ({rep['drc_error']}). The routed board is written. "
                "Open it in KiCad, press B to fill the pours, and run Inspect > Design Rules Checker before you order."
                + (f" {unrouted} connection(s) are missing, by the count of the router.{why}" if unrouted else ""))
+    if not_met := (rep.get("rules_file") or {}).get("not_met"):  # KiCad's DRC does not know these rules
+        said = f"{len(not_met)} of your own rules (rules file) are not met: " + "; ".join(not_met)
+        msg = msg + " Also " + said + "." if bad else (
+            f"RULES NOT MET: all connections are routed, but {said}. KiCad's design rule check does not look at these rules." + (
+                f" It found no error from the routing{', but ' + str(k['errors']) + ' error(s) that the input board already had' if k['errors'] else ''}."
+                if k else " Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."))
+        bad.append(said)
     if changed := (rep.get("kept_copper") or {}).get("changed"):
         bad.insert(0, f"{len(changed)} kept track(s) / via(s) changed in the output")
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". This is a pcbroute error: compare the output with "
@@ -2757,12 +2850,12 @@ def main(argv=None) -> int:
     return 0 if rep["result"]["ok"] else 2
 
 
-def _input_drc(board: Path, applied: dict | None, copper: object = None) -> list:
+def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout: float = 600) -> list:
     """KiCad DRC errors of the input board. With a rules file: of a copy with the same rules as the output, so that
     an old problem that only the file's rules show is not counted as a routing error."""
     from ..verify import drc_kicad
     if applied is None and copper is None:
-        return drc_kicad.run_drc(board).errors
+        return drc_kicad.run_drc(board, timeout=timeout).errors
     with tempfile.TemporaryDirectory(prefix="pcbroute-input-") as td:
         copy = Path(td) / board.name
         for ext in (".kicad_pcb", *COMPANIONS):
@@ -2772,7 +2865,7 @@ def _input_drc(board: Path, applied: dict | None, copper: object = None) -> list
             copper_rules.write_project(copy, copper)
         if applied is not None:
             rules_file.write_project(copy, applied)
-        return drc_kicad.run_drc(copy).errors
+        return drc_kicad.run_drc(copy, timeout=timeout).errors
 
 
 def _route_board(a, dst: Path, progress) -> dict:
@@ -2844,7 +2937,11 @@ def _route_board(a, dst: Path, progress) -> dict:
         rep["open_reasons"] = {"error": f"{type(e).__name__}: {e}"}
         print(f"warning: the reasons for the open connections are not available: {e}")
     verify_start = time.monotonic()
-    progress.stage("checking", "measuring the new board" if a.no_drc else "running KiCad's design rule check (DRC) on the new board")
+    # all calls of KiCad together get as long as the search had, at least KICAD_S. The user sees whose turn it is
+    kicad_end = verify_start + max(KICAD_S, a.budget)
+    left = lambda: max(20.0, kicad_end - time.monotonic())  # noqa: E731
+    kicad = lambda what: progress.stage("checking", f"waiting for KiCad: {what} (at most {clock(left())})")  # noqa: E731
+    progress.stage("checking", "measuring the new board")
     q, d0 = r.quality(segs, vias), design_stats(a.board)
     ours = design_stats(dst)["width"]  # per net, the same median measure as the designer's (a maximum hid necking)
     q.update(designer={"length_mm": d0["length_mm"], "vias": d0["vias"]},
@@ -2858,8 +2955,9 @@ def _route_board(a, dst: Path, progress) -> dict:
         from ..verify.opens import open_connections
         os.environ["PCBROUTE_REFILL_POURS"] = "1"
         failed = OSError, RuntimeError, ValueError, subprocess.SubprocessError  # (a stopped check leaves the board as written)
+        kicad("its design rule check (DRC) of the new board")
         try:
-            d = drc_kicad.run_drc(dst, save=True)
+            d = drc_kicad.run_drc(dst, save=True, timeout=left())
         except failed as e:  # the routed board is there: the user gets it, with a report that says it is not checked
             d, rep["drc_error"] = None, _drc_failure(e)
     if not a.no_drc and d is not None:
@@ -2870,14 +2968,16 @@ def _route_board(a, dst: Path, progress) -> dict:
             kept = [v for v in kept if v not in drop]
             write(a.board, dst, segs, vias, b.rules, kept, b.kept)
             rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
+            kicad("the check again, without vias that joined nothing")
             try:
-                d = drc_kicad.run_drc(dst, save=True)
+                d = drc_kicad.run_drc(dst, save=True, timeout=left())
             except failed as e:  # (the result so far is of the board with these vias)
                 d, rep["drc_error"] = None, _drc_failure(e)
     if not a.no_drc and d is not None:
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
+        kicad("its check of your board before routing, to compare")
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
-            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None), True
+            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None, left()), True
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
@@ -2889,7 +2989,7 @@ def _route_board(a, dst: Path, progress) -> dict:
         # - a pad our tracks left with one pour spoke: a track from it into the pour
         from . import rejoin
         spokes, joined, turn, idle, repair_end = [], 0, 0, 0, time.monotonic() + REPAIR_S
-        while checked and idle < 2 and (turn < 2 or time.monotonic() < repair_end):
+        while checked and idle < 2 and time.monotonic() < kicad_end and (turn < 2 or time.monotonic() < repair_end):
             faults, new, more, pockets = drc_new_and_routing(d.errors, was, ids)[0], [], [], []
             if turn % 2:
                 more = thermal_spokes(dst, faults, r.g)
@@ -2906,8 +3006,9 @@ def _route_board(a, dst: Path, progress) -> dict:
                 segs2 = segs2 + spokes
                 kept2 = rejoin.stitching(lambda v: stitching_that_fits(v, segs2, vias2, b.rules, r.g), kept)
             write(a.board, dst, segs2, vias2, b.rules, kept2, b.kept)
+            kicad("the check of a repair")
             try:
-                d2 = drc_kicad.run_drc(dst, save=True)
+                d2 = drc_kicad.run_drc(dst, save=True, timeout=left())
             except failed as e:  # keep the board that was checked
                 rejoin.drop(r, new)
                 dst.write_bytes(before)
@@ -2927,6 +3028,7 @@ def _route_board(a, dst: Path, progress) -> dict:
             q.update(r.quality(segs, vias))
             q["length_ratio"] = round(q["length_mm"] / max(d0["length_mm"], 1e-9), 2) if d0["length_mm"] else None
         rep["segments"] = len(segs)
+        progress.stage("checking", "measuring the new board")
         new, routing = (Counter(v.get("type") for v in x) for x in drc_new_and_routing(d.errors, was, ids))
         rep["kicad_drc"] = {"version": d.kicad_version, "unconnected": len(d.unconnected), "errors": len(d.errors), "by_type": d.by_type(),
                             "unconnected_capped": d.unconnected_capped,  # KiCad stops at 499: "at least"
@@ -2947,7 +3049,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     # all vias of the written board (routed + kept stitching) against all of the designer's, after the DRC's drops
     q["via_ratio"] = round(design_stats(dst)["vias"] / d0["vias"], 2) if d0["vias"] else None
     if narrow := q.get("below_class_width"):
-        warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm" for n, mm in narrow.items())
+        least = {n: min(s[6] for s in segs if s[5] == n) for n in narrow}
+        warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm (down to {least[n]:g} mm wide)" for n, mm in narrow.items())
         rep["skipped_rules"] = [*rep["skipped_rules"], warn]
         print(f"warning: {warn}")
     for pair, x in q.get("pair_gap", {}).items():
@@ -2965,12 +3068,15 @@ def _route_board(a, dst: Path, progress) -> dict:
                 rep[name] = {"error": f"{type(e).__name__}: {e}"}
     if applied is not None:  # the SI checks: pairs, length groups, keep-aways, impedance
         si = rules_file.check_routed(dst, applied)
+        from ..verify import si_rules
         rep["rules_file"]["checks"] = si
-        for name, part in si.items():
-            if isinstance(part, dict) and not part.get("ok", True):
-                warn = f"rules file: the {name.replace('_', ' ')} check failed (see rules_file.checks in the report)"
-                rep["skipped_rules"] = [*rep["skipped_rules"], warn]
-                print(f"warning: {warn}")
+        if rep["rules_file"]["file"] != rules_file.INFERRED:  # (nobody asked for the rules from net names)
+            rep["rules_file"]["not_met"] = si_rules.unmet(si)
+        advice = [f"advice: the {part.replace('_', ' ')} check failed (see rules_file.checks in the report)"
+                  for part in si_rules.ADVICE if not si[part].get("ok", True)]
+        for warn in [f"rule not met: {x}" for x in rep["rules_file"].get("not_met", [])] + advice:
+            rep["skipped_rules"] = [*rep["skipped_rules"], warn]
+            print(f"warning: {warn}")
     if b.kept:  # never hand back a board whose kept copper changed (KiCad saved it after the DRC)
         rep["kept_copper"]["changed"] = kept_changes(b.kept, dst)
     if a.fab != "none":

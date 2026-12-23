@@ -1,6 +1,6 @@
 # macropad_4x4
 
-**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
+**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
 
 Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display header and a Raspberry Pi Pico.
 
@@ -24,11 +24,9 @@ Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display
 
 ## Last result
 
-**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text. The result below is from the old files.
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
-
-- 65 connections, 0 open, 0 KiCad DRC errors, 193 s.
+- 65 connections, 0 open, 0 KiCad DRC errors, 39 s.
 - Message: All connections routed, no design-rule errors from the routing.
 - Note from the router: a keepout forbids pads; the router does not enforce that.
 

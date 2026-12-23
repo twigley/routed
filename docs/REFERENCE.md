@@ -10,7 +10,7 @@ pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only
 pcbroute auto board.kicad_pcb -o out/ [--keep-tracks all|locked] # placed board: route only
 pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
 pcbroute import board.PcbDoc -o out/                            # board of another tool -> out/import/board.kicad_pcb
-pcbroute verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [--critical-nets nets.json]
+pcbroute verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [-c rules.yaml] [--critical-nets nets.json]
 pcbroute report out/                                            # the result in words
 pcbroute ui                                                     # local web page
 ```
@@ -44,7 +44,10 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--rules-from-copper auto\|off` | Where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
 
-The time budget is approximate: the writes and the final checks can finish some seconds after the deadline.
+The time budget is approximate: the writes and the final checks can finish after the deadline. All calls of KiCad's DRC
+after the routing share one limit: as long as the budget, but at least 2 minutes. The progress line says
+`waiting for KiCad` and shows the time that is left. If KiCad needs longer, the board is written and the result is
+`NOT CHECKED`.
 If time runs out between attempts, `auto` keeps the best completed route.
 Schematic runs limit the optional placement iterations of each attempt: they stop at 40 % of the time left at the start
 of the attempt, at most 600 seconds, and always keep a third of the time left (up to 30 seconds) for routing. For a
@@ -82,10 +85,11 @@ conservatively takes the largest clearance. The board minimum, Default clearance
 floor and local pad constraints still apply. Final KiCad DRC remains necessary for custom
 rules and geometry that the placer estimates.
 
-`auto` exits with 0 when routing passes and the selected fab has no violations.
-It exits with 2 for an incomplete route, a routing error, a fab violation or no placement.
-Check `board_clean` separately for errors elsewhere on the board.
-By default, `verify` bases its exit code on DRC. Read its practice checks for fab violations.
+`auto` exits with 0 when routing passes, the selected fab has no violations, and the board meets each rule of your
+rules file. It exits with 2 for an incomplete route, a routing error, a fab violation, a rule that is not met or no
+placement. Check `board_clean` separately for errors elsewhere on the board.
+By default, `verify` bases its exit code on DRC and on the rules file. Read its practice checks for fab violations.
+It takes the rules file from `-c`, or from the `report.json` beside the board. `-c none` leaves these rules out.
 
 ## Strict verification
 
@@ -244,6 +248,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `connected` | Nothing is left unconnected (KiCad DRC after a pour refill) |
 | `router_clean` | The board is connected, and no DRC violation involves the router's tracks or vias |
 | `board_clean` | The board is connected and KiCad finds no DRC error on the whole board. `null` if `kicad-cli` did not run |
+| `rules_ok` | Only with a rules file: the board meets each rule of it (pairs, impedance, equal lengths, keep-aways, via necks). KiCad's own result stays in `board_clean` |
+| `rules_not_met` | The rules that the board does not meet, one sentence each, with the amount. The measured values are in `rules_file.checks`. Its `reference` and `via_stubs` parts are advice: they do not change the result |
 | `drc_error` | Only if KiCad's check did not finish: the reason. The routed board is written, but nobody checked it. `router_clean` is then `false`, and the exit code is 2 |
 | `checks` | Explicit KiCad and fab status in auto summaries. Use `checks.fab == "passed"` to require evidence. The older `fab_ok` also allows missing or disabled checks. |
 | `unrouted`, `drv` | Connections left open. DRC violations that involve router copper |
@@ -259,7 +265,8 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 
 `pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
 `ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`,
-`CONNECTED, NOT CHECKED (KiCad's DRC did not finish)`.
+`CONNECTED, NOT CHECKED (KiCad's DRC did not finish)`, `RULES NOT MET (no KiCad error, but rules of your rules file are
+not met)`. With unmet rules, `CONNECTED, router DRC errors` and `INCOMPLETE` end with `, RULES NOT MET`.
 
 ### Open connections
 

@@ -56,6 +56,7 @@ def main(name, budget=None, no_dru=False, no_rules=False):
                    kicad_routing_errors=kc.get("routing_errors"), kicad_by_type=kc.get("by_type"),
                    message=(rep.get("result") or {}).get("message"), skipped_rules=rep.get("skipped_rules"),
                    open_reasons=(rep.get("open_reasons") or {}).get("by_category"),
+                   rules_not_met=rep.get("rules_not_met"),
                    rules_checks=(rep.get("rules_file") or {}).get("checks") if rep.get("rules_file") else None)
         best = tmp / "out" / "best"
         if (best / f"{name}.kicad_pcb").exists():

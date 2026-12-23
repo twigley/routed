@@ -17,4 +17,4 @@ budget: 5m
 remeasure: "The board files were made again on 2026-12-23. The parts and their places did not change, only the note text and the value text of the mounting holes. The result below is from the old files."
 rules_file: rules.yaml
 erc_accepted: [pin_to_pin]
-status: routes_clean
+status: rules_not_met

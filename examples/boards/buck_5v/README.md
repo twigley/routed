@@ -1,8 +1,8 @@
 # buck_5v
 
-**Warning:** This board is an example, not a proven design. We checked the circuit against the data sheets by reading, see the [sample circuit check](../../../docs/release/SAMPLE_CIRCUIT_CHECK.md). Nobody built or tested it. Check the circuit again before you use any part of it.
+**Warning:** This board is an example, not a proven design. Nobody built or tested it. Check the circuit against the data sheets before you use any part of it.
 
-Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and a TVS diode for small transients only.
+Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and surge diode.
 
 - Copper layers: 2 (1.6 mm FR4, 35 um copper)
 - Rules file: `rules.yaml`, give it with `-c`
@@ -26,22 +26,18 @@ Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and a 
 
 ## Last result
 
-**To measure again:** The board files were made again on 2026-12-23. The parts and their places did not change, only the note text. The result below is from the old files.
+pcbroute at commit `c6feec1`, on the CPU of a laptop with 8 threads, budget 5m:
 
-pcbroute at commit `78189e4`, on the CPU of a laptop with 8 threads, budget 5m:
-
-- 29 connections, 0 open, 0 KiCad DRC errors, 41 s.
+- 29 connections, 0 open, 0 KiCad DRC errors, 25 s.
 - Message: All connections routed, no design-rule errors from the routing.
-- Note from the router: narrower than the net class width: /SW 0.95 mm, /VIN 0.45 mm.
+- Note from the router: narrower than the net class width: /SW 0.95 mm (down to 0.586 mm wide), /VIN 0.45 mm (down to 0.586 mm wide).
 
 The routed board is `routed/buck_5v.kicad_pcb`.
 
-## Known hard case: the keep-away
+## Notes on the result
 
-`rules_with_keepaway.yaml` adds `keepaway: [{a: /FB, b: /SW, min_mm: 1.0}]`. With it, pcbroute at commit `7f08f70`
-leaves two connections open: EN from R3 to U1 pin 2, and FB at U1 pin 1 (reason: "no way past the fixed obstacles").
-The router gives FB a clearance of 1.0 mm against all nets, not only against SW. The pads of U1 are 0.95 mm apart, so
-no track can leave pin 1 or pin 2. The result of that run is in `known_hard/result_with_keepaway.json`.
-`rules.yaml` has no keep-away, so that the board routes. Check by eye that FB stays away from SW and L1.
+- The keep-away holds between FB and SW only, so FB and EN can leave the pins of U1 (0.95 mm apart). Until 2026-12-23
+  the router counted the 1.0 mm against all nets, and both stayed open.
+- Check by eye that FB also stays away from the inductor L1. The keep-away knows nets, not parts.
 
 The files and the scripts are described in the [list of example boards](../README.md).

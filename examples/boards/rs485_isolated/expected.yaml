@@ -16,4 +16,4 @@ checks:
 budget: 5m
 remeasure: "The board files changed on 2026-12-23 (two ferrite beads, new nets GND2C and VISOOUT, a notch in the GND2 pour). The result below is from the old files."
 rules_file: none
-status: known_hard
+status: routes_clean
