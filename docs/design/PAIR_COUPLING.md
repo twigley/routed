@@ -82,7 +82,8 @@ runs from 0 to 4). But we set the rule before the test. The change is in the his
 If the owner prefers the coupling, `git checkout e868ac6 -- pcbroute/router/route.py` brings the router part back. Its length tuning
 then also needs `series=True` in `Router._pair_lengths`. A better next step is a smaller change: the class width that counts twice
 (cause 1) touches only pairs with a class width, and `machdyne-werkzeug` has none. It needs its own measurement, with changed costs and
-not with orders only.
+not with orders only. That change is prepared, with its rule and a script: see the [pair width trial](trials/pair_width/README.md). Only 19 of 51
+development boards with pairs have a pair class width, so it cannot give the whole gain of the table above.
 
 ## Causes
 
