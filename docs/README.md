@@ -66,6 +66,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Why small and mid-size boards fail](design/SMALL_BOARD_FAILURES.md) | The cause of each open connection and routing error on 28 boards, what this fixed, and what remains | design note (2026-12-23) |
 | [Why a connection stays open](design/OPEN_REASONS.md) | The reason that the router records for each open connection, how it proves it, and the time limit inside a round | design note (2026-12-22) |
 | [Confirmation runs of 2026-12-21](design/CONFIRM_2026-12-21.md) | GPU runs of the fixes: dual_smd, held-out boards, pairs, placement, baseline seeds 2 and 3, rules from the copper | design note (2026-12-21) |
+| [Escape stage trial](design/trials/escape/README.md) | Do dense boards need a separate step that leads the tracks out of the chips? 32 runs, answer: no | design note (2026-12-23) |
 | [Retry order trial](design/trials/retry_order/README.md) | Do connections that failed go first on a retry? Tested on 8 boards, rule not met, not added | design note (2026-12-23) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |

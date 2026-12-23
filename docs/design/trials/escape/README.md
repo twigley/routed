@@ -1,13 +1,30 @@
 # Do dense boards need a separate escape stage?
 
-Status: experiment prepared on 2026-12-22, not yet run on the graphics card. This note fixes the score and the decision
-rule before the runs. Do not change them after the first run.
+Status: decided on 2026-12-23: **do not build an escape stage.** The short form ran (32 runs, RTX 3070 Laptop GPU, 300 s, one
+run for each variant). The score and the decision rule below were fixed before the runs.
+
+## Result
+
+- **Even the designer's own escapes do not finish these boards.** They are an upper limit for a stage of our own. With them
+  (variant B), the router closes half of the open connections on 2 of 6 boards by the KiCad count, and on 0 of 6 by the
+  router count. The rule asks for most boards.
+- **The same length of copper at other places helps nearly as often.** B is clearly better than the control C on 2 of 5
+  boards (KiCad count) and on 0 of 5 (router count).
+- So the limit is the space in the channels, or the search. It is not the way out of the chip.
+- The check board `starlighteye` connects in all four variants.
+- **Limits.** One run for each variant, so the number of one board can be chance. On `zynq-som-pinguz` the kept pours join nearly all:
+  1 connection stays open by the KiCad count, and 56 by the router count. We did not run the full form, because the rule
+  asks for it only if the short form does not decide.
+
+The [summary of the 32 runs](summary_short_2026-12-23.txt) has all numbers.
+
+## Question
 
 An escape (or fan-out) is the short track from a pad of a ball grid array (BGA) or fine-pitch part to the free area
 beside the part, with the via that it needs. The router has no separate stage for it: one search routes each connection
 from pad to pad. The exception is the exact stub for a pin with no legal cell (`pcbroute/router/escape.py`).
 
-**Question.** Do boards with large BGA and fine-pitch parts fail because this stage is missing? Of the boards with more
+Do boards with large BGA and fine-pitch parts fail because this stage is missing? Of the boards with more
 than 400 connections, 0 of 10 with a BGA connect, and 5 of 17 without (saved runs of 2026-12-21, commit `c9dc387`).
 
 **Method.** We keep a part of the designer's finished copper and let the router do the rest. If the designer's escapes do
