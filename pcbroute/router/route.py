@@ -252,6 +252,7 @@ class Router:
         named = _pairs(b.nets)
         self.pairs = named + [(a, c) for a, c in r.extra_pairs if {a, c} not in [set(x) for x in named]]
         self.follow = {g.net_id[n]: g.net_id[p] for p, n in self.pairs if p in g.net_id and n in g.net_id}  # N -> P
+        self._doubled_pads()
         # a class's pair gap wider than the clearance: net -> (partner, cells: the partner's path is kept that far,
         # before the `must` cells that _costs adds)
         self.gap: dict = {}
@@ -346,6 +347,27 @@ class Router:
                max(0, cells[:, 2].min() - m), min(g.W, cells[:, 2].max() + m + 1))
         return {"net": k, "src": g.pad_cells[pa], "dst": g.pad_cells[pc], "win": tuple(int(x) for x in win),
                 "pads": (pa, pc), "path": None}
+
+    def _doubled_pads(self) -> None:
+        """A pair net's connection to another part may end on any pad of the net that this part joins by itself: a
+        USB-C connector has two pads for each half (usbc_uart: the two nearest pads are not beside each other)."""
+        g, pads = self.g, self.b.pads
+        fp = lambda q: pads[q].fp if q < len(pads) else None  # noqa: E731  (kept copper has no part)
+        for k in set(self.follow) | set(self.follow.values()):
+            joined: dict = {}  # pad -> the pads of its part that this net's connections inside the part join
+            jobs = [j for j in self.by_net.get(k, []) if not j.get("via_end")]
+            inside = lambda j: fp(j["pads"][0]) is not None and fp(j["pads"][0]) == fp(j["pads"][1])  # noqa: E731
+            for a, c in (j["pads"] for j in jobs if inside(j)):
+                both = joined.get(a, {a}) | joined.get(c, {c})
+                joined.update({q: both for q in both})
+            for j in jobs:
+                if inside(j):
+                    continue
+                a, c = (sorted(joined.get(q, {q})) for q in j["pads"])
+                if len(a) + len(c) > 2:
+                    wins = np.array([self._pair(k, x, y)["win"] for x in a for y in c])
+                    j.update(src=np.concatenate([g.pad_cells[q] for q in a]), dst=np.concatenate([g.pad_cells[q] for q in c]),
+                             win=tuple(int(f(w)) for f, w in zip((min, max, min, max), wins.T)))
 
     def _grow(self, j, times: int = 2) -> bool:
         """Widen a connection's window by half its larger side + 2 mm each way (at most `times` times)."""
@@ -1788,12 +1810,23 @@ class Router:
         paths = [j["path"] for j in self.by_net.get(a, []) if j["path"] is not None]
         if not paths or not self._has_copper(b):
             return 0.0
-        g, P, m = self.g, np.concatenate(paths), PAIR_BAND + 1
+        return float(self._in_band(a, b, np.concatenate(paths)).mean())
+
+    def _beside_partner(self, j) -> np.ndarray:
+        """Per path cell of a connection of a pair: it runs beside the partner."""
+        pk = self._lead.get(j["net"])
+        if pk is None or not self._has_copper(pk):
+            return np.zeros(len(j["path"]), bool)
+        return self._in_band(j["net"], pk, j["path"])
+
+    def _in_band(self, a: int, b: int, P: np.ndarray) -> np.ndarray:
+        """Per path cell P of net a: it is in the band right beside net b's footprint."""
+        g, m = self.g, PAIR_BAND + 1
         i0, i1 = max(0, int(P[:, 1].min()) - m), min(g.H, int(P[:, 1].max()) + m + 1)
         j0, j1 = max(0, int(P[:, 2].min()) - m), min(g.W, int(P[:, 2].max()) + m + 1)
         fm = self._partner_mask(a, b, (i0, i1, j0, j1))
         band = (F.max_pool2d(fm[None], 2 * PAIR_BAND + 1, 1, PAIR_BAND)[0] > 0) & (fm == 0)
-        return float(band[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].float().mean())
+        return band[torch.as_tensor(P[:, 0]), torch.as_tensor(P[:, 1] - i0), torch.as_tensor(P[:, 2] - j0)].cpu().numpy()
 
     def _pair_lengths(self, n: int, p: int) -> tuple[float, float]:
         """quality.pair_lengths (mm) of nets n and p as they would be written now."""
@@ -1829,9 +1862,10 @@ class Router:
                 break
             k_net = n if ln < lp else p
             jobs = [j for j in self.by_net.get(k_net, []) if j["path"] is not None and not j.get("via_end")]
-            for j in sorted(jobs, key=lambda j: len(j["path"]), reverse=True):
+            jobs.sort(key=lambda j: len(j["path"]), reverse=True)
+            for j, apart_only in [(j, True) for j in jobs] + [(j, False) for j in jobs]:  # where the pair is apart, first
                 old = j["path"]
-                if not self._bump(j, off / self.g.pitch):
+                if not self._bump(j, off / self.g.pitch, apart_only):
                     continue
                 a, b = self._pair_lengths(n, p)
                 if abs(a - b) < off - 1e-6:
@@ -1880,11 +1914,12 @@ class Router:
             done += max(L.values()) - min(L.values()) <= grp["max_mm"] + 1e-9
         return done
 
-    def _bump(self, j, missing: float) -> bool:
+    def _bump(self, j, missing: float, apart_only: bool = False) -> bool:
         """One bump adding about `missing` cells of length (at most 1 mm out) on one of j's longest straight runs,
         at its middle or a quarter in, either side: the first spot where it fits (a coupled pair's partner
         blocks one side of every run, so the middle of the longest alone often fails: otter-iron, gmsl). The two
-        legs are track width + clearance apart, centre to centre, or more: closer, they short the bump out."""
+        legs are track width + clearance apart, centre to centre, or more: closer, they short the bump out.
+        apart_only: only spots where j does not run beside its pair's partner, so that the bump takes no coupling."""
         g, P, k_net = self.g, j["path"], j["net"]
         apart = self.width[k_net] + max(g.classes[g.net_cls[k_net]], self.b.rules.pair("track", "track"))  # mm
         step = np.diff(P, axis=0)
@@ -1904,7 +1939,9 @@ class Router:
         i0, _, j0, _ = j["win"]
         before = sum(len(c) for c in self.all_conflicts())
         Cn = C[0].cpu().numpy()
-        for length, a, along, f in [(*run, f) for run in sorted(runs, reverse=True)[:6] for f in (2, 1, 3)]:
+        beside = self._beside_partner(j) if apart_only else None
+        spots = [(*run, f) for run in sorted(runs, reverse=True)[:None if apart_only else 6] for f in (2, 1, 3)]
+        for length, a, along, f in spots:
             d = step[a, 1:]
             unit = SQ2 if abs(d).sum() == 2 else 1.0
             for c in range(along // 3, -1, -1):  # the cut: smaller for a bump too low to hold it (each loses length)
@@ -1914,6 +1951,8 @@ class Router:
             if k < 1:
                 return False
             mid = a + c + (length - along - 2 * c) * f // 4
+            if beside is not None and beside[mid - c:mid + along + c + 1].any():
+                continue
             rest = np.concatenate([P[:a], P[a + length + 1:]])  # j's own path off this run
             if self._bump_at(j, P, mid, d, k, along, c, Cn, i0, j0, before, rest, apart):
                 return True

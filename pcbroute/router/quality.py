@@ -115,9 +115,16 @@ def _pairs(nets):
 def pair_lengths(b, p: str, n: str, tracks, vias) -> tuple[float, float]:
     """Each pair net's copper length between the two parts both connect (pad centre to pad centre, a part's pads on
     the net averaged; the longest such span where they share more parts): the length a signal travels, without the
-    side branches (a second connector pin, a pull-up). Sharing fewer than two parts: each net's whole copper."""
-    pads = lambda net, f: [q for q, x in enumerate(b.pads) if x.net == net and x.fp == f]
-    both = sorted({x.fp for x in b.pads if x.net == p} & {x.fp for x in b.pads if x.net == n})
+    side branches (a second connector pin, a pull-up). Two series parts, one in each net (USB resistors), count as one
+    shared part. Sharing fewer than two parts: each net's whole copper."""
+    parts = [{x.fp for x in b.pads if x.net == net} for net in (p, n)]
+    both = sorted(parts[0] & parts[1])
+    own = [s - set(both) for s in parts]
+    twin = {}  # the part of p's net -> the part in its place in n's net
+    if len(both) == 1 and len(own[0]) == len(own[1]) == 1:
+        twin = {(p, "series"): own[0].pop(), (n, "series"): own[1].pop()}
+        both.append("series")
+    pads = lambda net, f: [q for q, x in enumerate(b.pads) if x.net == net and x.fp == twin.get((net, f), f)]
     spans = []
     if len(both) >= 2:
         D = []
@@ -125,7 +132,7 @@ def pair_lengths(b, p: str, n: str, tracks, vias) -> tuple[float, float]:
             g, ids = _net_graph(b, net, tracks, vias, {}, centre=True)
             d = {f: dijkstra(g, indices=[ids[("pad", q)] for q in pads(net, f)]) for f in both}
             D.append({(f, h): float(np.mean(d[f][:, [ids[("pad", q)] for q in pads(net, h)]]))
-                      for f in both for h in both if f < h})
+                      for i, f in enumerate(both) for h in both[i + 1:]})
         spans = [(D[0][k], D[1][k]) for k in D[0] if np.isfinite(D[0][k] + D[1][k])]
     whole = lambda net: sum(math.dist(t[:2], t[2:4]) for t in tracks if t[6] == net)
     return max(spans, key=sum) if spans else (whole(p), whole(n))
