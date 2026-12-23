@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The whole measurement on a machine with an Nvidia card (Linux or WSL):  bash run.sh CORPUS CORE OUT [short|full]
+# The whole measurement on a machine with an Nvidia card (Linux or WSL):  bash run.sh CORPUS CORE OUT
 # CORPUS: the folder with the development boards and manifest.json. CORE: the folder that holds the compiled pcbroute_core of this
 # source (rust/ is the same in both versions). OUT: a new folder outside the repository. PYTHON: the Python of the pcbroute environment.
 # The same command goes on after a stop. DRY=1 before it: only make both versions and list the runs.
 set -euo pipefail
-OLD=cc9b7a4 NEW=eaa7fa3
-corpus=$(realpath "$1") core=$(realpath "$2") set=${4:-short}
+OLD=7a67774 NEW=6cb2d99
+corpus=$(realpath "$1") core=$(realpath "$2")
 mkdir -p "$3"
 out=$(realpath "$3")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,8 +23,8 @@ for v in "old $OLD" "new $NEW"; do
   fi
 done
 if [ -n "${DRY:-}" ]; then
-  "$py" "$here/run.py" "$corpus" "$out" --old "$out/src/old" --new "$out/src/new" --set "$set" --dry-run
+  "$py" "$here/run.py" "$corpus" "$out" --old "$out/src/old" --new "$out/src/new" --dry-run
   exit
 fi
-"$py" "$here/run.py" "$corpus" "$out" --old "$out/src/old" --new "$out/src/new" --set "$set" 2>&1 | tee -a "$out/queue.log" || true
-PYTHONPATH="$out/src/new/site:$out/src/new" "$py" "$here/summary.py" "$out" --set "$set" 2>&1 | tee "$out/summary.$set.md"
+"$py" "$here/run.py" "$corpus" "$out" --old "$out/src/old" --new "$out/src/new" 2>&1 | tee -a "$out/queue.log" || true
+PYTHONPATH="$out/src/new/site:$out/src/new" "$py" "$here/summary.py" "$out" 2>&1 | tee "$out/summary.md"

@@ -1,11 +1,5 @@
 {
-  "short": {"wide": ["clearbell-clearbell-v0-2-innen", "bm-badge-purplewizard-art-spells", "mikoto-nrf52840", "rpi-rp2350a-minimal",
-                     "kicad-keyboard-tutorial"],
-            "narrow": ["esp32-c3-iot-sensor-board", "oshw-recamera-series-recamera-2002-poe-board", "sparkfun-iot-redboard-rp2350"]},
-  "full": {"wide": ["hw-pdnode-600-pro", "hw-pdnode-600-pro-pdnode-mini-100"],
-           "narrow": ["espion", "olimex-esp32-poe2", "moteus-r5", "open-can-keypad", "olimex-esp32-p4-pc", "tzarc-ghoul", "zynq-som-pinguz",
-                      "glider-mainboard", "cm4-baseboard"]},
-  "smoke": {"wide": ["mikoto-nrf52840"], "narrow": []},
-  "none": ["antmicro-m2-pcie-adapter", "okhi", "machdyne-werkzeug", "otter-iron", "twistedfields-rp2040-debugger", "pico-ice-rev3",
-           "ottercast-audio-v2", "imu-array-sensor"]
+  "measure": ["rpi-rp2350a-minimal", "kicad-keyboard-tutorial", "sparkfun-iot-redboard-rp2350", "rp2040_4layer",
+              "twistedfields-rp2040-debugger", "machdyne-werkzeug", "composermidicv", "pico-ice-rev3"],
+  "same": ["otter-iron", "e-paper-climate-logger", "luxdmx"]
 }

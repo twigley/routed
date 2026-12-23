@@ -1,12 +1,9 @@
-"""The table and the decision of the pair width trial: PYTHONPATH=NEW python summary.py OUT [--set short|full|smoke]
-
-It counts the pairs whose two nets have a class width that is wider than the normal track. The four points are in README.md."""
+"""The table and the decision of the pair trial: PYTHONPATH=NEW python summary.py OUT [--smoke]. The rule is in README.md."""
 from __future__ import annotations
 
 import argparse
 import json
 import statistics as st
-from collections import Counter
 from pathlib import Path
 
 import pcbroute.router.route  # noqa: F401  (first: it loads torch in the right order)
@@ -14,81 +11,82 @@ from pcbroute.router import board as bmod
 from pcbroute.router.quality import _pairs
 from pcbroute.verify import si_rules
 
-from run import RUNS, boards
+from run import CFG, ORDERS
 
 
-def share(board: Path) -> float:
-    """Coupled length / copper of the pairs with a class width. A half without a track counts as not coupled."""
+def pairs(board: Path, open_nets: set) -> tuple[float, float | None]:
+    """(coupled length / copper of all pairs, mean length difference in mm). A half without a track counts as not coupled.
+    The difference leaves out a pair with an open connection; None: no pair is left."""
     b = bmod.load(board)
-    r = b.rules
-    pairs = [x for x in _pairs(b.nets) if all(r.net_width.get(n, 0.0) > r.track + 1e-9 for n in x)]
-    tracks, _, _ = si_rules.board_copper(board)
+    todo = [(p, n, b.rules.pair_gap.get(p) or b.rules.clr(p)) for p, n in _pairs(b.nets)]
+    tracks, vias, _ = si_rules.board_copper(board)
+    spans = si_rules.pair_spans(board, tracks, vias, todo)
     hit = whole = 0.0
-    for p, n in pairs:
+    apart = []
+    for p, n, gap in todo:
         P, N = ([t for t in tracks if t.net_name == x] for x in (p, n))
-        gap = r.pair_gap.get(p) or r.clr(p)
         hit += si_rules._coupled(P, N, gap) + si_rules._coupled(N, P, gap)
         whole += sum(map(si_rules.seg_len, P + N))
-    return hit / whole if whole else 0.0
+        if P and N and not {p, n} & open_nets:
+            apart.append(abs(spans[p, n][0] - spans[p, n][1]))
+    return hit / whole if whole else 0.0, st.mean(apart) if apart else None
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--set", choices=("short", "full", "smoke"), default="short", dest="which")
+    ap.add_argument("--smoke", action="store_true")
     a = ap.parse_args()
-    runs = RUNS[2:4] if a.which == "smoke" else RUNS
+    boards, orders = (["rp2040_4layer"], ORDERS[:1]) if a.smoke else (CFG["measure"], ORDERS)
     rows, missing = {}, []
-    for group in ("wide", "narrow"):
-        for b in boards(a.which, group):
-            for v in ("old", "new"):
-                for kind, s in runs:
-                    d = a.out / b / f"{v}-{kind}-{s}"
-                    if not d.with_suffix(".json").exists():
-                        missing.append(d.name)
-                        continue
-                    k = json.loads((d / "report.json").read_text(encoding="utf-8")).get("kicad_drc")
-                    if not k:
-                        missing.append(f"{b}/{d.name} (no KiCad check)")
-                        continue
-                    rows.setdefault((group, b), {}).setdefault(v, []).append(
-                        {"share": share(d / f"{b}.kicad_pcb"), "open": k["unconnected"], "errors": k["routing_errors"],
-                         "types": k.get("routing_by_type") or {}})
-    if missing:
-        print("NOT COMPLETE, so there is no decision. Missing:", ", ".join(missing))
+    for b in boards:
+        for v in ("old", "new"):
+            for s in orders:
+                d = a.out / b / f"{v}-{s}"
+                rep = json.loads((d / "report.json").read_text(encoding="utf-8")) if d.with_suffix(".json").exists() else {}
+                k = rep.get("kicad_drc")
+                if not k:
+                    missing.append(f"{b}/{d.name}")
+                    continue
+                gone = {c.get("net") for c in (rep.get("open_reasons") or {}).get("connections") or []}
+                x, y = pairs(d / f"{b}.kicad_pcb", gone)
+                rows.setdefault(b, {}).setdefault(v, []).append(
+                    {"share": x, "apart": y, "open": k["unconnected"], "errors": k["routing_errors"], "types": set(k.get("routing_by_type") or {})})
+    if missing or not (a.out / "stages.json").exists():
+        print("NOT COMPLETE, so there is no decision. Missing:", ", ".join(missing) or "stages.json")
         return 2
-    col = lambda r, key: [x[key] for x in r]  # noqa: E731
-    spread = lambda v: max(v) - min(v)  # noqa: E731
-    bad = []
-    print("| Board | Added cells | Share old | Share new | Open old | Open new | Errors old | Errors new |\n|---|---|---|---|---|---|---|---|")
-    for (group, b), r in rows.items():
+    col = lambda r, key: [x[key] for x in r if x[key] is not None]  # noqa: E731
+    mean = lambda v: st.mean(v) if v else None  # noqa: E731
+    bad, rise, both = [], [], {"share": [], "apart": []}
+    print("| Board | Share old | Share new | Apart old (mm) | Apart new (mm) | Open old | Open new | Errors old | Errors new |\n" + "|---" * 9 + "|")
+    for b, r in rows.items():
         o, n = r["old"], r["new"]
-        f = lambda v: f"{st.mean(v):.2f} ({min(v):.2f} to {max(v):.2f})"  # noqa: E731
-        print(f"| `{b}` | {'3 or more' if group == 'wide' else '1 or 2'} | {f(col(o, 'share'))} | {f(col(n, 'share'))} | "
+        f = lambda v: f"{st.mean(v):.2f} ({min(v):.2f} to {max(v):.2f})" if v else "pair open"  # noqa: E731
+        print(f"| `{b}` | " + " | ".join(f(col(x, key)) for key in ("share", "apart") for x in (o, n)) + " | "
               + " | ".join(", ".join(map(str, col(x, key))) for key in ("open", "errors") for x in (o, n)) + " |")
-        if st.mean(col(n, "share")) < st.mean(col(o, "share")) - spread(col(o, "share")):
-            bad.append(f"point 1: {b} is less coupled")
-        for key, point in (("open", 2), ("errors", 3)):
-            if st.mean(col(n, key)) > st.mean(col(o, key)) + spread(col(o, key)) + 1e-9:
-                bad.append(f"point {point}: {b} has more {'open connections' if key == 'open' else 'routing errors'}")
-        types = [sum((Counter(x["types"]) for x in y), Counter()) for y in (o, n)]
-        if new := set(types[1]) - set(types[0]):
-            bad.append(f"point 3: {b} has a new kind of routing error: {', '.join(sorted(new))}")
-    mean = {(g, v): st.mean(st.mean(col(r[v], "share")) for (x, _), r in rows.items() if x == g)
-            for g in {g for g, _ in rows} for v in ("old", "new")}
-    for (g, v), m in sorted(mean.items()):
-        print(f"mean share, {g}, {v}: {m:.3f}")
-    if mean["wide", "new"] <= mean["wide", "old"]:
-        bad.append("point 1: the mean share of the boards with 3 or more added cells does not rise")
-    for key, point in (("open", 2), ("errors", 3)):
-        old, new = ([sum(r[v][i][key] for r in rows.values()) for i in range(len(runs))] for v in ("old", "new"))
-        print(f"sum over the boards, {key}: old {old}, new {new}")
-        if st.mean(new) > st.mean(old) + spread(old) + 1e-9:
-            bad.append(f"point {point}: the sum over the boards rises")
-    for b, stage in json.loads((a.out / "stages.json").read_text()).items():
-        if stage:
-            bad.append(f"point 4: {b} has no pair class width and differs from: {stage}")
-    print("\nNOT KEPT:\n- " + "\n- ".join(bad) if bad else "\nKEPT: all four points hold")
+        for key, m in both.items():
+            pair = mean(col(o, key)), mean(col(n, key))
+            if None not in pair:
+                m.append(pair)
+        up = 0
+        for key, what in (("open", "open connections"), ("errors", "routing errors")):
+            was, now = col(o, key), col(n, key)
+            more, limit = st.mean(now) - st.mean(was), max(max(was) - min(was), 0.5)
+            up = max(up, more)
+            if more > limit + 1e-9:
+                bad.append(f"{b}: {more:.1f} more {what} in the mean, the limit is {limit:g}")
+        if up > 1e-9:
+            rise.append(b)
+        if new := set().union(*(x["types"] for x in n)) - set().union(*(x["types"] for x in o)):
+            bad.append(f"{b}: a new kind of routing error: {', '.join(sorted(new))}")
+    (so, sn), (do, dn) = ([st.mean(x) for x in zip(*both[key])] or [0.0, 0.0] for key in ("share", "apart"))
+    print(f"\nMean over the boards: share {so:.3f} old, {sn:.3f} new. Length difference {do:.3f} mm old, {dn:.3f} mm new.")
+    if sn <= so and dn >= do:
+        bad.append("neither the share nor the length difference gets better")
+    if len(rise) > 1:
+        bad.append(f"{len(rise)} boards have more open connections or routing errors: {', '.join(rise)}")
+    bad += [f"{b}: it cannot change, but the stages differ at: {x}" for b, x in json.loads((a.out / "stages.json").read_text()).items() if x]
+    print("\nNOT KEPT:\n- " + "\n- ".join(bad) if bad else "\nKEPT: the rule holds")
     return int(bool(bad))
 
 
