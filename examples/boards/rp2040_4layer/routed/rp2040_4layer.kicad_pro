@@ -206,6 +206,7 @@
       "track_widths": [
         0.0,
         0.2,
+        0.28,
         0.3
       ],
       "tuning_pattern_settings": {
@@ -325,7 +326,7 @@
         "bus_width": 12,
         "clearance": 0.15,
         "diff_pair_gap": 0.15,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.28,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
@@ -333,7 +334,7 @@
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 0,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
-        "track_width": 0.2,
+        "track_width": 0.28,
         "tuning_profile": "",
         "via_diameter": 0.5,
         "via_drill": 0.25,
