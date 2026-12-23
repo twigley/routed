@@ -4,6 +4,9 @@
 
 #define INF __int_as_float(0x7f800000)
 #define SQRT2 1.4142135623730951f
+#ifndef AFTER_LOADS  // the AMD back end defines one. Nvidia needs none
+#define AFTER_LOADS(w, a, c, d)
+#endif
 
 // Moves (DY, DX) with DY = +-1: one thread per lane (a column, DX = 0, or a diagonal), walking row by row.
 // Wt: the cost of entering each cell; a diagonal step costs sqrt 2 times that, and only if both cells beside
@@ -36,13 +39,17 @@ __device__ __forceinline__ void scan_dir(float *D, const float *Wt, int *flag, i
         const bool ok = in && col >= 0 && col < W;
         const int off = i * W + col;
         float w = ok ? Wp[off] : INF;
+        float a = INF, c = INF;
         if (DX != 0) {  // the cells beside the diagonal step: (i - DY, col) and (i, col - DX)
             const bool oka = ok && i - DY >= 0 && i - DY < H, okc = ok && col - DX >= 0 && col - DX < W;
-            const float a = oka ? Wp[off - DY * W] : INF;
-            const float c = okc ? Wp[off - DX] : INF;
+            a = oka ? Wp[off - DY * W] : INF;
+            c = okc ? Wp[off - DX] : INF;
+        }
+        float d0 = ok ? Dp[off] : INF;
+        if (DX != 0) {  // the arithmetic stays behind all four loads, so that they run at the same time
+            AFTER_LOADS(w, a, c, d0);
             w = (a < INF && c < INF) ? __fmul_rn(w, SQRT2) : INF;
         }
-        const float d0 = ok ? Dp[off] : INF;
         const float d = fminf(d0, __fadd_rn(prev, w));
         if (ok && d < d0) {  // (most cells settle after a few rounds: no write)
             Dp[off] = d;
