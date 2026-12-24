@@ -88,9 +88,16 @@ def chance(a: list[float], b: list[float]) -> float:
     return hit / seen
 
 
-def summary(name: str, v: list[float]) -> str:
-    sd = f", standard deviation {statistics.stdev(v):.1f}" if len(v) > 1 else ""
-    return f"  {name:12} mean {statistics.mean(v):.1f}{sd}, from {min(v)} to {max(v)}: {v}"
+def summary(name: str, v: list) -> str:
+    """The mean and the spread of the counts. None is a run with no count (KiCad's check gave none): it is named, and it is
+    not a zero."""
+    known = [x for x in v if x is not None]
+    lost = len(v) - len(known)
+    note = f", {lost} of {len(v)} runs have no KiCad count" if lost else ""
+    if not known:
+        return f"  {name:12} no KiCad count in any of {len(v)} runs: {v}"
+    sd = f", standard deviation {statistics.stdev(known):.1f}" if len(known) > 1 else ""
+    return f"  {name:12} mean {statistics.mean(known):.1f}{sd}, from {min(known)} to {max(known)}{note}: {v}"
 
 
 def main(argv=None) -> int:
@@ -125,7 +132,11 @@ def main(argv=None) -> int:
                 rows[v[0]].append(go(v, seed, 0)["kicad" if a.drc else "open"])
         for name, v in rows.items():
             print(summary(name, v))
-        p = chance(*rows.values())
+        known = [[x for x in v if x is not None] for v in rows.values()]
+        if not all(known):
+            print("  no chance value: a version has no count in any run", flush=True)
+            continue
+        p = chance(*known)
         differ |= p < 0.05
         print(f"  chance alone gives such a difference in {100 * p:.0f} % of cases: "
               + ("a real difference" if p < 0.05 else "no proof of a difference"), flush=True)
