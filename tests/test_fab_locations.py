@@ -104,3 +104,19 @@ def test_pour_to_edge_in_blocks_gives_the_full_matrix_result():
         d = _pt_seg(P, S)
         i, j = np.unravel_index(d.argmin(), d.shape)
         assert fab._nearest_pair(P, S, rows) == (d[i, j], i, j)
+
+
+def test_pour_to_edge_with_a_cap_keeps_the_exact_value_below_it():
+    """A big problem uses a tree for the candidates and measures them exactly: below the cap, the same result as the
+    full matrix; with no pair below the cap, no result."""
+    import numpy as np
+
+    from pcbroute.router.route import _pt_seg
+    rng = np.random.default_rng(2)
+    P, S = rng.uniform(0, 10, (3000, 2)), rng.uniform(0, 10, (400, 4))
+    S[:, 2:] = S[:, :2] + rng.uniform(-0.3, 0.3, (400, 2))  # (short segments, as on a detailed outline)
+    P[2500] = P[7]
+    d = _pt_seg(P, S)
+    i, j = np.unravel_index(d.argmin(), d.shape)
+    assert fab._nearest_pair(P, S, 1000, cap=d.min() + 0.5) == (d[i, j], i, j)
+    assert fab._nearest_pair(P, S, 1000, cap=d.min() / 2) == (np.inf, 0, 0)

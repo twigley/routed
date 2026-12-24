@@ -64,6 +64,25 @@ NECK_STEP = 1.4  # a neck of a net with a required width is as wide as fits, in 
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
+MEMORY_ERRORS = (torch.OutOfMemoryError, MemoryError)  # a full graphics card (or, on the CPU, a full main memory)
+
+
+def free_gpu_cache() -> None:
+    """Give the memory that torch only caches back to the card, so that a smaller try has room."""
+    import gc
+    gc.collect()
+    for mod in (getattr(torch, "cuda", None), getattr(torch, "xpu", None)):
+        try:
+            if mod is not None and mod.is_available():
+                mod.empty_cache()
+        except Exception:  # noqa: BLE001: freeing is a help, never a reason to fail
+            pass
+
+
+class NeedsMoreMemory(RuntimeError):
+    """The maps of the board do not fit in the memory of the device."""
+
+
 SKIP_BLOCKED = True  # do not search again for a connection that a soft search proved has no way (_known_blocked)
 SHARE = 1.2  # mm: two vias of one net this close do one job (_share_vias)
 STITCH_GAP = 1.0  # mm: a collided stitching via with a via of its net this close is not needed (stitching_that_fits)
@@ -182,6 +201,7 @@ class Router:
         # via necks (a rules file's via_necks, router/necks.py): cells where a via of another net would cut a bus pour
         # too thin. The kept vias count; the routed ones are checked after routing (_neck_repair)
         self.necks, self.neck_ban, self._neck_fixed = None, [], []
+        self.oom, self.step_failures = False, []  # the search ran out of graphics memory; late steps that failed
         if (nk := (r.rules_file or {}).get("via_necks")):
             from .necks import ViaNecks
             self.necks = ViaNecks(b.path, nk)
@@ -1094,35 +1114,78 @@ class Router:
             live = [j for j in batch if not any(j is o for o in known)]
             for j in batch:  # (for the report on open connections: why.py)
                 j["tries"] = j.get("tries", 0) + 1
+            if self.oom:  # (the memory ran out: these connections keep what they have)
+                continue
             corridor = len(batch) == 1 and CORRIDOR and (batch[0]["win"][1] - batch[0]["win"][0]) * (batch[0]["win"][3] - batch[0]["win"][2]) > CORRIDOR_CELLS
             if live and corridor:
                 j = batch[0]  # a board-sized window: coarse route first, then fine pieces along it (see _corridor)
                 t0 = time.monotonic()
                 key = self._blocked_key(j)
                 j["unreachable"] = False
-                j["path"] = self._corridor(j, pres, hard, couple)
+                j["path"] = self._corridor_safely(j, pres, hard, couple)
                 self._note_blocked(j, key, hard)
                 self.prof["search_s"] += time.monotonic() - t0
                 out += j["path"] is not None
             elif live:
-                t0 = time.monotonic()
-                keys = [self._blocked_key(j) for j in live]  # (before any path of this batch changes)
-                # the batch's tensor size and cost path as with all its connections, and after a skip the relaxation
-                # runs to its fixed point, as the failing search held it there: the others get the same paths
-                C, CV = self._costs(live, pres, hard, couple, like=batch)
-                t1 = time.monotonic()
-                res = search(self.g, live, C, CV, settle=bool(known))
-                self.prof["costs_s"] += t1 - t0
-                self.prof["search_s"] += time.monotonic() - t1
-                for j, p, key in zip(live, res, keys):
-                    j["path"] = p
-                    self._note_blocked(j, key, hard)
-                    out += p is not None
+                out += self._search_safely(live, batch, pres, hard, couple, bool(known))
             if apart:
                 self._refresh({j["net"] for j in batch})
             if self.on_batch:
                 self.on_batch(len(batch))
         return out
+
+    def _search_live(self, live, batch, pres, hard, couple, settle) -> int:
+        """The costs and the search of one batch of connections. Returns how many found a path."""
+        t0 = time.monotonic()
+        keys = [self._blocked_key(j) for j in live]  # (before any path of this batch changes)
+        # the batch's tensor size and cost path as with all its connections, and after a skip the relaxation
+        # runs to its fixed point, as the failing search held it there: the others get the same paths
+        C, CV = self._costs(live, pres, hard, couple, like=batch)
+        t1 = time.monotonic()
+        res = search(self.g, live, C, CV, settle=settle)
+        self.prof["costs_s"] += t1 - t0
+        self.prof["search_s"] += time.monotonic() - t1
+        out = 0
+        for j, p, key in zip(live, res, keys):
+            j["path"] = p
+            self._note_blocked(j, key, hard)
+            out += p is not None
+        return out
+
+    def _search_safely(self, live, batch, pres, hard, couple, settle) -> int:
+        """_search_live; when the memory is full, free the cache and search again in halves of the batch, down to one
+        connection. When one connection does not fit, the search ends (self.oom): the paths found so far stay."""
+        if self.oom:
+            return 0
+        try:
+            return self._search_live(live, batch, pres, hard, couple, settle)
+        except MEMORY_ERRORS:
+            pass  # (handled outside, so that the traceback no longer holds the tensors)
+        free_gpu_cache()
+        if len(live) > 1:
+            h = len(live) // 2
+            return (self._search_safely(live[:h], live[:h], pres, hard, couple, settle) +
+                    self._search_safely(live[h:], live[h:], pres, hard, couple, settle))
+        self._memory_ended()
+        return 0
+
+    def _corridor_safely(self, j, pres: float, hard: bool, couple: bool):
+        """_corridor; when the memory is full, free the cache and try once more, else the search ends."""
+        for _ in range(2):
+            try:
+                return self._corridor(j, pres, hard, couple)
+            except MEMORY_ERRORS:
+                pass
+            free_gpu_cache()
+        self._memory_ended()
+        return j["path"]
+
+    def _memory_ended(self) -> None:
+        if not self.oom:
+            self.oom = True
+            self.step_failures.append({"step": "search", "error": "out of memory"})
+            print("warning: the graphics memory is full, also with a smaller batch. The search ends here and the "
+                  "connections that are legal stay. A card with more memory, or PCBROUTE_DEVICE=cpu, can finish them.")
 
     def _corridor(self, j, pres: float, hard: bool, couple: bool):
         """One connection with a board-sized window, coarse to fine: its costs pooled CORRIDOR_S x (mean cost of
@@ -1351,6 +1414,29 @@ class Router:
         finally:
             gridmod.DEADLINE = self.on_batch = None
 
+    def _keep(self):
+        """What items() reads, for _back_to: the connections (each one's own entries, shallow: a path is never changed
+        in place, and the caches that hang on a path object stay valid), their order, and the via-neck bans."""
+        return ([(j, dict(j)) for j in self.jobs], {k: list(v) for k, v in self.by_net.items()},
+                set(self.locked), set(self.pre), self.neck_ban)
+
+    def _back_to(self, kept, step: str, why: str) -> None:
+        """Go back to the state from _keep after the pass `step` failed: one plain warning, a line in the report."""
+        free_gpu_cache()
+        jobs, by_net, self.locked, self.pre, self.neck_ban = kept[0], kept[1], set(kept[2]), set(kept[3]), kept[4]
+        for j, d in jobs:
+            j.clear()
+            j.update(d)
+        self.jobs[:] = [j for j, _ in jobs]
+        self.by_net.clear()
+        self.by_net.update({k: list(v) for k, v in by_net.items()})
+        self.step_failures.append({"step": step, "error": why})
+        print(f"warning: the step '{step}' failed ({why}). The board keeps the result of the step before it.")
+        try:
+            self._refresh(set(self.by_net))
+        except Exception as e:  # noqa: BLE001: the paths are back; only the occupancy maps are not exact
+            print(f"warning: the maps could not be rebuilt ({type(e).__name__}: {e}).")
+
     def _pairs_first(self, t0: float, budget_s: float) -> None:
         """Differential pairs on the empty board, side by side (_couple), then held while everything else routes
         around them; released when a connection finds no legal way."""
@@ -1361,7 +1447,13 @@ class Router:
                 break
             self.route_batch([j], 0.0, hard=True)
             self._refresh({j["net"]})
-        self._first_coupled = self._couple(t0, budget_s) if not stop.requested() else 0
+        self._first_coupled = 0
+        if not stop.requested():
+            first = self._keep()
+            try:
+                self._first_coupled = self._couple(t0, budget_s)
+            except Exception as e:  # noqa: BLE001: the pairs on the empty board are an extra: the search goes on without
+                self._back_to(first, "coupling the pairs on the empty board", f"{type(e).__name__}: {e}")
         self.locked = {id(j) for j in jobs if j["path"] is not None}
         # guides: these nets next, in their order, each on the board as it stands; a held net (lock_on_success) is
         # held like the pairs once every connection of it has a path
@@ -1433,7 +1525,7 @@ class Router:
                 if best is None or len(bad) + len(failed) < best:
                     best, best_at = len(bad) + len(failed), it
                     snap = {id(j): j["path"] for j in self.jobs}
-                timed_out = time.monotonic() - t0 > budget_s * 0.8 or stop.requested()
+                timed_out = time.monotonic() - t0 > budget_s * 0.8 or stop.requested() or self.oom
                 if (not bad and not grown) or timed_out:
                     break
                 # stalled: no new best for max(100, twice the rounds the best took). Progress comes in steps with
@@ -1463,7 +1555,7 @@ class Router:
                 j["path"] = None
             self._refresh({j["net"] for j in bad})
             queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
-            roomy = time.monotonic() - t0 < budget_s * 0.8 and not stop.requested()  # negotiation ended before its time: room for wider searches
+            roomy = time.monotonic() - t0 < budget_s * 0.8 and not stop.requested() and not self.oom  # negotiation ended before its time: room for wider searches
             while queue and not _late(t0, budget_s):
                 if progress:
                     progress.counts("resolving", settled)
@@ -1493,7 +1585,11 @@ class Router:
                 j["end"]["waiting"] = True
             # plane pads that tracks cut off: their repair tracks are negotiated with the rest (pico-ice: 9 of 19
             # unrouted when only tried once, after the improvement pass)
-            self._repair_planes(t0, budget_s)
+            before = self._keep()
+            try:
+                self._repair_planes(t0, budget_s)
+            except Exception as e:  # noqa: BLE001: the repair is an extra: the legal routes stay
+                self._back_to(before, "repairing the planes", f"{type(e).__name__}: {e}")
             left = sum(1 for j in self.jobs if j["path"] is None)
             if kept is not None:
                 log({"retry_from": kept[0], "now": left})
@@ -1507,7 +1603,7 @@ class Router:
                         break
                 else:
                     misses = 0
-            if not left or stop.requested() or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
+            if not left or stop.requested() or self.oom or time.monotonic() - t0 > budget_s * RETRY_BEFORE:
                 break
             kept = (left, {id(j): j["path"] for j in self.jobs}, {id(j): j.get("end") for j in self.jobs})
             todo = [j for j in self.jobs if j["path"] is None]
@@ -1518,33 +1614,50 @@ class Router:
             progress.stage("finishing", (f"{n} of {total} connections settled, {left} not settled" if left else
                                          f"all {total} connections settled") + ". Tidying the tracks and vias", settled())
         gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
+        good = self._keep()  # the legal board: a pass that fails goes back to the state after the last good pass
+
+        def tidy(step, fn, default=0):
+            nonlocal good
+            if self.oom:  # the memory ran out in the search: no more searches, the legal connections stay
+                return default
+            try:
+                out = fn()
+            except Exception as e:  # noqa: BLE001: a late pass must not lose the board (Stopped is no Exception)
+                self._back_to(good, step, f"{type(e).__name__}: {e}")
+                return default
+            if self.oom:  # (its searches did nothing from the failed batch on: the pass is not whole)
+                self._back_to(good, step, "the graphics memory was full")
+                return default
+            good = self._keep()
+            return out
         try:
-            straightened = self._straighten(t0, budget_s)
-            coupled = self._first_coupled + self._couple(t0, budget_s)
+            straightened = tidy("straightening the tracks", lambda: self._straighten(t0, budget_s))
+            coupled = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, budget_s))
             # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
             # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
             late = min(budget_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
-            tuned = self._tune_pairs(t0, late)
-            improved = self._improve(t0, budget_s)
-            unvia = self._unvia(t0, budget_s)
-            fattened = self._fatten(t0, budget_s)
-            pulled = self._pull(t0, budget_s)
-            self._tighten(t0, budget_s)
-            self._repair_planes(t0, budget_s)  # after improving: moved tracks can cut a plane into islands again
-            shared = self._share_vias(t0, budget_s)  # last: a pad that now ends on another's via keeps it there
-            necks = self._neck_repair(t0, budget_s) if self.necks else None  # (before the bumps: no new vias there)
-            grouped = self._tune_groups(t0, late)  # (after every pass that can shorten a path)
+            tuned = tidy("tuning the length of the pairs", lambda: self._tune_pairs(t0, late))
+            improved = tidy("improving the tracks", lambda: self._improve(t0, budget_s))
+            unvia = tidy("removing vias", lambda: self._unvia(t0, budget_s))
+            fattened = tidy("widening the tracks (fatten)", lambda: self._fatten(t0, budget_s))
+            pulled = tidy("pulling the tracks tight", lambda: self._pull(t0, budget_s))
+            tidy("tightening the tracks", lambda: self._tighten(t0, budget_s))
+            tidy("repairing the planes", lambda: self._repair_planes(t0, budget_s))  # after improving: moved tracks can cut a plane into islands again
+            shared = tidy("sharing vias", lambda: self._share_vias(t0, budget_s))  # last: a pad that now ends on another's via keeps it there
+            necks = tidy("repairing the via necks", lambda: self._neck_repair(t0, budget_s), {"rerouted": 0, "left_open": 0}) if self.necks else None  # (before the bumps: no new vias there)
+            grouped = tidy("tuning the length groups", lambda: self._tune_groups(t0, late))  # (after every pass that can shorten a path)
             # each net of a group was tuned on its own: the two halves of a pair can differ by the skew of the group
             if any(x["kind"] == "skew" for x in (self.b.rules.rules_file or {}).get("rules", [])):
-                self._tune_pairs(t0, late)
-            widened = self._widen()
+                tidy("tuning the pairs again", lambda: self._tune_pairs(t0, late))
+            widened = tidy("widening the tracks", self._widen)
         finally:
             gridmod.TIE = 0.0
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
                 **({"via_necks": necks} if necks is not None else {}),
-                "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "length_groups_tuned": grouped, "widened": widened, "profile": prof}
+                "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "length_groups_tuned": grouped, "widened": widened, "profile": prof,
+                **({"step_failures": self.step_failures} if self.step_failures else {})}
 
     # --- after routing: straight runs
     def _straighten(self, t0: float, budget_s: float) -> int:
@@ -3034,7 +3147,7 @@ def _run(a) -> int:
         with progress_mod.run(a.budget) as progress:
             try:
                 rep = _route_board(a, staged, progress)
-            except (rules_file.RulesFileError, guides_mod.GuidesError) as e:
+            except (rules_file.RulesFileError, guides_mod.GuidesError, NeedsMoreMemory) as e:
                 print(f"pcbroute: {e}", file=sys.stderr)
                 return 1
         publish(staged, a.out)
@@ -3090,7 +3203,15 @@ def _load(a, progress):
             print(f"rule review: {row['rule']} {row['constraint']} {row['status']} "
                   f"(scope: {row['scope'] or 'none'})")
     pitch = a.pitch or b.rules.pitch()
-    r = Router(b, pitch, a.device, guide)
+    try:
+        r = Router(b, pitch, a.device, guide)
+    except MEMORY_ERRORS as e:
+        free_gpu_cache()
+        raise NeedsMoreMemory(
+            f"This board needs more memory than the device '{a.device}' has ({type(e).__name__}). "
+            "Run on the CPU: set PCBROUTE_DEVICE=cpu (or give --device cpu to python -m pcbroute.router.route). "
+            "A larger --pitch makes a smaller grid."
+        ) from None
     t_grid = time.monotonic() - t0
     size = f"{len(b.pads)} pads, {len(b.nets)} nets, {len(r.jobs)} connections"
     print(f"{a.board.name}: {size}, {r.g.L} copper layers" if a.plain else
