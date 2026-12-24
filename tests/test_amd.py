@@ -298,6 +298,9 @@ KERNELS = {**{f"scan {dy:+d}{dx:+d}": ("_scan_vertical", dict(D=F, Wt=F, Flag="*
 @pytest.mark.parametrize("arch,wave", [("gfx942", 64), ("gfx1030", 32), ("gfx1031", 32), ("gfx1032", 32), ("gfx1034", 32), ("gfx1100", 32), ("gfx1201", 32)])
 def test_kernels_compile_for_amd_without_float_contraction(tmp_path, monkeypatch, arch, wave):
     pytest.importorskip("triton.backends.amd.compiler")
+    from importlib.metadata import version
+    if arch.startswith("gfx103") and tuple(map(int, version("triton").split(".")[:2])) >= (3, 9):
+        pytest.skip("Triton 3.9 refuses the gfx103x chips (docs/platforms/AMD_ROCM_PLAN.md)")
     monkeypatch.setenv("TRITON_CACHE_DIR", str(tmp_path))
     from triton.backends.compiler import GPUTarget
     from triton.compiler import compile as build

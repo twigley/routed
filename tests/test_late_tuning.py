@@ -27,8 +27,10 @@ def _board(path, rules=None):
 
 
 @pytest.fixture
-def out_of_time(monkeypatch):
+def out_of_time(monkeypatch, tmp_path_factory):
     """The clock passes the budget right after the search: at the first pass that tidies the tracks."""
+    # numba compiles the scans at their first use on a computer. That takes about 10 s, and the tuning has only 5 s
+    Router(_board(tmp_path_factory.mktemp("warm") / "b.kicad_pcb"), 0.1, "cpu").run(iters=10, budget_s=100, log=lambda *_: None)
     late, real, tidy = [0.0], route.time.monotonic, Router._straighten
     monkeypatch.setattr(route.time, "monotonic", lambda: real() + late[0])
 
