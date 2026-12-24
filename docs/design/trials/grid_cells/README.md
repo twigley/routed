@@ -143,9 +143,17 @@ boards, while their total of open connections fell:
 
 It fell on no board. The likely cause is that the larger cells miss narrow gaps at pads, but nobody has checked that at the pads.
 
-**The pair numbers are not a fair comparison.** `pair_gap` accepts a gap up to two grid cells too wide (`PAIR_BAND`). The new cells are larger,
-so the same copper can score higher. The rise from 0.24 to 0.30 is no proof of better pairs, and a small fall could be hidden. The pairs need a
-new measurement with one tolerance for both grids.
+**The pairs did not get better.** `pair_gap` accepts a gap up to two grid cells too wide (`PAIR_BAND`). The new cells are larger, so
+the same copper scores higher. We measured the saved boards again, with one tolerance for both grids (mean of the 7 boards):
+
+| Tolerance above the gap | Old | New |
+|---|---|---|
+| Two cells (the report) | 0.24 | 0.30 |
+| 0.05 mm | 0.21 | 0.18 |
+| 0.08 mm | 0.25 | 0.25 |
+| 0.10 mm | 0.28 | 0.29 |
+
+The rise in the first line comes from the measure. No line falls by more than 0.05, so point 3 of the rule holds.
 
 ## How to run it
 
