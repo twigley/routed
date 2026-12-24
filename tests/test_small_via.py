@@ -2,9 +2,12 @@
 changes, and a board that only the smaller via can finish."""
 import json
 import math
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -175,7 +178,7 @@ def test_the_step_does_not_open_another_connection(tmp_path):
     r = _corridor(tmp_path, 0.4)  # with A's via there, B has no way
     j, o = _open_a(r)
     was, before = o["path"], r.items()
-    assert small_via.connect(r, lambda: False) == 0
+    assert small_via.connect(r, time.monotonic() + 100) == 0
     assert o["path"] is was and j["path"] is None and r.items() == before and r.small is None
     assert not any(len(c) for c in r.all_conflicts())
 
@@ -184,7 +187,7 @@ def test_the_step_moves_another_connection_that_has_a_second_way(tmp_path):
     r = _corridor(tmp_path, 0.8)
     j, o = _open_a(r)
     was = o["path"]
-    assert small_via.connect(r, lambda: False) == 1
+    assert small_via.connect(r, time.monotonic() + 100) == 1
     assert j["path"] is not None and o["path"] is not None and o["path"] is not was
     assert small_via.is_small(j) and not small_via.is_small(o)
     assert not any(len(c) for c in r.all_conflicts())
@@ -193,9 +196,9 @@ def test_the_step_moves_another_connection_that_has_a_second_way(tmp_path):
 def test_no_new_attempt_after_the_time_or_a_stop(tmp_path, monkeypatch):
     r, _ = _run(_board(tmp_path, _walled(0.38)))
     monkeypatch.setattr(small_via, "SmallVias", lambda *_: pytest.fail("the step started"))
-    assert small_via.connect(r, lambda: True) == 0
+    assert small_via.connect(r, time.monotonic()) == 0
     monkeypatch.setattr(small_via.stop, "requested", lambda: True)
-    assert small_via.connect(r, lambda: False) == 0
+    assert small_via.connect(r, time.monotonic() + 100) == 0
 
 
 def test_legalisation_leaves_time_for_the_step_only_where_a_smaller_via_exists(tmp_path):
@@ -268,6 +271,51 @@ def test_a_net_class_with_another_clearance_keeps_it_with_the_smaller_via(tmp_pa
                 assert gap >= max(d / 2 + max(r.b.rules.clr(n), r.b.rules.clr(m)), h / 2 + 0.2) - 1e-4
 
 
+# --- its place at the end of a run
+def test_the_step_comes_after_the_other_tries_and_has_time_left(tmp_path, monkeypatch):
+    seen, spare, connect = [], Router._spare_time, small_via.connect
+    monkeypatch.setattr(Router, "_spare_time", lambda self, end, *a: seen.append(("spare", end)) or spare(self, end, *a))
+    monkeypatch.setattr(small_via, "connect", lambda r, end: seen.append(("small", end)) or connect(r, end))
+    _, rep = _run(_board(tmp_path, _walled(0.46)))
+    assert [n for n, _ in seen] == ["spare", "small"] and seen[1][1] - seen[0][1] >= 0.05 * 60  # its share of the budget
+    assert rep["last_try"] == 0 and rep["joined_by_smaller_vias"] == 1 and rep["unrouted"] == 0
+
+
+def test_a_complete_board_does_not_run_the_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(small_via, "connect", lambda *_: pytest.fail("called on a complete board"))
+    assert _run(_board(tmp_path, _walled(0.6)))[1]["unrouted"] == 0
+
+
+def test_an_open_board_without_a_smaller_via_does_not_change(tmp_path, monkeypatch):
+    p = _board(tmp_path, _walled(0.4), cls={"via_diameter": 0.45, "via_drill": 0.2})
+    got = []
+    for on in (False, True):
+        monkeypatch.setattr(small_via, "ON", on)
+        monkeypatch.setattr(small_via, "SmallVias", lambda *_: pytest.fail("the step started"))
+        r, rep = _run(p)
+        assert rep["unrouted"] == 1 and small_via.reserve(r, 100.0) == 0.0
+        got.append(r.items())
+    assert got[0] == got[1]
+
+
+def test_a_gain_that_a_later_pass_loses_brings_the_finished_board_back(tmp_path, monkeypatch):
+    p = _board(tmp_path, _walled(0.46))
+    monkeypatch.setattr(small_via, "ON", False)
+    want = _run(p)[0].items()
+    monkeypatch.setattr(small_via, "ON", True)
+    widen = Router._widen
+
+    def loses(self):
+        for j in self.jobs if self.small is not None else ():
+            j["path"] = None
+        self._refresh(set(self.by_net))
+        return widen(self)
+    monkeypatch.setattr(Router, "_widen", loses)
+    r, rep = _run(p)
+    assert rep["unrouted"] == 1 and "joined_by_smaller_vias" not in rep
+    _untouched(r, want)
+
+
 # --- what ends the step, and what it may not touch
 def _untouched(r, before):
     assert r.items() == before and r.small is None and len(r.g.owner_vs) == 3 and r.b.rules.via_at == {}
@@ -280,7 +328,7 @@ def test_the_step_does_not_start_when_the_memory_was_full(tmp_path, monkeypatch)
     _open_a(r)
     r.oom = True
     monkeypatch.setattr(small_via, "SmallVias", lambda *_: pytest.fail("the step started"))
-    assert small_via.connect(r, lambda: False) == 0
+    assert small_via.connect(r, time.monotonic() + 100) == 0
 
 
 def test_a_memory_that_gets_full_in_the_step_opens_nothing(tmp_path, monkeypatch):
@@ -297,7 +345,7 @@ def test_a_memory_that_gets_full_in_the_step_opens_nothing(tmp_path, monkeypatch
                     raise torch.OutOfMemoryError("CUDA out of memory")
                 return real(*a, **kw)
             m.setattr(route, "search", search)
-            won = small_via.connect(r, lambda: False)
+            won = small_via.connect(r, time.monotonic() + 100)
         if not r.oom:
             assert won == 1 and seen >= 2  # (it was also full after B had lost its path)
             return
@@ -307,16 +355,17 @@ def test_a_memory_that_gets_full_in_the_step_opens_nothing(tmp_path, monkeypatch
     pytest.fail("the step never ended")
 
 
-def test_the_time_limit_ends_the_step_at_any_point(tmp_path):
+def test_the_time_limit_ends_the_step_at_any_point(tmp_path, monkeypatch):
     for last in range(60):  # the time is over at the first look at the clock, at the second, ...
         r = _corridor(tmp_path, 0.8)
         j, o = _open_a(r)
         before, looks = r.items(), [0]
 
-        def late():
+        def clock():
             looks[0] += 1
-            return looks[0] > last
-        if small_via.connect(r, late):
+            return time.monotonic() + (1000 if looks[0] > last + 1 else 0)  # (the first look is the start)
+        monkeypatch.setattr(small_via, "time", SimpleNamespace(monotonic=clock))
+        if small_via.connect(r, time.monotonic() + 100):
             assert last >= 2 and j["path"] is not None and o["path"] is not None and not any(len(c) for c in r.all_conflicts())
             return
         _untouched(r, before)
@@ -332,7 +381,7 @@ def test_a_step_that_fails_leaves_the_board_as_it_was(tmp_path, monkeypatch, whe
     def fails(*_):
         raise torch.OutOfMemoryError("CUDA out of memory")
     monkeypatch.setattr(small_via.SmallVias, where, staticmethod(fails))
-    assert small_via.connect(r, lambda: False) == 0
+    assert small_via.connect(r, time.monotonic() + 100) == 0
     assert r.step_failures[0]["step"] == "trying smaller vias" and not r.oom
     assert all(a is c for a, c in zip(kernels, (r.kern, r.koff, r.vgrow, r.via_small)))
     _untouched(r, before)
@@ -436,3 +485,18 @@ def test_the_trial_reads_the_runs_of_another_tool_and_decides(tmp_path):
     assert "not all runs on the same type of GPU" in _trial("table", tmp_path / "other").stdout
     write([{k: v for k, v in rows[0].items() if k != "gpu"}])
     assert "line 1: no gpu" in _trial("read", f, tmp_path / "third").stderr and not (tmp_path / "third").exists()
+
+
+def test_the_table_reads_the_rows_of_the_script_for_rented_gpus(tmp_path):
+    """The names in a row are those of scripts/modal_trial.py (job, row_of). A run that failed and ran again has two rows."""
+    runs = [json.loads(x) for x in _trial("list").stdout.splitlines()]
+    rows = [dict(board=r["board"], arm=r["version"], order=r["order"], code=0, wall=9.0, host=["NVIDIA A10", "4"], stages={"round 0": "x"},
+                 open=int(r["board"] == "luxdmx" and r["version"] == "old"), router=0, errors=0, joined=0, small=0) for r in runs]
+    failed = {**{k: rows[0][k] for k in ("board", "arm", "order", "wall", "host", "stages")}, "code": "timeout", "error": "no report"}
+    (tmp_path / "rows.jsonl").write_text("\n".join(map(json.dumps, [failed, *rows])))
+    said = _trial("table", tmp_path).stdout
+    assert "decide: 3 -> 0" in said and "do: 9 of 9" in said and "The rule says: keep it" in said
+    # the README gives the boards of the list to that script
+    boards = re.search(r"--boards (\S+)", (Path(__file__).parents[1] / "docs/design/trials/small_via/README.md").read_text(encoding="utf-8"))[1]
+    given = {(b.split(":")[0], o) for b in boards.split(",") for o in range(1, int((b.split(":") + [3])[1]) + 1)}
+    assert given == {(r["board"], r["order"]) for r in runs}

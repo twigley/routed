@@ -3,7 +3,8 @@
     trial.py run OLD NEW CORPUS OUT [--boards a,b] [--orders 3]    one run at a time, starts again where it stopped
     trial.py list [--boards a,b] [--orders 3]                      the same runs as JSON lines (board, version, order)
     trial.py read RUNS OUT                                         add the results of runs that another tool made
-    trial.py table OUT                                             the table and the decision
+    trial.py table OUT                                             the table and the decision, also for the folder that
+                                                                   scripts/modal_trial.py filled
 
 OLD and NEW are folders with the source of each version. CORPUS has one folder for each board and manifest.json. RUNS is a
 file of JSON lines, one for each run (README.md, "The runs of another tool")."""
@@ -60,10 +61,16 @@ def result(report: dict | None, log: str) -> dict:
 
 
 def stored(out: Path) -> dict:
-    """The rows of OUT: {(board, version, order): row}. The last row of a run counts."""
+    """The rows of OUT: {(board, version, order): row}. The last row of a run counts. Rows of scripts/modal_trial.py are fine:
+    they have `arm` for the version, and `host` with the type of the GPU."""
     rows = out / "rows.jsonl"
     lines = rows.read_text(encoding="utf-8").splitlines() if rows.exists() else []
-    return {(r["board"], r["version"], r["order"]): r for r in map(json.loads, lines)}
+    out = {}
+    for r in map(json.loads, lines):
+        r.setdefault("version", r.get("arm"))
+        r.setdefault("gpu", (r.get("host") or [None])[0])
+        out[r["board"], r["version"], r["order"]] = r
+    return out
 
 
 def store(out: Path, row: dict) -> None:

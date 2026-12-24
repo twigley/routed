@@ -1,7 +1,7 @@
-"""A smaller via for a connection that is still open after the search.
+"""A smaller via for a connection that is still open at the end.
 
-Every connection first uses the via of its net class. When the search is over, an open one may try again with a smaller
-via, if the project and the fab allow one (`size`). The via rasters for it are the levels 3, 4 and 5 of
+Every connection first uses the via of its net class. When the board is finished, also with the time that was left
+(Router._last_try, _spare_time), an open one may try again with a smaller via, if the project and the fab allow one (`size`). The via rasters for it are the levels 3, 4 and 5 of
 Grid.owner_vs: the same three steps as the levels 0, 1 and 2 (clear of pads, beside a pad, in a pad), so the rules for a
 via in a pad keep their meaning. A connection with such a level has the smaller via, all others keep theirs.
 
@@ -11,17 +11,20 @@ from __future__ import annotations
 
 import math
 import os
+import time
 
 import numpy as np
 import torch
 
 from .. import stop
 from ..constraints import standards
+from . import grid as gridmod
 
 ON = os.environ.get("PCBROUTE_SMALL_VIA", "1") != "0"
 INF = math.inf
 FIRST = 3  # the first level of Grid.owner_vs with the smaller via
-RESERVE, RESERVE_S = 0.05, 15.0  # the share of the budget (and at most these seconds) that legalisation leaves for this step
+RESERVE, RESERVE_S = 0.05, 15.0  # the share of the budget (and at most these seconds) that the steps before leave for this one
+TAKE = 0.75  # the share of the time left that the attempts may take: the passes after them need the rest
 MOVE = 4  # a connection moves at most this many others
 GAIN = 0.01  # mm: a via that needs less than this much less room is not worth another size
 PRES = 1000.0  # what a cell of another net costs when a connection looks for the way with the fewest others in it
@@ -65,13 +68,10 @@ def is_small(j) -> bool:
     return j.get("via_level", 0) >= FIRST
 
 
-def possible(r) -> bool:
-    return ON and any(size(r.b.rules, n) for n in r.b.nets)
-
-
-def reserve(r, budget_s: float) -> float:
-    """The seconds that legalisation leaves for this step."""
-    return min(RESERVE * budget_s, RESERVE_S) if possible(r) else 0.0
+def reserve(r, budget_s: float, nets=None) -> float:
+    """The seconds that the steps before leave for this one: 0 if none of `nets` (net ids, None: all) has a smaller via."""
+    names = r.b.nets if nets is None else [r.b.nets[k] for k in nets]
+    return min(RESERVE * budget_s, RESERVE_S) if ON and any(size(r.b.rules, n) for n in names) else 0.0
 
 
 class SmallVias:
@@ -151,13 +151,15 @@ class SmallVias:
         return {k: v for k, v in small.items() if k not in normal}
 
 
-def connect(r, late) -> int:
-    """Try each open connection with a smaller via. late(): the time is over. Returns how many are joined. The step ends at
-    the time limit, after a stop, and when the memory is full (r.oom). It is an extra: if it fails, all is as before it.
+def connect(r, end: float) -> int:
+    """Try each open connection with a smaller via. end: when the run ends (time.monotonic()); the step takes at most TAKE of
+    the time until then. Returns how many are joined. The step ends at its time limit, after a stop, and when the memory is full (r.oom). It is an extra: if it fails, all is as before it.
     Only connections of the router take part, so a net that the user left out (chosen.py) stays as it is."""
     g = r.g
     todo = [j for j in r.jobs if j["path"] is None]
-    over = lambda: late() or stop.requested() or r.oom  # noqa: E731
+    now, was = time.monotonic(), gridmod.DEADLINE
+    end = min(now + TAKE * (end - now), was or INF)
+    over = lambda: time.monotonic() >= end or stop.requested() or r.oom  # noqa: E731
     if not ON or over() or not (todo or r.no_job):
         return 0
     sizes = {}
@@ -170,6 +172,7 @@ def connect(r, late) -> int:
         return 0
     before, no_job = r._keep(), list(r.no_job)
     r.small = SmallVias(r, sizes)
+    gridmod.DEADLINE = end  # (one search on the CPU can take long: it stops then too)
     try:
         if not r.small.start(r, over):
             r.small.restore(r)
@@ -184,6 +187,17 @@ def connect(r, late) -> int:
         r.no_job[:] = no_job
         r._back_to(before, "trying smaller vias", f"{type(e).__name__}: {e}")
         return 0
+    finally:
+        # (a stop during the step has brought the end forward)
+        gridmod.DEADLINE = was if gridmod.DEADLINE == end else gridmod.DEADLINE
+
+
+def take_back(r, kept, no_job: list) -> None:
+    """The board as before `connect` joined something (kept: Router._keep)."""
+    r._put_back(kept, refresh=r.small is None)
+    r.no_job[:] = no_job
+    if r.small is not None:
+        r.small.undo(r)
 
 
 def _try(r, todo: list, lost: list, over) -> int:

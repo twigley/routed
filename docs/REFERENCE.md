@@ -341,9 +341,9 @@ change a route. The [design note](design/OPEN_REASONS.md) says how the router pr
 | `no_via_spot` | A pad must reach a pour, but there is no place for its via |
 | `congestion` | A way exists, but the tracks and vias of other nets hold it |
 | `ripped` | The connection had a path without conflicts. The router removed the path to connect another net, and found no other |
-| `outside_window` | The only way is outside the area that the router searched for this connection |
+| `outside_window` | The only way is outside the area that the router searched for this connection. The last try searches the whole board, so this is left only if its time ended or a later step opened the way |
 | `time` | The time limit came before the router finished with this connection |
-| `way_left` | A legal way is left on the finished board, but the router did not find it |
+| `way_left` | A legal way is left on the finished board, but the router did not find it. The last try looks for these ways (`last_try` below) |
 | `removed` | The router removed the path because it broke a `via_necks` rule |
 | `left_out` | Only in `open_connections`: the run left the net out (`--only-nets`, `--skip-nets`). `kicad_by_category` does not count these rows |
 | `settled` | Only in `open_connections`: the router joined the connection, but KiCad finds it open. The cause is often a pour that tracks cut. The router tries one more track for each (`rejoined` in `out/best/report.json` counts those that helped) |
@@ -378,6 +378,14 @@ Each row of `connections` has these fields. A field that does not apply is missi
   `failed` connections have no path. `s` is the time in seconds. `cut` is the number of connections
   that the round did not reach, because 90 % of the time was over. They keep the paths that they had. `iter` starts again at 0 when the router tries the
   last open connections again.
+- `last_try`: the number of connections that the last try connected. It searches again for each open connection, first near
+  its pads and then on the whole board, and moves no other track. It takes at most about 5 % of the budget. Missing if no
+  connection was open.
+- `spare_time`: the tries in the time that was left. The router removes tracks that are in the way of the open connections
+  and routes those again, each time in another order. `tries` is the number of orders. `open_before` and `open_after` are
+  the open connections before and after them, before the tracks are tidied. `used` is `true` if this result replaced the
+  finished board: only if fewer connections are open. `seconds` is the time. Missing if all connections were routed or no
+  time was left.
 - `small_vias` is there only if the router used vias smaller than their net class asks (see [Smaller vias](#smaller-vias)):
   `count`, `sizes_mm` (diameter, drill and count of each size), `nets`, `extra_price` (at the fab profile, `null` without one) and
   `message`, one sentence for the user. `joined_by_smaller_vias` counts the connections that this step joined.
@@ -453,8 +461,8 @@ hole, 0.2 mm clearance) and reports an error on every track and via.
 
 ### Smaller vias
 
-Every connection first uses the via of its net class. When the search is over and a connection is still open, the router tries
-it again with a smaller via. All other connections keep the via of their class. The step never opens another connection.
+Every connection first uses the via of its net class. When a connection is still open at the very end, also after `last_try` and `spare_time`,
+the router tries it again with a smaller via. All other connections keep the via of their class. The step never opens another connection.
 
 The smaller via is the smallest one that all of these allow:
 
@@ -469,7 +477,8 @@ after a stop, and when the graphics memory is full. The connections that it join
 `step_failures` names the step. With `--only-nets` or `--skip-nets`, only the chosen nets can get a smaller via, and
 the step never moves the copper of the other nets.
 
-On a board with a smaller via, the router keeps up to 5 % of the budget (at most 15 seconds) for it.
+While a connection that can get a smaller via is open, the steps before leave up to 5 % of the budget (at most 15 seconds) for it. A complete
+board does not run it.
 The run prints one line with the number, size and nets of these vias. To switch the step off, set the environment variable
 `PCBROUTE_SMALL_VIA=0`.
 

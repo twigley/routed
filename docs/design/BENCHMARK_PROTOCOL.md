@@ -84,6 +84,21 @@ varies](ROUTER_VARIATION.md) has the numbers.
 To find the cause of a difference, give one version router options, or a third folder with one part switched off, and compare the
 stages again.
 
+## Many boards at once on rented GPUs
+
+`scripts/modal_trial.py` compares two versions on [Modal](https://modal.com), with many boards at the same time. You need an account and
+the command `modal token new` once. **The sources and the boards go to your Modal account, and each run costs money.**
+
+```bash
+modal run scripts/modal_trial.py --old old --new new --corpus CORPUS --out runs/trial --boards cynthion,luxdmx --orders 3 --max-usd 5
+```
+
+- The command prints the number of runs and the highest cost. It starts only with `--go`.
+- `--max-usd` is a hard limit: a job starts only if the limit also covers its longest time.
+- Both versions of a board run on the same machine. On an NVIDIA A10, one run costs about 0.13 USD (2026-12-24).
+- `cynthion` gave the same result there as on a laptop with an RTX 3070 Ti, in about the same time.
+- An A10 has 24 GB. It does not show the memory problems of a card with 8 GB.
+
 ## Seeds
 
 The default seeds are 0, 4, 8 and 12. The placer tries seeds s, s+1, s+2 and s+3 and keeps the best result. Two benchmark seeds that differ by less than 4 share candidates, so they are not independent samples. With seeds 0 and 1, the candidates 1, 2 and 3 are the same. The wide spacing gives four disjoint sets of candidates.

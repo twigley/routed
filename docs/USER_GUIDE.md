@@ -134,7 +134,9 @@ What happens during the run:
 2. The router runs on the GPU, or on the CPU if there is no GPU. It prints what it does: see
    [Read the progress lines](#read-the-progress-lines).
 3. The router stops in one of three cases: all nets are routed, the result stops improving, or the time limit
-   (`--budget`, default 30 minutes for the whole run) is reached. Easy boards finish much sooner. Placement does not
+   (`--budget`, default 30 minutes for the whole run) is reached. Easy boards finish much sooner. If connections are open
+   and time is left, the router tries them again in other orders. It keeps the finished board unless a try connects more,
+   so such a run can take longer, but not longer than the time limit. Placement does not
    use all of the budget: its optional iterations stop at 40 % of the time left, at most 10 minutes. On a large board
    with a short budget (for example 5 minutes), the placement is then less refined and the router gets the time that
    is left.
