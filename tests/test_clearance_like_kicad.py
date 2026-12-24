@@ -1,10 +1,13 @@
 """The clearances that the router keeps are the ones that KiCad's design rule check asks for: a pad's own clearance, a net
 class with less than Default, and a net in several classes. KiCad itself is the judge where kicad-cli is installed."""
+import ctypes
 import json
 import re
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import torch
 
 from pcbroute.constraints.derive_rules import base_netclass_value
 from pcbroute.router import board as bmod
@@ -221,3 +224,27 @@ def test_a_global_rule_between_the_small_class_and_default(tmp_path):
     r = bmod.load(path).rules
     assert r.clr("s1") == 0.15 and r.clr("d1") == 0.2
     assert _kicad(path) == {0: 0.15, 1: 0.15}
+
+
+def test_the_core_reads_the_right_map_for_each_net(tmp_path, monkeypatch):
+    """The kernel of the Rust core reads one map of footprints for a batch: a batch with nets of the small class and others is
+    split, and each result goes back to its connection. (A stand-in for the core: no GPU needed.)"""
+    cases = [("d1", None, None, "d2"), ("s1", None, None, "s2"), ("d3", None, None, "d4"), ("s3", None, None, "s4")]
+    r = Router(bmod.load(_write(tmp_path / "b.kicad_pcb", cases, tracks=False)), 0.1, "cpu")
+    calls = []
+
+    class Core:
+        @staticmethod
+        def costs(jt, B, *a):
+            rows = np.ctypeslib.as_array(ctypes.cast(jt, ctypes.POINTER(ctypes.c_int32)), (B, 10))
+            occ_t, C, (L, _, _, Hb, Wb) = a[8], a[19], a[21:26]
+            calls.append((occ_t, {int(n) for n in rows[:, 4]}))
+            np.ctypeslib.as_array(ctypes.cast(C, ctypes.POINTER(ctypes.c_float)), (B, L, Hb, Wb))[:] = rows[:, 4, None, None, None]
+    monkeypatch.setattr(torch.cuda, "current_stream", lambda: SimpleNamespace(cuda_stream=0))
+    jobs = r.jobs
+    C, CV = torch.zeros((len(jobs), r.g.L, 8, 8)), torch.zeros((len(jobs), 8, 8))
+    C, CV = r._costs_core(Core, jobs, C, CV, 1.0, False)
+    assert C[:, 0, 0, 0].tolist() == [j["net"] for j in jobs]
+    small = {k for n, k in r.g.net_id.items() if n.startswith("s")}
+    assert sorted((ptr == r.occ_t.data_ptr(), nets <= small, bool(nets & small)) for ptr, nets in calls) == [
+        (False, False, False), (True, True, True)]

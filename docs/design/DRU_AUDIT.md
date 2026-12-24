@@ -83,6 +83,7 @@ error. The tests in `tests/test_clearance_like_kicad.py` repeat this where `kica
 | The value is below the board minimum (`min_clearance`) | The board minimum |
 | The pad and its footprint both have one | The pad's. The footprint's counts only for pads without one |
 | 0 on the pad | No clearance of its own. In boards of KiCad 9 and later, it also hides the footprint's value. In older boards it does not |
+| Copper drawn in a footprint with a clearance of its own | The net class value: the footprint's clearance is for its pads only |
 | Hole clearance beside such a pad | The larger of the pad's value and the board minimum for holes |
 | Net class with less than Default | Its value, down to the board minimum. Between two nets, the larger of the two classes. An item with no net counts as Default |
 | Net in several classes | For each value (clearance, track width, via diameter, drill, pair gap): the class with the lowest `priority` number that sets it, then the first by name. A class without a number goes first. In a project of KiCad 8 or older, the order of the file counts |
