@@ -19,7 +19,7 @@ def run(a):
         for e in json.loads((Path(c) / "manifest.json").read_text(encoding="utf-8")):
             man.setdefault(e["slug"], Path(c) / e["slug"] / e["local_pcb"])
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True); rows = out / "rows.jsonl"
-    done = {(r["board"], r["arm"], r["order"]) for r in map(json.loads, rows.read_text().splitlines())} if rows.exists() else set()
+    done = {(r["board"], r["arm"], r["order"]) for r in map(json.loads, rows.read_text().splitlines()) if "error" not in r} if rows.exists() else set()
     for order in range(1, a.orders + 1):
         for slug in a.boards.split(","):
             for arm in ("old", "new") if order % 2 else ("new", "old"):  # the order swaps: heat hits both
@@ -73,7 +73,7 @@ def table(files):
         print(f"{b:34} cell {p[0]}->{p[1]} open {v['old','open']}->{v['new','open']} errors {v['old','errors']}->{v['new','errors']}", *note)
     print(f"open in total {tot['old']:.1f} -> {tot['new']:.1f} ({100 * (tot['new'] / max(tot['old'], 1e-9) - 1):+.1f} %)", "rises within the limit:", rise, "fails:", bad)
     print(f"routing errors in total {err['old']:.1f} -> {err['new']:.1f}")
-    share = {a: [st.mean(x for r in arms[a].values() for x in r["pairs"]) for arms in d.values()
+    share = {a: [st.mean(x for r in arms[a].values() for x in r.get("pairs") or []) for arms in d.values()
                  if all(any(r.get("pairs") for r in arms.get(k, {}).values()) for k in tot)] for a in tot}
     if share["old"]:
         print(f"pairs at their gap, mean of {len(share['old'])} boards: {st.mean(share['old']):.2f} -> {st.mean(share['new']):.2f}")
