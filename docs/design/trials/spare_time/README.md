@@ -1,6 +1,6 @@
 # Trial: the time left at the end, for the open connections
 
-Status: running (2026-12-24). For developers.
+Status: passed, and in the router (2026-12-24). For developers.
 
 **The change.** Two steps for a board that still has open connections after the clean-up passes ([reasons](../../OPEN_REASONS.md)):
 
@@ -10,7 +10,7 @@ Status: running (2026-12-24). For developers.
 
 A complete board runs neither step.
 
-**The arms.** "Old" is commit `f541f49`. "New" is the same commit with the two steps. 300 s, each board on one computer with both arms.
+**The arms.** "Old" is commit `f541f49`. "New" is the same commit with the two steps. 300 s, on rented GPUs (NVIDIA A10), with both arms of a board on the same machine.
 
 **The boards.**
 
@@ -26,3 +26,32 @@ A complete board runs neither step.
 3. No board that connects in all orders with the old version has open connections in two or more orders with the new one.
 4. The complete check boards stay complete, and their search takes no more than 10 % longer.
 5. No run takes longer than its budget plus the time of KiCad's check in the old arm.
+
+## Result: passed
+
+| Point | Result |
+|---|---|
+| 1. Open connections of the 14 boards (mean over the orders) | 44.3 to 26.7, 40 % fewer |
+| 2. Boards that get worse | None, in open connections and in routing errors |
+| 3. Boards that lose a complete route in two or more orders | None |
+| 4. The complete check boards | Still complete. Their search was not longer (17, 5 and 30 s) |
+| 5. Runs over the budget | None longer than the old arm |
+
+These boards changed:
+
+| Board | Open, old | Open, new |
+|---|---|---|
+| `bm-badge-purplewizard-art-spells` | 3, 1, 0 | 0, 1, 0 |
+| `fcd-0003-1s-xplorer64` | 13, 4, 13 | 7, 2, 9 |
+| `mikoto-nrf52840` | 0, 4, 3 | 0, 0, 0 |
+| `mm32-clion-project` | 0, 0, 6 | 0, 0, 1 |
+| `moteus-r5` | 19, 26, 20 | 12, 15, 15 |
+| `openrpncalc` | 2, 0, 1 | 0, 0, 0 |
+| `zynq-som-pinguz` | 52 | 48 |
+
+The other boards gave the same counts: `adeptble`, `anthracite`, `asac-fc`, `buspirate5-rev10`, `composermidicv`, `hackrf-one`, `hair-electrolysis-machine-hardware`, `healthypi-move-main`, `okhi`, `otter-iron`, `twistedfields-rp2040-debugger`.
+
+- `zynq-som-pinguz` had no time left, so its change is chance.
+- The spare time ran in 25 of 46 runs, and its result replaced the finished board in 7. The last try connected 21 connections.
+- Runs with open connections take longer: up to 45 s on `moteus-r5`.
+- `rows.jsonl` also has the failed runs of `hackrf-one`: a fault of the script, which did not send the board. They ran again.
