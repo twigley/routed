@@ -465,6 +465,13 @@ The GPU router can keep the tracks, arcs and vias that a placed board already ha
 `out/best/report.json` and `out/report.json` have `kept_copper`: `mode`, `tracks`, `vias`, `locked` (how many of
 the kept items are locked) and `changed`.
 
+`report.json` also has `teardrops`: `removed`, `kept` and `doubt`. KiCad 7 and later store a teardrop as a zone with
+the attribute `(attr (teardrop (type padvia)))` or `(type track_end)`. The router does not read it as a pour. When it
+removes the tracks of a net, it removes their teardrops. A teardrop stays if a kept track of its net and layer
+touches it. `doubt` counts the kept teardrops that a removed track also touches: they stay, and they can be stale.
+These numbers are from before KiCad's check. In that check, KiCad refills the pours, removes stale teardrops and makes the ones that
+the board's settings ask for. With `--no-drc`, add them in KiCad with **Edit** > **Edit Teardrops...**.
+
 The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
 them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).
 

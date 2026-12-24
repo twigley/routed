@@ -2935,12 +2935,36 @@ def _stitch_counts(before: list, kept: list) -> dict:
     return {"kept": len(kept) - moved, "moved": moved, "dropped": len(before) - len(kept)}
 
 
-def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kept=()) -> None:
+def _teardrop_verdicts(text: str, root, hold: set, kept) -> dict[int, str]:
+    """{start of a teardrop zone in text: "remove" | "keep" | "doubt"} (io/teardrop.py). A teardrop goes with the tracks
+    that it joins: it stays when a kept track of its net touches it. Empty for a board without teardrops."""
+    from ..io import teardrop
+    if not teardrop.mentions(text):
+        return {}
+    names = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    spans = sexpr.top_level_spans(text)
+    zones = [(a, n) for h, a, b in spans if h == "zone" and (n := sexpr.parse(text[a:b])) is not None and teardrop.is_teardrop(n)]
+    if not zones:
+        return {}
+    pt = lambda n, k: (float(n.child(k)[1]), float(n.child(k)[2]))  # noqa: E731
+    gone = []
+    for h, a, b in spans:
+        if h in ("segment", "arc") and text[a:b] not in hold:
+            n = sexpr.parse(text[a:b])
+            pts = [pt(n, "start"), pt(n, "end")] if h == "segment" else _arc(pt(n, "start"), pt(n, "mid"), pt(n, "end"))
+            gone.append((bmod._net(n, names), sexpr.unquote(n.child("layer")[1]), pts, float(n.child("width")[1])))
+    verdict = teardrop.decide([n for _, n in zones], kept, gone, lambda z: bmod._net(z, names))
+    return {a: v for (a, _), v in zip(zones, verdict)}
+
+
+def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kept=()) -> dict:
     """The board with its tracks / vias / tuning patterns removed and ours added (net by code or by name). kept:
-    board.Kept items, which stay exactly as the input has them."""
+    board.Kept items, which stay exactly as the input has them. The teardrops of the removed tracks go too. Returns
+    how many teardrops it removed, kept and kept in doubt (a teardrop that a kept and a removed track share)."""
     hold = {it.text for it in kept}
     text = src.read_text(encoding="utf-8")
     root = sexpr.parse(text)
+    td = _teardrop_verdicts(text, root, hold, kept)
     codes = {sexpr.unquote(c[2]): c[1] for c in root.children("net") if len(c) > 2}
     ref = (lambda n: f"(net {codes[n]})") if codes else (lambda n: f"(net {sexpr.quote(n)})")
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
@@ -2951,7 +2975,9 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
         stay[round(old[0], 4), round(old[1], 4)] = v[:2], len(v) > 6, v[2], v[3]
     for head, a, b in sexpr.top_level_spans(text):
         keep.append(text[last:a])
-        if head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
+        if td.get(a) == "remove":  # a teardrop of a removed track
+            pass
+        elif head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
             keep.append(_drop_children(text[a:b], ("filled_polygon", "fill_segments")))
         elif head not in ("segment", "arc", "via", "generated") or text[a:b] in hold:
             keep.append(text[a:b])
@@ -2976,6 +3002,19 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
     new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via(n)[0]}) (drill {rules.via(n)[1]}) (layers "{copper[0]}" "{copper[-1]}") '
             f'{ref(n)} (uuid "{uuid.uuid4()}"))' for x, y, n in vias]
     dst.write_text(body[:end] + "\n".join(new) + "\n" + body[end:], encoding="utf-8", newline="\n")
+    return {"removed": sum(v == "remove" for v in td.values()), "kept": sum(v == "keep" for v in td.values()),
+            "doubt": sum(v == "doubt" for v in td.values())}
+
+
+def teardrop_notice(td: dict) -> str:
+    """What the user needs to know about teardrops when KiCad did not check the board, or an empty string if there were
+    none to remove. With the check, KiCad refills the pours and makes the teardrops that the board asks for."""
+    if not td.get("removed"):
+        return ""
+    more = (f" {td['kept'] + td['doubt']} teardrop(s) of kept tracks stay" + (f", {td['doubt']} of them shared with a removed track"
+            if td["doubt"] else "") + ".") if td["kept"] or td["doubt"] else ""
+    return (f"removed {td['removed']} teardrop(s) with the tracks that they belonged to.{more} KiCad did not "
+            "check this board. To add teardrops again, open it in KiCad and choose Edit > Edit Teardrops.\n")
 
 
 def plane_fill(board: Path) -> dict:
@@ -3323,7 +3362,7 @@ def _route_board(a, dst: Path, progress) -> dict:
     search_end = time.monotonic()
     segs, vias = r.items()
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
-    write(a.board, dst, segs, vias, b.rules, kept, b.kept)
+    rep["teardrops"] = write(a.board, dst, segs, vias, b.rules, kept, b.kept)
     rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
     rep["kept_copper"] = {"mode": a.keep_tracks, "tracks": sum(it.kind == "track" for it in b.kept),
                           "vias": sum(it.kind == "via" for it in b.kept), "locked": sum(it.locked for it in b.kept)}
@@ -3482,6 +3521,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     rep["timing_s"] = dict(setup=round(t_grid, 3), route_and_repair=round(search_end - t0 - t_grid, 3),
                            write=round(why_start - search_end, 3),
                            explain=round(verify_start - why_start, 3), verify_and_score=round(end - verify_start, 3))
+    if "kicad_drc" not in rep:  # else KiCad made the teardrops again when it refilled the pours
+        print(teardrop_notice(rep["teardrops"]), end="")
     if stop.requested():
         rep["stopped"] = stop.info()
     rep["result"] = outcome(rep)
