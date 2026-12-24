@@ -513,7 +513,7 @@ This is the behavior of the GPU router. "Largest" means that the strictest value
 
 | Rule | Sources | Which wins |
 |---|---|---|
-| Clearance | `Default` class, board minimum, fab limit, 0.05 mm floor (`board.py:472`). Other net classes (`302-306`). Local pad values. `.kicad_dru` | Largest, with a partial exception for `.kicad_dru` (see below) |
+| Clearance | `Default` class, board minimum, fab limit, 0.05 mm floor (`board.py:472`). Other net classes (`302-306`). Local pad values. `.kicad_dru` | Largest, with a partial exception for `.kicad_dru` (see below). Since 2026-12-24 a pad's own value replaces the class and `.kicad_dru` values, as in KiCad ([clearances as in KiCad](DRU_AUDIT.md#clearances-as-in-kicad)) |
 | Normal track width | `Default` width, at most 0.25 mm, raised to the board minimum and fab limit (`board.py:475`) | The narrowest user class lowers this value for the whole board (`621-622`) |
 | Track width of a net class | A value that differs from `Default` (`board.py:597-612`) | It wins over the supply name rule. It can narrow within 1 mm of a pad, or one track width if that is more (`route.py:51`, `343`) |
 | Supply and ground width | Our own choice from the net name: 2 times the track width, 0.5 to 1 mm (`route.py:179-184`) | Only if no class sets a width. Applied where it fits |
@@ -528,8 +528,8 @@ Notes on the table:
 
 - **Net classes.** KiCad copies the `Default` values into each new class. So pcbroute cannot see a class value that you
   set to the same number as `Default`.
-- **Several classes on one net.** KiCad uses the class with the highest priority. The GPU router uses the largest value.
-  In our probe, KiCad's order gives 0.4 mm and the router used 1.0 mm.
+- **Several classes on one net.** KiCad uses the class with the highest priority, for each value on its own. The
+  router does the same since 2026-12-24. Before, it used the largest value (in our probe 1.0 mm, KiCad 0.4 mm).
 - **Custom rules.** The router uses four constraint types: clearance, hole clearance, hole to hole, and edge clearance
   (`board.py:309`). It reports `track_width` and via rules as ignored. It drops an earlier rule only if a later rule
   has the same scope or no condition (`board.py:324-351`).

@@ -215,8 +215,8 @@ class _Explain:
                 held[key] = held[key] | m if key in held else m
         for p in b.pads:
             of = r.clr_pad if p.drill else r.clr_smd
-            c = max(of(net), of(p.net), p.clearance, r.pair("pad", "track"), r.hole_clearance if p.drill else 0.0,
-                    r.between(net, p.net, pad=True, smd=not p.drill))
+            c = r.own(p, r.firm(net)) or max(of(net), of(p.net), r.pair("pad", "track"), r.between(net, p.net, pad=True, smd=not p.drill))
+            c = max(c, r.hole_clearance if p.drill else 0.0)
             e = math.hypot(p.w, p.h) / 2 + reach(c)
             if p.net == net or p.x < X.min() - e or p.x > X.max() + e or p.y < Y.min() - e or p.y > Y.max() + e:
                 continue
@@ -237,7 +237,7 @@ class _Explain:
                     size / 2 + reach(max(cl, r.clr(vnet), r.between(net, vnet))), hole / 2 + reach(r.hole_clearance)))
         for n, (name, poly, sw, nets) in enumerate(b.copper_shapes):
             if gridmod.shape_net(b, n) != net:  # (its tracks may cross it)
-                add("copper graphic", None, ", ".join(sorted(nets)), layer([name]) & _in_reach(poly, X, Y, sw / 2 + reach(cl)))
+                add("copper graphic", None, ", ".join(sorted(nets)), layer([name]) & _in_reach(poly, X, Y, sw / 2 + reach(max(cl, r.clearance))))
         for side, poly, sw, _ in b.mask_openings:
             add("mask opening", None, None, (L == (0 if side == "F" else g.L - 1))
                 & _in_reach(poly, X, Y, sw / 2 + r.mask_exp + r.mask_web + r.track / 2 + 2 * g.pitch))
@@ -293,7 +293,7 @@ class _Explain:
         s.board = replace(b, rules=rules, pads=[p for p in b.pads if p.fp in near], edges=b.edges if bands else [])
         s._edge_masks = {vd * via: tuple(m[i0:i1, j0:j1].repeat(div, 0).repeat(div, 1)[:s.H, :s.W] for m in bands)} if bands else {}
         _, on, _, _, ov = s._raster(r0.clr(net) * clr, r0.clr_pad(net) * clr, vd * via, vh * via, r0.clr_smd(net) * clr,
-                                    tuple((names, mm * clr, *rest) for names, mm, *rest in r0.far(net)))
+                                    tuple((names, mm * clr, *rest) for names, mm, *rest in r0.far(net)), r0.firm(net))
         ok_t, vias = (on == FREE) | (on == k), gridmod._combine(ov)
         pad = b.pads[q]
         li = [b.copper.index(x) for x in pad.layers]

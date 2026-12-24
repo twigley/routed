@@ -270,7 +270,7 @@ What the router does with each key:
 | Key | Effect |
 |---|---|
 | `nets.<pattern>.width_mm`, `current_a`, `z0_ohm` | The track width of the net. A wider KiCad net class wins. A current on a board with inner layers is sized for an inner layer. Set `fab.inner_copper_mm` for that |
-| `nets.<pattern>.voltage_v` | The clearance of the net, from IPC-2221B table B2 or from `fab.voltage_clearance_table` |
+| `nets.<pattern>.voltage_v` | The clearance of the net, from IPC-2221B table B2 or from `fab.voltage_clearance_table`. It also holds beside a pad with a smaller clearance of its own. KiCad's DRC does not check it there |
 | `nets.<pattern>.role` | Recorded in the report only. It changes no routing |
 | `diff_pairs` | The two nets route as a pair. `gap_mm` sets the gap, `zdiff_ohm` sets the width |
 | `length_groups` | After routing, the shorter nets of the group get bumps until the group is within `max_skew_mm` |
@@ -406,8 +406,8 @@ on the routed board before fabrication.
 
 For example, with 0.2 mm Default clearance and a 0.5 mm Power class, a Power pad needs
 at least 0.5 mm to a pad on a different net. Other signal pads on the same component can
-still use their own spacing. If a net belongs to several classes, pcbroute uses the largest
-clearance. Keep the matching `.kicad_pro` beside the schematic.
+still use their own spacing. If a net belongs to several classes, the class with priority
+sets the clearance, as in KiCad. Keep the matching `.kicad_pro` beside the schematic.
 
 - **`skipped_rules` is not empty.** Your `.kicad_dru` or Board Setup asks for something the router does not do. An
   example is a rule that applies only inside an area. The list says which rules. The DRC after the run shows whether it

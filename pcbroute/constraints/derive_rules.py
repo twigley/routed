@@ -102,16 +102,29 @@ def _stackup(root) -> dict:
     return out
 
 
+def ranked_classes(ns: dict) -> list[dict]:
+    """The net classes of a project's `net_settings`, the one that wins first. As KiCad 10: the lowest priority number, then
+    the name; a class without a priority counts as -1; Default comes last. A project from before format 4 has no
+    priorities: KiCad takes the order of the file."""
+    version = (ns.get("meta") or {}).get("version")
+    old = isinstance(version, int) and version < 4
+    first = lambda c: -1 if c.get("priority") is None else c["priority"]  # noqa: E731
+    return [c for _, c in sorted(enumerate(ns.get("classes") or []), key=lambda ic: (
+        ic[1].get("name") == "Default", ic[0] if old else first(ic[1]), ic[1].get("name") or ""))]
+
+
+def class_value(ranked: list[dict], names, key: str):
+    """What KiCad takes for `key` on a net in the classes `names`: the value of the first class of `ranked` that has one
+    (each value on its own, so a net can take its width from one class and its clearance from another). None: no such class."""
+    return next((c[key] for c in ranked if c.get("name") in names and c.get(key) is not None), None)
+
+
 def base_netclass_value(pro: dict, net: str, key: str) -> float | None:
     """The net's effective KiCad netclass value for `key` (pattern/assignment resolution, Default fallback)."""
     ns = pro.get("net_settings", {})
-    classes = {c["name"]: c for c in ns.get("classes", [])}
     names = set((ns.get("netclass_assignments") or {}).get(net, []))
     names |= {p["netclass"] for p in ns.get("netclass_patterns") or [] if matches(p["pattern"], net)}
-    for c in sorted((classes[n] for n in names if n in classes), key=lambda c: (c.get("priority", 0), c["name"])):
-        if c.get(key) is not None:
-            return c[key]
-    return classes.get("Default", {}).get(key)
+    return class_value(ranked_classes(ns), names | {"Default"}, key)
 
 
 # --- derivation ------------------------------------------------------------------------------------

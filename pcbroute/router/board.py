@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib.path import Path as MplPath
 
-from ..constraints.derive_rules import matches, wildcard
+from ..constraints.derive_rules import class_value, matches, ranked_classes, wildcard
 from ..constraints import standards
 from ..constraints.derive_rules import _stackup
 from ..io import sexpr
@@ -93,11 +93,14 @@ class Rules:
     mask_web: float = 0.0   # board setup solder_mask_min_width: copper this close to a mask opening bridges it
     mask_exp: float = 0.0   # board setup pad_to_mask_clearance: openings grow by this (KiCad does it for drawn ones too)
     zone_min: float = 0.0   # the pours' largest min_thickness: necks thinner than this do not fill
-    net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where above `clearance`
+    min_clr: float = 0.05   # the smallest clearance that a net class or a pad can ask for: the board or fab minimum
+    net_clr: dict = field(default_factory=dict)  # net -> its netclass clearance, where not `clearance` (more, or less)
     pair_clr: dict = field(default_factory=dict)  # "pad/track", "track/via", ... -> a custom rule's minimum
     net_pad_clr: dict = field(default_factory=dict)  # net -> its clearance to pads, where a rule raised net_clr but not for pads
     net_smd_clr: dict = field(default_factory=dict)  # net -> its clearance to SMD pads, where a rule for inner layers only raised the rest
     apart: list = field(default_factory=list)  # Apart: clearances between two groups of nets, beyond clr()
+    file_clr: dict = field(default_factory=dict)  # net -> its clearance from a rules file: firm()
+    file_apart: list = field(default_factory=list)  # Apart: the keep-aways of a rules file: firm()
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
     grid_track: float = 0.0  # `track` before a narrower net class lowered it: the grid pitch follows this (pitch)
@@ -115,7 +118,26 @@ class Rules:
         return min(0.1, max(0.025, round((max(self.grid_track, self.track) + self.clearance) / 8, 3)))
 
     def clr(self, net: str) -> float:
-        return max(self.clearance, self.net_clr.get(net, 0.0))
+        """The net's clearance: its net class's, else Default's. Between two nets, the larger one counts."""
+        return self.net_clr.get(net, self.clearance)
+
+    def least(self) -> float:
+        """The smallest clearance of any net: below `clearance` where a net class asks for less than Default."""
+        return min([self.clearance, *self.net_clr.values()])
+
+    def firm(self, net: str) -> tuple:
+        """What a rules file (or a voltage in a net name) asks for around `net`, which no pad can make smaller: (mm to all
+        nets, ((other nets, mm), ...)). KiCad has no such rule: there the pad wins, also over a voltage clearance."""
+        return self.file_clr.get(net, 0.0), tuple(sorted(
+            (tuple(sorted(other)), g.mm) for g in self.file_apart for me, other in ((g.a, g.b), (g.b, g.a)) if net in me))
+
+    def own(self, p, firm: tuple = (0.0, ())) -> float:
+        """The clearance that a pad (or its footprint) sets for itself, 0 if none. As in KiCad, it REPLACES the net classes
+        and the custom rules, also where it is smaller, down to the board minimum. Hole clearances still hold.
+        firm: firm(net) of the net that comes near."""
+        if not p.clearance:
+            return 0.0
+        return max(p.clearance, self.min_clr, firm[0], self.file_clr.get(p.net, 0.0), *(mm for nets, mm in firm[1] if p.net in nets))
 
     def via(self, net: str) -> tuple[float, float]:
         return self.net_via.get(net, (self.via_d, self.via_drill))
@@ -239,7 +261,10 @@ def _net(node, codes: dict[str, str]) -> str:
     return codes.get(v, v) if n[1].isdigit() else v   # K9 copper: (net 5); K10: (net "NAME")
 
 
-def _pad(fp, p, codes, copper, ref) -> Pad | None:
+ZERO_IS_SET = 20240202  # board format from which KiCad reads a pad's (clearance 0) as a value: it hides the footprint's
+
+
+def _pad(fp, p, codes, copper, ref, version: int = 0) -> Pad | None:
     kind, shape = p[2], p[3]
     at, size = p.child("at"), p.child("size")
     fx, fy = _f(fp.child("at"), 1), _f(fp.child("at"), 2)
@@ -294,7 +319,9 @@ def _pad(fp, p, codes, copper, ref) -> Pad | None:
         vals = [x for x in drill[1:] if not isinstance(x, sexpr.Node) and x != "oval"]
         dd = min(float(v) for v in vals) if vals else 0.0
         hole = (float(vals[0]), float(vals[1])) if len(vals) > 1 else (dd, dd)
-    local = max(_f(n.child(h)) for n in (p, fp) for h in ("clearance", "local_clearance"))
+    mine, parts = ([_f(c) for h in ("clearance", "local_clearance") if (c := n.child(h)) is not None] for n in (p, fp))
+    # the pad's own value goes before the footprint's
+    local = max(mine) if mine and (max(mine) > 0 or version >= ZERO_IS_SET) else max(parts, default=0.0)
     on = lambda h: (c := p.child(h)) is not None and c[1:] != ["no"]  # noqa: E731
     ringless = () if kind != "thru_hole" or not on("remove_unused_layers") else \
         tuple(copper[1:-1]) if on("keep_end_layers") else tuple(copper)
@@ -400,11 +427,14 @@ def _net_classes(ns: dict, nets) -> dict[str, set]:
     return member
 
 
-def _net_clearances(ns: dict, member: dict[str, set], base: float) -> dict[str, float]:
-    """Net -> its netclass clearance where above base; a net in several classes takes the largest."""
-    clr = {c.get("name"): c.get("clearance") or 0.0 for c in ns.get("classes", [])}
-    out = {n: max(clr.get(c, 0.0) for c in cs) for n, cs in member.items() if cs}
-    return {n: v for n, v in out.items() if v > base}
+def _net_clearances(ns: dict, member: dict[str, set], base: float, least: float | None = None) -> dict[str, float]:
+    """Net -> its netclass clearance where above base; a net in several classes takes the one with priority, as in
+    KiCad. least: the smallest clearance allowed; the nets whose class asks for less than base are then in the result too."""
+    ranked = [c for c in ranked_classes(ns) if c.get("name") != "Default"]
+    out = {n: v for n, cs in member.items() if (v := class_value(ranked, cs, "clearance")) is not None}
+    if least is None:
+        return {n: v for n, v in out.items() if v > base}
+    return {n: max(v, least) for n, v in out.items() if v > base or max(v, least) < base}
 
 
 _DRU_USED = {"clearance", "hole_clearance", "hole_to_hole", "edge_clearance"}
@@ -549,12 +579,18 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
             if con[1] == "clearance" and not cond and not row["layer"] and v >= r.clearance:
                 # A global floor also applies to pad exceptions recorded by earlier rules.
                 r.clearance = v
+                r.net_clr = {n: max(v, c) for n, c in r.net_clr.items()}
                 for net in r.net_pad_clr:
                     r.net_pad_clr[net] = max(v, r.net_pad_clr[net])
                 for net in r.net_smd_clr:
                     r.net_smd_clr[net] = max(v, r.net_smd_clr[net])
                 row.update(scope="board", status="approximated" if severity != "error" else "enforced")
                 continue
+            if con[1] == "clearance" and not cond:  # below the board's value, but not below that of every net class
+                raised = {n: min(v, r.clearance) for n, c in r.net_clr.items() if c < min(v, r.clearance)}
+                r.net_clr.update(raised)
+                if raised:
+                    row.update(scope="nets", nets=sorted(raised), status="approximated")
             if con[1] not in ("clearance", "physical_hole_clearance"):
                 row.update(scope="board", status="approximated" if cond or layer or severity != "error" else "enforced")
             if cond and con[1] not in ("clearance", "physical_hole_clearance"):
@@ -602,7 +638,7 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                 inner = bool(on) and all(re.fullmatch(r"inner|In\d+\.Cu", x) for x in on)
                 if pairs is not None:  # between two groups of nets (rs485_isolated)
                     groups, exact = pairs
-                    r.apart += [Apart(frozenset(a), frozenset(c), v, not no_pad, not inner) for a, c in groups if a and c and v > r.clearance]
+                    r.apart += [Apart(frozenset(a), frozenset(c), v, not no_pad, not inner) for a, c in groups if a and c and v > r.least()]
                     row.update(scope="net_pairs", net_pairs=[[sorted(a), sorted(c)] for a, c in groups], effective_mm=v,
                                status="enforced" if exact and not on and severity == "error" else "approximated")
                     continue
@@ -670,6 +706,7 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
     r = Rules()
     floors, holes = floors or {}, holes or {}
     if not pro.exists():
+        r.min_clr = max(r.min_clr, floors.get("min_clearance", 0))
         r.hole_to_hole = max(r.hole_to_hole, floors.get("min_hole_to_hole", 0))
         r.hole_clearance = max(r.hole_clearance, holes.get("via_hole_to_track", 0))
         r.pth_clearance = holes.get("pth_to_track", 0.0)
@@ -683,7 +720,8 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
     classes = d.get("net_settings", {}).get("classes", [])
     default = next((c for c in classes if c.get("name") == "Default"), classes[0] if classes else {})
     # shortcut: Default widths for all nets (power widths: milestone 2)
-    r.clearance = max(default.get("clearance") or 0, mins.get("min_clearance") or 0, 0.05)
+    r.min_clr = max(mins.get("min_clearance") or 0, 0.05)
+    r.clearance = max(default.get("clearance") or 0, r.min_clr)
     # shortcut: netclass widths are KiCad's interactive defaults, DRC only enforces the board minimums; one width
     # for all nets, at most 0.25 mm so tracks leave fine-pitch pads. Power widths + neck-down: milestone 2
     r.track = max(min(default.get("track_width") or 0.25, 0.25), mins.get("min_track_width") or 0)
@@ -734,6 +772,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     alias = {sexpr.unquote(c[3]): sexpr.unquote(c[1]) for c in root.child("layers").children()
              if len(c) > 3 and sexpr.unquote(c[1]) in copper and sexpr.unquote(c[3]) not in copper}
     codes = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    version = int(_f(root.child("version")))
     MASK = ("F.Mask", "B.Mask")
     setup = root.child("setup")
     mask_exp = _f(setup.child("pad_to_mask_clearance") if setup is not None else None)
@@ -747,7 +786,7 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         ref = next((sexpr.unquote(p[2]) for p in fp.children("property") if sexpr.unquote(p[1]) == "Reference"),
                    next((sexpr.unquote(t[2]) for t in fp.children("fp_text") if t[1] == "reference"), ""))  # KiCad 6/7
         for p in fp.children("pad"):
-            pd = _pad(fp, p, codes, copper, ref)
+            pd = _pad(fp, p, codes, copper, ref, version)
             if pd is not None:
                 pd.fp = fi
                 pads.append(pd)
@@ -833,34 +872,27 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
             mins = {k: max((0 if abs((own.get(k) or 0) - cr.KICAD_MINIMUMS[k]) < 1e-6 else own.get(k) or 0),
                            (floors or {}).get(k, 0)) for k in cr.KICAD_MINIMUMS}
             rules.copper = cr.infer(root, codes, copper, lambda n: _net(n, codes), rules, mins)
-    rules.net_clr = _net_clearances(ns, member, rules.clearance)
+    rules.net_clr = _net_clearances(ns, member, rules.clearance, rules.min_clr)
     dflt = next((c for c in ns.get("classes", []) if c.get("name") == "Default"), {})
-    sizes = {}  # netclass -> (diameter, drill), raised to the minimums like Default's
     low_d, low_h, ring = rules.via_min
-    # KiCad copies Default's values into every new class: a class asks for something only where it differs
-    differs = lambda key: {c.get("name"): c[key] for c in ns.get("classes", [])  # noqa: E731
-                       if c.get("name") != "Default" and c.get(key) and c.get(key) != dflt.get(key)}
-    own_via = differs("via_diameter").keys() | differs("via_drill").keys()
-    for c in ns.get("classes", []):
-        vd, vh = c.get("via_diameter"), c.get("via_drill")
-        if c.get("name") in own_via:
-            h = max(vh or rules.via_drill, low_h)
-            sizes[c.get("name")] = (max(vd or rules.via_d, low_d, h + 2 * ring), h)
-    for n, cs in member.items():  # several classes: the largest
-        if own := [sizes[c] for c in cs if c in sizes]:
-            size = (max(d for d, _ in own), max(h for _, h in own))
+    ranked = [c for c in ranked_classes(ns) if c.get("name") != "Default"]
+
+    def asked(n, key):  # KiCad copies Default's values into every new class: a class asks only where it differs
+        v = class_value(ranked, member.get(n, ()), key)
+        return v if v and v != dflt.get(key) else 0.0
+    for n, cs in member.items():  # raised to the minimums like Default's
+        if asked(n, "via_diameter") or asked(n, "via_drill"):
+            h = max(class_value(ranked, cs, "via_drill") or rules.via_drill, low_h)
+            size = (max(class_value(ranked, cs, "via_diameter") or rules.via_d, low_d, h + 2 * ring), h)
             if size != (rules.via_d, rules.via_drill):
                 rules.net_via[n] = size
     # a deliberately defined class's width (Power, HV, ...); Default's is only KiCad's interactive default
-    widths = differs("track_width")
-    rules.net_width = {n: w for n, cs in member.items() if (w := max(widths.get(c, 0.0) for c in cs))}
-    # differential pairs: a class's own pair width / gap
-    pair_width, pair_gap = differs("diff_pair_width"), differs("diff_pair_gap")
+    rules.net_width = {n: w for n in member if (w := asked(n, "track_width"))}
     from .quality import _pairs  # (quality imports this module)
     for n in (n for pair in _pairs({p.net for p in pads if p.net}) for n in pair):
-        if w := max((pair_width.get(c, 0.0) for c in member.get(n, ())), default=0.0):
+        if w := asked(n, "diff_pair_width"):  # differential pairs: a class's own pair width / gap
             rules.net_width[n] = w
-        if gap := max((pair_gap.get(c, 0.0) for c in member.get(n, ())), default=0.0):
+        if gap := asked(n, "diff_pair_gap"):
             rules.pair_gap[n] = gap
     applied = None
     if rules_file:  # on top of the KiCad classes, before the narrowest width sets the base track below
@@ -1103,8 +1135,9 @@ def _stitching_vias(root, codes, copper, pads, zones, rules) -> list:
         def dist(p):  # to the pad's bounding circle / box side, enough to tell inside from clear
             return math.dist((x, y), (p.x, p.y)) - min(p.w, p.h) / 2
         def overlaps(p):  # another net's pad, its real shape: the circle misses the ends of a long one
-            return (math.dist((x, y), (p.x, p.y)) <= math.hypot(p.w, p.h) / 2 + size / 2 + rules.clearance
-                    and pad_dist(p, np.array([x]), np.array([y]))[0] < size / 2 + rules.clearance)
+            need = min(rules.clearance, rules.own(p, rules.firm(net)) or max(rules.clr(net), rules.clr(p.net)))
+            return (math.dist((x, y), (p.x, p.y)) <= math.hypot(p.w, p.h) / 2 + size / 2 + need
+                    and pad_dist(p, np.array([x]), np.array([y]))[0] < size / 2 + need)
         # other pads: the circle, so a via near the end of a long one counts as free-standing (but is never moved off
         # it, _stitch_spot)
         in_pad = in_thermal or any(p.net == net and dist(p) <= 0 for p in pads)

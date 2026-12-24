@@ -322,8 +322,13 @@ class Router:
         self.seek = [e if r.net_width.get(n) or m or _power(n) else 0 for e, n, m in zip(self.extra, b.nets, self.must)]
         # a wide track's footprint reaches (w - track) farther than a normal one's
         self.k_pad += 2 * max(0, math.ceil((max(self.width, default=0) - r.track) / p - 1e-9))
-        # cells to grow others' footprints by, per class: they assume the smallest clearance (classes[0])
-        self.grow = [math.ceil((c - g.classes[0]) / p - 1e-9) for c in g.classes]
+        # cells to grow others' footprints by, per class: they assume the smallest clearance (classes[0]). Where a net class
+        # asks for less than Default, the other nets read a second map (occ_up), in which the footprints of the nets
+        # with less are grown to `base` already: so Default's nets do not keep farther from each other
+        self.low = [c < r.clearance - 1e-9 for c in g.classes]
+        base = min((c for c, low in zip(g.classes, self.low) if not low), default=g.classes[0])
+        self.grow = [math.ceil((c - (g.classes[0] if low else base)) / p - 1e-9) for c, low in zip(g.classes, self.low)]
+        self.up = [math.ceil((base - c) / p - 1e-9) if low else 0 for c, low in zip(g.classes, self.low)]
         # cells to grow others' vias by, per class: how much larger its via is than the smallest
         self.vgrow = [math.ceil(max(d - dmin, h - hmin) / 2 / p - 1e-9) for d, h in g.vias]
         def holes(drill):  # same-net vias: closer than this breaks hole-to-hole
@@ -339,6 +344,7 @@ class Router:
         self._island_pads: set[int] = set()  # plane pads given a repair track (_repair_planes)
         self.occ_t = torch.zeros((L * H * W,), device=dev)
         self.occ_v = torch.zeros((H * W,), device=dev)
+        self.occ_up = (torch.zeros_like(self.occ_t), torch.zeros_like(self.occ_v)) if any(self.low) and not all(self.low) else None
         self.foot: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self.apart = Apart(self) if r.apart else None
         self.prof = {"costs_s": 0.0, "search_s": 0.0, "foot_s": 0.0, "blocked_skips": 0}
@@ -597,12 +603,33 @@ class Router:
             z = self._beside[k] = _box_max(z[None], n)[0] > 0
         return z
 
+    def _occ(self, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """The footprint counts that net k reads, flat: (tracks, vias). See self.grow."""
+        return (self.occ_t, self.occ_v) if self.occ_up is None or self.low[self.g.net_cls[k]] else self.occ_up
+
+    def _grown(self, f: tuple, d: int) -> tuple:
+        """A footprint (as in self.foot) grown by d cells on each side."""
+        g, n = self.g, torch.arange(-d, d + 1, device=self.dev)
+        out = []
+        for idx in f:
+            l, i, j = idx // (g.H * g.W), idx % (g.H * g.W) // g.W, idx % g.W
+            for a in (0, 1):  # (a box: first the rows, then the columns)
+                i, j = ((i[:, None] + n).reshape(-1), j.repeat_interleave(len(n))) if a == 0 else \
+                    (i.repeat_interleave(len(n)), (j[:, None] + n).reshape(-1))
+                l = l.repeat_interleave(len(n))
+                ok = (i >= 0) & (i < g.H) & (j >= 0) & (j < g.W)
+                flat = torch.unique((l[ok] * g.H + i[ok]) * g.W + j[ok])
+                l, i, j = flat // (g.H * g.W), flat % (g.H * g.W) // g.W, flat % g.W
+            out.append(flat)
+        return tuple(out)
+
     def _others(self, k: int, win) -> tuple[torch.Tensor, torch.Tensor]:
         """How many other nets' footprints cover each window cell, for net k: (tracks (L, h, w), vias (h, w)). Its own
         footprint is taken out; theirs are grown where k's netclass clearance is larger than they assume."""
         g, (i0, i1, j0, j1) = self.g, win
-        t = self.occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
-        v = self.occ_v.view(g.H, g.W)[i0:i1, j0:j1].clone()
+        occ_t, occ_v = self._occ(k)
+        t = occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
+        v = occ_v.view(g.H, g.W)[i0:i1, j0:j1].clone()
         f = self.foot.get(k)
         if f is not None:
             for idx, tgt in ((f[0], t), (f[1], v)):
@@ -896,15 +923,23 @@ class Router:
         for k in nets:
             old = self.foot.pop(k, None)
             if old is not None:
-                self.occ_t.index_add_(0, old[0], -torch.ones_like(old[0], dtype=torch.float))
-                self.occ_v.index_add_(0, old[1], -torch.ones_like(old[1], dtype=torch.float))
+                self._count(k, old, -1.0)
             f = self._net_foot(k)
             if f is not None:
                 self.foot[k] = f
-                self.occ_t.index_add_(0, f[0], torch.ones_like(f[0], dtype=torch.float))
-                self.occ_v.index_add_(0, f[1], torch.ones_like(f[1], dtype=torch.float))
+                self._count(k, f, 1.0)
             if self.apart is not None:
                 self.apart.refresh(k)
+
+    def _count(self, k: int, f: tuple, sign: float) -> None:
+        """Add net k's footprint f to the counts (sign 1), or take it out (-1)."""
+        maps = [((self.occ_t, self.occ_v), f)]
+        if self.occ_up is not None:
+            d = self.up[self.g.net_cls[k]]
+            maps.append((self.occ_up, self._grown(f, d) if d else f))
+        for occ, cells in maps:
+            for o, c in zip(occ, cells):
+                o.index_add_(0, c, torch.full_like(c, sign, dtype=torch.float))
 
     # --- one batch of searches
     def _costs(self, jobs, pres: float, hard: bool, couple: bool = False, like=None):
@@ -1044,6 +1079,13 @@ class Router:
         """_costs for the whole batch in the Rust core (kernels.cu own_mark / others / costs): same values."""
         g, B, L = self.g, len(jobs), self.g.L
         _, _, Hb, Wb = C.shape
+        if self.occ_up is not None and len({bool(self.low[g.net_cls[j["net"]]]) for j in jobs}) > 1:
+            for low in (True, False):  # (the kernel reads one map of footprints for all of its jobs)
+                at = [b for b, j in enumerate(jobs) if self.low[g.net_cls[j["net"]]] == low]
+                sel = torch.as_tensor(at, device=self.dev)
+                C[sel], CV[sel] = self._costs_core(pc, [jobs[b] for b in at], C[sel].contiguous(), CV[sel].contiguous(), pres, hard)
+            return C, CV
+        occ_t, occ_v = self._occ(jobs[0]["net"])
         rows = np.array([(j["win"][0], j["win"][2], j["win"][1] - j["win"][0], j["win"][3] - j["win"][2], j["net"],
                           g.net_cls[j["net"]], self.seek[j["net"]], self.grow[g.net_cls[j["net"]]], self.must[j["net"]],
                           self.grow[g.net_cls[j["net"]]] + self.vgrow[g.net_cls[j["net"]]]) for j in jobs], np.int32)
@@ -1068,7 +1110,7 @@ class Router:
                 i0, i1, j0, j1 = j["win"]
                 Z[b, :i1 - i0, :j1 - j0] = self._escape(j["net"])[i0:i1, j0:j1]
         pc.costs(jt.data_ptr(), B, it.data_ptr(), wt.data_ptr(), len(it), iv.data_ptr(), wv.data_ptr(), len(iv),
-                 Mt.data_ptr(), Mv.data_ptr(), self.occ_t.data_ptr(), self.occ_v.data_ptr(), O.data_ptr(), Ov.data_ptr(),
+                 Mt.data_ptr(), Mv.data_ptr(), occ_t.data_ptr(), occ_v.data_ptr(), O.data_ptr(), Ov.data_ptr(),
                  self.hist.data_ptr(), lc.data_ptr(), g.owner_t.data_ptr(), g.owner_n.data_ptr(), g.owner_v.data_ptr(),
                  g.tht.data_ptr(), Z.data_ptr(), C.data_ptr(), CV.data_ptr(), L, g.H, g.W, Hb, Wb, float(pres), float(self.via_cost),
                  bool(hard), g.owner_t.dtype == torch.int16, torch.cuda.current_stream().cuda_stream)
@@ -2275,7 +2317,7 @@ class Router:
         """Per plane layer of net k: (labels of its pour as routed, the largest island's label). The pour is the
         plane outline minus other nets' claims and our footprints (stricter than KiCad's fill: +track/2)."""
         g, ci = self.g, self.g.net_cls[k]
-        others = self.occ_t.view(g.L, g.H, g.W).clone()
+        others = self._occ(k)[0].view(g.L, g.H, g.W).clone()
         f = self.foot.get(k)
         if f is not None:
             others.view(-1).index_add_(0, f[0], -torch.ones_like(f[0], dtype=torch.float))

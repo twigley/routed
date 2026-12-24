@@ -255,6 +255,7 @@ def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: s
             r.net_width[n] = s.width_mm
             rows.append({"net": n, "rule": "width", "mm": s.width_mm, "source": s.sources.get("width"), "status": "enforced"})
         if s.clearance_mm is not None:
+            r.file_clr[n] = s.clearance_mm
             if s.clearance_mm > r.clr(n):
                 r.net_clr[n] = s.clearance_mm
             if n in r.net_pad_clr:
@@ -276,8 +277,9 @@ def apply(intent: dict, board: Path, r, member: dict, mins_track: float, name: s
     for ka in intent.get("keepaway") or []:
         A = [n for n in nets if derive_rules.matches(ka["a"], n)]
         B = [n for n in nets if derive_rules.matches(ka["b"], n)]
-        if ka["min_mm"] > r.clearance:
+        if ka["min_mm"] > r.least():
             r.apart.append(Apart(frozenset(A), frozenset(B), float(ka["min_mm"])))
+            r.file_apart.append(r.apart[-1])
         rows.append({"net": f"{ka['a']} <-> {ka['b']}", "rule": "keepaway", "mm": ka["min_mm"], "nets": sorted({*A, *B}),
                      "status": "enforced", "note": "between the nets of a and the nets of b only, to pads too; "
                      "a KiCad rule in the output checks it"})
