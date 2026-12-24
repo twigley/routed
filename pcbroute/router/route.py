@@ -1280,7 +1280,8 @@ class Router:
         CVc = -F.max_pool2d(-torch.where(torch.isfinite(cvf), cvf, 1e30)[None, None], S)[0]
         CVc = torch.where(CVc >= 1e29, INF, CVc * S)  # (a coarse via: the cheapest in its block)
         coarse = lambda cells: np.unique(np.stack([cells[:, 0], (cells[:, 1] - i0) // S, (cells[:, 2] - j0) // S], 1), axis=0)  # noqa: E731
-        jc = {"net": j["net"], "win": (0, Cc.shape[2], 0, Cc.shape[3]), "src": coarse(j["src"]), "dst": coarse(j["dst"])}
+        jc = {"net": j["net"], "win": (0, Cc.shape[2], 0, Cc.shape[3]), "src": coarse(j["src"]), "dst": coarse(j["dst"]),
+              "via_end": j.get("via_end")}
         pc = search(SimpleNamespace(L=g.L, device=self.dev), [jc], Cc, CVc)[0]
         full = lambda: search(g, [j], C, CV)[0]  # noqa: E731
         if pc is None:
@@ -1301,7 +1302,8 @@ class Router:
                                     np.stack([piece[:, 1] * S + i0 + S - 1, piece[:, 2] * S + j0 + S - 1], 1)])
             a0, b0 = max(i0, int(cells[:, 0].min()) - Rm * S), min(i1, int(cells[:, 0].max()) + Rm * S + 1)
             a1, b1 = max(j0, int(cells[:, 1].min()) - Rm * S), min(j1, int(cells[:, 1].max()) + Rm * S + 1)
-            sub = {"net": j["net"], "win": (a0, b0, a1, b1), "src": src, "dst": dst}
+            sub = {"net": j["net"], "win": (a0, b0, a1, b1), "src": src, "dst": dst,
+                   "via_end": last and j.get("via_end")}  # (without it the via at the end is not checked: a short)
             p = search(g, [sub], C[:, :, a0 - i0:b0 - i0, a1 - j0:b1 - j0].contiguous(),
                        CV[:, a0 - i0:b0 - i0, a1 - j0:b1 - j0].contiguous())[0]
             if p is None:

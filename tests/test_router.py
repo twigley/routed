@@ -979,6 +979,31 @@ def test_corridor_routes_big_windows_coarse_to_fine(tmp_path, dev, monkeypatch):
         assert ((d[:, 0] == 0) & (d[:, 1:].max(1) == 1) | (d[:, 0] > 0) & (d[:, 1:].sum(1) == 0)).all()
 
 
+@pytest.mark.parametrize("dev", DEVICES)
+def test_a_big_window_checks_the_via_at_the_end_of_a_fan_out(tmp_path, dev, monkeypatch):
+    """A fan-out ends in a via on every layer. In a board-sized window, no search may put that via on another net's
+    track (open-can-keypad: a +5V via on /EN and /RG_D55)."""
+    from pcbroute.router import route
+    monkeypatch.setattr(route, "CORRIDOR_CELLS", 1000)
+    p = _board(tmp_path)
+    p.write_text(p.read_text().replace('(31 "B.Cu" signal)', '(1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal)')[:-1] +
+                 '(zone (net 1) (net_name "A") (layer "In1.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10)))))')
+    r = Router(bmod.load(p), 0.1, dev)
+    a = next(j for j in r.jobs if j.get("via_end") and r.g.xy(*j["src"].mean(0)[1:])[0] < 10)
+    b = next(j for j in r.jobs if r.b.nets[j["net"]] == "B")
+    i, j = np.round(a["src"][:, 1:].mean(0)).astype(int)
+    n, side = 9, np.arange(-9, 9)  # a ring of net B's track on B.Cu, 0.9 mm from the middle of A1: on its nearest vias
+    ring = np.concatenate([np.column_stack([np.full(18, -n), side]), np.column_stack([side, np.full(18, n)]),
+                           np.column_stack([np.full(18, n), -side]), np.column_stack([-side, np.full(18, -n)])])
+    b["path"] = np.column_stack([np.full(len(ring), r.g.L - 1), ring + (i, j)])
+    r._refresh({b["net"]})
+    called, orig = [], r._corridor
+    r._corridor = lambda *x: called.append(1) or orig(*x)
+    r.route_batch([a], 1.0, hard=True)
+    r._refresh({a["net"]})
+    assert called and a["path"] is not None and not any(len(c) for c in r.all_conflicts())
+
+
 def test_tuning_profile_width_caps_tracks_per_layer(tmp_path):
     # hw-pdnode (KiCad 10): the 100R_DP class's tuning profile is 0.1 mm on F.Cu; KiCad's DRC takes it as the maximum
     p = _board(tmp_path)
