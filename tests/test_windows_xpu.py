@@ -3,6 +3,7 @@ the setup script (ASCII, and a real -DryRun when a Windows PowerShell is reachab
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -55,9 +56,10 @@ def test_script_is_ascii_and_has_switches():
 
 def _ps(*args):
     exe = shutil.which("powershell.exe")
-    if not exe or not shutil.which("wslpath"):
-        pytest.skip("no Windows PowerShell reachable (not WSL)")
-    path = subprocess.run(["wslpath", "-w", str(SCRIPT)], capture_output=True, text=True).stdout.strip()
+    if not exe or (sys.platform != "win32" and not shutil.which("wslpath")):
+        pytest.skip("no Windows PowerShell reachable (not Windows and not WSL)")
+    path = str(SCRIPT) if sys.platform == "win32" else subprocess.run(
+        ["wslpath", "-w", str(SCRIPT)], capture_output=True, text=True).stdout.strip()
     r = subprocess.run([exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path, "-DryRun", *args],
                        capture_output=True, text=True, timeout=120)
     return r.stdout.replace("\r", "")
