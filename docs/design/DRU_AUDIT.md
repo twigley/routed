@@ -2,7 +2,8 @@
 
 Status: reference, audit of 2026-12-06. The file and line references are from that date and have moved. One finding is
 out of date: the GPU router now reports skipped rules at run time (see "Run-time reporting of skipped rules" below).
-We did not check the other findings again on 2026-12-09.
+We did not check the other findings again on 2026-12-09. The lines on net class clearance, class priority, via size and
+pad clearance are from 2026-12-24 (see [Clearances as in KiCad](#clearances-as-in-kicad)).
 
 This audit is read-only. It lists which settings of `.kicad_pro` and `.kicad_dru` the router honors, reads or skips.
 
@@ -29,14 +30,14 @@ net, and "PNS" means the push-and-shove router of KiCad.
 | Item | Status | Where / what happens |
 |---|---|---|
 | Default netclass clearance | H | board.py:_rules 390 -> Rules.clearance; used grid.py/route.py kernels |
-| Other netclass clearance (per net) | H | board.py:286-291 _net_clearances, set at board.py:484 (net_clr); Rules.clr board.py:68; max of classes if net in several |
-| Netclass membership via patterns / assignments / class net list | H | board.py:269-283; wildcard+regex constraints/derive_rules.py:29-40. Netclass `priority` ignored: net in several classes takes the LARGEST clearance/width, not KiCad's lowest-priority-number class |
+| Other netclass clearance (per net) | H | `_net_clearances` -> `Rules.net_clr`, `Rules.clr`. Since 2026-12-24 also where it is less than Default's, down to the board minimum. Between two nets the larger value counts |
+| Netclass membership via patterns / assignments / class net list | H | board.py:269-283; wildcard+regex constraints/derive_rules.py:29-40. Since 2026-12-24 a net in several classes takes each value from the class with priority, as in KiCad (`ranked_classes`, `class_value`). Before, it took the largest value |
 | Default netclass track width | R, capped | board.py:386-389: min(default width, 0.25) then raised to min_track_width. A 0.5 mm Default width is silently routed at 0.25 |
 | Non-Default netclass track width | H (partial) | board.py:486 net_width -> route.py:146 self.width; only if > board track. Narrower class widths are not applied (board uses 0.25 / neck); widths are "wherever it fits" (route.py:255, necking) so a net may be narrower than its class where it necks |
 | Power width heuristic | invented | route.py:146 nets named like supplies get 2x track (0.5-1.0 mm) with no rule behind it |
 | min_track_width (board setup) | H | board.py:389-392 (track, neck; neck floor 0.127 mm) |
 | Default via diameter/drill | R, overridden | board.py:393-401: Default via >0.6 is replaced by 0.6 / 0.5 mm if fits within board minimums. ONE via for the whole board |
-| Per-netclass via_diameter/via_drill | N | Not read anywhere in router/ or board.py (grep via_diameter only hits board.py:393-394 for Default). All vias are Rules.via_d/via_drill, written at route.py:1344 |
+| Per-netclass via_diameter/via_drill | H | `Rules.net_via` (this line said N until 2026-12-24: out of date since the net class changes of December 2026) |
 | min_via_diameter, min_through_hole_diameter, min_via_annular_width | H | board.py:395-403 |
 | min_clearance | H | board.py:390 |
 | min_copper_edge_clearance | H | board.py:407-409 (0 -> 0.3 EDGE_FLOOR); used grid.py:376 |
@@ -66,11 +67,40 @@ net, and "PNS" means the push-and-shove router of KiCad.
 | Rule area with no keepout (placement-only / "no constraints") | H (ignored correctly) | board.py:~425 only polygon zones with nets are zones |
 | Zone connection / thermal / clearance / min_thickness per zone | R | only min_thickness used: rules.zone_min board.py:~519, route.py:1146 |
 | Zone priority | H | board.py zones prio; planes() cuts |
-| Pad-level clearance override (pad (clearance ..)) | H | Pad.clearance used grid.py:237, escape.py:80,104 |
+| Pad-level and footprint-level clearance override (pad (clearance ..)) | H since 2026-12-24 | `Rules.own`, used in grid.py, escape.py and why.py. Before, this line said H, but it was wrong: the router took the largest of the pad's value and the net class values, so a smaller value on the pad had no effect |
 | Footprint/pad solder-mask margin, mask min width | H | board.py:mask_exp/mask_web, grid.py:273 |
 | Board edge clearance from Edge.Cuts only | H | grid.py:376 |
 
+## Clearances as in KiCad
+
+We asked KiCad 10.0.6 on 2026-12-24: small boards with two items too close, and the clearance that its DRC names in the
+error. The tests in `tests/test_clearance_like_kicad.py` repeat this where `kicad-cli` is installed.
+
+| Case | What KiCad takes |
+|---|---|
+| One item is a pad with a clearance of its own | This value. It replaces the net class values and the `clearance` rules of the `.kicad_dru`, also where it is smaller |
+| Both items have one | The larger of the two |
+| The value is below the board minimum (`min_clearance`) | The board minimum |
+| The pad and its footprint both have one | The pad's. The footprint's counts only for pads without one |
+| 0 on the pad | No clearance of its own. In boards of KiCad 9 and later, it also hides the footprint's value. In older boards it does not |
+| Hole clearance beside such a pad | The larger of the pad's value and the board minimum for holes |
+| Net class with less than Default | Its value, down to the board minimum. Between two nets, the larger of the two classes. An item with no net counts as Default |
+| Net in several classes | For each value (clearance, track width, via diameter, drill, pair gap): the class with the lowest `priority` number that sets it, then the first by name. A class without a number goes first. In a project of KiCad 8 or older, the order of the file counts |
+| Custom rule below the board minimum | The rule's value. The router ignores such a rule (it is stricter) |
+
+The router differs from KiCad on purpose in these points:
+
+- A clearance from a rules file (`-c`), or from a voltage in a net name, holds beside a pad with a smaller value too. In
+  KiCad the pad's value wins, so its DRC does not report such a place.
+- The fab minimum and 0.05 mm are a floor for every value.
+- The grid pitch still follows the clearance of Default. A class with less does not make the grid finer.
+- A `hole_clearance` rule holds beside a pad with a clearance of its own. In KiCad the pad's value replaces the rule.
+
+Not read: a tuning profile takes the smallest width of all classes of the net, not the one with priority.
+
 ## One via size for the whole board: confirmed
+
+*Out of date: since December 2026 a net class sets the via size of its nets (`Rules.net_via`).*
 
 `Rules.via_d` and `via_drill` (`board.py:~52-53`) are set once from the Default netclass and the board minimums
 (`board.py:393-403`). Rules has no via size for a single net. It has only `net_clr`, `net_width`, `net_pad_clr`,
@@ -126,6 +156,6 @@ These gaps can give a board that fails DRC or is wrong.
 4. The router does not read `diff_pair_gap`, `diff_pair_uncoupled`, `length`, `skew`, `via_count`, `disallow`,
    `zone_connection`, thermal, silk and courtyard rules. It finds differential pairs by guessing from net names. The
    gap does not come from a rule (`route.py:864`, `quality.py:33`).
-5. The router does not read the keepouts "no pads" and "no footprints". It ignores the netclass priority. It uses the
-   largest value, not the class with the priority of KiCad.
+5. The router does not read the keepouts "no pads" and "no footprints". It ignored the netclass
+   priority until 2026-12-24.
 6. There was no warning for any of these gaps. This is fixed for the GPU router: see `skipped_rules` above.

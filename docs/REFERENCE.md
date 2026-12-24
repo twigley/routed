@@ -95,8 +95,8 @@ positions in `errors`. Inspect `ignored_checks` too. An error can include item r
 placed part. Use the full error and its coordinates to identify the conflict.
 
 Placement uses the schematic project's net classes for pad spacing. For pads on different
-nets, the larger applicable clearance wins. If a net matches several classes, pcbroute
-conservatively takes the largest clearance. The board minimum, Default clearance, supplier
+nets, the larger applicable clearance wins. If a net matches several classes, the class
+with priority sets the clearance, as in KiCad. A class or a pad with less than the Default clearance does not bring parts closer. The board minimum, Default clearance, supplier
 floor and local pad constraints still apply. Final KiCad DRC remains necessary for custom
 rules and geometry that the placer estimates.
 

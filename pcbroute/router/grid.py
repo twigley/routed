@@ -190,11 +190,11 @@ class Grid:
         self.L = len(board.copper)
         self.net_id = {n: k for k, n in enumerate(board.nets)}
         L, H, W = self.L, self.H, self.W
-        # one raster set per netclass clearance in use: a track of class c keeps max(c, the pad's class, the pad's
-        # local override) from a pad (KiCad: the larger of the two items' clearances)
+        # one raster set per netclass clearance in use: a track of class c keeps max(c, the pad's class) from a pad,
+        # or the pad's own clearance if it has one (as KiCad: Rules.own)
         # (a rule can raise a net's clearance to tracks and vias but not to pads: a class is the pair)
-        key = lambda n: (r.clr(n), r.clr_pad(n), *r.via(n), r.clr_smd(n), r.far(n))  # noqa: E731
-        keys = sorted({key(n) for n in board.nets}) or [(r.clearance, r.clearance, r.via_d, r.via_drill, r.clearance, ())]
+        key = lambda n: (r.clr(n), r.clr_pad(n), *r.via(n), r.clr_smd(n), r.far(n), r.firm(n))  # noqa: E731
+        keys = sorted({key(n) for n in board.nets}) or [(r.clearance, r.clearance, r.via_d, r.via_drill, r.clearance, (), r.firm(""))]
         self.classes = [k[0] for k in keys]  # the track / via clearance of each
         self.vias = [(k[2], k[3]) for k in keys]  # its via (diameter, drill)
         self.far = [far_mm(k[5]) for k in keys]  # the nets that it keeps farther from (Rules.apart)
@@ -284,9 +284,10 @@ class Grid:
         self.owner_vs = [torch.as_tensor(np.stack([_combine(b[i]) for b in built]).astype(small), device=device) for i in (2, 3, 4)]
         self.owner_v = self.owner_vs[0]
 
-    def _raster(self, cl: float, cp: float, vd: float, vh: float, cs: float | None = None, far: tuple = ()):
+    def _raster(self, cl: float, cp: float, vd: float, vh: float, cs: float | None = None, far: tuple = (),
+                firm: tuple = (0.0, ())):
         """(track, narrow track, via) owner maps for routing nets of clearance cl (cp to pads, cs to SMD pads: cp if
-        None). far: the nets that they keep a larger clearance from (Rules.far)."""
+        None). far: the nets that they keep a larger clearance from (Rules.far). firm: Rules.firm."""
         cs = cp if cs is None else cs
         far_t, far_p, far_s = (far_mm(far, kind).get for kind in ("track", "pad", "smd"))
         board, r, pitch = self.board, self.board.rules, self.pitch
@@ -299,12 +300,15 @@ class Grid:
         for p in board.pads:
             k = self.net_id.get(p.net, BLOCKED)
             li = [board.copper.index(l) for l in p.layers]
-            # pad / footprint clearance overrides (mounting holes: often 1-2 mm)
-            c = max(cp, r.clr_pad(p.net), p.clearance) if p.drill else max(cs, r.clr_smd(p.net), p.clearance)
+            c = max(cp, r.clr_pad(p.net)) if p.drill else max(cs, r.clr_smd(p.net))
             c = max(c, (far_p if p.drill else far_s)(p.net, 0.0) if p.layers else 0.0)  # (a bare hole is no copper)
             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
+            wide = half
+            if own := r.own(p, firm):  # a pad's or footprint's own clearance replaces all of these (mounting holes: often 1-2 mm)
+                cv = c = own
+                wide = max(half, marg(c + r.track / 2))  # (nearer than cl: a little more margin)
             Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + half  # copper clearance or hole clearance
-            Rt, Rn = c + r.track / 2 + half, c + r.neck / 2 + marg(c + r.neck / 2)
+            Rt, Rn = c + r.track / 2 + wide, c + r.neck / 2 + marg(c + r.neck / 2)
             for R, owner in ((Rt, ot), (Rv, ov), (Rn, on)):
                 sl, d = self._sdf(p, R)
                 if sl is None:
@@ -338,7 +342,7 @@ class Grid:
         for n, (layer, poly, sw, nets) in enumerate(board.copper_shapes):
             l, own = board.copper.index(layer), [self.net_id[n] for n in nets if n in self.net_id]
             net = self.net_id.get(shape_net(board, n))
-            c = max([cl, *(far_t(x, 0.0) for x in nets)])
+            c = max([cl, r.clearance, *(far_t(x, 0.0) for x in nets)])  # (KiCad gives a shape without a net Default's)
             # KiCad lets the nets of a net tie touch its copper. The map holds one net for each cell, so only a way out
             # of each pad opens (tobycm: an antenna drawn wider than its pads closed both)
             tie = pads_touching(poly, sw, [p for p in board.pads if p.net in nets and layer in p.layers]) \

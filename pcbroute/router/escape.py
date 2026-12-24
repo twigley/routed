@@ -92,7 +92,7 @@ def plan(g, built, forced: list[int]) -> dict:
     # accepted so far, as arrays: segments (start, end, layer, net, net clearance, width) and end points (the same).
     # Kept copper (board.kept) comes first: a track piece by piece, a via as a point on each of its layers. So do the
     # design's vias in pads. A small ring counts as large as the clearance to its hole asks
-    ring = lambda size, drill: max(size, drill + 2 * (r.hole_clearance - r.clearance))  # noqa: E731
+    ring = lambda size, drill: max(size, drill + 2 * (r.hole_clearance - r.least()))  # noqa: E731
     kept = [((x, y), (x, y), l, net, r.clr(net), ring(size, drill))
             for x, y, size, drill, net, in_pad in b.kept_vias if in_pad for l in range(g.L)]
     for it in b.kept:
@@ -121,8 +121,8 @@ def plan(g, built, forced: list[int]) -> dict:
             p = b.pads[o]
             if p.net == net and net or b.copper[l] not in p.layers and not p.drill:
                 continue
-            req = max(r.clr_pad(net), r.clr_pad(p.net), p.clearance, r.pair("pad", "track"),
-                      r.between(net, p.net, pad=True, smd=not p.drill))
+            req = r.own(p, r.firm(net)) or max(r.clr_pad(net), r.clr_pad(p.net), r.pair("pad", "track"),
+                                  r.between(net, p.net, pad=True, smd=not p.drill))
             if p.npth:
                 req = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)
             if float(pad_dist(p, X, Y).min()) < req + w / 2 - EPS:
