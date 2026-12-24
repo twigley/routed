@@ -44,7 +44,7 @@ def _at(cells: tuple, n: int, at: torch.Tensor) -> torch.Tensor:
 class Apart:
     def __init__(self, router):
         r, g = router.b.rules, router.g
-        self.r, self.of, self.maps, self.near = router, {}, {}, {}
+        self.r, self.of, self.maps, self.near, self.parts = router, {}, {}, {}, {}
         for n, k in g.net_id.items() if r.apart else ():
             for names, mm, _, _ in r.far(n):
                 nets = frozenset(g.net_id[x] for x in names if x in g.net_id)
@@ -53,7 +53,19 @@ class Apart:
                 key = (frozenset(group), mm, r.via(n)[0])
                 if nets and key not in self.of.setdefault(k, []):
                     self.of[k].append(key)
-        for key in {key for keys in self.of.values() for key in keys}:
+        # nets that are in the same groups share a map, and the map of a group is the sum of its parts: a moved net then
+        # changes one map for each distance and via size, not one for each group (espion: 1385 and not 5831 for all nets)
+        kinds = {}
+        for key in dict.fromkeys(key for keys in self.of.values() for key in keys):
+            kinds.setdefault(key[1:], []).append(key[0])
+        for kind, groups in kinds.items():
+            same = {}
+            for k in sorted(set().union(*groups)):
+                same.setdefault(tuple(k in q for q in groups), []).append(k)
+            for n, group in enumerate(groups):
+                self.parts[(group, *kind)] = [(frozenset(ks), *kind) for of, ks in same.items() if of[n]]
+        self.reads = {k: [p for key in keys for p in self.parts[key]] for k, keys in self.of.items()}
+        for key in {p for parts in self.parts.values() for p in parts}:
             self.maps[key] = (torch.zeros((g.L, g.H, g.W), device=router.dev), torch.zeros((g.H, g.W), device=router.dev))
             for k in key[0]:
                 self.near.setdefault(k, {})[key] = None  # the cells that net k has counted in the map
@@ -133,7 +145,7 @@ class Apart:
         """For net k: how many nets stand too near each cell of the window, for tracks (L, h, w) and vias (h, w)."""
         i0, i1, j0, j1 = win
         out = [0, 0]
-        for key in self.of[k]:
+        for key in self.reads[k]:
             own = self._own(k, key)
             for n, m in enumerate(self.maps[key]):
                 x = m[..., i0:i1, j0:j1]
@@ -152,7 +164,7 @@ class Apart:
         """Which path cells and which vias of connection j stand too near a net of its other group."""
         k, P, V = j["net"], j["path"], self.r._vias(j)
         bad = [np.zeros(len(P), bool), np.zeros(len(V), bool)]
-        for key in self.of.get(k, ()):
+        for key in self.reads.get(k, ()):
             own = self._own(k, key)
             for n, (m, at) in enumerate(zip(self.maps[key], (P, V))):
                 if len(at):
