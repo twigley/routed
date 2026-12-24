@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib.path import Path as MPath
 
-from ..io import sexpr
+from ..io import sexpr, teardrop
 from .board import _net, _zone_outline
 
 STEP = 0.02
@@ -56,7 +56,7 @@ def zone_fills(board: Path, net: str) -> tuple[dict, dict, float]:
     for z in root.children("zone"):
         nn = z.child("net_name")  # KiCad 9 and older: (net 5) (net_name "X"); KiCad 10: (net "X")
         name = sexpr.unquote(nn[1]) if nn is not None and len(nn) > 1 else _net(z, codes)
-        if z.child("keepout") is not None or name != net:
+        if z.child("keepout") is not None or name != net or teardrop.is_teardrop(z):
             continue
         cp = z.child("connect_pads")
         c = cp.child("clearance") if cp is not None else None

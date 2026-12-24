@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
-from ..io import sexpr
+from ..io import sexpr, teardrop
 from . import board, footprints, function, mask, netlist, placer
 from .kicad import message, run_cli
 
@@ -321,6 +321,8 @@ def frame_obstacles(root, mask_nets: bool = False) -> list[tuple]:
                 pts = [(float(q[1]), float(q[2])) for q in g.child("pts").children("xy")]
             out.append(("keepout", _side([sexpr.unquote(g.child("layer")[1])]), None, pts))
         elif g.head == "zone":
+            if teardrop.is_teardrop(g):
+                continue  # a teardrop is copper of a track that the router redraws
             ko = g.child("keepout")
             if ko is not None:
                 fpk, trk = ko.child("footprints"), ko.child("tracks")
@@ -367,7 +369,7 @@ def routing_layers(root, copper: int, outline) -> int:
     cover: dict[str, float] = {}
     for z in root.children("zone"):
         lay, pts = z.child("layer") or z.child("layers"), _zone_outline(z)
-        if z.child("keepout") is not None or lay is None or not pts:
+        if z.child("keepout") is not None or lay is None or not pts or teardrop.is_teardrop(z):
             continue
         a = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))) / 2
         for n in (sexpr.unquote(x) for x in lay[1:]):

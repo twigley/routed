@@ -43,7 +43,9 @@ slow digital logic, microcontrollers and power parts that you place yourself or 
 
 - On 2026-12-23, 54 of 78 boards of this kind were fully connected, and 51 of them had no routing error. The median run
   took about 57 s, on a laptop with an Nvidia RTX 3070 Laptop GPU, with pcbroute in WSL2 (Linux inside Windows). The
-  Windows start file does not use that GPU: it installs the CPU build. The
+  Windows start file installs the CPU build by default. It offers the GPU build when it finds an Nvidia card, or you
+  start it with `-Gpu`. That Windows build ran clean on one other card (RTX 3070 Ti), but we did not run this benchmark
+  with it. The
   [benchmark](docs/design/BENCHMARK_2026-12-23.md) has the details. <!-- RELEASE-NUMBERS: 54 of 78, 51, 57 s, 2026-12-23 -->
 - **Without an Nvidia GPU,** the router runs on the CPU. On 2026-12-22, three small boards were fully connected on a
   laptop with an Intel Core Ultra 7 258V and no Nvidia GPU: 8 connections in 10 s, 20 connections in 11 s and 125
@@ -120,10 +122,11 @@ To route a board that is already placed, give the `.kicad_pcb` file only. The
 | `--fab jlcpcb\|pcbway\|none` | The fab whose minimum sizes the router keeps and the board is checked against (default `jlcpcb`). A violation gives `NOT READY TO ORDER` |
 | `--keep-tracks all\|locked` | For a placed board: keep all existing tracks and vias (the default), or only the locked ones. The router routes around them |
 | `--rip-existing` | For a placed board: remove the existing tracks first, except the locked ones |
+| `--only-nets PATTERN`, `--skip-nets PATTERN` | For a placed board: route only these nets, or leave these nets out. The tracks and vias of the other nets stay. See [Route only some nets](docs/USER_GUIDE.md#route-only-some-nets) |
 
 Other commands: `pcbroute place` (placement only), `pcbroute verify` (DRC and fab checks), `pcbroute report`
 (summary of a run). `pcbroute auto` exits with 0 when routing and the selected fab checks pass.
-It exits with 2 if either fails or no board was placed. Check `board_clean` for errors elsewhere on the board.
+It exits with 2 if either fails or no board was placed, and with 3 if the chosen nets are done but you left nets out. Check `board_clean` for errors elsewhere on the board.
 The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields
 and a troubleshooting table.
 

@@ -368,8 +368,8 @@ class Grid:
             c = max([cl, r.clearance, *(far_t(x, 0.0) for x in nets)])  # (KiCad gives a shape without a net Default's)
             # KiCad lets the nets of a net tie touch its copper. The map holds one net for each cell, so only a way out
             # of each pad opens (tobycm: an antenna drawn wider than its pads closed both)
-            tie = pads_touching(poly, sw, [p for p in board.pads if p.net in nets and layer in p.layers]) \
-                if len(own) > 1 and n not in board.closed_shapes else []
+            tie = pads_touching(poly, sw, [p for p in board.pads if p.net in nets and p.net in self.net_id and layer in p.layers]) \
+                if (len(own) > 1 or own and board.chosen and len(nets) > 1) and n not in board.closed_shapes else []
             for o, w in ((ot, r.track), (on, r.neck)):
                 R = c + w / 2 + sw / 2 + half
                 sl, m = self._near(poly, R)
@@ -394,7 +394,7 @@ class Grid:
             sl, m = self._near(poly, r.track / 2 + gap)
             for o in (ot, on) if sl is not None else ():  # a footprint's own opening: its pad's net may still reach it
                 v = o[l][sl]
-                if len(own) == 1:
+                if len(own) == 1 and not (board.chosen and len(nets) > 1):  # (a net left out has a pad there too)
                     v[m & (v == FREE)] = own[0]  # (the ring around it too)
                 v[m & ~np.isin(v, own)] = BLOCKED
             sl, m = self._near(poly, vd / 2 + gap)

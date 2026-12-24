@@ -47,6 +47,11 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   a pad, or at a free end of a kept track, not in the middle of a track. Pours count as no connection: two pads that
   only a pour joins still get a track. The free half of a pair follows a kept half, at the pair gap, as far as the kept tracks go. We tested
   kept copper on two small boards only (ecc83 and pic_programmer), not on the benchmark set.
+- **Teardrops.** The router makes no teardrops itself. KiCad makes the ones that the board's settings ask for when it checks the
+  output. Without that check, add them in KiCad with **Edit** > **Edit Teardrops...**. We did not test boards that KiCad 7 wrote.
+- **Chosen nets.** `--only-nets` and `--skip-nets` choose nets, not an area of the board. A new track can cut the pour of a net
+  that you left out. The router does not repair that pour. It reports the connections that opened. The router also does not keep room
+  for the nets that you route later: route the difficult nets first. We tested the options on small boards only.
 - **Drawn copper.** A track may cross a copper shape that is drawn on the board, or run beside it, only if the track and
   the shape have the same net. The router keeps all tracks away from the drawn copper of a footprint, because KiCad gives it no net
   and reports a clearance error. A pad that such copper covers can stay open. Vias keep clear of all drawn copper. Details:

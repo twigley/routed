@@ -52,6 +52,7 @@ from ..constraints import rules_file
 from ..verify import drc_kicad
 from .apart import Apart
 from . import board as bmod
+from . import chosen as chosen_mod
 from . import copper_rules
 from . import core as _core
 from . import guides as guides_mod
@@ -65,6 +66,7 @@ NECK_STEP = 1.4  # a neck of a net with a required width is as wide as fits, in 
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
+GPU_ROOM = 768 << 20  # bytes of the graphics card that torch may not take: see leave_gpu_room
 MEMORY_ERRORS = (RuntimeError, MemoryError)  # what a full graphics card or main memory can raise: see memory_full
 
 
@@ -85,6 +87,20 @@ def free_gpu_cache() -> None:
                 mod.empty_cache()
         except Exception:  # noqa: BLE001: freeing is a help, never a reason to fail
             pass
+
+
+def leave_gpu_room(device) -> None:
+    """Keep GPU_ROOM bytes of the card free of torch's cache. Each large search window has its own size, so the cache grew to 14 GB
+    on a card of 8 GB, for 3 GB in use (hw-pdnode-600-pro). The driver then has no memory to start a kernel, and CUDA reports a
+    "sticky" error: each later call of the process fails, so no smaller try can help. With the limit, torch gives its cache back
+    first, or raises OutOfMemoryError, which the search can handle."""
+    if not str(device).startswith("cuda") or not torch.cuda.is_available():
+        return
+    n = torch.device(device).index  # (the limit needs a number: "cuda" alone raises ValueError)
+    n = torch.cuda.current_device() if n is None else n
+    free, total = torch.cuda.mem_get_info(n)
+    usable = free + torch.cuda.memory_reserved(n) - GPU_ROOM  # (other programs use the card too)
+    torch.cuda.set_per_process_memory_fraction(min(1.0, max(usable, total // 4) / total), n)
 
 
 class NeedsMoreMemory(RuntimeError):
@@ -207,6 +223,7 @@ class Router:
         elif str(device).startswith("mps") and not os.environ.get(mps_env.VAR):
             import warnings
             warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/platforms/APPLE_MPS.md)")
+        leave_gpu_room(device)
         self.b, self.g = b, Grid(b, pitch, device)
         self._say_core_missing(device)
         g, r, dev = self.g, b.rules, device
@@ -3073,12 +3090,36 @@ def _stitch_counts(before: list, kept: list) -> dict:
     return {"kept": len(kept) - moved, "moved": moved, "dropped": len(before) - len(kept)}
 
 
-def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kept=()) -> None:
+def _teardrop_verdicts(text: str, root, hold: set, kept) -> dict[int, str]:
+    """{start of a teardrop zone in text: "remove" | "keep" | "doubt"} (io/teardrop.py). A teardrop goes with the tracks
+    that it joins: it stays when a kept track of its net touches it. Empty for a board without teardrops."""
+    from ..io import teardrop
+    if not teardrop.mentions(text):
+        return {}
+    names = {c[1]: sexpr.unquote(c[2]) for c in root.children("net") if len(c) > 2}
+    spans = sexpr.top_level_spans(text)
+    zones = [(a, n) for h, a, b in spans if h == "zone" and (n := sexpr.parse(text[a:b])) is not None and teardrop.is_teardrop(n)]
+    if not zones:
+        return {}
+    pt = lambda n, k: (float(n.child(k)[1]), float(n.child(k)[2]))  # noqa: E731
+    gone = []
+    for h, a, b in spans:
+        if h in ("segment", "arc") and text[a:b] not in hold:
+            n = sexpr.parse(text[a:b])
+            pts = [pt(n, "start"), pt(n, "end")] if h == "segment" else _arc(pt(n, "start"), pt(n, "mid"), pt(n, "end"))
+            gone.append((bmod._net(n, names), sexpr.unquote(n.child("layer")[1]), pts, float(n.child("width")[1])))
+    verdict = teardrop.decide([n for _, n in zones], kept, gone, lambda z: bmod._net(z, names))
+    return {a: v for (a, _), v in zip(zones, verdict)}
+
+
+def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kept=()) -> dict:
     """The board with its tracks / vias / tuning patterns removed and ours added (net by code or by name). kept:
-    board.Kept items, which stay exactly as the input has them."""
+    board.Kept items, which stay exactly as the input has them. The teardrops of the removed tracks go too. Returns
+    how many teardrops it removed, kept and kept in doubt (a teardrop that a kept and a removed track share)."""
     hold = {it.text for it in kept}
     text = src.read_text(encoding="utf-8")
     root = sexpr.parse(text)
+    td = _teardrop_verdicts(text, root, hold, kept)
     codes = {sexpr.unquote(c[2]): c[1] for c in root.children("net") if len(c) > 2}
     ref = (lambda n: f"(net {codes[n]})") if codes else (lambda n: f"(net {sexpr.quote(n)})")
     copper = [sexpr.unquote(c[1]) for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu")]
@@ -3089,7 +3130,9 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
         stay[round(old[0], 4), round(old[1], 4)] = v[:2], len(v) > 6, v[2], v[3]
     for head, a, b in sexpr.top_level_spans(text):
         keep.append(text[last:a])
-        if head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
+        if td.get(a) == "remove":  # a teardrop of a removed track
+            pass
+        elif head == "zone":  # the designer's fill is stale once the copper changes: KiCad refills on open / DRC
             keep.append(_drop_children(text[a:b], ("filled_polygon", "fill_segments")))
         elif head not in ("segment", "arc", "via", "generated") or text[a:b] in hold:
             keep.append(text[a:b])
@@ -3114,6 +3157,19 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
     new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via(n)[0]}) (drill {rules.via(n)[1]}) (layers "{copper[0]}" "{copper[-1]}") '
             f'{ref(n)} (uuid "{uuid.uuid4()}"))' for x, y, n in vias]
     dst.write_text(body[:end] + "\n".join(new) + "\n" + body[end:], encoding="utf-8", newline="\n")
+    return {"removed": sum(v == "remove" for v in td.values()), "kept": sum(v == "keep" for v in td.values()),
+            "doubt": sum(v == "doubt" for v in td.values())}
+
+
+def teardrop_notice(td: dict) -> str:
+    """What the user needs to know about teardrops when KiCad did not check the board, or an empty string if there were
+    none to remove. With the check, KiCad refills the pours and makes the teardrops that the board asks for."""
+    if not td.get("removed"):
+        return ""
+    more = (f" {td['kept'] + td['doubt']} teardrop(s) of kept tracks stay" + (f", {td['doubt']} of them shared with a removed track"
+            if td["doubt"] else "") + ".") if td["kept"] or td["doubt"] else ""
+    return (f"removed {td['removed']} teardrop(s) with the tracks that they belonged to.{more} KiCad did not "
+            "check this board. To add teardrops again, open it in KiCad and choose Edit > Edit Teardrops.\n")
 
 
 def plane_fill(board: Path) -> dict:
@@ -3254,24 +3310,32 @@ def _drc_failure(e: Exception) -> str:
 
 
 def outcome(rep: dict) -> dict:
-    """The verdict of a run (_verdict). If the user stopped it, the message says so first, and how much is open."""
-    out = _verdict(rep)
+    """The verdict of a run (_verdict). If the user stopped it, the message says so first, and how much is open. If the
+    run left nets out, it says what holds for the chosen nets, then for the whole board (chosen.verdict)."""
+    if chosen_mod.partial(rep):
+        return chosen_mod.verdict(rep, _outcome(chosen_mod.only_mine(rep), " of the chosen nets"))
+    return _outcome(rep)
+
+
+def _outcome(rep: dict, of: str = "") -> dict:
+    out = _verdict(rep, of)
     if rep.get("stopped"):
         k = rep.get("kicad_drc") or {}
         n = k.get("unconnected", rep["unrouted"])
-        many = f"{'At least ' if k.get('unconnected_capped') else ''}{n} connection(s) are" if n else "No connection is"
+        many = f"{'At least ' if k.get('unconnected_capped') else ''}{n} connection(s){of} are" if n else f"No connection{of} is"
         out["message"] = f"{stop.said(rep['stopped'])} {many} open. {out['message']}"
     return out
 
 
-def _verdict(rep: dict) -> dict:
-    """The run's result in plain words; ok = every connection routed, no routing error found, and every rule of the
+def _verdict(rep: dict, of: str = "") -> dict:
+    """The run's result in plain words (of: which connections it is about, " of the chosen nets");
+    ok = every connection routed, no routing error found, and every rule of the
     user's rules file met."""
     k = rep.get("kicad_drc")
     unrouted = k["unconnected"] if k else rep["unrouted"]
     from ..verify.opens import counts
     why = f" Open connections by reason: {said}." if unrouted and (said := counts(rep.get("open_reasons"))) else ""
-    bad = [f"{unrouted} connection(s) are missing"] if unrouted else []
+    bad = [f"{unrouted} connection(s){of} are missing"] if unrouted else []
     if bad and k and k.get("unconnected_capped"):  # KiCad stops counting at its limit: the router knows more
         bad = [f"at least {unrouted} connection(s) are missing (KiCad stops counting at {unrouted}; "
                f"the router left {rep['unrouted']} not settled)"]
@@ -3283,22 +3347,22 @@ def _verdict(rep: dict) -> dict:
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". Open the board in KiCad and run Inspect > Design Rules "
                "Checker to see where." + why)
     elif rep.get("drc_error"):
-        msg = "All connections routed."
+        msg = f"All connections{of} routed."
     elif not k:
-        msg = "All connections routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
+        msg = f"All connections{of} routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
     else:
-        msg = "All connections routed, no design-rule errors from the routing."
+        msg = f"All connections{of} routed, no design-rule errors from the routing."
         if k["errors"]:
             msg += f" KiCad still reports {k['errors']} error(s) the input board already had: check them before ordering."
     if rep.get("drc_error"):  # never ok without a check
         bad.append("the design rule check did not finish")
         msg = (f"NOT CHECKED: KiCad's design rule check did not finish ({rep['drc_error']}). The routed board is written. "
                "Open it in KiCad, press B to fill the pours, and run Inspect > Design Rules Checker before you order."
-               + (f" {unrouted} connection(s) are missing, by the count of the router.{why}" if unrouted else ""))
+               + (f" {unrouted} connection(s){of} are missing, by the count of the router.{why}" if unrouted else ""))
     if not_met := (rep.get("rules_file") or {}).get("not_met"):  # KiCad's DRC does not know these rules
         said = f"{len(not_met)} of your own rules (rules file) are not met: " + "; ".join(not_met)
         msg = msg + " Also " + said + "." if bad else (
-            f"RULES NOT MET: all connections are routed, but {said}. KiCad's design rule check does not look at these rules." + (
+            f"RULES NOT MET: all connections{of} are routed, but {said}. KiCad's design rule check does not look at these rules." + (
                 f" It found no error from the routing{', but ' + str(k['errors']) + ' error(s) that the input board already had' if k['errors'] else ''}."
                 if k else " Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."))
         bad.append(said)
@@ -3337,14 +3401,21 @@ def main(argv=None) -> int:
     ap.add_argument("--guides", type=Path,
                     help="a guides file (YAML): nets to route first or hold, corridors and via regions (docs/USER_GUIDE.md)")
     ap.add_argument("--plain", action="store_true", help="words only: no grid details and no JSON line (`pcbroute auto` uses this)")
-    ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default="locked",
+    ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default=None,
                     help="existing copper to keep as it is: all tracks, arcs and vias, or only the locked ones (the "
-                         "default). The router routes around kept copper and replaces the rest")
+                         "default; with --only-nets or --skip-nets the default is all). The router routes around kept "
+                         "copper and replaces the rest")
+    ap.add_argument("--only-nets", action="append", default=[], metavar="PATTERN",
+                    help="route only these nets: a net name, with * and ? as wildcards, or class:NAME for a net class. "
+                         "Repeat the option for more. All copper of the other nets stays as it is")
+    ap.add_argument("--skip-nets", action="append", default=[], metavar="PATTERN",
+                    help="leave these nets out (patterns as for --only-nets). All their copper stays as it is")
     ap.add_argument("--rules-from-copper", choices=("auto", "off"), default="auto",
                     help="auto (the default): a board with no project rules (no .kicad_pro, or only KiCad's defaults, "
                          "and no -c file) gets its track width, via size and clearance from the tracks and vias it "
                          "already has. off: use the router's defaults then (0.25 mm track, 0.6 / 0.3 mm via)")
     a = ap.parse_args(argv)
+    a.keep_tracks = a.keep_tracks or ("all" if a.only_nets or a.skip_nets else "locked")
     try:
         if a.constraints is not None and str(a.constraints) == "none":  # the KiCad rules only, nothing inferred
             a.constraints, a.rules, a.rules_name = None, None, None
@@ -3370,22 +3441,22 @@ def _run(a) -> int:
         with progress_mod.run(a.budget) as progress:
             try:
                 rep = _route_board(a, staged, progress)
-            except (rules_file.RulesFileError, guides_mod.GuidesError, NeedsMoreMemory) as e:
+            except (rules_file.RulesFileError, guides_mod.GuidesError, chosen_mod.NetsError, NeedsMoreMemory) as e:
                 print(f"pcbroute: {e}", file=sys.stderr)
                 return 1
         publish(staged, a.out)
     if not a.plain:
         print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
     print(rep["result"]["message"])
-    return 0 if rep["result"]["ok"] else 2
+    return 0 if rep["result"]["ok"] else chosen_mod.EXIT if rep["result"].get("chosen_ok") else 2
 
 
-def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout: float = 600) -> list:
-    """KiCad DRC errors of the input board. With a rules file: of a copy with the same rules as the output, so that
+def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout: float = 600):
+    """KiCad's DRC of the input board. With a rules file: of a copy with the same rules as the output, so that
     an old problem that only the file's rules show is not counted as a routing error."""
     from ..verify import drc_kicad
     if applied is None and copper is None:
-        return drc_kicad.run_drc(board, timeout=timeout).errors
+        return drc_kicad.run_drc(board, timeout=timeout)
     with tempfile.TemporaryDirectory(prefix="pcbroute-input-") as td:
         copy = Path(td) / board.name
         for ext in (".kicad_pcb", *COMPANIONS):
@@ -3395,7 +3466,7 @@ def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout
             copper_rules.write_project(copy, copper)
         if applied is not None:
             rules_file.write_project(copy, applied)
-        return drc_kicad.run_drc(copy, timeout=timeout).errors
+        return drc_kicad.run_drc(copy, timeout=timeout)
 
 
 def _load(a, progress):
@@ -3409,7 +3480,13 @@ def _load(a, progress):
     guide = getattr(a, "guide", None)
     name = getattr(a, "rules_name", None) or (a.constraints.name if a.constraints else "rules file")
     b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules, rules_name=name,
-                  copper_rules=getattr(a, "rules_from_copper", "off"))
+                  copper_rules=getattr(a, "rules_from_copper", "off"), only=getattr(a, "only_nets", ()),
+                  skip=getattr(a, "skip_nets", ()))
+    if c := b.chosen:
+        print(f"routing {len(c.routed)} of {len(c.routed) + len(c.left_out)} nets: {', '.join(c.routed[:10])}"
+              + (f" and {len(c.routed) - 10} more" if len(c.routed) > 10 else "") + ". All copper of the other nets stays as it is")
+        if c.added:
+            print(f"also routing {', '.join(c.added)}: the other half of a differential pair that you chose")
     if b.rules.copper:
         print(copper_rules.describe(b.rules.copper))
     if rules is not None and name == rules_file.INFERRED:
@@ -3446,7 +3523,7 @@ def _load(a, progress):
     copper = [it for it in b.kept if it.kind != "generated"]
     if copper:
         print(f"keeping {sum(it.kind == 'track' for it in copper)} track(s) and {sum(it.kind == 'via' for it in copper)} "
-              f"via(s) as they are ({'all' if a.keep_tracks == 'all' else 'the locked ones'}); routing around them")
+              f"via(s) as they are ({'all' if a.keep_tracks == 'all' else 'the locked ones, and all of the nets left out' if b.chosen else 'the locked ones'}); routing around them")
     return b, r, guide, name, t_grid
 
 
@@ -3461,7 +3538,7 @@ def _route_board(a, dst: Path, progress) -> dict:
     search_end = time.monotonic()
     segs, vias = r.items()
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
-    write(a.board, dst, segs, vias, b.rules, kept, b.kept)
+    rep["teardrops"] = write(a.board, dst, segs, vias, b.rules, kept, b.kept)
     rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
     rep["kept_copper"] = {"mode": a.keep_tracks, "tracks": sum(it.kind == "track" for it in b.kept),
                           "vias": sum(it.kind == "via" for it in b.kept), "locked": sum(it.locked for it in b.kept)}
@@ -3500,6 +3577,7 @@ def _route_board(a, dst: Path, progress) -> dict:
              # nets the designer ran wider than ours (power, motor phases ...): ours would be undersized
              narrower_than_designer=sorted(n for n, w in d0["width"].items() if n in ours and w > ours[n] + 1e-6))
     rep["quality"] = q
+    was_open = None  # KiCad's open connections of the input board (only a run with chosen nets asks)
     if not a.no_drc:
         import os
         from ..verify import drc_kicad
@@ -3535,7 +3613,10 @@ def _route_board(a, dst: Path, progress) -> dict:
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         kicad("its check of your board before routing, to compare", needed())
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
-            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None, needed()), True
+            before = _input_drc(a.board, applied, b.rules if b.rules.copper else None, needed())
+            was, checked = before.errors, True
+            if b.chosen and not before.unconnected_capped:
+                was_open = open_connections(before.unconnected)
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
@@ -3567,8 +3648,14 @@ def _route_board(a, dst: Path, progress) -> dict:
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         rep["open_connections"] = open_connections(d.unconnected)  # (no key with --no-drc: nobody looked)
+        mine = rep["open_connections"]
+        if b.chosen:  # the chosen nets first: a summary shows only the first rows
+            mine, rest = chosen_mod.split(b.chosen, mine)
+            rep["open_connections"] = mine + rest
+            for o in rest:
+                o["reason"] = {"category": "left_out", "connection": None, "match": None}
         if "error" not in rep["open_reasons"]:
-            why.attach(r, rep["open_connections"], rep["open_reasons"])
+            why.attach(r, mine, rep["open_reasons"])
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
@@ -3620,8 +3707,12 @@ def _route_board(a, dst: Path, progress) -> dict:
     rep["timing_s"] = dict(setup=round(t_grid, 3), route_and_repair=round(search_end - t0 - t_grid, 3),
                            write=round(why_start - search_end, 3),
                            explain=round(verify_start - why_start, 3), verify_and_score=round(end - verify_start, 3))
+    if "kicad_drc" not in rep:  # else KiCad made the teardrops again when it refilled the pours
+        print(teardrop_notice(rep["teardrops"]), end="")
     if stop.requested():
         rep["stopped"] = stop.info()
+    if b.chosen:
+        rep["chosen_nets"] = chosen_mod.summary(b.chosen, rep, was_open)
     rep["result"] = outcome(rep)
     (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
     return rep

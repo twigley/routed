@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..io import sexpr
+from ..io import sexpr, teardrop
 from . import board, footprints, geometry
 
 LAYERS = ("F.Mask", "B.Mask")
@@ -60,7 +60,7 @@ def _copper(root, foreign, pour, renames) -> list[tuple[bool, geometry.Shape, st
                 out.append((bottom, geometry._shape(points, radius, keep=True), name))
 
     pt = lambda n: (float(n[1]), float(n[2]))  # noqa: E731
-    zones = [z for z in root.children("zone") if z.child("keepout") is None]
+    zones = [z for z in root.children("zone") if z.child("keepout") is None and not teardrop.is_teardrop(z)]
     for z in zones:
         on = [sexpr.unquote(x) for x in (z.child("layers") or z.child("layer") or [""])[1:]]
         add(on, _zone_outline(z), 0.0, net(z))

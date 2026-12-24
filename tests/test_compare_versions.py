@@ -16,10 +16,10 @@ import compare_versions as cv  # noqa: E402
 # changed. If you wanted that, first compare the versions on dense boards (docs/design/BENCHMARK_PROTOCOL.md, "Before
 # a push that changes routes"). Then put the new values from the message here, and name the change in the commit.
 STAGES = {
-    "si/si": {"rules": "e2b5ed11e0fa", "maps": "97da399dcad1", "jobs": "0c2ee8a51fa5", "pairs": "250a5134fbe8",
-              "round 0": "04859fc5a155", "round 1": "c933b339043a"},
-    "ecc83/ecc83-pp": {"rules": "da5f58871792", "maps": "6583f6f9e9f4", "jobs": "250f30471d60", "pairs": "ad3a400841da",
-                       "round 0": "64049d3d588d", "round 1": "833add41b1db"},
+    "si/si": {"rules": "e2b5ed11e0fa", "maps": "39aeca891020", "jobs": "d0540d4b5c14", "pairs": "5c9bcdf9de8d",
+              "round 0": "e6bb2e3984cd", "round 1": "1a630ae9c273"},
+    "ecc83/ecc83-pp": {"rules": "da5f58871792", "maps": "19705c34caaf", "jobs": "d509955e5bed", "pairs": "ad3a400841da",
+                       "round 0": "d5daf7661663", "round 1": "1099fbecbdb2"},
 }
 
 
@@ -86,3 +86,11 @@ def test_stages_names_the_first_difference_and_the_nets(tmp_path, monkeypatch, c
     assert "the first stage that differs: rules" in out and "+1V0: [0.09, 0.1] -> [0.1, 0.1]" in out
     rows["new"] = rows["old"]
     assert cv.main(args) == 0 and "the same stages" in capsys.readouterr().out
+
+
+def test_the_summary_names_a_run_with_no_kicad_count():
+    text = cv.summary("new", [3, None, 5])
+    assert "mean 4.0" in text and "from 3 to 5" in text and "1 of 3 runs have no KiCad count" in text
+    assert "[3, None, 5]" in text
+    assert "no KiCad count in any of 2 runs" in cv.summary("old", [None, None])
+    assert "no KiCad count" not in cv.summary("old", [3, 5])

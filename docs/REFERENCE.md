@@ -8,6 +8,7 @@ Updated 2026-12-21. Run `pcbroute <command> --help` for every option.
 pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and your floorplan (the usual case)
 pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
 pcbroute auto board.kicad_pcb -o out/ [--keep-tracks all|locked] # placed board: route only
+pcbroute auto board.kicad_pcb --skip-nets "USB_*" -o out/       # placed board: leave some nets out
 pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
 pcbroute import board.PcbDoc -o out/                            # board of another tool -> out/import/board.kicad_pcb
 pcbroute verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [-c rules.yaml] [--critical-nets nets.json]
@@ -43,6 +44,8 @@ writes none, pcbroute uses its defaults and says so. See [Start from a board of 
 | `--keep-tracks all\|locked` | Placed board: the existing tracks, arcs and vias to keep. `all` (the default) keeps every one. `locked` keeps only the items that are locked in KiCad, and replaces the others. See "Kept copper" below |
 | `--rules-from-copper auto\|off` | Where the board has no project rules, take the track width, via size and clearance from the tracks and vias that it already has. `auto` is the default. `off` uses the router's defaults. See "Rules from the existing copper" below |
 | `--rip-existing` | Placed board: remove the existing tracks first. The router still keeps the locked ones: this is the same as `--keep-tracks locked`. Do not combine it with `--keep-tracks all` |
+| `--only-nets PATTERN` | Placed board: route only the nets that match. Repeat the option for more patterns. See [Chosen nets](#chosen-nets) |
+| `--skip-nets PATTERN` | Placed board: leave the nets that match out, and route the rest. With both options, the run routes the nets of `--only-nets` without those of `--skip-nets` |
 
 The time budget is approximate: the writes and the final checks can finish after the deadline. All calls of KiCad's DRC
 after the routing share one limit: as long as the budget, but at least 2 minutes. If less than that is left, a check
@@ -103,6 +106,7 @@ rules and geometry that the placer estimates.
 `auto` exits with 0 when routing passes, the selected fab has no violations, and the board meets each rule of your
 rules file. It exits with 2 for an incomplete route, a routing error, a fab violation, a rule that is not met or no
 placement. Check `board_clean` separately for errors elsewhere on the board.
+It exits with 3 if `--only-nets` or `--skip-nets` left nets out and the chosen nets passed. Such a run never exits with 0.
 By default, `verify` bases its exit code on DRC and on the rules file. Read its practice checks for fab violations.
 It takes the rules file from `-c`, or from the `report.json` beside the board. `-c none` leaves these rules out.
 
@@ -279,11 +283,12 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `outline_mm` | Board size: width and height |
 | `kicad_cli` | `unconnected`, `unconnected_capped`, `errors`, `routing_errors`, `by_type` (every DRC type, warnings included). KiCad stops listing unconnected items at 499. At that count `unconnected_capped` is `true`. KiCad stops at 199 errors of one type. `capped_types` lists these types: errors from the routing can be missing there, so the board does not count as clean: the count means "at least", and messages say so |
 | `kept_copper` | GPU router: the existing copper that it kept. See [Kept copper](#kept-copper) |
+| `chosen_nets` | Only with `--only-nets` or `--skip-nets`: see [Chosen nets](#chosen-nets). The fields above stay about the whole board |
 
 `pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
 `ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`,
 `CONNECTED, NOT CHECKED (KiCad's DRC did not finish)`, `RULES NOT MET (no KiCad error, but rules of your rules file are
-not met)`. With unmet rules, `CONNECTED, router DRC errors` and `INCOMPLETE` end with `, RULES NOT MET`.
+not met)`. A run that left nets out has its own words: see [Chosen nets](#chosen-nets). With unmet rules, `CONNECTED, router DRC errors` and `INCOMPLETE` end with `, RULES NOT MET`.
 
 ### Open connections
 
@@ -340,6 +345,7 @@ change a route. The [design note](design/OPEN_REASONS.md) says how the router pr
 | `time` | The time limit came before the router finished with this connection |
 | `way_left` | A legal way is left on the finished board, but the router did not find it. The last try looks for these ways (`last_try` below) |
 | `removed` | The router removed the path because it broke a `via_necks` rule |
+| `left_out` | Only in `open_connections`: the run left the net out (`--only-nets`, `--skip-nets`). `kicad_by_category` does not count these rows |
 | `settled` | Only in `open_connections`: the router joined the connection, but KiCad finds it open. The cause is often a pour that tracks cut. The router tries one more track for each (`rejoined` in `out/best/report.json` counts those that helped) |
 | `unknown` | The analysis had no time for this connection |
 
@@ -427,7 +433,7 @@ that the board already has and uses their sizes. It reads all of them, also thos
 
 A track width or via size above the router's default stays, because the designer used it. The `notes` in the report
 say so. The inference needs at least 20 tracks (or 5 vias, or 30 gaps) and gives nothing from less. It sets one value
-for the whole board: it makes no net classes. A finer track also gives a finer grid (the cell is about an eighth of
+for the whole board: it makes no net classes. A finer track also gives a finer grid (the cell is about a sixth of
 the track plus the clearance), which costs time and memory.
 
 The router prints one line, for example `rules from the existing copper: track 0.1 mm, clearance 0.125 mm, via 0.4 /
@@ -472,6 +478,60 @@ The GPU router can keep the tracks, arcs and vias that a placed board already ha
 
 `out/best/report.json` and `out/report.json` have `kept_copper`: `mode`, `tracks`, `vias`, `locked` (how many of
 the kept items are locked) and `changed`.
+
+`report.json` also has `teardrops`: `removed`, `kept` and `doubt`. KiCad 7 and later store a teardrop as a zone with
+the attribute `(attr (teardrop (type padvia)))` or `(type track_end)`. The router does not read it as a pour. When it
+removes the tracks of a net, it removes their teardrops. A teardrop stays if a kept track of its net and layer
+touches it. `doubt` counts the kept teardrops that a removed track also touches: they stay, and they can be stale.
+These numbers are from before KiCad's check. In that check, KiCad refills the pours, removes stale teardrops and makes the ones that
+the board's settings ask for. With `--no-drc`, add them in KiCad with **Edit** > **Edit Teardrops...**.
+
+### Chosen nets
+
+`--only-nets` and `--skip-nets` choose the nets that a run on a placed board routes. The
+[user guide](USER_GUIDE.md#route-only-some-nets) has examples.
+
+- A pattern is a net name, with `*` and `?` as wildcards, or `class:NAME` for a net class (wildcards work there too). An exact
+  name wins over a wildcard. The name can have KiCad's form in the file (`{slash}`) or the form that KiCad shows (`/`).
+- The run stops with exit code 1 and writes nothing if a pattern matches no net with two or more pads, if no net is left, or
+  if one half of a differential pair is left out.
+- All tracks, arcs and vias of the other nets are [kept copper](#kept-copper), whatever `--keep-tracks` says.
+  `--keep-tracks locked` and `--rip-existing` replace only the unlocked copper of the nets that you named. The half of a
+  pair that the router added keeps its copper.
+- `python -m pcbroute.router.route` has the same options. With them, it keeps all tracks by default.
+- No pass of the router adds copper to the other nets: no via to their planes, no repair of their pours, no wider tracks. The
+  outlines of their pours stay. KiCad fills all pours of the output again.
+- KiCad saves the output board. A board of an older KiCad version then gets the newer file format, so the text of a kept item can
+  change. The router compares each kept item with the input (`kept_copper.changed`).
+- `pcbroute revise` keeps the choice of the run. It stops if the guides file names a net that the run left out.
+- A schematic input does not take these options.
+
+`chosen_nets` in `out/report.json` and `out/best/report.json`:
+
+| Field | Meaning |
+|---|---|
+| `only`, `skip` | The patterns that you gave |
+| `routed`, `left_out` | The nets that the run routed, and the nets with two or more pads that it left out |
+| `added` | The nets in `routed` that you did not name: the other half of a differential pair |
+| `connected`, `open` | Whether the chosen nets are connected, and how many of their connections are open |
+| `open_in_others` | The open connections of all other nets. `null` if KiCad did not check the board |
+| `opened_in_others` | For each net that was left out: the connections that are open now and were joined before the run. The cause is a pour that a new track cut. `null` if the two boards could not be compared |
+| `routing_errors` | The design rule errors from the routing |
+
+`connected`, `unrouted` and `board_clean` stay about the whole board. If KiCad did not check it, `connected` is `false` and
+`unrouted` is `null`. `result.ok` and `clean_pass` are always `false` when nets were
+left out. `result.chosen_ok` is `true` if the chosen nets passed all checks, and the exit code is then 3. If the
+patterns cover every net, the run is a normal run with normal results.
+
+| Result words | Meaning |
+|---|---|
+| `CHOSEN NETS CONNECTED` | All connections of the chosen nets are made. `, router DRC errors`, `, RULES NOT MET` or `, NOT CHECKED (KiCad's DRC did not finish)` can follow |
+| `CHOSEN NETS INCOMPLETE` | Some connections of the chosen nets are open |
+| `; WHOLE BOARD NOT CONNECTED (5 open in nets left out)` | KiCad finds 5 open connections in the other nets |
+| `; WHOLE BOARD CONNECTED (2 net(s) left out: run pcbroute verify)` | KiCad finds no open connection. Run `pcbroute verify --strict` for the verdict on the whole board |
+| `; WHOLE BOARD NOT CHECKED` | KiCad did not check the board |
+
+`open_connections` lists the chosen nets first.
 
 The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
 them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).

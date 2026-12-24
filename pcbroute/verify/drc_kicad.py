@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import shutil
@@ -173,6 +174,30 @@ def stage_project(board: Path, directory: Path, schematic: Path | None = None) -
     return dst
 
 
+@contextlib.contextmanager
+def keep_view_file(board: Path):
+    """kicad-cli writes `<board>.kicad_prl` (the view settings of the user) beside the board it reads. The check must leave
+    the folder as it was: a file that was not there is removed after the call, and a file that was there gets its bytes back
+    if the call changed them. Nothing else is touched, so the project and its rules stay in use."""
+    prl = Path(board).with_suffix(".kicad_prl")
+    try:
+        before = prl.read_bytes() if os.path.lexists(prl) else None
+    except OSError:  # it is there, but we cannot read it: never remove or write it
+        yield
+        return
+    try:
+        yield
+    finally:
+        try:
+            if before is None:
+                if prl.is_file():
+                    prl.unlink()
+            elif not prl.is_file() or prl.read_bytes() != before:
+                prl.write_bytes(before)
+        except OSError:
+            pass
+
+
 def run_drc(board: Path, cli: str | None = None, timeout: float = 600, save: bool = False,
             *, parity: bool = False, refill: bool | None = None, libraries: bool = False) -> DrcResult:
     """kicad-cli DRC. With PCBROUTE_REFILL_POURS=1 the pours are refilled first; only with `save` (a board pcbroute
@@ -180,10 +205,15 @@ def run_drc(board: Path, cli: str | None = None, timeout: float = 600, save: boo
     libraries: also compare the footprints with the user's libraries. Without it the result has no library checks, and
     the call is faster (quiet_env). A crash or a missing report then gets a second call with the user's settings. There
     is never a result without a new and complete report."""
+    with keep_view_file(Path(board)):
+        return _run_drc(Path(board), cli, timeout, save, parity=parity, refill=refill, libraries=libraries)
+
+
+def _run_drc(board: Path, cli: str | None, timeout: float, save: bool, *, parity: bool, refill: bool | None,
+             libraries: bool) -> DrcResult:
     cli = cli or find_kicad_cli()
     if not cli:
         raise FileNotFoundError("kicad-cli not found (set PCBROUTE_KICAD_CLI)")
-    board = Path(board)
     with tempfile.TemporaryDirectory(prefix=".drc-", ignore_cleanup_errors=True) as td:  # input may be read-only
         if refill is None:
             refill = os.environ.get("PCBROUTE_REFILL_POURS") == "1"

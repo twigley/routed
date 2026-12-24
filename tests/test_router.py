@@ -1652,9 +1652,8 @@ def test_two_large_class_vias_too_close_are_a_conflict(tmp_path):
         assert bool(r._blockers(r.jobs[0])) == hit
 
 
-def test_a_narrower_netclass_does_not_make_the_grid_finer(tmp_path):
-    """A class narrower than Default lowers the base track for its own nets, but the grid pitch keeps following
-    Default's width: a finer grid on every net cost zynq-som-pinguz about 40 connections."""
+def test_the_grid_follows_the_narrowest_netclass(tmp_path):
+    """A class narrower than Default lowers the base track, which all footprints of the search use. The cell fits that width."""
     p = tmp_path / "n.kicad_pcb"
     p.write_text('(kicad_pcb (layers (0 "F.Cu" signal)) (net 0 "") (net 1 "A") '
                  '(footprint "R" (layer "F.Cu") (at 3 5) (property "Reference" "P1") '
@@ -1665,7 +1664,7 @@ def test_a_narrower_netclass_does_not_make_the_grid_finer(tmp_path):
         "classes": classes, "netclass_patterns": [{"netclass": "Fine", "pattern": "A"}]}}))
     r = bmod.load(p).rules
     assert r.track == 0.104 and r.net_width == {"A": 0.104}  # (the class width is still the limit for its nets)
-    assert r.pitch() == 0.026  # (0.12 + 0.09) / 8, not (0.104 + 0.09) / 8 = 0.025
+    assert r.pitch() == bmod.Rules(clearance=0.09, track=0.104).pitch() == 0.03436  # (it was 0.026, an eighth of 0.12 + 0.09)
 
 
 @pytest.mark.parametrize("e", [0, 1, 2, 3, 7, 40])
