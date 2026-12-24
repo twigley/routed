@@ -51,7 +51,6 @@ from ..constraints import rules_file
 from ..verify import drc_kicad
 from .apart import Apart
 from . import board as bmod
-from . import cell as cell_mod
 from . import copper_rules
 from . import core as _core
 from . import guides as guides_mod
@@ -3277,7 +3276,7 @@ def _load(a, progress):
         if row["status"] != "enforced":
             print(f"rule review: {row['rule']} {row['constraint']} {row['status']} "
                   f"(scope: {row['scope'] or 'none'})")
-    pitch = a.pitch or cell_mod.size(b)
+    pitch = a.pitch or b.rules.pitch()
     try:
         r = Router(b, pitch, a.device, guide)
     except MEMORY_ERRORS as e:

@@ -103,7 +103,6 @@ class Rules:
     file_apart: list = field(default_factory=list)  # Apart: the keep-aways of a rules file: firm()
     net_width: dict = field(default_factory=dict)  # net -> its netclass track width, where wider than `track`
     track_wanted: float = 0.0  # the Default class width, where wider than `track` (0 / equal: none)
-    grid_track: float = 0.0  # `track` before a narrower net class lowered it: the grid pitch follows this (pitch)
     net_layer_max: dict = field(default_factory=dict)  # net -> {layer: width} from its class's tuning profile (KiCad 10)
     extra_pairs: list = field(default_factory=list)  # (P, N) pairs that a rules file names, beyond the name-based ones
     rules_file: dict | None = field(default=None, repr=False, compare=False)  # rules_file.apply's result, if a file is given
@@ -113,10 +112,8 @@ class Rules:
 
     def pitch(self) -> float:
         """Grid cell size: a track, its clearance and the margin take just under 6 whole cells (more where a cell would be over
-        0.1 mm), so tracks pack with no lost room (docs/design/trials/grid_cells/). A narrower net class lowers `track` for
-        its own nets, but not the grid of the whole board: a finer grid costs time and memory on every net
-        (zynq-som-pinguz: 0.026 -> 0.025 mm left about 40 more connections open, docs/design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md).
-        cell.size() adapts it to a ball array."""
+        0.1 mm), so tracks pack with no lost room. It follows `track`, the width that the footprints of the search have, also
+        where a narrower net class lowered it (docs/design/trials/grid_cells/)."""
         for n in range(6, 60):
             p = 0.05
             for _ in range(20):  # the margin depends on the cell
@@ -127,7 +124,7 @@ class Rules:
 
     def packed(self, pitch: float) -> float:
         """Centre to centre of two tracks side by side on a grid of this pitch: width, clearance and the margin (grid.margin)."""
-        d = max(self.grid_track, self.track) + self.clearance
+        d = self.track + self.clearance
         return d + 0.01 + pitch * pitch / (4 * d)
 
     def clr(self, net: str) -> float:
@@ -912,7 +909,6 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
         from ..constraints import rules_file as rf
         applied = rf.apply(rules_file, path, rules, with_copper(), mins_track, rules_name)
         rules.skipped += applied["warnings"]
-    rules.grid_track = rules.track
     if rules.net_width:  # no user class is narrower than the base track; every wider one is then a hard limit
         rules.track = max(min(rules.track, *rules.net_width.values()), mins_track)
         rules.neck = min(rules.neck, rules.track)

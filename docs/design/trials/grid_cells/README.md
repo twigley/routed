@@ -1,6 +1,6 @@
 # Trial: a grid on which tracks pack tightly
 
-Status: the first version failed its rule on one board (2026-12-24). The second version waits for its runs. For developers.
+Status: the first two versions failed on `cynthion` (2026-12-24). The third version is in its runs. For developers.
 
 **The idea.** The grid cell was (track + clearance) / 8. With the safety margin, two tracks need 8.2 to 8.4 cells, so they get 9.
 That loses 11 to 13 % of the room between tracks. The new cell is about a sixth, and two tracks need just under 6 whole cells.
@@ -41,49 +41,56 @@ both arms. The rule, written before the first run:
   `pocketmage-v36-keyboard` and `tzarc-ghoul`). The rule did not say if two small rises are the limit for errors too. With that
   reading, this is a second failure.
 
-## What `cynthion` showed
+## Second version: the grid meets the ball gaps (dropped)
 
-`cynthion` has a ball grid array with 256 balls, 0.8 mm apart. The middle of a track of 0.1 mm can move by only about 15 µm
-between two balls. A row of cells must lie in that window, and that was chance:
+`cynthion` has a ball grid array with 0.8 mm between the balls, and the room for a track between two balls is about 15 µm. We made the
+cell divide the ball spacing, so that a row of cells lies in each gap. All 480 gaps then took a track (192 with the first
+version, 0 with the old grid). But `cynthion` got worse: 23 open, against 14, in the first order. We stopped after 4 of 18 runs
+and removed the change. `rows_2.jsonl` has the four runs.
 
-| Grid | Gaps between balls that take a track |
-|---|---:|
-| Old cell, 0.032 mm | 0 of 480 |
-| New cell, 0.04447 mm | 192 of 480 |
-| 0.04444 mm (0.8 / 18), and the grid starts where its rows meet the gaps | 480 of 480 |
+## The cause
 
-With the new cell, fewer connections had no way at all (10, not 14). But about 160 connections still competed for space when the time
-ended. We think that they compete for the 192 gaps. That is not proved, and the second trial tests it.
+`cynthion` has a net class with tracks of 0.1 mm, and Default asks for 0.127 mm. The search uses the narrowest width for the
+footprints of all tracks. It widens a track later, where there is room. But the first version fitted the cell to 0.127 mm.
 
-## Second version: the grid meets the ball gaps
+| Grid on `cynthion` | Two tracks side by side take (0.238 mm needed) |
+|---|---|
+| Old cell, 0.032 mm | 8 cells = 0.256 mm |
+| First version, 0.04447 mm | 6 cells = 0.267 mm |
+| Fitted to 0.1 mm, 0.03992 mm | 6 cells = 0.240 mm |
 
-Where a track only just fits between the balls, the cell divides the ball spacing and the grid starts where its rows meet the
-gaps (`pcbroute/router/cell.py`). On the development boards this changes `cynthion`, `machdyne-kolsch` and `machdyne-sechzig-mx2`
-only. On `machdyne-kolsch` the room is under 1 µm, and the gaps stay closed.
+So the first version packed tracks less tightly than the old grid. This is true for 13 development boards, all with a narrower
+class. The same count explains an old result that we had not understood: `zynq-som-pinguz` lost about 40 connections when its cell
+went from 0.026 to 0.025 mm ([note](../../POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md)). Two tracks need 0.205 mm there. That is 8 cells
+of 0.026 mm (0.208 mm), but 9 cells of 0.025 mm (0.225 mm).
 
-**The arms.** "Old" is commit `1389062`. "New" is the same commit with the new grid.
+## Third version: the cell follows the width that the search uses
 
-**The runs.** First the three boards above. If they pass point 3, the 26 boards of the first trial follow. Three orders, 300 s, each
-board on one laptop with both arms.
+`Rules.pitch()` uses `track`, also where a narrower class lowered it. On boards without a narrower class it is the same as the first version.
 
-**The rule, written before the first run.** Points 1 and 2 as above, over all boards. Point 3:
+**The arms.** "Old" is commit `1389062`. "New" is the same commit with this one formula.
+
+**The runs.** First the boards where the third version differs from the first and that a trial has used before, and one that does not
+differ (`machdyne-kolsch`): `cynthion`, `machdyne-sechzig-mx2`, `luxdmx`, `hw-pdnode-600-pro`, `zynq-som-pinguz`. If they pass
+points 2 and 3, the other boards of the first trial follow. Three orders, 300 s, each board on one laptop with both arms.
+
+**The rule, written before the first run of this version.** Points 1 and 2 as above, over all boards. Point 3:
 
 - Open connections: no board rises by more than the larger of 0.5 and the spread of the old arm, and at most two boards
   rise within that limit.
 - Routing errors: the same limit for each board, and the total of all boards does not rise. This replaces the unclear sentence. It is
   easier to pass than two small rises, because one error more in one of three orders is chance. We know the first
   results, so this is a choice made after them.
-
 - Differential pairs: the share of their length at the gap (`pair_gap` in the report), as a mean over the boards with pairs, does not
   fall by more than 0.05.
 
-**A fault that the tests found before the trial.** On the fixture `si`, the USB pair ran at its gap on 4 % of its length (old grid:
-91 %). Its tracks are wider than the default, and the larger cell rounded the extra width up twice: the gap was 0.34 mm, and the
-check allows 0.30 mm. The [pair change](../pair_width/README.md) removes the double widening. With
-it, the new grid gives 95 %. So the pair change went into both arms first.
+**A fault that the tests found before the second trial.** On the fixture `si`, the USB pair ran at its gap on 4 % of its length (old
+grid: 91 %). Its tracks are wider than the default, and the larger cell rounded the extra width up twice: the gap was 0.34 mm, and the
+check allows 0.30 mm. The [pair change](../pair_width/README.md) removes the double widening. With it, the new grid gives 95 %.
+So the pair change went into both arms first.
 
 ```bash
-python docs/design/trials/grid_cells/trial.py run OLD NEW CORPUS OUT --boards cynthion,machdyne-kolsch,machdyne-sechzig-mx2
+python docs/design/trials/grid_cells/trial.py run OLD NEW CORPUS OUT --boards cynthion,luxdmx
 python docs/design/trials/grid_cells/trial.py table OUT/rows.jsonl
 ```
 

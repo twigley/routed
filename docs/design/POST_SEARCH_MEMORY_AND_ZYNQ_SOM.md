@@ -104,6 +104,10 @@ repository.
 We did not find why 0.025 mm is worse here. A finer grid costs time in each round, and the footprint kernels in cells
 round differently. Both can matter on a dense ball grid array (BGA) at the time limit.
 
+(2026-12-24: the cause is the rounding. Two tracks need 8 cells of 0.026 mm but 9 cells of 0.025 mm, so they took 8 % more room. The cell
+now follows the narrowest width again, on a size where this does not happen: see the [grid trial](trials/grid_cells/README.md).
+`Rules.grid_track` is gone.)
+
 ### Fix
 
 `Rules.pitch()` takes the grid pitch from the base track width before a narrower class lowers it

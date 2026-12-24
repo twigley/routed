@@ -16,7 +16,7 @@ import numpy as np
 from scipy import ndimage
 
 from ..io import sexpr
-from ..router import board, cell
+from ..router import board
 from ..router.grid import FREE, Grid
 
 
@@ -59,7 +59,7 @@ def _probe(g: Grid, q: int) -> dict:
 def diagnose(path: Path, fab: str = "none") -> dict:
     b = board.load(path, fab)
     r = b.rules
-    pitch = cell.size(b)
+    pitch = r.pitch()
     g = Grid(b, pitch) if b.nets else None
     pins = []
     for q, (p, (uid, shape, chamfer)) in enumerate(zip(b.pads, _pad_info(path), strict=True)):
