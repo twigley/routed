@@ -19,7 +19,7 @@ from matplotlib.path import Path as MplPath
 from ..constraints.derive_rules import class_value, matches, ranked_classes, wildcard
 from ..constraints import standards
 from ..constraints.derive_rules import _stackup
-from ..io import sexpr
+from ..io import sexpr, teardrop
 from ..place.footprints import _arc, edge_points
 from ..place.placer import local_to_board
 
@@ -835,6 +835,8 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     for z in root.children("zone") + [z for fp in root.children("footprint") for z in fp.children("zone")]:  # absolute
         k = z.child("keepout")
         if k is None:
+            if teardrop.is_teardrop(z):  # copper of a track, no pour (the router removes it with the track)
+                continue
             pts = _zone_outline(z)
             nn = z.child("net_name")
             net = sexpr.unquote(nn[1]) if nn is not None else _net(z, codes)
@@ -951,7 +953,8 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
             poly, th = _text_box(g, var)
             masks.append((sexpr.unquote(lay[1]), poly, th, None))
     rules.mask_exp = mask_exp
-    rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone") if z.child("keepout") is None] or [0.0])
+    rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone")
+                          if z.child("keepout") is None and not teardrop.is_teardrop(z)] or [0.0])
     rules.mask_web = _f(setup.child("solder_mask_min_width") if setup is not None else None)
     kept = kept_copper(text, root, codes, copper, keep) if keep else []
     held = {(round(k.pts[0][0], 4), round(k.pts[0][1], 4), k.net) for k in kept if k.kind == "via"}

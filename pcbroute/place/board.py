@@ -7,7 +7,7 @@ import copy
 import uuid
 from pathlib import Path
 
-from ..io import sexpr
+from ..io import sexpr, teardrop
 from ..io.sexpr import Node
 from .netlist import Part
 from .placer import Item
@@ -283,7 +283,7 @@ def write(path: Path, items: list[Item], parts: dict[str, Part], outline: tuple[
         root.append(outline_rect(*outline))
         if pour_net:  # 2 layers: bottom pour; 4+: the first inner layer is the ground plane
             root.append(pour(pour_net, "B.Cu" if copper == 2 else "In1.Cu", *outline))
-    if frame and pour_net and not root.children("zone"):  # a frame without pours gets the same ground pour
+    if frame and pour_net and not [z for z in root.children("zone") if not teardrop.is_teardrop(z)]:  # a frame without pours gets the same ground pour
         copper = sum(1 for c in root.child("layers").children() if len(c) > 1 and sexpr.unquote(c[1]).endswith(".Cu"))
         root.append(pour(pour_net, "B.Cu" if copper == 2 else "In1.Cu", *outline))
     for it in items:
