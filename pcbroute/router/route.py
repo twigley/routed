@@ -64,7 +64,14 @@ NECK_STEP = 1.4  # a neck of a net with a required width is as wide as fits, in 
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
-MEMORY_ERRORS = (torch.OutOfMemoryError, MemoryError)  # a full graphics card (or, on the CPU, a full main memory)
+MEMORY_ERRORS = (RuntimeError, MemoryError)  # what a full graphics card or main memory can raise: see memory_full
+
+
+def memory_full(e: BaseException) -> bool:
+    """A full graphics card (or, on the CPU, a full main memory). PyTorch raises OutOfMemoryError when its own request
+    does not fit, and a plain AcceleratorError when the driver reports it later ("CUDA error: out of memory")."""
+    return isinstance(e, (torch.OutOfMemoryError, MemoryError)) or (
+        isinstance(e, RuntimeError) and "out of memory" in str(e).lower())
 
 
 def free_gpu_cache() -> None:
@@ -1233,8 +1240,9 @@ class Router:
             return 0
         try:
             return self._search_live(live, batch, pres, hard, couple, settle)
-        except MEMORY_ERRORS:
-            pass  # (handled outside, so that the traceback no longer holds the tensors)
+        except MEMORY_ERRORS as e:  # (handled outside, so that the traceback no longer holds the tensors)
+            if not memory_full(e):
+                raise
         free_gpu_cache()
         if len(live) > 1:
             h = len(live) // 2
@@ -1248,8 +1256,9 @@ class Router:
         for _ in range(2):
             try:
                 return self._corridor(j, pres, hard, couple)
-            except MEMORY_ERRORS:
-                pass
+            except MEMORY_ERRORS as e:
+                if not memory_full(e):
+                    raise
             free_gpu_cache()
         self._memory_ended()
         return j["path"]
@@ -3282,6 +3291,8 @@ def _load(a, progress):
     try:
         r = Router(b, pitch, a.device, guide)
     except MEMORY_ERRORS as e:
+        if not memory_full(e):
+            raise
         free_gpu_cache()
         raise NeedsMoreMemory(
             f"This board needs more memory than the device '{a.device}' has ({type(e).__name__}). "

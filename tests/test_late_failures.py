@@ -67,26 +67,41 @@ def test_a_stop_is_not_hidden(tmp_path, monkeypatch, error):
         _run(tmp_path)
 
 
-def _search_fails(monkeypatch, fails):
+FULL = [torch.OutOfMemoryError("CUDA out of memory"),
+        torch.AcceleratorError("CUDA error: out of memory\nReturning 2 (CUDA_ERROR_OUT_OF_MEMORY) from cuMemFree_v2")]
+
+
+def _search_fails(monkeypatch, fails, error=FULL[0]):
     real, calls = route.search, [0]
 
     def search(g, jobs, *a, **kw):
         calls[0] += 1
         if fails(len(jobs), calls[0]):
-            raise torch.OutOfMemoryError("CUDA out of memory")
+            raise error
         return real(g, jobs, *a, **kw)
     monkeypatch.setattr(route, "search", search)
     return calls
 
 
-def test_a_batch_that_does_not_fit_is_searched_in_halves(tmp_path, monkeypatch):
-    _search_fails(monkeypatch, lambda n, call: n > 1)
+@pytest.mark.parametrize("error", FULL, ids=lambda e: type(e).__name__)
+def test_a_batch_that_does_not_fit_is_searched_in_halves(tmp_path, monkeypatch, error):
+    _search_fails(monkeypatch, lambda n, call: n > 1, error)
     r, rep = _run(tmp_path)
     assert rep["unrouted"] == 0 and "step_failures" not in rep and _legal(r) and not r.oom
 
 
-def test_a_search_that_never_fits_ends_with_the_legal_connections(tmp_path, monkeypatch, capsys):
-    _search_fails(monkeypatch, lambda n, call: call > 3)
+def test_another_error_in_the_search_is_not_taken_for_a_full_memory(tmp_path, monkeypatch):
+    _search_fails(monkeypatch, lambda n, call: True, RuntimeError("a bug"))
+    with pytest.raises(RuntimeError, match="a bug"):
+        _run(tmp_path)
+
+
+@pytest.mark.parametrize("cells", [None, 1000], ids=["window", "corridor"])
+@pytest.mark.parametrize("error", FULL, ids=lambda e: type(e).__name__)
+def test_a_search_that_never_fits_ends_with_the_legal_connections(tmp_path, monkeypatch, capsys, error, cells):
+    if cells:  # (every window counts as board-sized: searched in pieces)
+        monkeypatch.setattr(route, "CORRIDOR_CELLS", cells)
+    _search_fails(monkeypatch, lambda n, call: call > 3, error)
     r, rep = _run(tmp_path)
     assert r.oom and rep["step_failures"][0]["step"] == "search" and 0 < rep["unrouted"] <= rep["connections"]
     assert _legal(r)
