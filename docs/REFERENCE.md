@@ -469,7 +469,8 @@ the kept items are locked) and `changed`.
 the attribute `(attr (teardrop (type padvia)))` or `(type track_end)`. The router does not read it as a pour. When it
 removes the tracks of a net, it removes their teardrops. A teardrop stays if a kept track of its net and layer
 touches it. `doubt` counts the kept teardrops that a removed track also touches: they stay, and they can be stale.
-The router makes no new teardrops. Add them in KiCad with **Edit** > **Edit Teardrops...**.
+These numbers are from before KiCad's check. In that check, KiCad refills the pours, removes stale teardrops and makes the ones that
+the board's settings ask for. With `--no-drc`, add them in KiCad with **Edit** > **Edit Teardrops...**.
 
 The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
 them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).

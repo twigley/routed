@@ -3007,13 +3007,14 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
 
 
 def teardrop_notice(td: dict) -> str:
-    """What the user needs to know about teardrops, or an empty string if the board had none to remove."""
+    """What the user needs to know about teardrops when KiCad did not check the board, or an empty string if there were
+    none to remove. With the check, KiCad refills the pours and makes the teardrops that the board asks for."""
     if not td.get("removed"):
         return ""
-    more = (f" {td['kept']} teardrop(s) of kept tracks stay" + (f", {td['doubt']} of them shared with a removed track"
+    more = (f" {td['kept'] + td['doubt']} teardrop(s) of kept tracks stay" + (f", {td['doubt']} of them shared with a removed track"
             if td["doubt"] else "") + ".") if td["kept"] or td["doubt"] else ""
-    return (f"removed {td['removed']} teardrop(s) with the tracks that they belonged to.{more} To add teardrops again, "
-            "open the output in KiCad and choose Edit > Edit Teardrops.\n")
+    return (f"removed {td['removed']} teardrop(s) with the tracks that they belonged to.{more} KiCad did not "
+            "check this board. To add teardrops again, open it in KiCad and choose Edit > Edit Teardrops.\n")
 
 
 def plane_fill(board: Path) -> dict:
@@ -3362,7 +3363,6 @@ def _route_board(a, dst: Path, progress) -> dict:
     segs, vias = r.items()
     kept = stitching_that_fits(b.kept_vias, segs, vias, b.rules, r.g)
     rep["teardrops"] = write(a.board, dst, segs, vias, b.rules, kept, b.kept)
-    print(teardrop_notice(rep["teardrops"]), end="")
     rep["stitching_vias"] = _stitch_counts(b.kept_vias, kept)
     rep["kept_copper"] = {"mode": a.keep_tracks, "tracks": sum(it.kind == "track" for it in b.kept),
                           "vias": sum(it.kind == "via" for it in b.kept), "locked": sum(it.locked for it in b.kept)}
@@ -3521,6 +3521,8 @@ def _route_board(a, dst: Path, progress) -> dict:
     rep["timing_s"] = dict(setup=round(t_grid, 3), route_and_repair=round(search_end - t0 - t_grid, 3),
                            write=round(why_start - search_end, 3),
                            explain=round(verify_start - why_start, 3), verify_and_score=round(end - verify_start, 3))
+    if "kicad_drc" not in rep:  # else KiCad made the teardrops again when it refilled the pours
+        print(teardrop_notice(rep["teardrops"]), end="")
     if stop.requested():
         rep["stopped"] = stop.info()
     rep["result"] = outcome(rep)

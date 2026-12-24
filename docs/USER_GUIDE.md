@@ -215,9 +215,9 @@ To keep only some tracks, lock them in KiCad (select them and press **L**), then
 router keeps the locked tracks and vias and replaces all others. `--rip-existing` does the same.
 
 A teardrop is extra copper where a track meets a pad or a via. KiCad stores it as a small zone with a teardrop
-attribute. The router removes the teardrops of the tracks that it removes, and keeps those of the tracks that stay. It
-does not make new teardrops. The output message and `report.json` say how many it removed. To add them again, open the
-output in KiCad and choose **Edit** > **Edit Teardrops...**.
+attribute. The router removes the teardrops of the tracks that it removes, and keeps those of the tracks that stay. KiCad
+makes new teardrops when it checks the routed board, if the settings of the board ask for them. If the router could not run
+that check, it says so: then open the output in KiCad and choose **Edit** > **Edit Teardrops...**.
 
 ```bash
 pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --keep-tracks locked -o ~/out/board
