@@ -122,8 +122,9 @@ We repeated boards that lost ground, with other connection orders, on both versi
   its three checks, so the run takes about 16 minutes.
 - **`olimex-gatemate-a1-evb`** has 335 open connections with the first version and 331 with the second, in the same order.
   So the change was chance.
-- **`openrpncalc`** is worse in both orders (7 to 12, and 7 to 11). Both versions start with the same maps and the same first
-  rounds. More orders are still to run.
+- **`openrpncalc`** was chance. It left 12 open in the second run, against 7 in the first. In a repeat with four orders the old
+  version left 7, 3, 9 and 8 open, and the new one 11, 4, 9 and 6 (means 6.8 and 7.5). Both versions start with the same maps and
+  the same first rounds.
 
 | Open connections (KiCad) | First run | Second run | After the fixes |
 |---|---:|---:|---:|
