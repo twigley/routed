@@ -125,8 +125,9 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
         while todo and len(running) < (parallel if good else 1) and spent + most(len(running) + 1) <= max_usd:
             slug, order = todo.pop(0)
             folder, pcb = where[slug]
-            stem = Path(pcb).stem
-            data = pack(folder, [f.name for f in folder.iterdir() if f.is_file() and f.stem == stem or f.name in ("fp-lib-table", "sym-lib-table")])
+            beside = (folder / pcb).parent  # (the board can be in a folder of its own)
+            data = pack(folder, [f.relative_to(folder).as_posix() for f in beside.iterdir()
+                                 if f.is_file() and f.stem == Path(pcb).stem or f.name in ("fp-lib-table", "sym-lib-table")])
             running[job.spawn(sources, data, pcb, slug, order, budget, LONGEST_S)] = slug, order
         if not running:
             print(f"Stopped: the next job could pass the limit of {max_usd:.2f} USD. Spent about {spent:.2f}. Not run: {len(todo)} jobs")
