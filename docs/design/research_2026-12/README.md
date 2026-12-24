@@ -9,7 +9,7 @@ of other tools. They were written by AI agents. We checked only the points in [W
 |---|---|
 | [Dense boards](DENSE_BOARDS.md) | A blocked connection rips what it hits, and nothing checks that the board got better |
 | [Ball grid arrays and fine-pitch parts](BALL_GRID_ESCAPE.md) | A fixed margin of 10 µm on top of the rules closes gaps between balls |
-| [Power nets, wide tracks and pours](POWER_AND_POURS.md) | Old teardrops stay on the board, and outer ground pours do not count as connections |
+| [Power nets, wide tracks and pours](POWER_AND_POURS.md) | Outer ground pours do not count as connections, and wide tracks ask for too much room beside 45-degree edges |
 | [Differential pairs and length](DIFFERENTIAL_PAIRS.md) | Pairs come apart in the first search, and "share at the gap" is the wrong measure |
 
 A second search covers outside sources:
@@ -74,7 +74,7 @@ This order is a proposal over all nine reports. "First test" is the cheapest one
 | # | Idea | Report | First test |
 |---|---|---|---|
 | 1 | Allow vias in pads during the negotiation | This page | Trial in progress |
-| 2 | Remove old teardrops, and tell the user | [Power](POWER_AND_POURS.md) | Refill and check saved boards |
+| 2 | Do not read old teardrops as pours | [Power](POWER_AND_POURS.md) | Done on the branch `old-teardrops`. A smaller fault than we thought, see below |
 | 3 | Smaller margin at round pads | [Ball grids](BALL_GRID_ESCAPE.md), [open source](OPEN_SOURCE_ROUTERS.md) | Count of `no_way`, CPU |
 | 4 | One correct measure for pairs, and one for length with vias | [Pairs](DIFFERENTIAL_PAIRS.md) | The designers' own boards |
 
@@ -110,7 +110,8 @@ A trial of smaller vias is ready on its own branch (`small-via`) and waits for i
 ## What we checked
 
 - **Reasons and places:** the tables above are our own count from the saved reports.
-- **Teardrops:** confirmed in the code. `write` in `route.py` removes tracks and vias, but keeps every zone. The effect on a board is not measured.
+- **Teardrops:** only partly right. `write` in `route.py` keeps them, but KiCad's check at the end refills the pours, and that removes stale
+  teardrops. `pocketmage-v36-keyboard` has 518 before routing and 13 or 14 after it. Old teardrops stay only if that check does not run.
 - **Square room for wide tracks:** confirmed in the code (`_wide_ok`). The effect is not measured.
 - **The pair measure depends on the grid cell:** confirmed. With one tolerance for both grids, the new grid gives the
   [same pair result as the old one](../trials/grid_cells/README.md#result-of-the-third-version-passed-and-kept).

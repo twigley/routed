@@ -110,7 +110,7 @@ The pass limits are my choice.
 ## 5. Not found out
 
 - How many open connections are supply or ground nets. The stored rows have no net names.
-- Whether `kicad-cli` renews old teardrops when it refills. Test 1a answers this.
+- Whether `kicad-cli` renews old teardrops when it refills. (Answered later: it does. See the [summary](README.md#what-we-checked).)
 - How many corpus boards have teardrops or drawn power copper. The 60-zone count is only an indicator.
 - The values in the IPC-2152 charts, which are paid content.
 - How TopoR, Specctra and DeepPCB treat pours. I found no usable documentation.
