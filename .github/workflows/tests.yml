@@ -1,6 +1,7 @@
 # Fast lane (project review, testing plan): unit, CLI-contract and CPU router tests on every push / PR.
+# Linux and Windows, both with CPU PyTorch 2.15.0 and numba (so the numba CPU-scan tests run, not skip).
 # No KiCad and no GPU here: tests needing them skip. The KiCad and GPU lanes run on the GPU machine / pod
-# (docs/design/V5_DECISION.md).
+# (docs/design/V5_DECISION.md). Each job prints its skipped tests with the reason in the job summary.
 name: tests
 
 on:
@@ -12,20 +13,43 @@ on:
 permissions:
   contents: read
 
+env:
+  TORCH_VERSION: "2.15.0"  # PyTorch 2.15.0 has CPU wheels for Python 3.12 to 3.14 on Linux and Windows (download.pytorch.org/whl/cpu)
+
 jobs:
   fast:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    name: fast (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install (CPU torch)
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install (CPU torch, numba)
         run: |
           python -m pip install --upgrade pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
           pip install 'git+https://github.com/antmicro/askiff.git'  # not on PyPI (as scripts/setup_env.sh)
-          pip install -e ".[dev]" matplotlib
+          pip install -e ".[dev,fast]" matplotlib
+          python -c "import torch, numba; print('torch', torch.__version__, 'numba', numba.__version__)"
       - name: Tests
-        run: python -m pytest -q tests/ -ra
+        run: python -m pytest -q tests/ -rs 2>&1 | tee pytest.log
+      - name: Skipped tests (summary)
+        if: always()
+        run: |
+          {
+            echo "### Skipped tests on ${{ matrix.os }}"
+            echo '```'
+            grep -E '^(SKIPPED|[0-9]+ (passed|failed))|passed|skipped' pytest.log | tail -n 80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
