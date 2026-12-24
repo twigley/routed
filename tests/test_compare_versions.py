@@ -86,3 +86,11 @@ def test_stages_names_the_first_difference_and_the_nets(tmp_path, monkeypatch, c
     assert "the first stage that differs: rules" in out and "+1V0: [0.09, 0.1] -> [0.1, 0.1]" in out
     rows["new"] = rows["old"]
     assert cv.main(args) == 0 and "the same stages" in capsys.readouterr().out
+
+
+def test_the_summary_names_a_run_with_no_kicad_count():
+    text = cv.summary("new", [3, None, 5])
+    assert "mean 4.0" in text and "from 3 to 5" in text and "1 of 3 runs have no KiCad count" in text
+    assert "[3, None, 5]" in text
+    assert "no KiCad count in any of 2 runs" in cv.summary("old", [None, None])
+    assert "no KiCad count" not in cv.summary("old", [3, 5])

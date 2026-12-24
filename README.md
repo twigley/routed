@@ -43,7 +43,9 @@ slow digital logic, microcontrollers and power parts that you place yourself or 
 
 - On 2026-12-23, 54 of 78 boards of this kind were fully connected, and 51 of them had no routing error. The median run
   took about 57 s, on a laptop with an Nvidia RTX 3070 Laptop GPU, with pcbroute in WSL2 (Linux inside Windows). The
-  Windows start file does not use that GPU: it installs the CPU build. The
+  Windows start file installs the CPU build by default. It offers the GPU build when it finds an Nvidia card, or you
+  start it with `-Gpu`. That Windows build ran clean on one other card (RTX 3070 Ti), but we did not run this benchmark
+  with it. The
   [benchmark](docs/design/BENCHMARK_2026-12-23.md) has the details. <!-- RELEASE-NUMBERS: 54 of 78, 51, 57 s, 2026-12-23 -->
 - **Without an Nvidia GPU,** the router runs on the CPU. On 2026-12-22, three small boards were fully connected on a
   laptop with an Intel Core Ultra 7 258V and no Nvidia GPU: 8 connections in 10 s, 20 connections in 11 s and 125
