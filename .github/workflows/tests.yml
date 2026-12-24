@@ -35,6 +35,10 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
+      - name: Use Git's bash first (Windows)
+        if: runner.os == 'Windows'
+        # System32\bash.exe is the WSL launcher, and the runner has no WSL distro: "bash -n script" in the tests fails with it.
+        run: echo 'C:\Program Files\Git\bin' >> "$GITHUB_PATH"
       - name: Install (CPU torch, numba)
         run: |
           python -m pip install --upgrade pip
