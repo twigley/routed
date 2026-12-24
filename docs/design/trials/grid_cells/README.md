@@ -129,6 +129,20 @@ These 9 boards gave the same counts with both grids: `anyshake-explorer`, `c5vrx
 `hw-pdnode-600-pro` has two orders. In the third, the old arm stopped twice with a full graphics memory. The new arm also stopped once
 there, and the second attempt ended with 25 open connections. `rows_3.jsonl` has all runs, with the failed ones.
 
+**A cost of the new grid.** The report gives a reason for each open connection. `no_way` means that the fixed parts of the board alone close
+every path on the grid, so more time or another order cannot help. This count is the same in each order. It rose on five
+boards, while their total of open connections fell:
+
+| Board | `no_way`, old | `no_way`, new |
+|---|---|---|
+| `ebaz4205` | 38 | 42 |
+| `hw-pdnode-600-pro` | 24 | 25 |
+| `olimex-gatemate-a1-evb` | 2 to 4 | 10 |
+| `pocketmage-v36-keyboard` | 5 | 9 |
+| `zynq-som-pinguz` | 3 | 9 |
+
+It fell on no board. The likely cause is that the larger cells miss narrow gaps at pads, but nobody has checked that at the pads.
+
 ## How to run it
 
 ```bash
