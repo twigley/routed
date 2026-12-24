@@ -27,6 +27,7 @@ from scipy import ndimage
 
 from ..device import graphs_default
 from . import core as _core
+from . import cell as cell_mod
 from . import cpu_scan, sweep
 from .board import Board, Pad, pads_touching
 from .board import planes as bmod_planes
@@ -207,7 +208,7 @@ class Grid:
         r = board.rules
         xs = [p.x for p in board.pads] + [e[i] for e in board.edges for i in (0, 2)]
         ys = [p.y for p in board.pads] + [e[i] for e in board.edges for i in (1, 3)]
-        self.x0, self.y0 = min(xs) - 1.0, min(ys) - 1.0
+        self.x0, self.y0 = cell_mod.shift(board, pitch, min(xs) - 1.0, min(ys) - 1.0)
         self.W = int(math.ceil((max(xs) + 1.0 - self.x0) / pitch)) + 1
         self.H = int(math.ceil((max(ys) + 1.0 - self.y0) / pitch)) + 1
         self.L = len(board.copper)

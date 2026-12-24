@@ -112,10 +112,23 @@ class Rules:
     copper: dict | None = field(default=None, repr=False, compare=False)  # rules taken from the board's copper (copper_rules.py)
 
     def pitch(self) -> float:
-        """Grid cell size: about an eighth of a track and its clearance. A narrower net class lowers `track` for
+        """Grid cell size: a track, its clearance and the margin take just under 6 whole cells (more where a cell would be over
+        0.1 mm), so tracks pack with no lost room (docs/design/trials/grid_cells/). A narrower net class lowers `track` for
         its own nets, but not the grid of the whole board: a finer grid costs time and memory on every net
-        (zynq-som-pinguz: 0.026 -> 0.025 mm left about 40 more connections open, docs/design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md)."""
-        return min(0.1, max(0.025, round((max(self.grid_track, self.track) + self.clearance) / 8, 3)))
+        (zynq-som-pinguz: 0.026 -> 0.025 mm left about 40 more connections open, docs/design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md).
+        cell.size() adapts it to a ball array."""
+        for n in range(6, 60):
+            p = 0.05
+            for _ in range(20):  # the margin depends on the cell
+                p = self.packed(p) / (n - 0.02)
+            if p <= 0.1:
+                return max(0.025, int(p * 1e5) / 1e5)
+        return 0.1
+
+    def packed(self, pitch: float) -> float:
+        """Centre to centre of two tracks side by side on a grid of this pitch: width, clearance and the margin (grid.margin)."""
+        d = max(self.grid_track, self.track) + self.clearance
+        return d + 0.01 + pitch * pitch / (4 * d)
 
     def clr(self, net: str) -> float:
         """The net's clearance: its net class's, else Default's. Between two nets, the larger one counts."""
