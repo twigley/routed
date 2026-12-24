@@ -88,7 +88,11 @@ number that pcbroute counts after it reads the pours.
 | `rs485_isolated` | 52 | 5 min | 65 s | 0 | 0 | Clean, with the 6 mm isolation rule. KiCad's DRC checks the clearance and the creepage |
 | `fpga_bga_6layer` | 221 | 20 min | 1295 s | 20 | 6 | Known hard case: not finished in the time. The errors are skew errors of the LVDS nets |
 
-On a GPU (2026-12-23, WSL2 on a second laptop with an RTX 3070 Ti and 8 GB, plain path (the laptop has no C compiler, so Triton did not start; inferred from the machine, not logged), three connection orders with `--seed 1`, `2` and `3`, the budget of the table): `rs485_isolated` was clean in all three orders (138 s, 145 s and 138 s). `fpga_bga_6layer` left 76, 77 and 78 of 221 connections open and KiCad found 8 errors in each order (1270 s each). The CPU run in the table left 20 open. This run had no Rust core and no Triton, so it does not measure the GPU with the core. We leave the comparison open until a run with the core. The three orders agree with each other. The CPU number is one order only, on another machine.
+On a GPU (2026-12-23, WSL2 on a second laptop with an RTX 3070 Ti and 8 GB, plain path (the laptop has no C compiler, so Triton did not start; inferred from the machine, not logged), three connection orders with `--seed 1`, `2` and `3`, the budget of the table): `rs485_isolated` was clean in all three orders (138 s, 145 s and 138 s). `fpga_bga_6layer` left 76, 77 and 78 of 221 connections open and KiCad found 8 errors in each order (1270 s each). This run had no Rust core and no Triton, so it does not measure the GPU with the core.
+
+With the core, on the same laptop (2026-12-24, commit `00abb90`, the same three orders and budget), `fpga_bga_6layer` left 2, 3 and 1
+of 221 connections open. KiCad found 8, 8 and 4 errors (about 1035 s each). So the board is still not finished, but the search core
+makes it a near miss. The CPU run in the table left 20 open. It is one order only, on another machine and with older code.
 
 The details of each run are in `result.json` and in the `README.md` of each board. Each run ends with KiCad's DRC on
 the routed board.

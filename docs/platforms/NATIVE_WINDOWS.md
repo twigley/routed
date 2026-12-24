@@ -169,7 +169,26 @@ The time is the whole run in seconds. The time in brackets is the search only.
   it used the whole budget of 300 s and was still clean. We did not measure the CPU in WSL2. `scripts/setup_env.sh` did not
   install the core there (it does now, from `wheels/`), and it did not install a compiler. The WSL2 column and the three-order FPGA
   run in `examples/boards/README.md` are plain-path numbers.
+- **WSL2 with the core, 2026-12-24.** See the next table. It replaces the WSL2 column for the question "how fast is WSL2?".
 - Another program used the card from 08:30 to 09:23 of the same day. We discarded every time taken before that.
+
+**WSL2 on the same laptop, set up by `scripts/setup_env.sh`, 2026-12-24** (commit `00abb90`, one run for each cell). With the
+Linux wheel in `wheels/`, the script installed the core and said "the core starts on this GPU". A wheel from other sources was refused
+with a warning, as intended. With no core and no C compiler, pcbroute then chose the CPU by itself. For the Triton column we turned
+the core off (`PCBROUTE_CORE=0`) and put a C compiler in the environment. All 14 runs ended with 0 open connections and 0 errors.
+The time is the whole run in seconds, with the search in brackets.
+
+| Board | Rust core | Triton | CPU (numba) |
+|---|---:|---:|---:|
+| `sensor_node` | 11 (2.7) | not run | 27 (19) |
+| `buck_5v` | 13 (3.1) | not run | 13 (4.5) |
+| `adc_frontend` | 11 (2.5) | not run | 13 (5.4) |
+| `macropad_4x4` | 17 (2.8) | 18 (5.1) | 23 (12) |
+| `si` (fixture) | 10 (0.7) | not run | 8 (1.4) |
+| `pic_programmer` (fixture) | 25 (8.1) | 29 (12) | 47 (32) |
+
+Do not compare these times with the table above: the code is one day newer. We did not repeat the native Windows runs. The
+[FPGA board](../../examples/boards/README.md) also ran there with the core.
 
 **Tests.** `pytest` on native Windows over the files that touch the device (`test_router`, `test_blocked_skip`, `test_core`,
 `test_windows_cuda`, `test_cpu_scan`, `test_windows_xpu`, `test_native_windows`): 160 passed, 19 skipped, 1 failed. The CUDA cases of
