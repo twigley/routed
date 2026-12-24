@@ -1,0 +1,5 @@
+{
+  "measure": ["rpi-rp2350a-minimal", "kicad-keyboard-tutorial", "sparkfun-iot-redboard-rp2350", "rp2040_4layer",
+              "twistedfields-rp2040-debugger", "machdyne-werkzeug", "composermidicv", "pico-ice-rev3"],
+  "same": ["otter-iron", "e-paper-climate-logger", "luxdmx"]
+}
