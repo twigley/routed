@@ -3,6 +3,7 @@ scripts, and the Triton kernels compiled (not run) for AMD. What only hardware c
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import types
@@ -246,7 +247,7 @@ def test_setup_of_other_machines_is_unchanged(tmp_path, versions, nvidia, want):
 
 @pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/amd_run.sh", "pcbroute/bench/pod_run.sh"])
 def test_shell_scripts_parse(script):
-    assert subprocess.run(["bash", "-n", script], cwd=ROOT).returncode == 0
+    assert subprocess.run([shutil.which("bash") or "bash", "-n", script], cwd=ROOT).returncode == 0  # a bare "bash" on Windows is the WSL launcher
 
 
 @no_amd

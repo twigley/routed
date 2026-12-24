@@ -1,6 +1,7 @@
 """macOS support, simulated (PCBROUTE_FAKE_MACOS=1, fake paths in tmp, fake `uname`). No GPU, no kicad, no Mac."""
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -149,4 +150,4 @@ def test_scripts_portable_to_bash32_and_bsd(script):
     code = "\n".join(re.sub(r"^\s*#.*", "", ln) for ln in text.splitlines())
     for pat in GNU_ONLY:
         assert not re.search(pat, code), f"{script}: GNU/bash4-only construct {pat}"
-    assert subprocess.run(["bash", "-n", script], cwd=ROOT).returncode == 0
+    assert subprocess.run([shutil.which("bash") or "bash", "-n", script], cwd=ROOT).returncode == 0  # a bare "bash" on Windows is the WSL launcher

@@ -78,7 +78,7 @@ def test_the_first_kicad_call_follows_the_budget_and_the_next_gets_enough_for_th
     monkeypatch.setattr(drc_kicad, "run_drc", slow)
     out = tmp_path / "out"
     assert route.main([str(board), str(out), "--budget", budget, "--device", "cpu", "--fab", "none"]) == 0
-    assert least - 5 < seen[0] <= least and len(seen) == 2 and 1.35 * least <= seen[1] <= 1.35 * least + 9
+    assert least - 5 < seen[0] <= least + 1e-6 and len(seen) == 2 and 1.35 * least - 1e-6 <= seen[1] <= 1.35 * least + 9  # (1e-6: float rounding of the clock sum)
     assert "waiting for KiCad: its design rule check (DRC) of the new board (at most " in capsys.readouterr().out
 
 
