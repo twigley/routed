@@ -1,6 +1,6 @@
 # Research of December 2026: where the router struggles
 
-Status: design note (living list), started 2026-12-24. For developers. One trial runs. The other ideas are not tested.
+Status: design note (living list), started 2026-12-24. For developers. One idea failed its trial. The others are not tested.
 
 Four studies looked at the weak areas of the router. Each read our code and stored results, and then the literature and the manuals
 of other tools. They were written by AI agents. We checked only the points in [What we checked](#what-we-checked).
@@ -62,8 +62,8 @@ connection that needs such a via has no path in any round, and comes last to a f
 | `zynq-som-pinguz` | 10 of 1,058 | 9 |
 | `glasgow-revc3` | 29 of 802 | 29 |
 
-On `ebaz4205`, the negotiation also gains little in its last 130 s: its conflicts stay between about 16 and 30. A trial on the branch
-`early-pad-via` allows vias in pads in the negotiation.
+On `ebaz4205`, the negotiation also gains little in its last 130 s: its conflicts stay between about 16 and 30. A [trial](../trials/early_pad_via/README.md)
+allowed vias in pads in the negotiation. It gave 5 % fewer open connections, which was not enough for its rule.
 
 ## Order of work
 
@@ -73,7 +73,7 @@ This order is a proposal over all nine reports. "First test" is the cheapest one
 
 | # | Idea | Report | First test |
 |---|---|---|---|
-| 1 | Allow vias in pads during the negotiation | This page | Trial in progress |
+| 1 | Allow vias in pads during the negotiation | This page | Failed: 5 % fewer open connections, the rule asked for 10 % ([trial](../trials/early_pad_via/README.md)) |
 | 2 | Do not read old teardrops as pours | [Power](POWER_AND_POURS.md) | Done on the branch `old-teardrops`. A smaller fault than we thought, see below |
 | 3 | Smaller margin at round pads | [Ball grids](BALL_GRID_ESCAPE.md), [open source](OPEN_SOURCE_ROUTERS.md) | Count of `no_way`, CPU |
 | 4 | One correct measure for pairs, and one for length with vias | [Pairs](DIFFERENTIAL_PAIRS.md) | The designers' own boards |
