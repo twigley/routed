@@ -94,9 +94,34 @@ def _sample(S):
     return S[k, :2] + t[:, None] * (S[k, 2:] - S[k, :2]), k
 
 
-def _nearest_pair(P, S, rows=CHUNK):
+def _nearest_pair(P, S, rows=CHUNK, cap=math.inf):
     """(distance, i, j) of the closest point P[i] (n, 2) to segment S[j] (m, 4). The same result as the argmin of the
-    full _pt_seg(P, S) matrix, which can take gigabytes for a long pour outline against a detailed board edge."""
+    full _pt_seg(P, S) matrix (the first minimum in row order wins), which can take gigabytes for a long pour outline
+    against a detailed board edge. A big problem goes by two steps: points on the segments give an upper bound of the
+    distance; only the pairs within that bound are measured exactly. cap: a distance above it is of no interest. A
+    problem that is too big for blocks then returns (inf, 0, 0) when no pair is within cap."""
+    if len(P) * len(S) <= rows:
+        return _nearest_pair_blocks(P, S, rows)
+    ub = cKDTree(_sample(S)[0]).query(P)[0].min()  # (a point on a segment is never nearer than the segment)
+    reach = min(ub, cap) * (1 + 1e-9) + 1e-9
+    half = np.hypot(S[:, 2] - S[:, 0], S[:, 3] - S[:, 1]) / 2
+    found = cKDTree(P).query_ball_point((S[:, :2] + S[:, 2:]) / 2, reach + half + 1e-9)  # (a superset of the pairs within reach)
+    j = np.repeat(np.arange(len(S)), [len(f) for f in found])
+    i = np.fromiter((x for f in found for x in f), int, len(j))
+    if not len(j):
+        return math.inf, 0, 0
+    a, v = S[j, :2], S[j, 2:4] - S[j, :2]  # (the formula of _pt_seg, for given pairs: the same value for the same pair)
+    w = P[i] - a
+    t = np.clip((w * v).sum(-1) / np.maximum((v * v).sum(-1), 1e-18), 0, 1)
+    d = np.hypot(*np.moveaxis(w - t[..., None] * v, -1, 0))
+    if not (d <= reach).any():
+        return math.inf, 0, 0
+    k = np.flatnonzero(d == d.min())
+    k = k[np.argmin(i[k] * len(S) + j[k])]  # (row order: the lowest point, then the lowest segment)
+    return d[k], int(i[k]), int(j[k])
+
+
+def _nearest_pair_blocks(P, S, rows=CHUNK):
     best = (math.inf, 0, 0)
     step = max(1, rows // max(len(S), 1))
     for lo in range(0, len(P), step):
@@ -308,16 +333,10 @@ def check(board: Path, fab: str, input_board: Path | None = None, *, advisory: d
 
             if b.edges:
                 near = _near(lo, hi, Ebox, fl["min_copper_edge_clearance"] + FILL_TOL + TOL)
-                reach = fl["min_copper_edge_clearance"] + FILL_TOL + TOL
-                if len(near):  # the sample points that are near an edge: the others cannot be the worst
-                    sel = np.zeros(len(F), bool)
-                    for a, z in zip(Ebox[0][near], Ebox[1][near]):
-                        sel |= np.all((F >= a - reach) & (F <= z + reach), 1)
-                    sel = np.flatnonzero(sel)
-                if len(near) and len(sel):
-                    gap, row, col = _nearest_pair(F[sel], E[near])
+                if len(near):  # (a point beyond the clearance of every edge is no violation: not worth a look)
+                    gap, row, col = _nearest_pair(F, E[near], cap=fl["min_copper_edge_clearance"] + FILL_TOL + TOL)
                     bad("pour to board edge", "input", gap, fl["min_copper_edge_clearance"],
-                        lambda _: [pour(sel[row]), outline(near[col])], FILL_TOL)
+                        lambda _: [pour(row), outline(near[col])], FILL_TOL)
             tree = cKDTree(F)
             reach = clr + twmax / 2 + FILL_TOL + TOL
             o = layer_samples(li, lo - reach, hi + reach)
