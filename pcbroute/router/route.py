@@ -51,6 +51,7 @@ from ..constraints import rules_file
 from ..verify import drc_kicad
 from .apart import Apart
 from . import board as bmod
+from . import chosen as chosen_mod
 from . import copper_rules
 from . import core as _core
 from . import guides as guides_mod
@@ -3155,24 +3156,32 @@ def _drc_failure(e: Exception) -> str:
 
 
 def outcome(rep: dict) -> dict:
-    """The verdict of a run (_verdict). If the user stopped it, the message says so first, and how much is open."""
-    out = _verdict(rep)
+    """The verdict of a run (_verdict). If the user stopped it, the message says so first, and how much is open. If the
+    run left nets out, it says what holds for the chosen nets, then for the whole board (chosen.verdict)."""
+    if chosen_mod.partial(rep):
+        return chosen_mod.verdict(rep, _outcome(chosen_mod.only_mine(rep), " of the chosen nets"))
+    return _outcome(rep)
+
+
+def _outcome(rep: dict, of: str = "") -> dict:
+    out = _verdict(rep, of)
     if rep.get("stopped"):
         k = rep.get("kicad_drc") or {}
         n = k.get("unconnected", rep["unrouted"])
-        many = f"{'At least ' if k.get('unconnected_capped') else ''}{n} connection(s) are" if n else "No connection is"
+        many = f"{'At least ' if k.get('unconnected_capped') else ''}{n} connection(s){of} are" if n else f"No connection{of} is"
         out["message"] = f"{stop.said(rep['stopped'])} {many} open. {out['message']}"
     return out
 
 
-def _verdict(rep: dict) -> dict:
-    """The run's result in plain words; ok = every connection routed, no routing error found, and every rule of the
+def _verdict(rep: dict, of: str = "") -> dict:
+    """The run's result in plain words (of: which connections it is about, " of the chosen nets");
+    ok = every connection routed, no routing error found, and every rule of the
     user's rules file met."""
     k = rep.get("kicad_drc")
     unrouted = k["unconnected"] if k else rep["unrouted"]
     from ..verify.opens import counts
     why = f" Open connections by reason: {said}." if unrouted and (said := counts(rep.get("open_reasons"))) else ""
-    bad = [f"{unrouted} connection(s) are missing"] if unrouted else []
+    bad = [f"{unrouted} connection(s){of} are missing"] if unrouted else []
     if bad and k and k.get("unconnected_capped"):  # KiCad stops counting at its limit: the router knows more
         bad = [f"at least {unrouted} connection(s) are missing (KiCad stops counting at {unrouted}; "
                f"the router left {rep['unrouted']} not settled)"]
@@ -3184,22 +3193,22 @@ def _verdict(rep: dict) -> dict:
         msg = ("NOT READY TO ORDER: " + " and ".join(bad) + ". Open the board in KiCad and run Inspect > Design Rules "
                "Checker to see where." + why)
     elif rep.get("drc_error"):
-        msg = "All connections routed."
+        msg = f"All connections{of} routed."
     elif not k:
-        msg = "All connections routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
+        msg = f"All connections{of} routed. Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."
     else:
-        msg = "All connections routed, no design-rule errors from the routing."
+        msg = f"All connections{of} routed, no design-rule errors from the routing."
         if k["errors"]:
             msg += f" KiCad still reports {k['errors']} error(s) the input board already had: check them before ordering."
     if rep.get("drc_error"):  # never ok without a check
         bad.append("the design rule check did not finish")
         msg = (f"NOT CHECKED: KiCad's design rule check did not finish ({rep['drc_error']}). The routed board is written. "
                "Open it in KiCad, press B to fill the pours, and run Inspect > Design Rules Checker before you order."
-               + (f" {unrouted} connection(s) are missing, by the count of the router.{why}" if unrouted else ""))
+               + (f" {unrouted} connection(s){of} are missing, by the count of the router.{why}" if unrouted else ""))
     if not_met := (rep.get("rules_file") or {}).get("not_met"):  # KiCad's DRC does not know these rules
         said = f"{len(not_met)} of your own rules (rules file) are not met: " + "; ".join(not_met)
         msg = msg + " Also " + said + "." if bad else (
-            f"RULES NOT MET: all connections are routed, but {said}. KiCad's design rule check does not look at these rules." + (
+            f"RULES NOT MET: all connections{of} are routed, but {said}. KiCad's design rule check does not look at these rules." + (
                 f" It found no error from the routing{', but ' + str(k['errors']) + ' error(s) that the input board already had' if k['errors'] else ''}."
                 if k else " Design rules NOT checked: run the Design Rules Checker in KiCad before ordering."))
         bad.append(said)
@@ -3238,14 +3247,21 @@ def main(argv=None) -> int:
     ap.add_argument("--guides", type=Path,
                     help="a guides file (YAML): nets to route first or hold, corridors and via regions (docs/USER_GUIDE.md)")
     ap.add_argument("--plain", action="store_true", help="words only: no grid details and no JSON line (`pcbroute auto` uses this)")
-    ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default="locked",
+    ap.add_argument("--keep-tracks", choices=bmod.KEEP_MODES, default=None,
                     help="existing copper to keep as it is: all tracks, arcs and vias, or only the locked ones (the "
-                         "default). The router routes around kept copper and replaces the rest")
+                         "default; with --only-nets or --skip-nets the default is all). The router routes around kept "
+                         "copper and replaces the rest")
+    ap.add_argument("--only-nets", action="append", default=[], metavar="PATTERN",
+                    help="route only these nets: a net name, with * and ? as wildcards, or class:NAME for a net class. "
+                         "Repeat the option for more. All copper of the other nets stays as it is")
+    ap.add_argument("--skip-nets", action="append", default=[], metavar="PATTERN",
+                    help="leave these nets out (patterns as for --only-nets). All their copper stays as it is")
     ap.add_argument("--rules-from-copper", choices=("auto", "off"), default="auto",
                     help="auto (the default): a board with no project rules (no .kicad_pro, or only KiCad's defaults, "
                          "and no -c file) gets its track width, via size and clearance from the tracks and vias it "
                          "already has. off: use the router's defaults then (0.25 mm track, 0.6 / 0.3 mm via)")
     a = ap.parse_args(argv)
+    a.keep_tracks = a.keep_tracks or ("all" if a.only_nets or a.skip_nets else "locked")
     try:
         if a.constraints is not None and str(a.constraints) == "none":  # the KiCad rules only, nothing inferred
             a.constraints, a.rules, a.rules_name = None, None, None
@@ -3271,22 +3287,22 @@ def _run(a) -> int:
         with progress_mod.run(a.budget) as progress:
             try:
                 rep = _route_board(a, staged, progress)
-            except (rules_file.RulesFileError, guides_mod.GuidesError, NeedsMoreMemory) as e:
+            except (rules_file.RulesFileError, guides_mod.GuidesError, chosen_mod.NetsError, NeedsMoreMemory) as e:
                 print(f"pcbroute: {e}", file=sys.stderr)
                 return 1
         publish(staged, a.out)
     if not a.plain:
         print(json.dumps({k: v for k, v in rep.items() if k != "rounds"}))
     print(rep["result"]["message"])
-    return 0 if rep["result"]["ok"] else 2
+    return 0 if rep["result"]["ok"] else chosen_mod.EXIT if rep["result"].get("chosen_ok") else 2
 
 
-def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout: float = 600) -> list:
-    """KiCad DRC errors of the input board. With a rules file: of a copy with the same rules as the output, so that
+def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout: float = 600):
+    """KiCad's DRC of the input board. With a rules file: of a copy with the same rules as the output, so that
     an old problem that only the file's rules show is not counted as a routing error."""
     from ..verify import drc_kicad
     if applied is None and copper is None:
-        return drc_kicad.run_drc(board, timeout=timeout).errors
+        return drc_kicad.run_drc(board, timeout=timeout)
     with tempfile.TemporaryDirectory(prefix="pcbroute-input-") as td:
         copy = Path(td) / board.name
         for ext in (".kicad_pcb", *COMPANIONS):
@@ -3296,7 +3312,7 @@ def _input_drc(board: Path, applied: dict | None, copper: object = None, timeout
             copper_rules.write_project(copy, copper)
         if applied is not None:
             rules_file.write_project(copy, applied)
-        return drc_kicad.run_drc(copy, timeout=timeout).errors
+        return drc_kicad.run_drc(copy, timeout=timeout)
 
 
 def _load(a, progress):
@@ -3310,7 +3326,13 @@ def _load(a, progress):
     guide = getattr(a, "guide", None)
     name = getattr(a, "rules_name", None) or (a.constraints.name if a.constraints else "rules file")
     b = bmod.load(a.board, a.fab, keep=a.keep_tracks, rules_file=rules, rules_name=name,
-                  copper_rules=getattr(a, "rules_from_copper", "off"))
+                  copper_rules=getattr(a, "rules_from_copper", "off"), only=getattr(a, "only_nets", ()),
+                  skip=getattr(a, "skip_nets", ()))
+    if c := b.chosen:
+        print(f"routing {len(c.routed)} of {len(c.routed) + len(c.left_out)} nets: {', '.join(c.routed[:10])}"
+              + (f" and {len(c.routed) - 10} more" if len(c.routed) > 10 else "") + ". All copper of the other nets stays as it is")
+        if c.added:
+            print(f"also routing {', '.join(c.added)}: the other half of a differential pair that you chose")
     if b.rules.copper:
         print(copper_rules.describe(b.rules.copper))
     if rules is not None and name == rules_file.INFERRED:
@@ -3347,7 +3369,7 @@ def _load(a, progress):
     copper = [it for it in b.kept if it.kind != "generated"]
     if copper:
         print(f"keeping {sum(it.kind == 'track' for it in copper)} track(s) and {sum(it.kind == 'via' for it in copper)} "
-              f"via(s) as they are ({'all' if a.keep_tracks == 'all' else 'the locked ones'}); routing around them")
+              f"via(s) as they are ({'all' if a.keep_tracks == 'all' else 'the locked ones, and all of the nets left out' if b.chosen else 'the locked ones'}); routing around them")
     return b, r, guide, name, t_grid
 
 
@@ -3401,6 +3423,7 @@ def _route_board(a, dst: Path, progress) -> dict:
              # nets the designer ran wider than ours (power, motor phases ...): ours would be undersized
              narrower_than_designer=sorted(n for n, w in d0["width"].items() if n in ours and w > ours[n] + 1e-6))
     rep["quality"] = q
+    was_open = None  # KiCad's open connections of the input board (only a run with chosen nets asks)
     if not a.no_drc:
         import os
         from ..verify import drc_kicad
@@ -3436,7 +3459,10 @@ def _route_board(a, dst: Path, progress) -> dict:
         # a starved thermal or a cut pour names the pad / zone, not our track: also count what the input did not have
         kicad("its check of your board before routing, to compare", needed())
         try:  # (never saves the input; with a rules file, a copy of it with the same rules as the output)
-            was, checked = _input_drc(a.board, applied, b.rules if b.rules.copper else None, needed()), True
+            before = _input_drc(a.board, applied, b.rules if b.rules.copper else None, needed())
+            was, checked = before.errors, True
+            if b.chosen and not before.unconnected_capped:
+                was_open = open_connections(before.unconnected)
         except Exception as e:  # noqa: BLE001: a diagnostic must not fail the route
             was, checked = [], False  # nothing to compare with: every error counts
             print(f"warning: DRC of the input board failed, so every error counts as new: {e}")
@@ -3468,8 +3494,14 @@ def _route_board(a, dst: Path, progress) -> dict:
                             "routing_errors": sum(routing.values()),  # on our tracks / vias, or not in the input
                             "new_by_type": dict(new), "routing_by_type": dict(routing), "input_checked": checked}
         rep["open_connections"] = open_connections(d.unconnected)  # (no key with --no-drc: nobody looked)
+        mine = rep["open_connections"]
+        if b.chosen:  # the chosen nets first: a summary shows only the first rows
+            mine, rest = chosen_mod.split(b.chosen, mine)
+            rep["open_connections"] = mine + rest
+            for o in rest:
+                o["reason"] = {"category": "left_out", "connection": None, "match": None}
         if "error" not in rep["open_reasons"]:
-            why.attach(r, rep["open_connections"], rep["open_reasons"])
+            why.attach(r, mine, rep["open_reasons"])
         theirs, ours = plane_fill(a.board), plane_fill(dst)  # the DRC refilled and saved our board
         rep["quality"]["plane_fill"] = {k: {"designer": theirs.get(k), "ours": v} for k, v in ours.items()}
         from .quality import score  # beyond DRC: pairs, return paths, power widths, decoupling, buses, shape
@@ -3525,6 +3557,8 @@ def _route_board(a, dst: Path, progress) -> dict:
         print(teardrop_notice(rep["teardrops"]), end="")
     if stop.requested():
         rep["stopped"] = stop.info()
+    if b.chosen:
+        rep["chosen_nets"] = chosen_mod.summary(b.chosen, rep, was_open)
     rep["result"] = outcome(rep)
     (dst.parent / "report.json").write_text(json.dumps(rep, indent=1))
     return rep

@@ -16,6 +16,7 @@ REASONS = {
     "way_left": ("a way is left", "a legal way is left, but the router did not find it"),
     "removed": ("removed for a rule", "removed because it broke a via neck rule"),
     "settled": ("joined by the router, open in KiCad", "the router joined it, but KiCad finds it open (often a cut pour)"),
+    "left_out": ("in nets left out", "left out of this run"),
     "unknown": ("not analysed", "not analysed in the time for it"),
 }
 SHOWN = 20  # how many `pcbroute report` and the web page list

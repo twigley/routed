@@ -122,10 +122,11 @@ To route a board that is already placed, give the `.kicad_pcb` file only. The
 | `--fab jlcpcb\|pcbway\|none` | The fab whose minimum sizes the router keeps and the board is checked against (default `jlcpcb`). A violation gives `NOT READY TO ORDER` |
 | `--keep-tracks all\|locked` | For a placed board: keep all existing tracks and vias (the default), or only the locked ones. The router routes around them |
 | `--rip-existing` | For a placed board: remove the existing tracks first, except the locked ones |
+| `--only-nets PATTERN`, `--skip-nets PATTERN` | For a placed board: route only these nets, or leave these nets out. The tracks and vias of the other nets stay. See [Route only some nets](docs/USER_GUIDE.md#route-only-some-nets) |
 
 Other commands: `pcbroute place` (placement only), `pcbroute verify` (DRC and fab checks), `pcbroute report`
 (summary of a run). `pcbroute auto` exits with 0 when routing and the selected fab checks pass.
-It exits with 2 if either fails or no board was placed. Check `board_clean` for errors elsewhere on the board.
+It exits with 2 if either fails or no board was placed, and with 3 if the chosen nets are done but you left nets out. Check `board_clean` for errors elsewhere on the board.
 The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields
 and a troubleshooting table.
 

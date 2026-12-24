@@ -327,7 +327,10 @@ def _auto_schematic(args, result_stream=None) -> int:
 
 def _stop_note(rep: dict) -> str:
     """What the user reads first after a stop: which work ended, and how much is open."""
+    from .router.chosen import partial
     from .stop import said
+    if c := partial(rep):
+        return f"{said(rep['stopped'])} {c['open']} connection(s) of the chosen nets are open."
     n = rep.get("unrouted")
     return f"{said(rep['stopped'])} " + ("No connection is open." if n == 0 else f"{_count(rep)} connection(s) are open.")
 
@@ -368,7 +371,8 @@ def labels(rep: dict) -> dict:
     """The three result words (docs/design/V5_DECISION.md), connected (no unconnected item),
     router_clean (connected, no DRC violation involving the router's copper), board_clean (connected, no KiCad DRC
     error on the whole board; None when kicad-cli did not run). rules_ok (only with a rules file): every rule of it that
-    KiCad does not check is met too."""
+    KiCad does not check is met too. chosen_nets (only if the run left nets out): chosen.summary, for _status."""
+    from .router.chosen import partial
     k = rep.get("kicad_cli") or {}
     connected = k.get("unconnected", rep.get("unrouted")) == 0
     failed = rep.get("drc_error")  # the check did not finish: nobody can call the board clean
@@ -376,6 +380,7 @@ def labels(rep: dict) -> dict:
             **({"drc_error": failed} if failed else {}),
             "board_clean": (connected and k["errors"] == 0) if "errors" in k else None,
             "fab_ok": not (rep.get("fab") or {}).get("violations"),
+            **({"chosen_nets": c} if (c := partial(rep)) else {}),
             **({"rules_ok": not rep["rules_not_met"]} if rep.get("rules_not_met") is not None else {})}
 
 
@@ -384,6 +389,9 @@ def _status(lab: dict) -> str:
     fab = lab.get("checks", {}).get("fab")
     if not low and fab in ("disabled", "unavailable"):
         low = f"Fab check {fab}. "
+    if lab.get("chosen_nets"):  # never "clean": nets were left out
+        from .router.chosen import status
+        return low + status(lab)
     if lab.get("drc_error"):
         return low + ("CONNECTED" if lab["connected"] else "INCOMPLETE") + ", NOT CHECKED (KiCad's DRC did not finish)"
     kicad = "no KiCad error" if lab["board_clean"] else "board DRC has errors" if lab["board_clean"] is False else "board DRC not run"
@@ -434,21 +442,26 @@ def _keep_mode(args) -> str:
 
 
 def _route_gpu(board: Path, out: Path, budget_s: float, fab: str | None = "jlcpcb", keep: str = "locked",
-               constraints: str | None = None, guides: str | None = None, copper_rules: str = "auto") -> dict:
+               constraints: str | None = None, guides: str | None = None, copper_rules: str = "auto", only=(), skip=()) -> dict:
     """Our GPU router (pcbroute.router.route) on a placed board, in run_auto's report shape. fab None: the rules
     file's fab.profile, else jlcpcb. Raises RouteStopped if the router stopped before routing."""
     from .router import route as groute
+    from .router.chosen import partial
     argv = [str(board), str(out), "--budget", str(budget_s), "--plain", "--keep-tracks", keep]
     argv += ["--fab", fab] if fab else []
     argv += ["--constraints", str(constraints)] if constraints is not None else []  # ("none": nothing inferred)
     argv += ["--guides", str(guides)] if guides else []
     argv += ["--rules-from-copper", copper_rules]
+    argv += [f"--only-nets={p}" for p in only] + [f"--skip-nets={p}" for p in skip]  # (= : a name can start with -)
     if groute.main(argv) == 1 and not (out / "report.json").exists():
         raise RouteStopped("The router stopped before routing. See the message above.")
     r = json.loads((out / "report.json").read_text())
     drc = r.get("kicad_drc", {})
-    unrouted = drc.get("unconnected", r["unrouted"])
-    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors") and not drc.get("capped_types") and not r.get("drc_error"), "unrouted": unrouted,
+    # (with nets left out, the router does not know the count of the whole board: only KiCad does)
+    unrouted = drc.get("unconnected", None if partial(r) else r["unrouted"])
+    return {"clean_pass": unrouted == 0 and not drc.get("routing_errors") and not drc.get("capped_types") and not r.get("drc_error")
+            and not partial(r), "unrouted": unrouted,  # (nets left out: never a pass of the whole board)
+            **({"chosen_nets": r["chosen_nets"]} if r.get("chosen_nets") else {}),
             **({"drc_error": r["drc_error"]} if r.get("drc_error") else {}),
             "drv": drc.get("routing_errors", 0), "output": str(out / board.name), "kicad_cli": drc, "fab": r.get("fab"),
             "open_connections": r.get("open_connections"), "open_reasons": r.get("open_reasons"), "kept_copper": r.get("kept_copper"),
@@ -524,6 +537,11 @@ def _run_auto(args, result_stream) -> int:
         progress.stage("placing" if args.board.endswith(".kicad_sch") else "reading", "starting pcbroute")
     # real boards: KiCad refills the pours before the DRC; set PCBROUTE_REFILL_POURS=0 to keep the old fills
     os.environ.setdefault("PCBROUTE_REFILL_POURS", "1")
+    nets = {k: v for k, v in (("only", args.only_nets), ("skip", args.skip_nets)) if v}
+    if nets and args.board.endswith(".kicad_sch"):
+        print("pcbroute auto: --only-nets and --skip-nets need a placed board (.kicad_pcb), not a schematic. Place the "
+              "parts first with pcbroute place, then give the placed board.", file=sys.stderr)
+        return 1
     if args.board.endswith(".kicad_sch"):
         return _auto_schematic(args, result_stream)
     with stop.interruptible():
@@ -547,7 +565,7 @@ def _run_auto(args, result_stream) -> int:
         try:
             rep = _route_gpu(board, Path(td) / "best", _seconds(args.budget), _fab_of(args), keep,
                              constraints=args.constraints, guides=args.guides,
-                             copper_rules=getattr(args, "rules_from_copper", "auto"))
+                             copper_rules=getattr(args, "rules_from_copper", "auto"), **nets)
         except RouteStopped:
             return 1
         src = Path(rep.pop("output"))
@@ -558,11 +576,17 @@ def _run_auto(args, result_stream) -> int:
     if rep.get("stopped") and rep["fab_ok"] and rep.get("rules_ok", True):  # (else the message below says it)
         print(_stop_note(rep), file=sys.stderr if args.json else result_stream)
     print(json.dumps(rep, indent=2, default=str) if args.json else
-          f"{_status(rep)}: {rep['output']} (unconnected {rep['unrouted']}, router DRC {rep['drv']}); "
+          f"{_status(rep)}: {rep['output']} (unconnected {'unknown' if rep['unrouted'] is None else rep['unrouted']}, router DRC {rep['drv']}); "
           f"report: {out / 'report.json'}"
           + ("" if rep["fab_ok"] and rep.get("rules_ok", True) else "\n" + rep["result"]["message"]) + _open_hint(rep, out),
           file=result_stream)
-    return 0 if _auto_ok(rep["clean_pass"], rep) else 2
+    return 0 if _auto_ok(rep["clean_pass"], rep) else _failed(rep)
+
+
+def _failed(rep: dict) -> int:
+    """The exit code of a run that is not clean: 3 if only nets that the user left out keep it from that."""
+    from .router.chosen import EXIT
+    return EXIT if (rep.get("result") or {}).get("chosen_ok") else 2
 
 
 @contextmanager
@@ -718,7 +742,7 @@ def _cmd_report(args) -> int:
     checks = rep.get("checks") or _checks(rep)
     lab = {**labels(rep), "checks": checks}
     vias = _via_count(rep, Path(args.out))
-    print(f"result:  {_status(lab)}  unrouted {rep.get('unrouted')}  DRV {rep.get('drv')}"
+    print(f"result:  {_status(lab)}  unrouted {'unknown' if lab.get('chosen_nets') and rep.get('unrouted') is None else rep.get('unrouted')}  DRV {rep.get('drv')}"
           + (f"  vias {vias}" if vias is not None else ""))
     print(f"checks:  kicad-cli {checks['kicad_cli']}, fab {checks['fab']}"
           + (f", rules file {checks['rules_file']}" if "rules_file" in checks else ""))
@@ -760,6 +784,12 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
     except gmod.GuidesError as e:
         print(f"pcbroute revise: {e}", file=sys.stderr)
         return 1
+    c = rep.get("chosen_nets") or {}
+    if lost := sorted(set(g.get("nets") or {}) & set(c.get("left_out") or ())):  # (their tracks would go for nothing)
+        print(f"pcbroute revise: the run left out {', '.join(lost)}, so it does not route them again. Take them out of "
+              "the guides file, or route the board with pcbroute auto and other --only-nets or --skip-nets.", file=sys.stderr)
+        return 1
+    nets = {k: c[k] for k in ("only", "skip") if c.get(k)}
     rd = fresh_attempt(out / f"revise-{len(list(out.glob('revise-*')))}")
     stripped = rd / "input" / src.name
     removed = reroute.strip_nets(src, stripped, set(g.get("nets") or {}))
@@ -768,7 +798,7 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
         rf = None  # (the net-name rules: inferred again)
     fab = args.fab or ((rep.get("fab") or (rep.get("best") or {}).get("fab") or {}).get("profile"))
     try:
-        new = _route_gpu(stripped, rd / "best", _seconds(args.budget), fab, "all", constraints=rf, guides=args.guides)
+        new = _route_gpu(stripped, rd / "best", _seconds(args.budget), fab, "all", constraints=rf, guides=args.guides, **nets)
     except RouteStopped:
         return 1
     except KeyboardInterrupt:  # (the user stopped it: no half-made revision stays)
@@ -780,7 +810,7 @@ def _gpu_revise(args, out: Path, rep: dict) -> int:
     print(f"{_status({**labels(new), 'checks': _checks(new, fab)})}: {new['output']} (unconnected {new['unrouted']}, "
           f"was {before}; removed {removed} track(s) / via(s) of {len(g.get('nets') or {})} guided net(s)); "
           f"report: {rd / 'best' / 'report.json'}")
-    return 0 if new["clean_pass"] and labels(new).get("rules_ok", True) else 2
+    return 0 if new["clean_pass"] and labels(new).get("rules_ok", True) else _failed(new)
 
 
 def _cmd_revise(args) -> int:
@@ -880,6 +910,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="the existing tracks and vias to keep as they are. all (the default): every one. "
                         "locked: only those locked in KiCad; the router replaces the others. The router routes "
                         "around kept copper and counts the pads it joins as connected")
+    p.add_argument("--only-nets", action="append", default=[], metavar="PATTERN",
+                   help="(placed board) route only these nets: a net name, with * and ? as wildcards, or class:NAME for "
+                        "a net class. Repeat the option for more. All tracks, vias and pours of the other nets stay, "
+                        "and the router routes around their tracks and vias. The result never counts as ready to order (exit 3)")
+    p.add_argument("--skip-nets", action="append", default=[], metavar="PATTERN",
+                   help="(placed board) leave these nets out and route the rest. The patterns and the result are as for "
+                        "--only-nets")
     p.add_argument("--rules-from-copper", choices=["auto", "off"], default="auto",
                    help="auto (the default): a board with no project rules (no .kicad_pro or only KiCad's "
                         "defaults, and no -c file) gets its track width, via size and clearance from the tracks and "
