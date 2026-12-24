@@ -61,7 +61,7 @@ Where a track only just fits between the balls, the cell divides the ball spacin
 gaps (`pcbroute/router/cell.py`). On the development boards this changes `cynthion`, `machdyne-kolsch` and `machdyne-sechzig-mx2`
 only. On `machdyne-kolsch` the room is under 1 µm, and the gaps stay closed.
 
-**The arms.** "Old" is commit `459af31`. "New" is the same commit with the new grid.
+**The arms.** "Old" is commit `1389062`. "New" is the same commit with the new grid.
 
 **The runs.** First the three boards above. If they pass point 3, the 26 boards of the first trial follow. Three orders, 300 s, each
 board on one laptop with both arms.
@@ -79,8 +79,8 @@ board on one laptop with both arms.
 
 **A fault that the tests found before the trial.** On the fixture `si`, the USB pair ran at its gap on 4 % of its length (old grid:
 91 %). Its tracks are wider than the default, and the larger cell rounded the extra width up twice: the gap was 0.34 mm, and the
-check allows 0.30 mm. The pair change on the branch `pair-samples-and-width` removes the double widening. With
-it, the new grid gives 95 %. So the new grid needs that change first.
+check allows 0.30 mm. The [pair change](../pair_width/README.md) removes the double widening. With
+it, the new grid gives 95 %. So the pair change went into both arms first.
 
 ```bash
 python docs/design/trials/grid_cells/trial.py run OLD NEW CORPUS OUT --boards cynthion,machdyne-kolsch,machdyne-sechzig-mx2
