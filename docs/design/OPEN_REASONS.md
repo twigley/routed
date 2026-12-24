@@ -32,8 +32,8 @@ The order of the table is the order of the tests. The first one that holds gives
 | `no_way` | No way past the fixed obstacles on the whole board, with the narrowest track and vias allowed in pads | Pin escape, rules, or a finer grid. More time cannot help |
 | `no_via_spot` | A pad of a pour net has no place for a via, and its net has no other pad to join | Room beside the pad |
 | `time` | The time limit came before the legalisation reached the connection, or during its searches | More time or a faster search |
-| `way_left` | A legal way is inside the search window on the finished board | One more attempt at the end |
-| `outside_window` | No way in the search window, or a legal way only outside it | A larger window |
+| `way_left` | A legal way is inside the search window on the finished board | [One more try at the end](#what-the-router-does-with-them-at-the-end) |
+| `outside_window` | No way in the search window, or a legal way only outside it | A larger window: the last try searches the whole board |
 | `ripped` | It had a path without conflicts when the negotiation ended. The legalisation took it for another connection | A better choice of what to rip |
 | `congestion` | Other nets hold the way, and it was still in conflict when the negotiation ended | Layer assignment, via positions, order, placement |
 | `unknown` | The time for the analysis ended | Nothing: the count only shows what is missing |
@@ -159,6 +159,81 @@ spokes of U5.
 
 A track of another net beside a shape is a clearance error, so other nets keep the full clearance. KiCad also accepts a
 via of the same net in a shape on the board, but the router still keeps vias out of all drawn copper.
+
+## What the router does with them at the end
+
+Status: 2026-12-24, measured on the CPU only. A trial on a graphics card must show the real gain.
+
+### Before this change
+
+- A new negotiation for the open connections started only in the first half of the time budget. It ended after three misses.
+- After that the router tidied the tracks and stopped. No step tried an open connection again. A pass that moved tracks could
+  open a way that nobody used.
+
+How often this occurs: the [second run of 2026-12-23](BENCHMARK_2026-12-23.md) on a graphics card, without the boards of
+the new held-out list. 41 of 85 boards had open connections, with a budget of 300 seconds.
+
+- `way_left`: 40 connections on 17 boards. On `buspirate5-rev10` (1) and `hackrf-one` (5) it was the only reason.
+- `outside_window`: 29 connections on 12 boards.
+- Time left: 19 of the 41 boards ended with at least 30 seconds left. On 15 of these, some open connections had another
+  reason than `no_way`.
+
+### Now
+
+1. **The last try** (`Router._last_try`) comes after the passes that move tracks and before the repair of the pours. Each open
+   connection is searched again around everything on the board, and then on the whole board. No other track moves. The
+   step has at most 5 % of the budget.
+2. **The time left** (`Router._spare_time`). If connections are still open, the router goes back to the legal board from
+   before the tidying. It routes the open connections in a random order. Each one may remove tracks in its way, and these
+   find another way. The state with the fewest open connections stays. The step ends after 12 orders without a gain.
+
+**The result is not worse.** The finished board is kept in memory. A new state gets the same tidying, and replaces it only
+if it then has fewer open connections, no pass failed, and the time limit is not over. The count is the one of the router.
+KiCad's count and its errors come later, so they are not part of this test.
+
+**The time limit holds.** The step leaves 1.5 times the time that the tidying took. A board with all connections
+routed runs neither step.
+
+### Measurements on the CPU
+
+**The same saved state.** We routed each board for 200 seconds (`okhi`: 240) and saved the legal state. Then each step ran
+from it: the last try once, on the tidied board, and the time left for 90 seconds (`okhi`: 60). This is the count of the
+router before the second tidying. The last two columns are separate tests, not a sequence.
+
+| Board | Open | Open after the last try | Open after the time left |
+|---|---:|---:|---:|
+| `okhi` | 2 | 2 | 1 |
+| `faderbuddy` | 1 | 0 | 0 |
+| `mm32-clion-project` | 6 | 6 | 2 |
+| `asac-fc` | 1 | 1 | 1 |
+| `twistedfields-rp2040-debugger` | 2 | 2 | 1 |
+| `mikoto-nrf52840` | 9 | 9 | 4 |
+| `antmicro-m2-pcie-adapter` | 14 | 14 | 10 |
+| `bm-badge-purplewizard-art-spells` | 24 | 24 | 10 |
+| `composermidicv` | 14 | 13 | 2 |
+| `hair-electrolysis-machine-hardware` | 10 | 7 | 9 |
+| `fcd-0003-1s-xplorer64` | 150 | 137 | 80 |
+| `open-espilot` (4 of 6 are `no_way`) | 6 | 6 | 6 |
+
+The states with many open connections had no time to finish on the CPU. So a part of their gain is only the unfinished
+legalisation, and says little about a graphics card. `okhi`, `faderbuddy` and `open-espilot` ran with earlier versions of
+the steps.
+
+**Complete runs** of both versions, one run each, with KiCad's check, `--iters 15 --budget 300`. The limit of 15 rounds
+leaves time at the end, which a CPU run seldom has.
+
+| Board | Open in KiCad: before, now | Search time (s): before, now | What the new steps did |
+|---|---|---|---|
+| `mm32-clion-project` | 6, 4 | 196, 288 | The time left connected 2 |
+| `mikoto-nrf52840` | 8, 7 | 232, 225 | The last try connected 1. No time was left for more |
+| `okhi` | 1, 1 | 74, 127 | 12 orders without a gain. The finished board stayed |
+| `twistedfields-rp2040-debugger` | 1, 1 | 272, 291 | No gain in the last try. No time was left for more |
+| `faderbuddy` | 0, 0 | 44, 47 | Not used |
+| `adeptble` | 0, 0 | 93, 85 | Not used |
+| `otter-iron` | 0, 0 | 240, 234 | Not used |
+
+The routing errors did not change: 1 on `okhi` (a starved thermal), 0 on the others. The track length and the number of vias
+were the same on the five boards without a gain. A last limit inside each search of the last try came after these runs.
 
 ## Limits
 

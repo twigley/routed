@@ -336,9 +336,9 @@ change a route. The [design note](design/OPEN_REASONS.md) says how the router pr
 | `no_via_spot` | A pad must reach a pour, but there is no place for its via |
 | `congestion` | A way exists, but the tracks and vias of other nets hold it |
 | `ripped` | The connection had a path without conflicts. The router removed the path to connect another net, and found no other |
-| `outside_window` | The only way is outside the area that the router searched for this connection |
+| `outside_window` | The only way is outside the area that the router searched for this connection. The last try searches the whole board, so this is left only if its time ended or a later step opened the way |
 | `time` | The time limit came before the router finished with this connection |
-| `way_left` | A legal way is left on the finished board, but the router did not find it |
+| `way_left` | A legal way is left on the finished board, but the router did not find it. The last try looks for these ways (`last_try` below) |
 | `removed` | The router removed the path because it broke a `via_necks` rule |
 | `settled` | Only in `open_connections`: the router joined the connection, but KiCad finds it open. The cause is often a pour that tracks cut. The router tries one more track for each (`rejoined` in `out/best/report.json` counts those that helped) |
 | `unknown` | The analysis had no time for this connection |
@@ -372,6 +372,14 @@ Each row of `connections` has these fields. A field that does not apply is missi
   `failed` connections have no path. `s` is the time in seconds. `cut` is the number of connections
   that the round did not reach, because 90 % of the time was over. They keep the paths that they had. `iter` starts again at 0 when the router tries the
   last open connections again.
+- `last_try`: the number of connections that the last try connected. It searches again for each open connection, first near
+  its pads and then on the whole board, and moves no other track. It takes at most about 5 % of the budget. Missing if no
+  connection was open.
+- `spare_time`: the tries in the time that was left. The router removes tracks that are in the way of the open connections
+  and routes those again, each time in another order. `tries` is the number of orders. `open_before` and `open_after` are
+  the open connections before and after them, before the tracks are tidied. `used` is `true` if this result replaced the
+  finished board: only if fewer connections are open. `seconds` is the time. Missing if all connections were routed or no
+  time was left.
 - `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
 - `rules_from_copper` is `null`, or the rules that the router took from the existing copper (see "Rules from the
   existing copper" below): `applied_mm` (track, via_diameter, via_drill, clearance), `defaults_mm` (what the router
