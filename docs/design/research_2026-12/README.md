@@ -12,8 +12,13 @@ of other tools. They were written by AI agents. We checked only the points in [W
 | [Power nets, wide tracks and pours](POWER_AND_POURS.md) | Old teardrops stay on the board, and outer ground pours do not count as connections |
 | [Differential pairs and length](DIFFERENTIAL_PAIRS.md) | Pairs come apart in the first search, and "share at the gap" is the wrong measure |
 
-A second search covers outside sources: open source routers, commercial tools, academic papers, neighbouring fields, and articles and
-forums. Its results are not here yet.
+A second search covers outside sources:
+
+| Search | Main finding |
+|---|---|
+| [Neighbouring fields: chips, FPGAs and robots](NEIGHBOURING_FIELDS.md) | Repair with undo beats a restart, and prices for conflicts should rise more slowly than ours |
+
+The searches of open source routers, commercial tools, academic papers, and articles and forums are not here yet.
 
 ## Where the open connections stop
 
@@ -41,6 +46,22 @@ For `no_way`, the router also tries which weaker rule opens the path. Each trial
 - `hw-pdnode-600-pro`: a smaller clearance opens all 75, and is the only change that opens 42 of them.
 
 So work at the pads has more to win than a step that plans channels over the whole board.
+
+## Connections that take no part in the negotiation
+
+We found this in the same reports. The negotiation allows a via near a pad, but not in a pad. Only the legalisation at the end allows that. A
+connection that needs such a via has no path in any round, and comes last to a full board.
+
+| Board (new grid, first order) | Without a path when the negotiation ends | `no_way` at the end |
+|---|---|---|
+| `ebaz4205` | 241 of 1,324 | 42 |
+| `ottercast-audio-v2` | 44 of 574 | 17 |
+| `kimchi-micro` | 11 of 1,327 | 5 |
+| `zynq-som-pinguz` | 10 of 1,058 | 9 |
+| `glasgow-revc3` | 29 of 802 | 29 |
+
+On `ebaz4205`, the negotiation also gains little in its last 130 s: its conflicts stay between about 16 and 30. A trial on the branch
+`early-pad-via` allows vias in pads in the negotiation.
 
 ## Order of work
 
