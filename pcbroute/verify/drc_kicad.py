@@ -181,9 +181,10 @@ def keep_view_file(board: Path):
     if the call changed them. Nothing else is touched, so the project and its rules stay in use."""
     prl = Path(board).with_suffix(".kicad_prl")
     try:
-        before = prl.read_bytes() if prl.is_file() else None
-    except OSError:
-        before = None
+        before = prl.read_bytes() if os.path.lexists(prl) else None
+    except OSError:  # it is there, but we cannot read it: never remove or write it
+        yield
+        return
     try:
         yield
     finally:

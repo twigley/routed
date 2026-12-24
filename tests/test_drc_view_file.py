@@ -48,3 +48,17 @@ def test_the_view_file_is_removed_after_a_failed_check(tmp_path):
             board.with_suffix(".kicad_prl").write_bytes(b"x")
             raise RuntimeError("late")
     assert not board.with_suffix(".kicad_prl").exists()
+
+
+def test_a_view_file_that_cannot_be_read_is_left_alone(tmp_path, monkeypatch):
+    prl = tmp_path / "b.kicad_prl"
+    prl.write_bytes(b"mine")
+
+    def locked(self):
+        raise PermissionError(self)
+
+    with monkeypatch.context() as m:
+        m.setattr(type(prl), "read_bytes", locked)
+        with drc_kicad.keep_view_file(tmp_path / "b.kicad_pcb"):
+            pass
+    assert prl.read_bytes() == b"mine"
