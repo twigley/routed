@@ -125,7 +125,8 @@ as history.
 - **Short pairs with many pads are mostly not coupled** — open (2026-12-23). Five causes are known, first a class width that the
   search counts twice between the halves of a pair. A trial raised the coupled share from 0.27 to 0.38 on 13 boards, but it failed its
   rule on `machdyne-werkzeug` (7 open connections against 4), so it is not in the code. See
-  [pairs side by side](PAIR_COUPLING.md).
+  [pairs side by side](PAIR_COUPLING.md). The first cause is corrected since
+  2026-12-24. The [trial](trials/pair_width/README.md) shows a clear gain on one board of eight.
 - **Deadline inside a search of the Rust core** — open (2026-12-22). `classic-repair-toolbox` overran its 300 s budget by
   about 290 s in one round.
 
