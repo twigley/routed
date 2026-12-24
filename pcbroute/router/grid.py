@@ -117,6 +117,29 @@ def _prim_sdf(x, y, kind, q, width):
     return d - width / 2
 
 
+def inside_polygon(poly, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Which points of the grid xs x ys (rising) lie inside the polygon: (len(ys), len(xs)) mask. The same as matplotlib's
+    contains_points, but row by row: each edge that crosses a row turns over the cells left of the crossing. The time does
+    not grow with cells x corners (bm-badge: 250 s for its drawn artwork)."""
+    P = np.asarray(poly, float)[:, :2]
+    a, b = P, np.roll(P, -1, 0)
+    i0 = np.searchsorted(ys, np.minimum(a[:, 1], b[:, 1]), side="right")  # the rows with min < y <= max
+    i1 = np.searchsorted(ys, np.maximum(a[:, 1], b[:, 1]), side="right")
+    n = i1 - i0
+    e = np.repeat(np.arange(len(P)), n)
+    row = np.arange(len(e)) - np.repeat(np.cumsum(n) - n, n) + i0[e]
+    (x0, y0), (x1, y1), y = a[e].T, b[e].T, ys[row]
+    up, lhs, d = y1 >= y, (y1 - y) * (x0 - x1), y0 - y1
+    left = lambda c: (lhs >= (x1 - xs[c]) * d) == up  # noqa: E731  (matplotlib's own test, so also a point on an edge agrees)
+    c = np.searchsorted(xs, x1 + (y - y1) * (x0 - x1) / d)  # how many cells are left of the crossing, but for rounding
+    for _ in range(2):
+        c = np.where((c > 0) & ~left(np.maximum(c - 1, 0)), c - 1, c)
+        c = np.where((c < len(xs)) & left(np.minimum(c, len(xs) - 1)), c + 1, c)
+    w = len(xs) + 1
+    turn = np.bincount(row * w + c, minlength=len(ys) * w).reshape(len(ys), w)  # (c = 0: turns over nothing)
+    return (np.cumsum(turn[:, ::-1], axis=1)[:, ::-1][:, 1:] & 1).astype(bool)
+
+
 def pad_dist(p: Pad, px, py):
     """Signed distance from points (px, py) to the pad's copper (rounded rectangle, or a custom pad's shapes)."""
     a = math.radians(p.angle)
@@ -533,8 +556,7 @@ class Grid:
         sl, px, py = self._window(min(xs) - e, min(ys) - e, max(xs) + e, max(ys) + e)
         if sl is None:
             return None, None
-        pts = np.stack(np.broadcast_arrays(px, py), -1).reshape(-1, 2)
-        inside = MplPath(poly).contains_points(pts).reshape(py.shape[0], px.shape[1])
+        inside = inside_polygon(poly, px[0], py[:, 0])
         for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):  # the outline too (a line has no inside)
             t = np.linspace(0, 1, max(2, int(math.hypot(x1 - x0, y1 - y0) / (self.pitch / 2)) + 2))
             ii = np.rint((y0 + t * (y1 - y0) - self.y0) / self.pitch).astype(int) - sl[0].start
@@ -550,8 +572,7 @@ class Grid:
         sl, px, py = self._window(min(xs), min(ys), max(xs), max(ys))
         if sl is None:
             return None, None
-        pts = np.stack(np.broadcast_arrays(px, py), -1).reshape(-1, 2)
-        return sl, MplPath(poly).contains_points(pts).reshape(py.shape[0], px.shape[1])
+        return sl, inside_polygon(poly, px[0], py[:, 0])
 
     def _edges(self, ot, ov, on, vd):
         """Outside the outline and the edge-clearance band are blocked. Inside = the regions holding pads."""
