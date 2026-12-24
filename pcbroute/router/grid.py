@@ -201,6 +201,7 @@ class Grid:
         self.net_cls = np.array([keys.index(key(n)) for n in board.nets], np.int64)
         planes = bmod_planes(board)
         built = [self._raster(*k) for k in keys]
+        self.__dict__.pop("_near_masks", None)  # (only the rasters ask for them)
         self.layer_cost = torch.ones(L, device=device)  # per-layer cost factor: plane layers cost more
         for polys in planes.values():
             for layer, _, _ in polys:
@@ -513,7 +514,14 @@ class Grid:
                     _claim(owner[l], sl, d < R, keep)
 
     def _near(self, poly, R: float):
-        """Cells inside the polygon or within R (+ a cell) of it, over the polygon's own box: (window slices, mask)."""
+        """Cells inside the polygon or within R (+ a cell) of it, over the polygon's own box: (window slices, mask).
+        The same for every net class: kept (espion: 23 classes, most of the time to read the board)."""
+        kept, key = self.__dict__.setdefault("_near_masks", {}), (tuple(map(tuple, poly)), R)
+        if key not in kept:
+            kept[key] = self._near_mask(poly, R)
+        return kept[key]
+
+    def _near_mask(self, poly, R: float):
         if len(poly) < 3:
             return None, None
         xs, ys = [q[0] for q in poly], [q[1] for q in poly]

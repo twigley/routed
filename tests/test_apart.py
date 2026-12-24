@@ -170,3 +170,15 @@ def test_no_rule_no_maps(tmp_path):
     b = _board(tmp_path / "b.kicad_pcb", [(3, 3, "A1"), (20, 3, "A1")])
     r = Router(b, 0.1, "cpu")
     assert r.apart is None and len(r.g.classes) == 1 and b.rules.far("A1") == ()
+
+
+@pytest.mark.parametrize("radius", [0.0, 0.9, 1.0, 2.5, 5.0, 13.7])
+def test_the_cells_near_a_path_are_the_same_as_by_measuring_each_distance(radius):
+    from pcbroute.router.apart import _discs
+    rng = np.random.default_rng(3)
+    shape = L, h, w = 3, 21, 34
+    cells = np.stack([rng.integers(0, 2, 9), rng.integers(0, h, 9), rng.integers(0, w, 9)], 1)  # (layer 2 stays empty)
+    cells[0], cells[1] = (0, 0, 0), (1, h - 1, w - 1)  # corners: the discs reach out of the box
+    at = np.stack(np.mgrid[:L, :h, :w], -1)[..., None, :] - np.concatenate([cells, cells[:3]])  # (a cell twice counts once)
+    want = ((at[..., 0] == 0) & (np.hypot(at[..., 1], at[..., 2]) <= radius)).any(-1)
+    assert np.array_equal(_discs(np.concatenate([cells, cells[:3]]), radius, shape), want)
