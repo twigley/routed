@@ -38,7 +38,8 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   custom rules, also where it is smaller. Only the board minimum, the hole clearances and a rules file (`-c`) still hold there.
   A net class can ask for less clearance than `Default`. A net in several classes takes each value from the class with priority.
   Check `rule_audit.custom_rules` for severity, order and approximation. Where a net class sets a track width or
-  via size that differs from `Default`, the router uses it for the nets of that class. `Default` is more flexible:
+  via size that differs from `Default`, the router uses it for the nets of that class. Only a connection that is still open
+  after the search can get a [smaller via](REFERENCE.md#smaller-vias). `Default` is more flexible:
   the router can make a large `Default` via smaller on tight boards. A class value that equals `Default`'s is
   treated the same way, because KiCad copies it into each new class. The router prints each skipped rule at the start of a run and lists it in `report.json` (`skipped_rules`). Details:
   [DRU audit](design/DRU_AUDIT.md).

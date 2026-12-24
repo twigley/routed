@@ -378,6 +378,9 @@ Each row of `connections` has these fields. A field that does not apply is missi
   `failed` connections have no path. `s` is the time in seconds. `cut` is the number of connections
   that the round did not reach, because 90 % of the time was over. They keep the paths that they had. `iter` starts again at 0 when the router tries the
   last open connections again.
+- `small_vias` is there only if the router used vias smaller than their net class asks (see [Smaller vias](#smaller-vias)):
+  `count`, `sizes_mm` (diameter, drill and count of each size), `nets`, `extra_price` (at the fab profile, `null` without one) and
+  `message`, one sentence for the user. `joined_by_smaller_vias` counts the connections that this step joined.
 - `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
 - `rules_from_copper` is `null`, or the rules that the router took from the existing copper (see "Rules from the
   existing copper" below): `applied_mm` (track, via_diameter, via_drill, clearance), `defaults_mm` (what the router
@@ -447,6 +450,28 @@ with only KiCad's defaults, the router changes a copy in the output folder and n
 
 Without these rules, KiCad judges a board of 0.1 mm tracks against its own minimums (0.2 mm track, 0.5 mm via, 0.3 mm
 hole, 0.2 mm clearance) and reports an error on every track and via.
+
+### Smaller vias
+
+Every connection first uses the via of its net class. When the search is over and a connection is still open, the router tries
+it again with a smaller via. All other connections keep the via of their class. The step never opens another connection.
+
+The smaller via is the smallest one that all of these allow:
+
+- The project's minimum via diameter, minimum hole and minimum annular ring. If the project does not have a value, KiCad's own
+  minimum counts (0.5 mm, 0.3 mm and 0.1 mm). If a value is 0 and no fab is set, there is no smaller via.
+- Each custom rule (`.kicad_dru`) for `via_diameter`, `hole_size` or `annular_width`. It counts on the whole board, also with a condition.
+- The fab profile, and only sizes that have no extra price there. For `jlcpcb` this is 0.45 mm with a 0.2 mm hole, for
+  `pcbway` 0.5 mm with a 0.2 mm hole.
+
+There is no smaller via if the class via is already that small, or if the board has no project rules. The step ends at the time limit,
+after a stop, and when the graphics memory is full. The connections that it joined before stay. If the step fails, the board stays as it was, and
+`step_failures` names the step. With `--only-nets` or `--skip-nets`, only the chosen nets can get a smaller via, and
+the step never moves the copper of the other nets.
+
+On a board with a smaller via, the router keeps up to 5 % of the budget (at most 15 seconds) for it.
+The run prints one line with the number, size and nets of these vias. To switch the step off, set the environment variable
+`PCBROUTE_SMALL_VIA=0`.
 
 ### Kept copper
 

@@ -296,6 +296,8 @@ def drop(r, new: list[dict]) -> None:
     for k in {j["net"] for j in new}:
         r.by_net[k] = [j for j in r.by_net[k] if id(j) not in ids]
     r._refresh({j["net"] for j in new})
+    if r.small is not None:  # (items() had counted them: a smaller via under one of theirs has its own size again)
+        r.b.rules.via_at = r.small.at(r)
 
 
 def stitching(fits, kept) -> list:
