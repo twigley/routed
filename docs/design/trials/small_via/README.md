@@ -1,14 +1,16 @@
 # A smaller via for connections that are still open after the search
 
-Status: trial, prepared on 2026-12-23, not yet run on the graphics card. The rule below is fixed before the first run.
+Status: trial, prepared on 2026-12-23, moved to a newer base on 2026-12-24, not yet run on the graphics card. The rule below is fixed before
+the first run.
 
 **The idea.** After the search, an open connection may try again with a smaller via, within the limits of the project and of the fab
 ([Smaller vias](../../../REFERENCE.md#smaller-vias)). It came from the
 comparison with KiCadRoutingTools. A test with a smaller via for all nets took `ottercast-audio-v2` from 30 to 15 open connections.
 
-**The versions.** "Old" is commit `4142a4b`. "New" is the same commit with the step, so nothing else differs.
+**The versions.** "Old" is commit `f541f49`. "New" is commit `f076dc5`, the same version with the step, so nothing else differs.
 
-**The runs.** A budget of 300 seconds, both versions on the same machine, one run at a time.
+**The runs.** A budget of 300 seconds, on a cloud GPU (NVIDIA A10). All runs of a board, with both versions, use the same type of
+GPU. Only one run at a time uses a GPU. Both versions have the same build of the compiled search core, and KiCad for the check. There are 90 runs.
 
 - **11 boards decide**, with three connection orders each. These are the boards of the [daily panel](../../corpus_sets/daily_panel.txt)
   that have a smaller via for at least one net: `esp32-c3-iot-sensor-board` (2 nets), `espuino-mini4l`, `gekkio-gb-bench-g1` (4 nets),
@@ -33,9 +35,48 @@ comparison with KiCadRoutingTools. A test with a smaller via for all nets took `
    counts too.
 4. The stages are the same on the 9 other boards.
 
-We changed points 2, 3 and 4 and the choice of runs on 2026-12-23, before the first run.
+We changed points 2, 3 and 4 and the choice of runs on 2026-12-23, before the first run. On 2026-12-24 we changed the two
+versions and the machine, also before the first run. The rule and the list of boards stayed the same.
+
+## Run it on one machine
 
 ```bash
 python docs/design/trials/small_via/trial.py run OLD NEW CORPUS OUT
 python docs/design/trials/small_via/trial.py table OUT
 ```
+
+## The runs of another tool
+
+1. Print the runs, one JSON object on each line, with `board`, `version` (`old` or `new`) and `order`:
+
+   ```bash
+   python docs/design/trials/small_via/trial.py list
+   ```
+
+2. Start each run with this command, where `SOURCE` is the folder of the version and `ORDER` the order. Put `SOURCE`
+   on `PYTHONPATH`, and before it the folder with the compiled core:
+
+   ```bash
+   python -P SOURCE/scripts/compare_versions.py --child ORDER 0 BOARD.kicad_pcb RESULT --budget 300 --plain
+   ```
+
+3. Write one JSON object on one line for each run, into one file. It needs all of these fields:
+
+   | Field | Content |
+   |---|---|
+   | `board`, `version`, `order` | As in the list |
+   | `gpu` | The type of the GPU, as text. The table refuses a board with two types |
+   | `code` | The exit code of the run, or a text such as `"timeout"` |
+   | `report` | The content of `RESULT/report.json` as an object, or `null` if there is none. The table reads `unrouted`, `seconds`, `kicad_drc`, `joined_by_smaller_vias`, `small_vias` and `step_failures` |
+   | `log` | The output of the run as text. At least the lines that start with `STAGE` |
+
+   `wall`, the seconds of the whole run, is optional.
+
+4. Read the file and print the table:
+
+   ```bash
+   python docs/design/trials/small_via/trial.py read RUNS.jsonl OUT
+   python docs/design/trials/small_via/trial.py table OUT
+   ```
+
+`read` stops at a run that is not in the list, or that has a result already, and then adds nothing. You can repeat a run only if it gave no result.
