@@ -1,6 +1,6 @@
 # Research of December 2026: where the router struggles
 
-Status: design note (living list), started 2026-12-24. For developers. We tested none of these ideas yet.
+Status: design note (living list), started 2026-12-24. For developers. One trial runs. The other ideas are not tested.
 
 Four studies looked at the weak areas of the router. Each read our code and stored results, and then the literature and the manuals
 of other tools. They were written by AI agents. We checked only the points in [What we checked](#what-we-checked).
@@ -20,8 +20,7 @@ A second search covers outside sources:
 | [Commercial tools](COMMERCIAL_TOOLS.md) | They clean up tracks between routing phases, and remove the fewest connections to clear the conflicts. We do neither |
 | [Open source routers](OPEN_SOURCE_ROUTERS.md) | A finer grid only around an open connection, and routing with less clearance before a repair off the grid, closed connections in other tools |
 | [Academic papers](ACADEMIC_PAPERS.md) | Keep the paths of all rounds and choose the best set together, and let a net share its own copper during the negotiation |
-
-The search of articles and forums is not here yet.
+| [Articles and forums](ARTICLES_AND_FORUMS.md) | Designers refuse routers for ugly tracks, broken planes and poor placement, and seldom because a dense board stays unfinished |
 
 ## Where the open connections stop
 
@@ -68,17 +67,43 @@ On `ebaz4205`, the negotiation also gains little in its last 130 s: its conflict
 
 ## Order of work
 
-This order is a proposal. Each study describes the change, the danger and a cheap test with a pass limit.
+This order is a proposal over all nine reports. "First test" is the cheapest one that can prove the idea wrong. The reports have the details.
 
-| # | Idea | Study | First test |
+**1. Small changes**
+
+| # | Idea | Report | First test |
 |---|---|---|---|
-| 1 | Remove old teardrops, and tell the user | Power and pours | Refill and check saved boards |
-| 2 | Smaller margin at round pads | Ball grid arrays | Count of `no_way` on the CPU |
-| 3 | One correct measure for pairs, and one for length with vias | Differential pairs | The designers' own boards |
-| 4 | Repair in small groups, with undo | Dense boards | Old and new method from one saved state |
-| 5 | Round instead of square room for wide tracks | Power and pours | Count of `no_way` on the CPU |
-| 6 | Search a pair first as one wide path | Differential pairs | Pairs alone on empty boards |
-| 7 | Outer ground pours as connections | Power and pours | Remove the ground tracks from finished boards |
+| 1 | Allow vias in pads during the negotiation | This page | Trial in progress |
+| 2 | Remove old teardrops, and tell the user | [Power](POWER_AND_POURS.md) | Refill and check saved boards |
+| 3 | Smaller margin at round pads | [Ball grids](BALL_GRID_ESCAPE.md), [open source](OPEN_SOURCE_ROUTERS.md) | Count of `no_way`, CPU |
+| 4 | One correct measure for pairs, and one for length with vias | [Pairs](DIFFERENTIAL_PAIRS.md) | The designers' own boards |
+
+**2. Questions that saved boards can answer, without a GPU**
+
+| # | Question | Decides about | Report |
+|---|---|---|---|
+| 5 | How often does another net take the last free via place of a pad? | Reserved via places | [Papers](ACADEMIC_PAPERS.md) |
+| 6 | How many open connections belong to nets with three or more pads? | Sharing a net's own copper in the negotiation | [Papers](ACADEMIC_PAPERS.md) |
+| 7 | How many `no_way` pads open with a finer cell and the real rules? | A finer grid around an open connection | [Open source](OPEN_SOURCE_ROUTERS.md) |
+| 8 | How many connections must go to clear all conflicts, against how many we rip? | Ripping the fewest connections | [Commercial](COMMERCIAL_TOOLS.md), [papers](ACADEMIC_PAPERS.md) |
+| 9 | How many `no_way` connections open with round room for wide tracks? | Round room for wide tracks | [Power](POWER_AND_POURS.md) |
+
+**3. Larger work, one at a time**
+
+| # | Idea | Support |
+|---|---|---|
+| 10 | Repair in small groups, with undo and several variants | [Dense boards](DENSE_BOARDS.md), [neighbouring fields](NEIGHBOURING_FIELDS.md), [open source](OPEN_SOURCE_ROUTERS.md) (with two warnings) |
+| 11 | Prices for conflicts that rise more slowly | [Dense boards](DENSE_BOARDS.md), [neighbouring fields](NEIGHBOURING_FIELDS.md), [papers](ACADEMIC_PAPERS.md) |
+| 12 | Search a pair first as one wide path | [Pairs](DIFFERENTIAL_PAIRS.md), [open source](OPEN_SOURCE_ROUTERS.md) |
+| 13 | Outer ground pours as connections | [Power](POWER_AND_POURS.md), [articles](ARTICLES_AND_FORUMS.md) |
+
+**4. What users ask for**
+
+| # | Idea | Report |
+|---|---|---|
+| 14 | Route only named nets or one area, after the user routed the critical nets | [Articles](ARTICLES_AND_FORUMS.md) |
+| 15 | Name the pads that no track can reach, before routing | [Commercial](COMMERCIAL_TOOLS.md) |
+| 16 | Suggest a part move for a board that is almost complete, and prove it by routing | [Articles](ARTICLES_AND_FORUMS.md) |
 
 A trial of smaller vias is ready on its own branch (`small-via`) and waits for its run on the GPU. The numbers of `ebaz4205` support it.
 
@@ -90,4 +115,5 @@ A trial of smaller vias is ready on its own branch (`small-via`) and waits for i
 - **The pair measure depends on the grid cell:** confirmed. With one tolerance for both grids, the new grid gives the
   [same pair result as the old one](../trials/grid_cells/README.md#result-of-the-third-version-passed-and-kept).
 - **The new grid closes more paths on five boards:** confirmed ([table](../trials/grid_cells/README.md#result-of-the-third-version-passed-and-kept)).
+- **Vias in pads only at the end:** confirmed in the code and in the reports.
 - **Not checked:** the calculations at the balls of `cynthion`, the counts of zones and pours, and the statements about outside sources.
