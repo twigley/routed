@@ -18,8 +18,9 @@ A second search covers outside sources:
 |---|---|
 | [Neighbouring fields: chips, FPGAs and robots](NEIGHBOURING_FIELDS.md) | Repair with undo beats a restart, and prices for conflicts should rise more slowly than ours |
 | [Commercial tools](COMMERCIAL_TOOLS.md) | They clean up tracks between routing phases, and remove the fewest connections to clear the conflicts. We do neither |
+| [Open source routers](OPEN_SOURCE_ROUTERS.md) | A finer grid only around an open connection, and routing with less clearance before a repair off the grid, closed connections in other tools |
 
-The searches of open source routers, academic papers, and articles and forums are not here yet.
+The searches of academic papers, and of articles and forums, are not here yet.
 
 ## Where the open connections stop
 
