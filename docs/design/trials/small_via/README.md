@@ -3,14 +3,14 @@
 Status: trial, prepared on 2026-12-23, moved to a newer base on 2026-12-24, not yet run on the graphics card. The rule below is fixed before
 the first run.
 
-**The idea.** After the search, an open connection may try again with a smaller via, within the limits of the project and of the fab
+**The idea.** At the end of a run, after all other tries, an open connection may try again with a smaller via, within the limits of the project and of the fab
 ([Smaller vias](../../../REFERENCE.md#smaller-vias)). It came from the
 comparison with KiCadRoutingTools. A test with a smaller via for all nets took `ottercast-audio-v2` from 30 to 15 open connections.
 
-**The versions.** "Old" is commit `f541f49`. "New" is commit `f076dc5`, the same version with the step, so nothing else differs.
+**The versions.** "Old" is commit `4670eb1`. "New" is commit `e819685`, the same version with the step, so nothing else differs.
 
-**The runs.** A budget of 300 seconds, on a cloud GPU (NVIDIA A10). All runs of a board, with both versions, use the same type of
-GPU. Only one run at a time uses a GPU. Both versions have the same build of the compiled search core, and KiCad for the check. There are 90 runs.
+**The runs.** A budget of 300 seconds on rented GPUs (NVIDIA A10), with [`scripts/modal_trial.py`](../../../../scripts/modal_trial.py). Both
+versions of a board and order run on the same machine, one after the other. There are 90 runs in 45 jobs.
 
 - **11 boards decide**, with three connection orders each. These are the boards of the [daily panel](../../corpus_sets/daily_panel.txt)
   that have a smaller via for at least one net: `esp32-c3-iot-sensor-board` (2 nets), `espuino-mini4l`, `gekkio-gb-bench-g1` (4 nets),
@@ -38,6 +38,17 @@ GPU. Only one run at a time uses a GPU. Both versions have the same build of the
 We changed points 2, 3 and 4 and the choice of runs on 2026-12-23, before the first run. On 2026-12-24 we changed the two
 versions and the machine, also before the first run. The rule and the list of boards stayed the same.
 
+## Run it on rented GPUs
+
+OLD and NEW are the folders of the two versions, with the compiled core in `site`. Without `--go`, the first command only prints the runs and the
+highest cost.
+
+```bash
+modal run scripts/modal_trial.py --old OLD --new NEW --corpus CORPUS --out OUT --orders 3 \
+  --boards esp32-c3-iot-sensor-board,espuino-mini4l,gekkio-gb-bench-g1,glasgow-revc3,healthypi-move-main,luxdmx,mushak-micromouse,open-can-keypad,otter-iron,twistedfields-rp2040-base,twistedfields-rp2040-debugger,ottercast-audio-v2,anyshake-explorer:1,bm-badge-purplewizard-art-spells:1,c5vrx:1,hardware:1,hw-pdnode-600-pro:1,machdyne-blaustahl:1,pocketmage-v36-keyboard:1,sra-dev-board:1,tzarc-ghoul:1
+python docs/design/trials/small_via/trial.py table OUT
+```
+
 ## Run it on one machine
 
 ```bash
@@ -46,6 +57,8 @@ python docs/design/trials/small_via/trial.py table OUT
 ```
 
 ## The runs of another tool
+
+Use this only for a tool that does not write the rows of `modal_trial.py`.
 
 1. Print the runs, one JSON object on each line, with `board`, `version` (`old` or `new`) and `order`:
 
