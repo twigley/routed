@@ -221,6 +221,62 @@ pcbroute auto "/mnt/c/Users/you/Documents/KiCad/board/board.kicad_pcb" --keep-tr
 The [web page](#option-a-the-web-page-and-one-icon) has the same choice. Pick a board file that has tracks. An option
 named "Tracks already on the board" appears. Choose **Keep all tracks** (the default) or **Keep locked tracks only**.
 
+### Route only some nets
+
+Many designers route the critical nets by hand and give the rest to the router. Critical nets are, for example, a crystal,
+a USB pair or a motor supply. Two options choose the nets of a run on a placed board:
+
+- `--only-nets PATTERN` routes only the nets that match.
+- `--skip-nets PATTERN` leaves the nets that match out, and routes the rest.
+
+**Critical nets by hand, then the rest.** In this example, the critical nets are the USB pair and the crystal:
+
+1. Route the USB pair and the crystal in KiCad, and save the board.
+2. Route the other nets. The router keeps your tracks and routes around them:
+
+   ```bash
+   pcbroute auto board.kicad_pcb --skip-nets "USB_D*" --skip-nets "XTAL*" -o ~/out/rest
+   ```
+
+3. Check the whole board. The run in step 2 did not route all the nets, so it never says that the board is ready:
+
+   ```bash
+   pcbroute verify ~/out/rest/best/board.kicad_pcb --strict
+   ```
+
+If your critical nets are complete, you can also run step 2 without `--skip-nets`. The router then finds nothing to add
+to them, and its result is about the whole board. Use `--skip-nets` when a net must not get a new track, for example
+because you want to finish it yourself.
+
+**One group at a time.** Give the result of each run to the next run. The last run has no option, so it checks the whole
+board:
+
+```bash
+pcbroute auto board.kicad_pcb --only-nets "SPI_*" --only-nets "class:Power" -o ~/out/one
+pcbroute auto ~/out/one/best/board.kicad_pcb -o ~/out/two
+```
+
+How to write a pattern:
+
+- Give the net name as KiCad shows it, with the sheet path, for example `/usb/D+`. Large and small letters are different.
+- `*` stands for any text and `?` for one character. Put the pattern in quotes.
+- `class:NAME` takes all nets of a net class.
+- Repeat the option for each pattern. For a name that starts with a minus sign, write `--only-nets=-5V`.
+- A pattern that matches no net stops the run. The message gives similar names.
+
+What happens to the copper:
+
+- **Other nets.** All their tracks and vias stay, also the unlocked ones. The router routes around them.
+- **Chosen nets.** Their tracks stay too, and the router adds only what is missing. To route these nets again from the
+  start, add `--keep-tracks locked`. This replaces the unlocked tracks and vias of the nets that you chose, and of no other net.
+- **Pours of other nets.** The outline of a pour stays, and KiCad fills it again around the new tracks. A new track can cut such
+  a pour in two. The router does not repair it, because that needs new copper on a net that you left out. The result says
+  how many connections opened in this way. Route that net in a later run.
+- **Differential pairs.** The router routes both nets of a pair together. If you choose one, it also routes the other,
+  and prints a line that says so. If you leave out only one, the run stops. Leave out both, or neither.
+
+The result has two parts: first the chosen nets, then the whole board. See [Open the result](#3-open-the-result).
+
 ### Where the design rules come from
 
 The GPU router takes its rules from the first of these that applies:
@@ -383,6 +439,9 @@ Options for this run:
 | `ROUTER CLEAN (board DRC has errors)` | All connections are made and the tracks are correct, but something else is wrong. Placement is often the cause: see section 4 |
 | `CONNECTED, router DRC errors` | All connections are made, but some tracks break a rule. Open KiCad's DRC and fix them |
 | `RULES NOT MET (no KiCad error, ...)` | All connections are made, but a rule of your rules file is not met. Each `rule: rule not met:` line names one and by how much. Fix it by hand, or change the rule |
+| `CHOSEN NETS CONNECTED; WHOLE BOARD NOT CONNECTED (5 open in nets left out)` | You left nets out. The nets that you chose are connected, and 5 connections of the other nets are open. The board is not ready to order |
+| `CHOSEN NETS CONNECTED; WHOLE BOARD CONNECTED (2 net(s) left out: run pcbroute verify)` | The nets that you left out are connected too, for example by hand. Check the whole board with `pcbroute verify --strict` |
+| `CHOSEN NETS INCOMPLETE; ...` | Some connections of the nets that you chose are not made. See section 5 |
 | `INCOMPLETE` | Some connections are not made. `unrouted` gives the count, and each `open:` line names one. See section 5 |
 
 `out/report.json` gives the same result as `connected`, `router_clean` and `board_clean`. `out/best/report.json`
@@ -461,6 +520,7 @@ Dense boards often end with a few open connections. To close them in KiCad:
 | No room between other nets | A way exists, but tracks of other nets fill it | Move the parts apart, make the outline larger, or use more copper layers. To close one connection by hand, move the tracks of the nets that the report names |
 | Gave way to another net | It had a path, but the router used the room for another connection | As above. You can also route this net first, with `order` in a [guides file](#guides) |
 | No way in the area searched | The only way is a long detour | Route it by hand along the detour, or remove the obstacle between the pads |
+| Left out of this run | You left the net out with `--only-nets` or `--skip-nets` | Route it by hand, or in a later run |
 | Not finished in the time limit | The router stopped before it finished this connection | Give more time with `--budget` |
 | A way is left | A legal way exists, but the router did not find it | Route it by hand. This is normally quick |
 | Removed for a rule | The path broke a `via_necks` rule | Change the rule, or move parts away from the bus |

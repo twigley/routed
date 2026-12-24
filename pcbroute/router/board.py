@@ -22,6 +22,7 @@ from ..constraints.derive_rules import _stackup
 from ..io import sexpr
 from ..place.footprints import _arc, edge_points
 from ..place.placer import local_to_board
+from .chosen import Chosen, choose
 
 
 @dataclass
@@ -195,6 +196,7 @@ class Board:
     mask_openings: list[tuple[str, list, float, tuple | None]] = field(default_factory=list)
     # copper drawn as graphics (net ties, logos, antennas): (layer, polygon, stroke width, nets that may touch it)
     copper_shapes: list[tuple[str, list, float, tuple[str, ...]]] = field(default_factory=list)
+    chosen: Chosen | None = None  # --only-nets / --skip-nets: `nets` holds only the nets to route then
     closed_shapes: set[int] = field(default_factory=set)  # those (by index) of a footprint without net_tie_pad_groups: KiCad gives them no net
     no_pour: list[tuple[tuple[str, ...], list]] = field(default_factory=list)  # keep-outs without copper pour: (layers, outline)
     # the input's stitching / thermal vias: (x, y, size, drill, net, in a pad of its net). Those in a pad are fixed
@@ -767,13 +769,15 @@ def _rules(pro: Path, floors: dict | None = None, holes: dict | None = None) -> 
 
 
 def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file: dict | None = None,
-         rules_name: str = "rules file", copper_rules: str = "off") -> Board:
+         rules_name: str = "rules file", copper_rules: str = "off", only=(), skip=()) -> Board:
     """fab: raise the rules for the copper we make to that fab's minimums (None / "none": the board's own only).
     keep: existing copper to keep as fixed copper: "all" tracks, arcs and vias, or only the "locked" ones (None:
     none; the router then replaces it all). rules_file: a checked rules file (constraints/rules_file.py), applied on
     top of the KiCad rules; raises rules_file.RulesFileError if a rule does not fit the board.
     copper_rules: "auto" takes the track width, via size and clearance from the board's own copper where it has no
-    project rules (router/copper_rules.py); "off" (here the default, `pcbroute auto` and `python -m pcbroute.router.route` give "auto") does not."""
+    project rules (router/copper_rules.py); "off" (here the default, `pcbroute auto` and `python -m pcbroute.router.route` give "auto") does not.
+    only, skip: patterns of the nets to route and to leave out (router/chosen.py; raises chosen.NetsError). All copper
+    of the other nets is then kept, whatever `keep` says."""
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     root = sexpr.parse(text)
@@ -953,13 +957,18 @@ def load(path: Path, fab: str | None = None, keep: str | None = None, rules_file
     rules.mask_exp = mask_exp
     rules.zone_min = max([_f(z.child("min_thickness")) for z in root.children("zone") if z.child("keepout") is None] or [0.0])
     rules.mask_web = _f(setup.child("solder_mask_min_width") if setup is not None else None)
-    kept = kept_copper(text, root, codes, copper, keep) if keep else []
+    nets, chosen = sorted(n for n, c in count.items() if c >= 2), None
+    if only or skip:
+        every = {p.net for p in pads} | {z[0] for z in zones} | set(with_copper())
+        chosen = choose(only, skip, nets, every - {""}, member, _pairs(nets) + list(rules.extra_pairs))
+        nets, keep = chosen.routed, keep or "locked"
+    kept = kept_copper(text, root, codes, copper, keep, chosen) if keep else []
     held = {(round(k.pts[0][0], 4), round(k.pts[0][1], 4), k.net) for k in kept if k.kind == "via"}
     return Board(path, copper, pads, edges, keepouts, rules,
-                 sorted(n for n, c in count.items() if c >= 2), zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
+                 nets, zones, [(n[0], p, w, o) for n, p, w, o in masks], cu,
                  no_pour=no_pour, kept_vias=[v for v in _stitching_vias(root, codes, copper, pads, zones, rules)
                                              if (round(v[0], 4), round(v[1], 4), v[4]) not in held], kept=kept,
-                 layer_alias=alias, closed_shapes=closed)
+                 layer_alias=alias, closed_shapes=closed, chosen=chosen)
 
 
 def is_locked(n) -> bool:
@@ -979,9 +988,10 @@ def locked_group_members(root) -> set[str]:
             for m in g.child("members")[1:]}
 
 
-def kept_copper(text: str, root, codes: dict, copper: list[str], mode: str) -> list[Kept]:
+def kept_copper(text: str, root, codes: dict, copper: list[str], mode: str, chosen: Chosen | None = None) -> list[Kept]:
     """The tracks, arcs, vias and tuning patterns to keep: all of them, or the locked ones (directly, through a
-    locked group, or as a member of a locked tuning pattern; a tuning pattern stays with a kept track)."""
+    locked group, or as a member of a locked tuning pattern; a tuning pattern stays with a kept track).
+    chosen: every item of a net that the run does not route stays too."""
     if mode not in KEEP_MODES:
         raise ValueError(f"keep: {mode!r}, not one of {', '.join(KEEP_MODES)}")
     in_group = locked_group_members(root)
@@ -989,7 +999,8 @@ def kept_copper(text: str, root, codes: dict, copper: list[str], mode: str) -> l
              if h in ("segment", "arc", "via", "generated")]
     locked = {id(n): is_locked(n) or _uid(n) in in_group for _, _, n in items}
     members = lambda n: {sexpr.unquote(m) for m in (n.child("members") or [None])[1:]}  # noqa: E731
-    want = {id(n) for _, _, n in items if mode == "all" or locked[id(n)]}
+    want = {id(n) for h, _, n in items if mode == "all" or locked[id(n)] or
+            chosen is not None and h != "generated" and not chosen.replaces(_net(n, codes))}
     for _, _, n in items:  # a locked tuning pattern keeps its tracks
         if n.head == "generated" and id(n) in want:
             want |= {id(m) for _, _, m in items if _uid(m) in members(n)}

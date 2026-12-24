@@ -101,7 +101,7 @@ def against_board(g: dict, nets: list[str], copper: list[str], name: str = "guid
     errors, warnings = [], []
     for net, f in (g.get("nets") or {}).items():
         if net not in nets:
-            warnings.append(f'{name}: nets."{net}": no net of this name with two or more pads; ignored')
+            warnings.append(f'{name}: nets."{net}": no net of this name with two or more pads that this run routes; ignored')
             continue
         for i, c in enumerate(f.get("corridors") or []):
             if c["layer"] not in copper:
