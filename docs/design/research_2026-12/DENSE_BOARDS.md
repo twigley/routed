@@ -124,7 +124,7 @@ These are three different problems:
 - **More rounds alone, or open connections first on a retry:** measured here without a proven gain.
 - **Legalising from the best round:** tried and dropped (`docs/history/M10_REVIEW2.md`).
 - **Preferred layer directions:** put off earlier because crossings were not the visible problem, and the trace kernel must change (`docs/history/M10_REVIEW.md:156`). Proposal 3's test covers part of the question.
-- **Sharing a net's own copper during negotiation:** we do it only afterwards (`_improve`). An FPGA study reports 6.4 % less wire (search excerpt only). I expect little here, because it helps only nets with three or more pads.
+- **Sharing a net's own copper during negotiation:** we do it only afterwards (`_improve`). An FPGA study reports 6.4 % less wire (search excerpt only). I expect little here, because it helps only nets with three or more pads. ([Academic papers](ACADEMIC_PAPERS.md), technique B, contradicts this: count such nets first.)
 
 ## 5. What I could not find out
 
