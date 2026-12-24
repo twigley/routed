@@ -65,6 +65,7 @@ NECK_STEP = 1.4  # a neck of a net with a required width is as wide as fits, in 
 FAT_COST = 1.3  # x the old route's cost a wider re-route of a supply connection may take (_fatten)
 CORRIDOR, CORRIDOR_CELLS = True, 2_000_000  # coarse-to-fine for windows bigger than this (cells per layer)
 CORRIDOR_S, CORRIDOR_PIECE, CORRIDOR_MARGIN = 8, 16, 3  # coarse factor; fine pieces of 16 coarse cells, 3 around
+GPU_ROOM = 768 << 20  # bytes of the graphics card that torch may not take: see leave_gpu_room
 MEMORY_ERRORS = (RuntimeError, MemoryError)  # what a full graphics card or main memory can raise: see memory_full
 
 
@@ -85,6 +86,20 @@ def free_gpu_cache() -> None:
                 mod.empty_cache()
         except Exception:  # noqa: BLE001: freeing is a help, never a reason to fail
             pass
+
+
+def leave_gpu_room(device) -> None:
+    """Keep GPU_ROOM bytes of the card free of torch's cache. Each large search window has its own size, so the cache grew to 14 GB
+    on a card of 8 GB, for 3 GB in use (hw-pdnode-600-pro). The driver then has no memory to start a kernel, and CUDA reports a
+    "sticky" error: each later call of the process fails, so no smaller try can help. With the limit, torch gives its cache back
+    first, or raises OutOfMemoryError, which the search can handle."""
+    if not str(device).startswith("cuda") or not torch.cuda.is_available():
+        return
+    n = torch.device(device).index  # (the limit needs a number: "cuda" alone raises ValueError)
+    n = torch.cuda.current_device() if n is None else n
+    free, total = torch.cuda.mem_get_info(n)
+    usable = free + torch.cuda.memory_reserved(n) - GPU_ROOM  # (other programs use the card too)
+    torch.cuda.set_per_process_memory_fraction(min(1.0, max(usable, total // 4) / total), n)
 
 
 class NeedsMoreMemory(RuntimeError):
@@ -202,6 +217,7 @@ class Router:
         elif str(device).startswith("mps") and not os.environ.get(mps_env.VAR):
             import warnings
             warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/platforms/APPLE_MPS.md)")
+        leave_gpu_room(device)
         self.b, self.g = b, Grid(b, pitch, device)
         self._say_core_missing(device)
         g, r, dev = self.g, b.rules, device

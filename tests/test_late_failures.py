@@ -133,3 +133,16 @@ def test_a_board_that_does_not_fit_gives_a_plain_message(tmp_path, monkeypatch, 
                        "-c", "none"]) == 1
     err = capsys.readouterr().err
     assert "more memory" in err and "PCBROUTE_DEVICE=cpu" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("device,free_gb,held_gb,want", [("cuda", 7, 0, 6.25 / 8), ("cuda:0", 5, 2, 6.25 / 8), ("cuda", 1, 0, 0.25)])
+def test_torch_leaves_room_on_the_card_for_the_driver(monkeypatch, device, free_gb, held_gb, want):
+    got = []
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda n: (free_gb << 30, 8 << 30))
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda n: held_gb << 30)
+    monkeypatch.setattr(torch.cuda, "set_per_process_memory_fraction", lambda f, n: got.append((f, n)))
+    route.leave_gpu_room(device)
+    route.leave_gpu_room("cpu")  # (nothing to limit)
+    assert got == [(pytest.approx(want), 0)] and type(got[0][1]) is int  # torch refuses "cuda" without a number
