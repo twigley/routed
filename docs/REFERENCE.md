@@ -419,7 +419,7 @@ that the board already has and uses their sizes. It reads all of them, also thos
 
 A track width or via size above the router's default stays, because the designer used it. The `notes` in the report
 say so. The inference needs at least 20 tracks (or 5 vias, or 30 gaps) and gives nothing from less. It sets one value
-for the whole board: it makes no net classes. A finer track also gives a finer grid (the cell is about an eighth of
+for the whole board: it makes no net classes. A finer track also gives a finer grid (the cell is about a sixth of
 the track plus the clearance), which costs time and memory.
 
 The router prints one line, for example `rules from the existing copper: track 0.1 mm, clearance 0.125 mm, via 0.4 /
