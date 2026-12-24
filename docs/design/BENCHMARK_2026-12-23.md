@@ -102,7 +102,7 @@ runs](trials/bench_2026-12-23/rows_8f2f467.jsonl).
 - **Size of the gain.** 14 boards became connected and one lost its result. The spread over connection orders is one or two
   boards on the panel of 20. This is one order, so the exact gain is not certain.
 - **Boards that lost ground.** 12 boards have more open connections than before. The largest changes are
-  `olimex-gatemate-a1-evb` (238 to 329) and `espion` (30 to 78).
+  `olimex-gatemate-a1-evb` (238 to 329) and `espion` (30 to 78). [Later fixes](#later-fixes) says what we found.
 - **`key-ripper` gave no result.** KiCad's first check took about 200 s. The router then removed vias that joined nothing,
   and the second check got only the 100 s that were left. The router lost the first result too. A later commit gives
   the second check enough time, and keeps the first result if the second check fails. We count the board as not connected.
@@ -110,6 +110,27 @@ runs](trials/bench_2026-12-23/rows_8f2f467.jsonl).
   `ubo-pcb-nvme-bm-to-e` (57) give 181 of the 291.
 - **Still slow.** `open-can-keypad` needs 1128 s, most of it after the search. The time limit on the checks did not solve
   this.
+
+### Later fixes
+
+We repeated boards that lost ground, with other connection orders, on both versions (2026-12-24).
+
+- **`espion` was a real loss.** The clearances between groups of nets took nearly all of the time: the router searched for
+  17 of 307 s. The same work now takes a fraction of the time, and the maps are the same as before.
+- **`luxdmx`** had the same fault, and gains too.
+- **`key-ripper`** gives a result again: 1 open connection and no routing error. KiCad needs several minutes for each of
+  its three checks, so the run takes about 16 minutes.
+- **`olimex-gatemate-a1-evb`** has 335 open connections with the first version and 331 with the second, in the same order.
+  So the change was chance.
+- **`openrpncalc`** is worse in both orders (7 to 12, and 7 to 11). Both versions start with the same maps and the same first
+  rounds. More orders are still to run.
+
+| Open connections (KiCad) | First run | Second run | After the fixes |
+|---|---:|---:|---:|
+| `espion` | 30, 29 | 78, 71 | 31, 28, 31 |
+| `luxdmx` | 48, 48, 48, 48 | 36, 41, 33 (commit `4142a4b`) | 21, 21, 21 |
+
+The tables above do not contain these fixes.
 
 ## Limits
 
