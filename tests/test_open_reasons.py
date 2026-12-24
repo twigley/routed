@@ -134,7 +134,8 @@ def test_ripped_is_a_connection_that_had_a_legal_path(tmp_path):
     assert row["category"] == "ripped" and row["ripped_by"] == r.b.nets[other["net"]] and row["nets"]
 
 
-def test_a_way_outside_the_search_window(tmp_path):
+def test_a_way_outside_the_search_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(Router, "_last_try", lambda *a: 0)  # (it searches the whole board, and finds this way)
     # a wall 80 mm long between two near pads, open only at its far end: beyond both widenings of the window
     row = _one(_run(_board(tmp_path, 14, 90, [("A1", 5, 5, "A"), ("A2", 9, 5, "A")], _keep(6.7, -1, 7.3, 80))))
     assert row["category"] == "outside_window" and row["legal_way_now"] is True

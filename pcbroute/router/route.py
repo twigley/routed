@@ -19,6 +19,7 @@ import argparse
 import json
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -120,6 +121,11 @@ TRACE = None  # optional callable(stage, router): per-round snapshots for the de
 RIP_LIMIT = 3  # legalisation: how often one connection may be ripped for another
 ROUND_CUT = 0.9  # share of the budget after which a negotiation round stops between two batches (it ends at 0.8 between rounds)
 RETRY_BEFORE = 0.5  # share of the budget after which no new negotiation starts on what is left unrouted
+LAST_TRY = 0.05  # share of the budget that the last try of the open connections may take (_last_try)
+SPARE = True  # use the time that is left at the end for more tries of the open connections (_spare_time)
+SPARE_MISSES = 12  # tries in a row without a gain before that ends
+SPARE_LEARN = 0.4  # what a path that rips others adds to the cost of its cells, for the next tries
+SPARE_TIDY = 1.5  # it leaves this many times as long as the clean-up passes took, for the same passes on its result
 PATIENCE = 100  # negotiation rounds without a new best before it stops (at least; see run)
 KICAD_S = 120.0  # all calls of KiCad's DRC share as long as the budget, at least this many seconds (`needed`: a check may get more)
 REPAIR_S = 60.0  # seconds after which no new repair of what KiCad's DRC finds starts, once each kind had a turn
@@ -1520,18 +1526,29 @@ class Router:
         """What items() reads, for _back_to: the connections (each one's own entries, shallow: a path is never changed
         in place, and the caches that hang on a path object stay valid), their order, and the via-neck bans."""
         return ([(j, dict(j)) for j in self.jobs], {k: list(v) for k, v in self.by_net.items()},
-                set(self.locked), set(self.pre), self.neck_ban)
+                set(self.locked), set(self.pre), self.neck_ban, set(self._island_pads))
 
-    def _back_to(self, kept, step: str, why: str) -> None:
-        """Go back to the state from _keep after the pass `step` failed: one plain warning, a line in the report."""
-        free_gpu_cache()
+    def _put_back(self, kept, refresh: bool = True) -> None:
+        """The connections as _keep found them. refresh: also the maps of the nets whose copper changed since."""
         jobs, by_net, self.locked, self.pre, self.neck_ban = kept[0], kept[1], set(kept[2]), set(kept[3]), kept[4]
+        self._island_pads = set(kept[5])
+        then, now = {id(j) for j, _ in jobs}, {id(j) for j in self.jobs}  # (_repair_planes adds connections)
+        changed = {j["net"] for j in self.jobs if id(j) not in then}
         for j, d in jobs:
+            if id(j) not in now or any(j.get(x) is not d.get(x) for x in ("path", "wide", "step")):
+                changed.add(j["net"])
             j.clear()
             j.update(d)
         self.jobs[:] = [j for j, _ in jobs]
         self.by_net.clear()
         self.by_net.update({k: list(v) for k, v in by_net.items()})
+        if refresh:
+            self._refresh(changed)
+
+    def _back_to(self, kept, step: str, why: str) -> None:
+        """Go back to the state from _keep after the pass `step` failed: one plain warning, a line in the report."""
+        free_gpu_cache()
+        self._put_back(kept, refresh=False)
         self.step_failures.append({"step": step, "error": why})
         print(f"warning: the step '{step}' failed ({why}). The board keeps the result of the step before it.")
         try:
@@ -1571,6 +1588,119 @@ class Router:
             if k in self.g_held and all(j["path"] is not None for j in self.by_net.get(k, [])):
                 self.locked |= {id(j) for j in self.by_net.get(k, [])}
 
+    def _legal_way(self, j, pres: float, wider: bool) -> bool:
+        """A way for connection j around everything on the board: in its window, then in a wider one (`wider`), then with
+        its via near a pad or in one."""
+        self.route_batch([j], pres, hard=True)
+        while j["path"] is None and wider and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
+            self.route_batch([j], pres, hard=True)
+        while j["path"] is None and self._loosen(j, 2):  # no legal way with vias clear of pads: near, then in one
+            self.route_batch([j], pres, hard=True)
+        return j["path"] is not None
+
+    def _legalise(self, queue: list, pres: float, wider: bool, late, say=lambda: None, learn: float = 0.0) -> None:
+        """Route the connections of the queue one by one around everything committed. One that finds no way takes its
+        least-conflicting path and rips what it runs into (each at most RIP_LIMIT times), which joins the queue. late():
+        the time is over. say(): called before each connection. learn: a path that rips others adds this to the cost of its
+        cells for all later searches."""
+        ripped: dict = {}
+        while queue and not late():
+            say()
+            j = queue.pop(0)
+            if not self._legal_way(j, pres, wider):
+                self.locked = set()  # a connection is worth more than a held pair: it may be ripped now
+                self.route_batch([j], pres)
+                victims = self._blockers(j) if j["path"] is not None else []
+                if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
+                    j["path"] = None
+                    j["end"]["rip_limit"] = True
+                for v in victims if j["path"] is not None else []:
+                    v["path"] = None
+                    v["end"]["ripped_by"] = j["net"]
+                    ripped[id(v)] = ripped.get(id(v), 0) + 1
+                    queue.append(v)
+                if learn and victims and j["path"] is not None:
+                    c = torch.as_tensor(j["path"], device=self.dev)
+                    self.hist[c[:, 0], c[:, 1], c[:, 2]] += learn
+                self._refresh({v["net"] for v in victims})
+            self._refresh({j["net"]})
+            if j["path"] is None and late():
+                j["end"]["waiting"] = True  # (its searches stopped at the time limit)
+        for j in queue:
+            j["end"]["waiting"] = True
+
+    def _open(self) -> list:
+        return [j for j in self.jobs if j["path"] is None]
+
+    def _last_try(self, t0: float, budget_s: float) -> int:
+        """Each open connection once more, around everything as it is now: a pass that moved tracks can have opened a way.
+        Then those still open on the whole board: a way can lie outside every window searched so far. Nothing else moves.
+        It takes at most LAST_TRY of the budget and half of the time left, because the planes are repaired after it.
+        Returns how many it connected."""
+        g, n, now = self.g, 0, time.monotonic()
+        end = min(now + LAST_TRY * budget_s, now + (t0 + budget_s - now) / 2)
+        # (one search on the CPU can take longer than this: it stops at `end` too)
+        deadline, gridmod.DEADLINE = gridmod.DEADLINE, min(end, gridmod.DEADLINE or end)
+        try:
+            for whole in (False, True):
+                for j in self._open():
+                    if time.monotonic() > end or stop.requested():
+                        return n
+                    if not whole:
+                        self._legal_way(j, 0.0, True)
+                    elif not j.get("via_end"):  # (a fan-out reaches no farther than its window)
+                        win, j["win"] = j["win"], (0, g.H, 0, g.W)
+                        self.route_batch([j], 0.0, hard=True)
+                        if j["path"] is None:
+                            j["win"] = win
+                    if j["path"] is not None:
+                        n += 1
+                        self._refresh({j["net"]})
+        finally:
+            gridmod.DEADLINE = deadline
+        return n
+
+    def _spare_time(self, end: float, pres: float, say=lambda: None) -> dict:
+        """The open connections again, each time in another order, until `end` (time.monotonic()) or SPARE_MISSES tries
+        without a gain. A try legalises them as after a negotiation: they may rip others, which then find another way. The
+        board is legal after each connection of a try, so the state with the fewest open connections stays, and each try
+        starts from it. A path that rips others costs more afterwards, so that the next try looks elsewhere."""
+        rng, hist = random.Random(0), self.hist.clone()
+        best = first = len(self._open())
+        tries = misses = 0
+        kept = None
+        late = lambda: time.monotonic() > end or stop.requested() or self.oom  # noqa: E731
+
+        def keep():
+            nonlocal kept, best
+            kept, best = self._keep(), len(self._open())
+            for j in self.jobs:  # (legalisation writes into these: not into the kept ones)
+                j["end"] = dict(j.get("end") or {})
+
+        def step():
+            say()
+            if len(self._open()) < best:
+                keep()
+        deadline, gridmod.DEADLINE = gridmod.DEADLINE, min(end, gridmod.DEADLINE or end)
+        try:
+            keep()
+            while best and misses < SPARE_MISSES and not late():
+                todo = [j for j in self._open() if not self._known_blocked(j)]  # (no way at all: no order helps)
+                if not todo:
+                    break
+                rng.shuffle(todo)
+                was = best
+                self._legalise(todo, pres, True, late, step, learn=SPARE_LEARN)
+                step()
+                tries += 1
+                misses = 0 if best < was else misses + 1
+                self._put_back(kept)
+                keep()
+        finally:
+            gridmod.DEADLINE = deadline
+            self.hist = hist
+        return {"tries": tries, "open_before": first, "open_after": best}
+
     def _run(self, iters: int, budget_s: float, log, progress=None) -> dict:
         t0 = time.monotonic()
 
@@ -1578,6 +1708,7 @@ class Router:
             n = sum(1 for j in self.jobs if j["path"] is None)
             return len(self.jobs) - n, len(self.jobs), 0, n
 
+        say = (lambda: progress.counts("resolving", settled)) if progress else lambda: None
         if progress:
             progress.stage("routing", f"finding a first path for each of {len(self.jobs)} connections" + (
                 f" (up to {clock(budget_s)} for this attempt)" if progress.attempts > 1 else ""))
@@ -1656,35 +1787,9 @@ class Router:
                 j["end"]["clean"] = False
                 j["path"] = None
             self._refresh({j["net"] for j in bad})
-            queue, ripped = sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), {}
-            roomy = time.monotonic() - t0 < budget_s * 0.8 and not stop.requested() and not self.oom  # negotiation ended before its time: room for wider searches
-            while queue and not _late(t0, budget_s):
-                if progress:
-                    progress.counts("resolving", settled)
-                j = queue.pop(0)
-                self.route_batch([j], pres, hard=True)
-                while j["path"] is None and roomy and self._grow(j):  # a legal way can lie outside the window (a detour round a QFN)
-                    self.route_batch([j], pres, hard=True)
-                while j["path"] is None and self._loosen(j, 2):  # no legal way with vias clear of pads: near, then in one
-                    self.route_batch([j], pres, hard=True)
-                if j["path"] is None:
-                    self.locked = set()  # a connection is worth more than a held pair: it may be ripped now
-                    self.route_batch([j], pres)
-                    victims = self._blockers(j) if j["path"] is not None else []
-                    if any(ripped.get(id(v), 0) >= RIP_LIMIT for v in victims):  # (no victims: the soft path is legal)
-                        j["path"] = None
-                        j["end"]["rip_limit"] = True
-                    for v in victims if j["path"] is not None else []:
-                        v["path"] = None
-                        v["end"]["ripped_by"] = j["net"]
-                        ripped[id(v)] = ripped.get(id(v), 0) + 1
-                        queue.append(v)
-                    self._refresh({v["net"] for v in victims})
-                self._refresh({j["net"]})
-                if j["path"] is None and _late(t0, budget_s):
-                    j["end"]["waiting"] = True  # (its searches stopped at the time limit)
-            for j in queue:
-                j["end"]["waiting"] = True
+            # negotiation ended before its time: room for wider searches
+            roomy = time.monotonic() - t0 < budget_s * 0.8 and not stop.requested() and not self.oom
+            self._legalise(sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), pres, roomy, lambda: _late(t0, budget_s), say)
             # plane pads that tracks cut off: their repair tracks are negotiated with the rest (pico-ice: 9 of 19
             # unrouted when only tried once, after the improvement pass)
             before = self._keep()
@@ -1715,8 +1820,7 @@ class Router:
             n, total, _, left = settled()
             progress.stage("finishing", (f"{n} of {total} connections settled, {left} not settled" if left else
                                          f"all {total} connections settled") + ". Tidying the tracks and vias", settled())
-        gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
-        good = self._keep()  # the legal board: a pass that fails goes back to the state after the last good pass
+        good = legal = self._keep()  # the legal board: a pass that fails goes back to the state after the last good pass
 
         def tidy(step, fn, default=0):
             nonlocal good
@@ -1732,33 +1836,67 @@ class Router:
                 return default
             good = self._keep()
             return out
-        try:
-            straightened = tidy("straightening the tracks", lambda: self._straighten(t0, budget_s))
-            coupled = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, budget_s))
-            # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
-            # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
-            late = min(budget_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
-            tuned = tidy("tuning the length of the pairs", lambda: self._tune_pairs(t0, late))
-            improved = tidy("improving the tracks", lambda: self._improve(t0, budget_s))
-            unvia = tidy("removing vias", lambda: self._unvia(t0, budget_s))
-            fattened = tidy("widening the tracks (fatten)", lambda: self._fatten(t0, budget_s))
-            pulled = tidy("pulling the tracks tight", lambda: self._pull(t0, budget_s))
-            tidy("tightening the tracks", lambda: self._tighten(t0, budget_s))
-            tidy("repairing the planes", lambda: self._repair_planes(t0, budget_s))  # after improving: moved tracks can cut a plane into islands again
-            shared = tidy("sharing vias", lambda: self._share_vias(t0, budget_s))  # last: a pad that now ends on another's via keeps it there
-            necks = tidy("repairing the via necks", lambda: self._neck_repair(t0, budget_s), {"rerouted": 0, "left_open": 0}) if self.necks else None  # (before the bumps: no new vias there)
-            grouped = tidy("tuning the length groups", lambda: self._tune_groups(t0, late))  # (after every pass that can shorten a path)
-            # each net of a group was tuned on its own: the two halves of a pair can differ by the skew of the group
-            if any(x["kind"] == "skew" for x in (self.b.rules.rules_file or {}).get("rules", [])):
-                tidy("tuning the pairs again", lambda: self._tune_pairs(t0, late))
-            widened = tidy("widening the tracks", self._widen)
-        finally:
-            gridmod.TIE = 0.0
+
+        def finish() -> dict:
+            """All passes that clean up the legal board. Returns what they did, for the report."""
+            did = {}
+            gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
+            try:
+                did["straightened"] = tidy("straightening the tracks", lambda: self._straighten(t0, budget_s))
+                did["coupled"] = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, budget_s))
+                # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
+                # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
+                late = min(budget_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
+                did["tuned"] = tidy("tuning the length of the pairs", lambda: self._tune_pairs(t0, late))
+                did["improved"] = tidy("improving the tracks", lambda: self._improve(t0, budget_s))
+                did["vias_removed"] = tidy("removing vias", lambda: self._unvia(t0, budget_s))
+                tidy("widening the tracks (fatten)", lambda: self._fatten(t0, budget_s))
+                tidy("pulling the tracks tight", lambda: self._pull(t0, budget_s))
+                tidy("tightening the tracks", lambda: self._tighten(t0, budget_s))
+                if self._open():  # (before the planes: a new track can cut a pour)
+                    did["last_try"] = tidy("trying the open connections once more", lambda: self._last_try(t0, budget_s))
+                tidy("repairing the planes", lambda: self._repair_planes(t0, budget_s))  # after improving: moved tracks can cut a plane into islands again
+                did["vias_shared"] = tidy("sharing vias", lambda: self._share_vias(t0, budget_s))  # last: a pad that now ends on another's via keeps it there
+                if self.necks:  # (before the bumps: no new vias there)
+                    did["via_necks"] = tidy("repairing the via necks", lambda: self._neck_repair(t0, budget_s), {"rerouted": 0, "left_open": 0})
+                did["length_groups_tuned"] = tidy("tuning the length groups", lambda: self._tune_groups(t0, late))  # (after every pass that can shorten a path)
+                # each net of a group was tuned on its own: the two halves of a pair can differ by the skew of the group
+                # (and the last try can have connected the second half of a pair)
+                if did.get("last_try") or any(x["kind"] == "skew" for x in (self.b.rules.rules_file or {}).get("rules", [])):
+                    tidy("tuning the pairs again", lambda: self._tune_pairs(t0, late))
+                did["widened"] = tidy("widening the tracks", self._widen)
+            finally:
+                gridmod.TIE = 0.0
+            return did
+        t1 = time.monotonic()
+        did, spare = finish(), None
+        left, end = len(self._open()), t0 + budget_s - SPARE_TIDY * (time.monotonic() - t1)
+        if SPARE and left and not self.oom and not stop.requested() and time.monotonic() < end:
+            # the board is finished and time is left: from the legal board, other orders of the open connections. A better
+            # result gets the same passes, and it replaces the finished board only if it still has fewer open connections
+            finished, failures = self._keep(), len(self.step_failures)
+            if progress:
+                progress.stage("resolving", f"using the time left to connect the last {left} of {len(self.jobs)} connections", settled())
+            t1 = time.monotonic()
+            try:
+                self._put_back(legal)
+                spare = self._spare_time(end, pres, say)
+                better = spare["open_after"] < left and not stop.requested()
+                if better:
+                    good, again = self._keep(), finish()
+                    better = len(self._open()) < left and len(self.step_failures) == failures and not _late(t0, budget_s)
+                if better:
+                    did = again
+                else:
+                    self._put_back(finished)
+            except Exception as e:  # noqa: BLE001: these tries are an extra: the finished board stays
+                spare, better = {}, False
+                self._back_to(finished, "using the time left", f"{type(e).__name__}: {e}")
+            spare.update(used=better, seconds=round(time.monotonic() - t1, 1))
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                **({"via_necks": necks} if necks is not None else {}),
-                "improved": improved, "vias_removed": unvia, "vias_shared": shared, "straightened": straightened, "coupled": coupled, "tuned": tuned, "length_groups_tuned": grouped, "widened": widened, "profile": prof,
+                **did, "profile": prof, **({"spare_time": spare} if spare is not None else {}),
                 **({"step_failures": self.step_failures} if self.step_failures else {})}
 
     # --- after routing: straight runs
