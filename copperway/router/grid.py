@@ -297,6 +297,17 @@ class Grid:
                 ii, jj = ii + sl[0].start, jj + sl[1].start
                 on_pad = self._in_hole(p, ii, jj) if p.ringless else slice(None)
                 tht[ii[on_pad], jj[on_pad]] = k
+        # the design's own via in a pad joins the layers too (the pads of a plane net reach the plane through it: Router). It stays
+        # on the board: route.stitching_that_fits keeps it, and route.loose_kept_vias only takes out one that joins nothing
+        neck = board.rules.neck
+        for x, y, size, _drill, net, in_pad in board.kept_vias:
+            k = self.net_id.get(net)
+            if in_pad and k is not None and k not in self.plane_mask:
+                R = min(max(size / 2 - neck / 2, 0.75 * pitch), size / 2)  # a track end there lies on the via's copper
+                sl, px, py = self._window(x - R, y - R, x + R, y + R)
+                if sl is not None:
+                    here = np.hypot(px - x, py - y) <= R
+                    tht[sl][here & (tht[sl] == FREE)] = k
         self.tht = torch.as_tensor(tht.astype(np.int16 if len(board.nets) < 32000 else np.int32), device=device)
         # (classes, L, H, W) / (classes, H, W)
         small = np.int16 if len(board.nets) < 32000 else np.int32  # (net ids, FREE, BLOCKED: half the memory)
