@@ -37,7 +37,7 @@ run on 2026-12-20.
 
 ### Machine
 
-RAZER: RTX 3070 Laptop GPU with 8 GB, 16 threads, 13 GB of memory for WSL2, KiCad 10.0.8, Python 3.12.15, device `cuda`
+The test laptop: RTX 3070 Laptop GPU with 8 GB, 16 threads, 13 GB of memory for WSL2, KiCad 10.0.8, Python 3.12.15, device `cuda`
 with the compiled Rust core. This is the machine of 2026-12-20.
 
 ### Source and core
@@ -350,7 +350,7 @@ We looked at the seven runs without a result, on the laptop (CPU), with the stag
   in the frame is still an error, and the message now says what to do (set the Footprint field, or place the part in
   the frame). We chose this over "use the library footprint" because the designer's own hole is the better source:
   its position, size and pad are already right. A placement run on the laptop with the fix gave no missing footprint
-  and no blocking DRC error. The 2 runs still need a run on RAZER to see the routing result.
+  and no blocking DRC error. The 2 runs still need a run on the test laptop to see the routing result.
 - **`bitaxe-ultra`, placement DRC.** The two failed attempts of seed 0 have two different causes, both in frame
   items that the placer did not guard well. In `framed_s1`, the text "204" (2 mm, mirrored, on `B.Cu`) of the frame
   came within 0.134 mm of pad 2 of `C20` (rule 0.1524 mm): the placer reserved 2.0 mm of height for the text, but the ink
@@ -359,7 +359,7 @@ We looked at the seven runs without a result, on the laptop (CPU), with the stag
   Fix: text on copper or mask reserves 1.25 times its height, and text on a mask layer in a frame footprint (hidden or
   not) becomes a keep-out. Inferred, not run to the end: the new keep-outs cover both pad positions of the failed
   boards. A full placement of seed 0 on the laptop did not reproduce the error: it ended with no blocking error
-  (the placement differs from the GPU host). We did not re-run the placement on RAZER.
+  (the placement differs from the GPU host). We did not re-run the placement on the test laptop.
 - **Where placement spends its time.** We profiled `twistedfields-rp2040-base` (321 parts, 75 in the frame) on the
   CPU with a limit of 240 s for the optional iterations. The limit does not help here: 97 % of the 2900 s of the
   profiled run (the laptop was busy with other jobs) went to one call of `Problem.legalize`, in the numpy screening of
@@ -442,7 +442,7 @@ budget of the benchmark. The counts of the benchmark stay as measured.
   errors on the CPU run. (`opentendo-motherboard` has 307 open connections there, because 40 seconds are too short to
   route it.)
 
-What we did not verify: the effect on the 300-second GPU runs. To confirm, run the four boards again on RAZER with the
+What we did not verify: the effect on the 300-second GPU runs. To confirm, run the four boards again on the test laptop with the
 call of this note and compare the `routing_by_type` of the reports.
 
 ### Common small faults (2026-12-22)
@@ -511,7 +511,7 @@ benchmark runs. The counts of the benchmark stay as measured.
 
 1. Done: see [Follow-up fixes](#follow-up-fixes) for the crash of `stm32-quadcopter`, the 48 errors of
    `sparkfun-hstx-dvi` and the `via_dangling` errors.
-2. Run the four boards again on RAZER to confirm the fixes with the 300-second search.
+2. Run the four boards again on the test laptop to confirm the fixes with the 300-second search.
 3. Decide the budget rule for the baseline before more placement work: the 300 seconds of `auto` cover the placement.
    Check the `eurorack-pmod` footprint error (H1, H2) and the placement DRC stop of `bitaxe-ultra` at the same time.
 4. Repeat `antmicro-m2-pcie-adapter` and `cm4-baseboard` to separate the pitch effect from noise.

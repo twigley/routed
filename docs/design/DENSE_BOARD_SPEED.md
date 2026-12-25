@@ -26,7 +26,7 @@ Measured:
 
 ### Machine and code
 
-- RAZER: RTX 3070 Laptop GPU with 8 GB, 16 threads, 13 GB of memory for WSL2, KiCad 10.0.8, Python 3.12.15, device
+- The test laptop: RTX 3070 Laptop GPU with 8 GB, 16 threads, 13 GB of memory for WSL2, KiCad 10.0.8, Python 3.12.15, device
   `cuda` with the compiled Rust core. The machine of the earlier benchmarks.
 - BASE is `84a158e`, exported with `git archive` into `~/work_dense/BASE`, with a private Rust core built from it
   (SHA-256 of the library starts `f89f25a4ee427b9e`). NEW is BASE with the two changed files of this note,
@@ -289,7 +289,7 @@ The fab and board minimums are a floor. A width or via above the default stays, 
 On `zynq-sdr-dongle` (5472 tracks, 928 vias read, jlcpcb floors): the router takes 0.1 mm track, 0.4 / 0.2 mm via
 and 0.125 mm clearance, in place of 0.25, 0.6 / 0.3 and 0.2 mm. The grid cell halves (0.056 to 0.028 mm), so the grid
 has about 4 times the cells. This costs memory and search time. The effect on the number of connections with no way is
-in the CPU check below, or on RAZER with the commands in the report of this change.
+in the CPU check below, or on the test laptop with the commands in the report of this change.
 
 The input DRC of the board and the fab check still judge the result. The inference does not make net classes, so a
 power net gets no wider track than the others.

@@ -13,7 +13,7 @@ The earlier numbers come from 68 boards that we used for months. How does the ro
 
 - **Commit:** `0fb14b1`. Later work on the working branch (chip clearance rules, a time limit on the last checks, Stop)
   is not in these numbers.
-- **Machine:** RAZER, RTX 3070 Laptop GPU with 8 GB, in WSL2.
+- **Machine:** The test laptop, RTX 3070 Laptop GPU with 8 GB, in WSL2.
 - **Task:** route each board again with a search budget of 300 s, one run at a time. A run that took more than 1500 s
   was ended.
 - **Count:** the open connections and the routing errors that KiCad's design rule check (DRC) finds. "Connected" means

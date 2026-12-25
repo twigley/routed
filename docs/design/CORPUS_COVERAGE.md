@@ -125,7 +125,7 @@ The time of one board comes from the 43 boards of the [benchmark of 2026-12-21](
 | Held-out part | about 2.0 h | about 5.2 h |
 | Weekly set | about 6.3 h | about 15 h |
 
-The daily panel has no board over 1000 connections. We chose its boards so that the mean times, each multiplied by 1.6, add up to under 2 hours. The 700 to 1000 band has one measured board, so its time is a rough value. The times do not include a second run or four seeds. The RAZER machine may be faster or slower than this laptop; no run was made there.
+The daily panel has no board over 1000 connections. We chose its boards so that the mean times, each multiplied by 1.6, add up to under 2 hours. The 700 to 1000 band has one measured board, so its time is a rough value. The times do not include a second run or four seeds. The test laptop may be faster or slower than this laptop; no run was made there.
 
 ## What a larger corpus can and cannot tell
 
