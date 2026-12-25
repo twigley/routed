@@ -1,0 +1,12 @@
+V mix seed 0 nets 41 util 0.35 B 55 | fixed: score 0.09 unrouted 0 vias 6 exactfail 2 worst 0.05 (12s) | moved: score 0.00 unrouted 0 vias 4 exactfail 0 worst 0.00 (2s) move mean 0.20 max 0.96
+V mix seed 0 nets 41 util 0.45 B 48 | fixed: score 0.39 unrouted 0 vias 9 exactfail 4 worst 0.19 (14s) | moved: score 0.00 unrouted 0 vias 10 exactfail 0 worst 0.00 (4s) move mean 0.30 max 1.61
+V mix seed 1 nets 45 util 0.35 B 58 | fixed: score 0.15 unrouted 0 vias 16 exactfail 1 worst 0.07 (15s) | moved: score 0.00 unrouted 0 vias 14 exactfail 0 worst 0.00 (4s) move mean 0.20 max 0.85
+V mix seed 1 nets 45 util 0.45 B 51 | fixed: score 0.17 unrouted 0 vias 10 exactfail 1 worst 0.23 (11s) | moved: score 0.00 unrouted 0 vias 8 exactfail 0 worst 0.00 (3s) move mean 0.08 max 0.41
+V mix seed 2 nets 44 util 0.35 B 57 | fixed: score 0.24 unrouted 0 vias 8 exactfail 2 worst 0.20 (14s) | moved: score 0.00 unrouted 0 vias 7 exactfail 0 worst 0.00 (3s) move mean 0.23 max 0.97
+V mix seed 2 nets 44 util 0.45 B 50 | fixed: score 0.18 unrouted 0 vias 8 exactfail 2 worst 0.08 (12s) | moved: score 0.00 unrouted 0 vias 8 exactfail 0 worst 0.00 (3s) move mean 0.12 max 0.61
+V mix seed 3 nets 40 util 0.35 B 54 | fixed: score 0.11 unrouted 0 vias 5 exactfail 1 worst 0.05 (12s) | moved: score 0.00 unrouted 0 vias 5 exactfail 0 worst 0.00 (3s) move mean 0.17 max 0.96
+V mix seed 3 nets 40 util 0.45 B 47 | fixed: score 0.00 unrouted 0 vias 5 exactfail 0 worst 0.00 (6s) | moved: score 0.00 unrouted 0 vias 5 exactfail 0 worst 0.00 (2s) move mean 0.06 max 0.39
+V mix seed 4 nets 48 util 0.35 B 61 | fixed: score 0.19 unrouted 0 vias 8 exactfail 1 worst 0.22 (19s) | moved: score 0.00 unrouted 0 vias 11 exactfail 0 worst 0.01 (4s) move mean 0.23 max 0.96
+V mix seed 4 nets 48 util 0.45 B 53 | fixed: score 0.05 unrouted 0 vias 11 exactfail 2 worst 0.39 (19s) | moved: score 0.00 unrouted 0 vias 10 exactfail 0 worst 0.00 (6s) move mean 0.29 max 1.29
+V mix seed 5 nets 44 util 0.35 B 57 | fixed: score 0.19 unrouted 0 vias 12 exactfail 3 worst 0.10 (23s) | moved: score 0.00 unrouted 0 vias 10 exactfail 0 worst 0.00 (4s) move mean 0.19 max 1.13
+V mix seed 5 nets 44 util 0.45 B 50 | fixed: score 0.20 unrouted 0 vias 12 exactfail 1 worst 0.10 (17s) | moved: score 0.00 unrouted 0 vias 12 exactfail 0 worst 0.00 (4s) move mean 0.17 max 1.14

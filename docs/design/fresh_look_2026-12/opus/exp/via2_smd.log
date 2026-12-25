@@ -1,0 +1,16 @@
+V smd seed 0 nets 41 util 0.35 B 55 | fixed: score 0.33 unrouted 0 vias 12 exactfail 4 worst 1.05 (10s) | moved: score 0.00 unrouted 0 vias 12 exactfail 1 worst 1.05 (3s) move mean 0.23 max 1.30
+V smd seed 0 nets 41 util 0.45 B 48 | fixed: score 0.48 unrouted 0 vias 20 exactfail 5 worst 0.10 (17s) | moved: score 0.00 unrouted 0 vias 18 exactfail 0 worst 0.00 (5s) move mean 0.57 max 2.21
+V smd seed 1 nets 45 util 0.35 B 58 | fixed: score 0.84 unrouted 0 vias 28 exactfail 7 worst 0.11 (22s) | moved: score 0.00 unrouted 0 vias 26 exactfail 0 worst 0.00 (4s) move mean 0.58 max 1.33
+V smd seed 1 nets 45 util 0.45 B 51 | fixed: score 0.24 unrouted 0 vias 24 exactfail 2 worst 0.09 (13s) | moved: score 0.00 unrouted 0 vias 24 exactfail 0 worst 0.00 (3s) move mean 0.17 max 0.80
+V smd seed 2 nets 44 util 0.35 B 57 | fixed: score 0.24 unrouted 0 vias 14 exactfail 2 worst 0.06 (16s) | moved: score 0.00 unrouted 0 vias 14 exactfail 0 worst 0.00 (3s) move mean 0.19 max 1.00
+V smd seed 2 nets 44 util 0.45 B 50 | fixed: score 0.18 unrouted 0 vias 18 exactfail 2 worst 0.05 (17s) | moved: score 0.00 unrouted 0 vias 18 exactfail 0 worst 0.00 (3s) move mean 0.23 max 1.05
+V smd seed 3 nets 40 util 0.35 B 54 | fixed: score 0.71 unrouted 0 vias 10 exactfail 5 worst 0.09 (18s) | moved: score 0.00 unrouted 0 vias 12 exactfail 0 worst 0.00 (3s) move mean 0.20 max 0.93
+V smd seed 3 nets 40 util 0.45 B 47 | fixed: score 0.10 unrouted 0 vias 8 exactfail 1 worst 0.05 (13s) | moved: score 0.00 unrouted 0 vias 8 exactfail 0 worst 0.00 (2s) move mean 0.09 max 0.54
+V smd seed 4 nets 48 util 0.35 B 61 | fixed: score 0.82 unrouted 0 vias 22 exactfail 3 worst 0.27 (24s) | moved: score 0.00 unrouted 0 vias 16 exactfail 0 worst 0.00 (7s) move mean 0.32 max 1.03
+V smd seed 4 nets 48 util 0.45 B 53 | fixed: score 0.34 unrouted 0 vias 26 exactfail 3 worst 0.08 (29s) | moved: score 0.00 unrouted 0 vias 22 exactfail 0 worst 0.00 (12s) move mean 0.79 max 2.11
+V smd seed 5 nets 44 util 0.35 B 57 | fixed: score 0.74 unrouted 0 vias 14 exactfail 5 worst 0.10 (21s) | moved: score 0.00 unrouted 0 vias 14 exactfail 0 worst 0.00 (5s) move mean 0.25 max 0.99
+V smd seed 5 nets 44 util 0.45 B 50 | fixed: score 0.32 unrouted 0 vias 24 exactfail 1 worst 0.08 (28s) | moved: score 0.00 unrouted 0 vias 24 exactfail 0 worst 0.01 (8s) move mean 0.48 max 2.13
+V smd seed 6 nets 45 util 0.35 B 58 | fixed: score 1.29 unrouted 0 vias 22 exactfail 10 worst 0.10 (33s) | moved: score 0.00 unrouted 0 vias 16 exactfail 0 worst 0.00 (5s) move mean 0.71 max 2.25
+V smd seed 6 nets 45 util 0.45 B 51 | fixed: score 0.08 unrouted 0 vias 26 exactfail 1 worst 0.04 (19s) | moved: score 0.00 unrouted 0 vias 24 exactfail 0 worst 0.00 (6s) move mean 0.42 max 1.27
+V smd seed 7 nets 46 util 0.35 B 59 | fixed: score 0.03 unrouted 0 vias 22 exactfail 1 worst 1.05 (18s) | moved: score 0.00 unrouted 0 vias 22 exactfail 0 worst 0.01 (9s) move mean 0.38 max 0.91
+V smd seed 7 nets 46 util 0.45 B 52 | fixed: score 0.14 unrouted 0 vias 20 exactfail 2 worst 0.05 (17s) | moved: score 0.00 unrouted 0 vias 20 exactfail 0 worst 0.00 (5s) move mean 0.29 max 1.00
