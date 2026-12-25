@@ -31,3 +31,18 @@ These are the numbers that the study named before the change.
 3. No run has a new clearance error or mask bridge at a pad that this change opens. KiCad checks the board with the designer's own rules.
 
 An opened pad can also add congestion, as in the [pad margin trial](../pad_margin/README.md). But these are faults, not a choice: if rule 1 or 2 fails, we look for the reason and do not simply drop the change.
+
+## The via that the designer put in a pad
+
+A fourth fault of the same study: a via of the design in a pad stays on the board, but the maps did not know that it joins the layers for its net. Now they do. It is a change of its own, because it
+acts on many boards: 541 pads on 27 of 104 boards. On `zynq-som-pinguz`, the connections with no way fall from 9 to 2.
+
+**The arms.** "Old" has the three corrections above. "New" has this one too. Three orders, 300 s, the same laptop.
+
+**The boards.** `zynq-som-pinguz`, `butterstick`, `moteus-r5`, `zynq-sdr-dongle`, `corne-cherry-hotswap` and `hardware-gatedriver`: the pattern is common on each of them.
+
+**The rule, written before the first run:**
+
+1. The open connections of all boards together do not rise, and those of `zynq-som-pinguz` fall.
+2. No board gets worse by more than the larger of 0.5 and the spread of the old arm, in open connections or in routing errors.
+3. No run has a `via_dangling` error, or a connection that the router calls joined and KiCad calls open, at such a via.
