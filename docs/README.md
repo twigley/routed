@@ -75,6 +75,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Late margin with moves trial](design/trials/late_margin_move/README.md) | Why the late margin step gained so little, and a version that may move other connections: too small a gain, not added | design note (2026-12-25) |
 | [Three fresh looks](design/fresh_look_2026-12/README.md) | Three AI models answer the core question without our code or results: where they agree, what is worth a test, and what failed | design note (2026-12-25) |
 | [Panel and blind review](design/fresh_look_2026-12/panel/README.md) | Five agents argue about the core question in four rounds, and three others review the result blind: the routes that are left, and what was thrown away | design note (2026-12-25) |
+| [Reading pads right](design/trials/read_pads/README.md) | Three faults that closed pads for no reason: the corrections and their trial | design note (2026-12-25, trial planned) |
 | [Two counts on saved boards](design/trials/saved_board_counts/README.md) | How many open connections are on nets with three or more pads, and how often a via of another net takes the last via place of a pad | design note (2026-12-25) |
 | [The designer's copper](design/trials/designer_copper/README.md) | How the designers connected the pads where our router finds no way: 26 % are bugs of our model, 46 % our choices, 29 % rules that the designer broke | design note (2026-12-25) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
