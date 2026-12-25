@@ -1,9 +1,9 @@
 """Nets that KiCad finds in pieces on the written board, although the router has a path for each connection."""
 
-from pcbroute.router import board as bmod
-from pcbroute.router import rejoin
-from pcbroute.router.quality import _copper
-from pcbroute.router.route import Router
+from copperway.router import board as bmod
+from copperway.router import rejoin
+from copperway.router.quality import _copper
+from copperway.router.route import Router
 
 EDGE = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
                 for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])

@@ -137,7 +137,7 @@ as history.
 ## Own router (M10)
 
 See the [M10 report](../history/M10_REPORT.md).
-- **Prototype** — doing (2026-11-29): `python -m pcbroute.router.route` — our board reader, GPU raster and
+- **Prototype** — doing (2026-11-29): `python -m copperway.router.route` — our board reader, GPU raster and
   batched negotiated-congestion search, KiCad DRC as referee. First boards fully routed and DRC-clean where
   KiCad's router was not (olimex-rvpc: 0 unconnected in 44 s vs 6 unrouted + 3 DRV in 10 min).
 - Found in the pilot (KiCad's router on 22 designer placements, 10 min): 1 of 18 loadable boards routed clean,
@@ -161,7 +161,7 @@ See the [M10 report](../history/M10_REPORT.md).
     [DRU audit](DRU_AUDIT.md)); supply nets found by name (`infer.is_power`, [power widths](POWER_WIDTHS.md)); via clean-up pass
     (`_unvia`: werkzeug 72 -> 63 vias, the designer has 41); geometry report in report.json (acute corners, Y-joins,
     slack against the designer's); Intel GPU (PyTorch XPU) path, [Intel XPU](../platforms/INTEL_XPU.md); the GPU router became the default
-    for `pcbroute auto` (2026-12-09) and the only router (2026-12-22); a warning when the `--frame` board already
+    for `copperway auto` (2026-12-09) and the only router (2026-12-22); a warning when the `--frame` board already
     has tracks (the GPU router removes them unless you keep them).
   - Done since (2026-12-20 to 2026-12-22, see the [assessment](../ASSESSMENT.md#what-changed-on-this-branch)): a net
     class via size is used for the nets of that class ([limitations](../LIMITATIONS.md)); locked tracks and vias are kept
@@ -216,14 +216,14 @@ See the [M10 report](../history/M10_REPORT.md).
   the 43 development boards, 27 are fully connected and 22 are routing-clean. Of the 25 held-out boards, 10 are fully
   connected and 7 are routing-clean. See the [benchmark](BENCHMARK_2026-12-21.md) and the
   [assessment](../ASSESSMENT.md#current-benchmark).
-- **Benchmark seeds** — done (2026-12-22): the default seeds of `pcbroute.bench.paired` are 0, 4, 8 and 12. The placer tries
+- **Benchmark seeds** — done (2026-12-22): the default seeds of `copperway.bench.paired` are 0, 4, 8 and 12. The placer tries
   seeds s to s+3, so results with seeds 0 to 3 are not independent samples
   ([protocol](BENCHMARK_PROTOCOL.md#seeds)).
 - **Broad corpus** — doing (2026-11-29): 122 human designs (2-12 layers, 5-1213 parts, 14 application
   groups) to judge changes on instead of dual_smd; footprint libraries (submodules) being fetched. Next: router
   test (rip the designer's copper, re-route their placement) and placement test (outline + connectors / holes
   pinned, place from the schematic) per board, short budgets.
-- **Repeatable A/B suite** — done (2026-11-29), results in the [M9 report](../history/M9_REPORT.md): `python -m pcbroute.bench.suite examples/bench/m9_suite.yaml
+- **Repeatable A/B suite** — done (2026-11-29), results in the [M9 report](../history/M9_REPORT.md): `python -m copperway.bench.suite examples/bench/m9_suite.yaml
   out/` — demos + dual_smd (schematic and hand placement), 3 seeds, escape-room and stacking A/B; results in
   out/results.jsonl + summary.md. Runs from a frozen git worktree so code edits cannot leak into it. The numbers of
   this suite were routed with the legacy router.

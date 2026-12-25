@@ -88,7 +88,7 @@ this: its circuit and placement did not change, and the USB pair moved from 24 %
 **`usbc_uart`, RULES NOT MET.** The pair `/USB_D+` and `/USB_D-` runs at its 0.2 mm gap on 16 % of its length (80 % is
 needed), and the two lengths differ by 0.88 mm (0.5 mm is allowed). The cause is the board and the router. The pair has
 five pads on each net, and the pads of J1 are interleaved. The 80 % and the 0.5 mm are limits of the router
-(`COUPLED_SHARE` and `match_mm` in `pcbroute/verify/si_rules.py`). The rules file of the board gives only the gap. The
+(`COUPLED_SHARE` and `match_mm` in `copperway/verify/si_rules.py`). The rules file of the board gives only the gap. The
 CH340C data sheet gives neither limit. We changed neither the board nor the rule.
 
 **`rp2040_4layer`, RULES NOT MET.** The router already used the width for 90 ohm on most of the pair before we set the class

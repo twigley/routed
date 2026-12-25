@@ -20,8 +20,8 @@ from pathlib import Path
 
 
 def scan(job) -> dict:
-    from pcbroute.io import sexpr
-    from pcbroute.place import board, experiments, run
+    from copperway.io import sexpr
+    from copperway.place import board, experiments, run
     slug, pcb = job
     out = {"slug": slug, "schematic": pcb.with_suffix(".kicad_sch").is_file()}
     try:

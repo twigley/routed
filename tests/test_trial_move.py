@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.bench import trial_move as trial
-from pcbroute.io import sexpr
+from copperway.bench import trial_move as trial
+from copperway.io import sexpr
 
 
 def _board(tmp_path, extra="", attrs="", x=5):

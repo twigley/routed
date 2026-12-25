@@ -4,16 +4,16 @@
 
 ## Method
 
-The [paired staging tool](../../pcbroute/bench/paired.py) copied the corpus projects and retained source footprints. It pinned mechanical parts, connectors and ICs in the frame. The PMW3360 breakout used seven pinned references among 20 designer parts. Machdyne Werkzeug used 19 among 56. Both are two-layer boards. The source revisions were `cd8874d863a454403262b8525a7f16351b66f0b8` and `567c961c969ffb72cac603f642b55aa5626c0b36`, respectively.
+The [paired staging tool](../../copperway/bench/paired.py) copied the corpus projects and retained source footprints. It pinned mechanical parts, connectors and ICs in the frame. The PMW3360 breakout used seven pinned references among 20 designer parts. Machdyne Werkzeug used 19 among 56. Both are two-layer boards. The source revisions were `cd8874d863a454403262b8525a7f16351b66f0b8` and `567c961c969ffb72cac603f642b55aa5626c0b36`, respectively.
 
 I ran the working tree based on `2c2592c` in WSL with an Intel XPU, KiCad 10.0.6 and the JLCPCB profile. Each job had a soft 90 s auto budget and a 180 s process timeout. The harness ran strict verification separately. Schematic parity was not requested. The two suites overlapped on the same host. Times show observed costs only. They cannot establish a speed advantage. The harness records source hashes at suite launch. Development continued during the pilot, including a fix for power move rounding before the power run. Freeze the code and run sequentially to reproduce the comparison under controlled conditions.
 
 | Variant | Experiment |
 |---|---|
 | fixed | Baseline with all three switches off |
-| capacity | `PCBROUTE_PLACE_CAPACITY=1` discounts space occupied by pads, keep-outs and cutouts in the congestion estimate |
-| align | `PCBROUTE_PLACE_ALIGN=1` tries small legal moves to align the pads of two-terminal signal nets |
-| power | `PCBROUTE_PLACE_POWER_ANCHORS=1` tries small legal moves toward declared supply outputs or fixed connector fallback pins |
+| capacity | `COPPERWAY_PLACE_CAPACITY=1` discounts space occupied by pads, keep-outs and cutouts in the congestion estimate |
+| align | `COPPERWAY_PLACE_ALIGN=1` tries small legal moves to align the pads of two-terminal signal nets |
+| power | `COPPERWAY_PLACE_POWER_ANCHORS=1` tries small legal moves toward declared supply outputs or fixed connector fallback pins |
 
 The [follow-up experiment](trials/README.md) checks changed poses and full KiCad errors, then routes selected layouts under an equal search allowance.
 
@@ -44,9 +44,9 @@ Start in a fresh directory for benchmark results. The fixed, capacity, align and
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m pcbroute.bench.paired .work/corpus stage --boards pmw3360-breakout machdyne-werkzeug --budget 90s --timeout 180
-python -m pcbroute.bench.suite stage/paired.yaml pmw-results --cases pmw3360-breakout --variants fixed capacity align power --seeds 0
-python -m pcbroute.bench.suite stage/paired.yaml werkzeug-results --cases machdyne-werkzeug --variants fixed capacity --seeds 0
+python -m copperway.bench.paired .work/corpus stage --boards pmw3360-breakout machdyne-werkzeug --budget 90s --timeout 180
+python -m copperway.bench.suite stage/paired.yaml pmw-results --cases pmw3360-breakout --variants fixed capacity align power --seeds 0
+python -m copperway.bench.suite stage/paired.yaml werkzeug-results --cases machdyne-werkzeug --variants fixed capacity --seeds 0
 ```
 
 Inspect `results.jsonl` and the manifest of each job. The placement logs under `framed_s*/placed/placement.json` contain `experiments.enabled` and `moves_by_seed` for enabled experiments. Move counts apply to internal placement restarts, not separate route trials. Capacity changes the congestion map and does not use the move pass. Compare the final footprint positions on the selected board as well as these internal counts.

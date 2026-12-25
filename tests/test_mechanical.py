@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.place import run
-from pcbroute.verify import drc_kicad
+from copperway import cli
+from copperway.place import run
+from copperway.verify import drc_kicad
 
 
 @pytest.fixture(autouse=True)

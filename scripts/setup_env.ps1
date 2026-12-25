@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Sudo-free (no administrator) setup of pcbroute on native Windows 10/11. The equivalent of scripts/setup_env.sh.
+  Sudo-free (no administrator) setup of copperway on native Windows 10/11. The equivalent of scripts/setup_env.sh.
 .DESCRIPTION
-  Most users start Start-pcbroute.cmd, which checks the PC, calls this script and opens the page. ASCII only on purpose: Windows PowerShell 5.1
+  Most users start Start-copperway.cmd, which checks the PC, calls this script and opens the page. ASCII only on purpose: Windows PowerShell 5.1
   reads a BOM-less file in the ANSI code page.
 
     .\scripts\setup_env.ps1            micromamba env, PyTorch (CUDA build if nvidia-smi works, else the Intel XPU build
-                                       if Windows lists an Intel GPU, else CPU), askiff, pcbroute, a kicad-cli check.
+                                       if Windows lists an Intel GPU, else CPU), askiff, copperway, a kicad-cli check.
     .\scripts\setup_env.ps1 -DryRun    print what each step would do (incl. the GPU decision and the exact pip command);
                                        downloads and installs nothing
     -Xpu / -NoXpu                      force / forbid the Intel XPU build; -TorchIndex xpu|cpu|cu126|<url> overrides the index
@@ -54,9 +54,9 @@ if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Error 'PowerShell 5.1 or newe
 
 $Root = Split-Path -Parent $PSScriptRoot
 $Work = Join-Path $Root '.work'
-if ($env:PCBROUTE_WORK) { $Work = $env:PCBROUTE_WORK }
+if ($env:COPPERWAY_WORK) { $Work = $env:COPPERWAY_WORK }
 elseif (-not (Test-Path (Join-Path $Work 'mamba\envs\pcbroute\python.exe')) -and $env:USERPROFILE) {
-    $userWork = Join-Path $env:USERPROFILE 'pcbroute'      # the install of Start-pcbroute.cmd: use it, do not make a second one
+    $userWork = Join-Path $env:USERPROFILE 'copperway'      # the install of Start-copperway.cmd: use it, do not make a second one
     if (Test-Path (Join-Path $userWork 'mamba\envs\pcbroute\python.exe')) { $Work = $userWork }
 }
 $env:MAMBA_ROOT_PREFIX = Join-Path $Work 'mamba'
@@ -106,7 +106,7 @@ if (Test-Path $MM) {
     Remove-Item -Force $tmp
 }
 
-Step "environment 'pcbroute' (Python 3.12)"
+Step "environment 'copperway' (Python 3.12)"
 $Creating = Join-Path $Work 'env-creating.txt'              # exists only while the environment is being made
 if ((Test-Path $Creating) -and (Test-Path $EnvDir) -and -not $DryRun) {
     Write-Host '    the last setup stopped halfway: making the environment again (downloaded packages are kept)'
@@ -129,7 +129,7 @@ function Get-Out {
 }
 
 # The GPU decision: NVIDIA (nvidia-smi works) -> cuda, else an Intel GPU Windows lists -> xpu, else cpu.
-# Mirrors pcbroute/platform_windows.py pick_gpu / torch_index (tests/test_windows_xpu.py checks both).
+# Mirrors copperway/platform_windows.py pick_gpu / torch_index (tests/test_windows_xpu.py checks both).
 $adapters = @()
 $smi = $null
 if ($AdaptersJson) {
@@ -244,14 +244,14 @@ if ((Test-Path $Py) -and (Test-Quiet $Py @('-c', 'import askiff, pytest, matplot
     Run-It $Py @('-m', 'pip', 'install', '-q', 'askiff @ https://github.com/antmicro/askiff/archive/11f1820fa90761f1106159b62a0001d6d979ef99.zip', 'pytest', 'matplotlib')
 }
 
-Step "pcbroute (editable install from $Root)"
+Step "copperway (editable install from $Root)"
 Run-It $Py @('-m', 'pip', 'install', '-q', '-e', $Root)
 
 Step 'numba (optional: routing on the CPU is 14-35x faster with it; same routes)'
 if (-not $DryRun -and (Test-Quiet $Py @('-c', 'import numba'))) {
     Skip 'numba is already importable'
 } elseif ($DryRun) {
-    Write-Host "    would run: $Py -m pip install -q numba   (non-fatal: pcbroute works without it)"
+    Write-Host "    would run: $Py -m pip install -q numba   (non-fatal: copperway works without it)"
 } else {
     try { Run-It $Py @('-m', 'pip', 'install', '-q', 'numba') }
     catch { Write-Warning "numba could not be installed; routing on the CPU stays slow (optional: $Py -m pip install numba)" }
@@ -271,38 +271,38 @@ if ($kind -eq 'cuda' -or $kind -eq 'rocm') {
     if ($wheel) {
         Run-It $Py @('-m', 'pip', 'install', '-q', '--no-deps', '--force-reinstall', $wheel)
     } else {
-        Write-Warning 'This folder has no file wheels\pcbroute_core-...-win_amd64.whl. Without it pcbroute routes on the CPU. The ZIP file of a pcbroute release has the file.'
+        Write-Warning 'This folder has no file wheels\pcbroute_core-...-win_amd64.whl. Without it Copperway routes on the CPU. The ZIP file of a copperway release has the file.'
     }
 }
 
 if ($kind -eq 'xpu') {
     Step 'Intel GPU check (torch.xpu and the stock-op self-check)'
     if ($DryRun) {
-        Write-Host "    would run: $Py -W ignore -m pcbroute.router.xpu_compat   (only if torch.xpu.is_available())"
+        Write-Host "    would run: $Py -W ignore -m copperway.router.xpu_compat   (only if torch.xpu.is_available())"
     } else {
         $avail = Get-Out $Py @('-W', 'ignore', '-c', "import torch; print(int(hasattr(torch, 'xpu') and torch.xpu.is_available())); print(torch.__version__); print(torch.xpu.get_device_name(0) if hasattr(torch, 'xpu') and torch.xpu.is_available() else '')")
         $av = @($avail -split "`n" | ForEach-Object { $_.Trim() })
         if ($av.Count -ge 2 -and $av[0] -eq '1') {
             Write-Host "    torch $($av[1]) sees the Intel GPU: $($av[2])"
             $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-            $rep = & $Py -W ignore -m pcbroute.router.xpu_compat 2>&1 | Select-Object -First 3
+            $rep = & $Py -W ignore -m copperway.router.xpu_compat 2>&1 | Select-Object -First 3
             $ErrorActionPreference = $old
             $rep | ForEach-Object { Write-Host "    $_" }
-            Write-Host '    verdict: XPU works. "shim still needed" is fine: pcbroute installs it by itself only when this probe finds a wrong op.'
+            Write-Host '    verdict: XPU works. "shim still needed" is fine: copperway installs it by itself only when this probe finds a wrong op.'
             Write-Host '    next: python scripts\xpu_smoke.py   (routes a test board on XPU and CPU; please send back its summary)'
         } else {
-            Write-Warning 'torch.xpu is NOT available. Plain words: PyTorch cannot see the Intel GPU. Usual causes: (1) the Intel graphics driver is older than 32.0.101.9175 or a generic Microsoft driver is active: install the current driver from Intel or the laptop maker and reboot; (2) the CPU build of torch got installed: run the two pip commands printed above under PyTorch; (3) a remote desktop session (no GPU there). pcbroute still works on the CPU.'
+            Write-Warning 'torch.xpu is NOT available. Plain words: PyTorch cannot see the Intel GPU. Usual causes: (1) the Intel graphics driver is older than 32.0.101.9175 or a generic Microsoft driver is active: install the current driver from Intel or the laptop maker and reboot; (2) the CPU build of torch got installed: run the two pip commands printed above under PyTorch; (3) a remote desktop session (no GPU there). copperway still works on the CPU.'
         }
     }
 }
 
 Step 'kicad-cli (KiCad 10: reads schematics, final DRC)'
 if ($DryRun) {
-    Write-Host '    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, %ProgramFiles%\KiCad\*\bin, %LocalAppData%\Programs\KiCad\*\bin) and warn if it is missing'
+    Write-Host '    would look for kicad-cli (COPPERWAY_KICAD_CLI, PATH, %ProgramFiles%\KiCad\*\bin, %LocalAppData%\Programs\KiCad\*\bin) and warn if it is missing'
 } else {
-    $found = & $Py -c "from pcbroute.verify.drc_kicad import find_kicad_cli as f; print(f() or '')"
+    $found = & $Py -c "from copperway.verify.drc_kicad import find_kicad_cli as f; print(f() or '')"
     if ($found) { Write-Host "    found: $found" } else {
-        Write-Warning 'kicad-cli not found. Install KiCad 10: https://www.kicad.org/download/windows/ (default folder) or `winget install KiCad.KiCad`, or set PCBROUTE_KICAD_CLI to the kicad-cli.exe path. pcbroute needs it to read schematics and for the final check.'
+        Write-Warning 'kicad-cli not found. Install KiCad 10: https://www.kicad.org/download/windows/ (default folder) or `winget install KiCad.KiCad`, or set COPPERWAY_KICAD_CLI to the kicad-cli.exe path. Copperway needs it to read schematics and for the final check.'
     }
 }
 
@@ -310,8 +310,8 @@ Write-Host ''
 if ($DryRun) {
     Write-Host 'dry run finished: nothing was changed.'
 } else {
-    Write-Host "installed: micromamba env 'pcbroute' ($EnvDir), torch, askiff, pcbroute"
+    Write-Host "installed: micromamba env 'copperway' ($EnvDir), torch, askiff, copperway"
 }
 if ($kind -eq 'xpu') { Write-Host 'Triton scans on Intel (20-60x fewer rounds on Linux) need MSVC Build Tools + the Level Zero SDK: manual, see docs/platforms/INTEL_XPU.md. Without them the plain path runs.' }
-Write-Host "check:  & '$Py' -m pcbroute.cli check-env"
-Write-Host "run:    & '$Py' -m pcbroute.cli ui          (add --make-shortcut for a Desktop icon)"
+Write-Host "check:  & '$Py' -m copperway.cli check-env"
+Write-Host "run:    & '$Py' -m copperway.cli ui          (add --make-shortcut for a Desktop icon)"

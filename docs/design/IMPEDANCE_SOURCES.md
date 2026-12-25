@@ -2,12 +2,12 @@
 
 Status: design note, 2026-12-20.
 
-`pcbroute/constraints/impedance.py` contains two models of the impedance of a track:
+`copperway/constraints/impedance.py` contains two models of the impedance of a track:
 
 - **Simple model** (`microstrip_ipc` and the other `*_ipc` functions): the published IPC-2141 closed forms. They give
   the width for a target impedance.
 - **Accurate model** (`microstrip_z0`, `microstrip_zdiff`, `stripline_z0`, `stripline_zdiff`): our own numerical field
-  solution. It checks the simple model, and `pcbroute verify --critical-nets` uses it.
+  solution. It checks the simple model, and `copperway verify --critical-nets` uses it.
 
 A microstrip is a track on an outer layer over one plane. A stripline is a track midway between two planes.
 

@@ -9,4 +9,4 @@ dependencies:
 - scipy
 - pyyaml
 - pytest
-name: pcbroute
+name: copperway

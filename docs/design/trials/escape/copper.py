@@ -14,9 +14,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from pcbroute.constraints import rules_file  # noqa: E402
-from pcbroute.io import sexpr  # noqa: E402
-from pcbroute.router import board as bmod  # noqa: E402
+from copperway.constraints import rules_file  # noqa: E402
+from copperway.io import sexpr  # noqa: E402
+from copperway.router import board as bmod  # noqa: E402
 
 HEADS = ("segment", "arc", "via")
 SLIVER = 0.05  # mm: a piece shorter than this is not cut off, it stays with its neighbour
@@ -219,7 +219,7 @@ def pad_corners(p) -> list:
 
 def to_hull(h: np.ndarray, pts: np.ndarray) -> np.ndarray:
     """Distance of points (n, 2) to a convex polygon, 0 inside."""
-    from pcbroute.router.escape import _pt_segs
+    from copperway.router.escape import _pt_segs
     d = _pt_segs(pts[:, None], h[None], np.roll(h, -1, 0)[None]).min(1)
     if len(h) > 2:
         e = np.roll(h, -1, 0) - h

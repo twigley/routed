@@ -80,6 +80,6 @@ KiCad's own DRC. We compared the result with the designer's own routing of the s
   qualified.
 - **Platforms.** Linux and WSL2 are tested. Native Windows has done full runs on one Windows 11 laptop. Native Linux and
   macOS have no full run yet.
-  The schematic and the frame must be KiCad 10. pcbroute upgrades older frames to KiCad 10 on a copy.
+  The schematic and the frame must be KiCad 10. Copperway upgrades older frames to KiCad 10 on a copy.
 
 Known gaps and open work: [GAPS](design/GAPS.md).

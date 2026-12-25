@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import run
-from pcbroute.verify import drc_kicad
+from copperway.io import sexpr
+from copperway.place import run
+from copperway.verify import drc_kicad
 
 
 @pytest.fixture

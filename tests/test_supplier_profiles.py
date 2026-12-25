@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from pcbroute.verify import fab, practice
+from copperway.verify import fab, practice
 
 
 def _board(tmp_path, *parts, thickness=0.035, multi=False):

@@ -49,7 +49,7 @@ Test machine: a MacBook Pro (macOS 26.6.2, arm64, torch 2.15.0, MPS available), 
 
 ## 2. Operation audit
 
-How we did the audit: we searched `pcbroute/router/*.py` with grep (the counts below are call sites in route.py,
+How we did the audit: we searched `copperway/router/*.py` with grep (the counts below are call sites in route.py,
 grid.py and escape.py). We also ran the router on the CPU with `torch.as_tensor` hooked, to find float64 tensors. The
 `si` route created no float64 device tensor (verified by that run, 2026-12-09).
 
@@ -81,7 +81,7 @@ risk exists the row says so.
 | `torch.unique` (no dim) | route.py 7 sites (`_foot`, `_foot_group`) | unknown. Tracker: `_unique2` missing in May 2022; a July 2026 commit "Fast atomic-free path for flat torch.unique" is referenced (verified: tracker text). So probably native now (inferred) |
 | `repeat_interleave` with a tensor of counts | route.py 7 sites (`_foot_group`, `_costs_core`, `_bad`) | unknown. Wrong rows on stock XPU ([Intel XPU](INTEL_XPU.md)); a correctness check is in the smoke script |
 | `sort` / `argsort` | `.sort(` is Python list sort in all but one place; `quality.py` argsort 1 | unknown, low relevance (small, per batch) |
-| `cumsum`, `cummax`, `cummin`, `scatter*`, `searchsorted`, `bucketize`, `topk`, `masked_select`, `torch.compile`, CUDA streams/graphs on device, pinned memory, `non_blocking`, `.item()` | **not used** in `pcbroute/router/` (grep: 0 hits) | not needed. (Relevant only for option 4d.) Tracker: `cummax` was requested Aug 2026, no implementation mentioned (verified: tracker text) |
+| `cumsum`, `cummax`, `cummin`, `scatter*`, `searchsorted`, `bucketize`, `topk`, `masked_select`, `torch.compile`, CUDA streams/graphs on device, pinned memory, `non_blocking`, `.item()` | **not used** in `copperway/router/` (grep: 0 hits) | not needed. (Relevant only for option 4d.) Tracker: `cummax` was requested Aug 2026, no implementation mentioned (verified: tracker text) |
 | `index_add_` (float, duplicate indices) | route.py 6 sites (occupancy +/-1) | unknown; smoke checks exactness vs CPU with duplicates |
 | `index_put_(..., accumulate=True)` (3 index tensors) | route.py 743 (history cost) | unknown. A parallel-kernel determinism fix existed (https://github.com/pytorch/pytorch/pull/97660, via search results); no open correctness issue for accumulate was found in one search (not proof) |
 | `bincount`, `gather` (grid.py 9), `torch.where`, `isfinite`, `any/all`, `amin`, `minimum`, `add(out=)`, `masked_fill_`, `clone`, `torch.equal` | grid.py plain-path round loop and `_costs` | unknown but basic elementwise/reduction ops; expected native (inferred) |
@@ -157,20 +157,20 @@ the owner needs a Mac GPU and wants to spend medium effort. Do not start MLX.
 
 No behavior changes for cuda, xpu and cpu.
 
-- `pcbroute/router/mps_env.py` (new, no torch import):
+- `copperway/router/mps_env.py` (new, no torch import):
   - `default_device()` returns the result of `device.pick_device`: cuda, else xpu, else cpu. **mps is opt-in**
     (decided 2026-12-09).
   - `prime()` sets `PYTORCH_ENABLE_MPS_FALLBACK=1` (a value that you set wins). It does this only when you give
-    `--device mps` or `PCBROUTE_DEVICE=mps`, and never for cuda, xpu or cpu.
-- `pcbroute/router/route.py` calls `mps_env.prime()` before `import torch`. So `python -m pcbroute.router.route ...`
+    `--device mps` or `COPPERWAY_DEVICE=mps`, and never for cuda, xpu or cpu.
+- `copperway/router/route.py` calls `mps_env.prime()` before `import torch`. So `python -m copperway.router.route ...`
   sets the variable in time. It uses `default_device()` for `--device`. `Router.__init__` warns when the device is mps
   and the variable was not set before torch loaded. This happens when another process imported torch first. Then set
   the variable in the shell yourself.
-- `pcbroute/device.py` (used by check-env and the planner) returns mps only with `PCBROUTE_DEVICE=mps`. The change did
+- `copperway/device.py` (used by check-env and the planner) returns mps only with `COPPERWAY_DEVICE=mps`. The change did
   not touch `platform_env.py` or the UI.
-- `pcbroute.cli` imports torch before the router. So for a run through the `pcbroute` command, export
-  `PYTORCH_ENABLE_MPS_FALLBACK=1` in the shell and set `PCBROUTE_DEVICE=mps` (inferred need; the warning above says
-  the same). The `pcbroute` command has no `--device` option.
+- `copperway.cli` imports torch before the router. So for a run through the `copperway` command, export
+  `PYTORCH_ENABLE_MPS_FALLBACK=1` in the shell and set `COPPERWAY_DEVICE=mps` (inferred need; the warning above says
+  the same). The `copperway` command has no `--device` option.
 - There is no `mps_compat` shim. The audit found no operation that is wrong or missing. If a smoke run shows a
   mismatch, follow `xpu_compat.py`: a probe-based `needed()` and an install only for `mps` tensors.
 - `tests/test_mps_selection.py` tests the device order with monkeypatched availability, the variable only for mps, and

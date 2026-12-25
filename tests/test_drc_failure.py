@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.router import route
-from pcbroute.ui.__main__ import compute_result
-from pcbroute.verify import drc_kicad
+from copperway import cli
+from copperway.router import route
+from copperway.ui.__main__ import compute_result
+from copperway.verify import drc_kicad
 
 PAD = '(footprint "p" (layer "F.Cu") (at {} {}) (property "Reference" "{}") (pad "1" smd rect (at 0 0) (size 1 1) ' \
       '(layers "F.Cu" "F.Mask") (net 1 "A")))'

@@ -1,10 +1,10 @@
 # AMD (ROCm) support: state, test plan and risks
 
-Status: 2026-12-22. **pcbroute works on one AMD card on Linux:** a Radeon RX 6700 XT, in a short test on small boards. No other
+Status: 2026-12-22. **Copperway works on one AMD card on Linux:** a Radeon RX 6700 XT, in a short test on small boards. No other
 AMD card, no large board and no run on Windows has been tested. See [the first run](#the-first-run-on-an-amd-card-2026-12-22).
 
 - AMD has two paths. Triton is the default. The HIP core is the compiled path, as the Rust core is on Nvidia. It gives the same
-  tracks, but it was not faster in the first run, so it stays off on Linux. `PCBROUTE_HIP_CORE=1` turns it on.
+  tracks, but it was not faster in the first run, so it stays off on Linux. `COPPERWAY_HIP_CORE=1` turns it on.
 - To do the test, follow [Run the AMD test on a rented machine](#run-the-amd-test-on-a-rented-machine).
 - The first version of this page was an audit of 2026-12-09. Each claim below was checked against the code or the
   installed Triton on 2026-12-22, or is marked "unconfirmed".
@@ -41,7 +41,7 @@ A person outside the project ran the short session of the branch `amd-test` (`d3
 - **Graph capture** passed its two steps. It stays off, because one small board is not enough proof.
 
 **Not shown:** large and dense boards, memory use on them, KiCad's check of the result, other cards, Windows, and long sessions.
-A normal set-up still refuses the cards that are not on AMD's list. `PCBROUTE_AMD_TRY=1 bash scripts/setup_env.sh` takes them.
+A normal set-up still refuses the cards that are not on AMD's list. `COPPERWAY_AMD_TRY=1 bash scripts/setup_env.sh` takes them.
 
 ### Why the HIP core can be slower: a likely cause, not proved
 
@@ -92,9 +92,9 @@ DigitalOcean GPU droplet. You also need an ssh key that the provider knows.
 
 **Warning: a machine that is switched off still costs money. Only "destroy" stops the cost.** Set an alarm before you start.
 
-1. On your computer, pack the code. The GitHub repository can stay private. Run this in the pcbroute folder:
+1. On your computer, pack the code. The GitHub repository can stay private. Run this in the Copperway folder:
 
-       git bundle create pcbroute.bundle HEAD
+       git bundle create copperway.bundle HEAD
 
 2. For the long mode only, pack the 43 benchmark boards. `CORPUS` is the folder that holds `manifest.json`:
 
@@ -110,13 +110,13 @@ DigitalOcean GPU droplet. You also need an ssh key that the provider knows.
 4. Create the machine: one MI300X, an Ubuntu 24.04 image with ROCm and Docker, your ssh key. Note its address.
 5. Copy the files. Replace `MACHINE` with the address:
 
-       scp pcbroute.bundle pcbroute_core-*.whl root@MACHINE:
+       scp copperway.bundle pcbroute_core-*.whl root@MACHINE:
        scp boards.tar.gz root@MACHINE:          # long mode only
 
 6. Unpack them on the machine:
 
        ssh root@MACHINE
-       git clone pcbroute.bundle routed && cd routed
+       git clone copperway.bundle routed && cd routed
        mv ../pcbroute_core-*.whl .
        tar xzf ../boards.tar.gz                 # long mode only
 
@@ -174,12 +174,12 @@ To see all steps, run `python scripts/amd_session.py short --list`. To try the s
 | Part | On AMD | Proof so far |
 |---|---|---|
 | Default device | `cuda` (PyTorch's name for the AMD GPU) | Test with a mocked PyTorch |
-| Rust core (`rust/pcbroute-core`) | Off, with no message. `PCBROUTE_HIP_CORE=1` turns on its HIP back end. If that does not start: one warning, then Triton | See [the HIP core](#the-hip-core) |
+| Rust core (`rust/pcbroute-core`) | Off, with no message. `COPPERWAY_HIP_CORE=1` turns on its HIP back end. If that does not start: one warning, then Triton | See [the HIP core](#the-hip-core) |
 | Search kernels (`router/sweep.py`) | Triton. If they do not start: a warning, then the slow plain relaxation | All kernels compile for gfx942, gfx1100 and gfx1201 on a computer without an AMD GPU |
-| Graph capture (`GRAPHS` in `router/grid.py`) | Off. `PCBROUTE_GRAPHS=1` turns it on, `0` turns it off on any GPU | Test of the switch only |
-| `pcbroute doctor`, `pcbroute check-env` | Name the card, its architecture, the ROCm version and the search path | Test with a mocked PyTorch |
+| Graph capture (`GRAPHS` in `router/grid.py`) | Off. `COPPERWAY_GRAPHS=1` turns it on, `0` turns it off on any GPU | Test of the switch only |
+| `copperway doctor`, `copperway check-env` | Name the card, its architecture, the ROCm version and the search path | Test with a mocked PyTorch |
 | `scripts/setup_env.sh` | Installs the ROCm wheel for a supported card. Keeps the PyTorch of a ROCm image. No CuPy | Dry run with a mocked card |
-| `pcbroute/bench/pod_run.sh` | Records the AMD card and does not install the Rust core | Syntax check only |
+| `copperway/bench/pod_run.sh` | Records the AMD card and does not install the Rust core | Syntax check only |
 | `docker/rocm/Dockerfile` | An image for `pod_run.sh` | Never built |
 
 ### One thread for each lane
@@ -233,7 +233,7 @@ compile for both names, with Triton 3.8.0 and with AMD's hipRTC.
 
 ## Native Windows
 
-**Untested on a card.** The only AMD card so far ran Linux. [Test pcbroute on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
+**Untested on a card.** The only AMD card so far ran Linux. [Test Copperway on your AMD graphics card](AMD_TEST.md) tells a person with a card what to do.
 
 Facts, read on 2026-12-22:
 
@@ -246,7 +246,7 @@ Facts, read on 2026-12-22:
 | Triton | There is none for Windows. So the HIP core is the only fast path |
 
 How it works: `hip.rs` lists the modules of the process and takes the `amdhip64` that PyTorch has loaded. It stops when it finds two,
-because the driver can have its own copy. Without `PCBROUTE_HIP_CORE=1`, pcbroute routes on the CPU on an AMD PC with Windows.
+because the driver can have its own copy. Without `COPPERWAY_HIP_CORE=1`, Copperway routes on the CPU on an AMD PC with Windows.
 
 With the core, every search and every backtrace runs in the core. The cost maps of some batches stay in PyTorch on the GPU: those
 with guides, the gap of a differential pair, or a second via level. This is the same on Linux and on Nvidia.
@@ -282,7 +282,7 @@ Read on 2026-12-22 from the pages of AMD, PyTorch, Docker Hub and DigitalOcean.
 Triton 3.9.0 has a backend for AMD Instinct (64 threads in a wavefront) and Radeon from gfx10 (32 threads). This is read from its
 source. AMD's page gives no list of features for each card.
 
-`scripts/setup_env.sh` installs PyTorch 2.15 for ROCm 10.0 on a machine without a ROCm image. Set `PCBROUTE_ROCM_INDEX` to use
+`scripts/setup_env.sh` installs PyTorch 2.15 for ROCm 10.0 on a machine without a ROCm image. Set `COPPERWAY_ROCM_INDEX` to use
 another package index.
 
 ## Risks, the most likely first
@@ -318,7 +318,7 @@ One wheel holds both back ends. `lib.rs` has the search logic. `cuda.rs` makes t
 HIP calls. Both compile the same `kernels.cu` at the first use. AMD gets the small file `hip_prelude.h` in front of it, which
 defines three rounding helpers. The build needs no ROCm.
 
-To try it: `PCBROUTE_HIP_CORE=1`. `PCBROUTE_CORE=0` turns the core off on every GPU.
+To try it: `COPPERWAY_HIP_CORE=1`. `COPPERWAY_CORE=0` turns the core off on every GPU.
 
 ### Where HIP differs from CUDA
 

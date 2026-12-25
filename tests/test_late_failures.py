@@ -5,9 +5,9 @@ import json
 import pytest
 import torch
 
-from pcbroute import stop
-from pcbroute.router import route
-from pcbroute.router.route import Router
+from copperway import stop
+from copperway.router import route
+from copperway.router.route import Router
 
 from test_late_tuning import _board
 
@@ -132,7 +132,7 @@ def test_a_board_that_does_not_fit_gives_a_plain_message(tmp_path, monkeypatch, 
     assert route.main([str(src / "b.kicad_pcb"), str(tmp_path / "out"), "--device", "cpu", "--no-drc", "--plain",
                        "-c", "none"]) == 1
     err = capsys.readouterr().err
-    assert "more memory" in err and "PCBROUTE_DEVICE=cpu" in err and "Traceback" not in err
+    assert "more memory" in err and "COPPERWAY_DEVICE=cpu" in err and "Traceback" not in err
 
 
 @pytest.mark.parametrize("device,free_gb,held_gb,want", [("cuda", 7, 0, 6.25 / 8), ("cuda:0", 5, 2, 6.25 / 8), ("cuda", 1, 0, 0.25)])

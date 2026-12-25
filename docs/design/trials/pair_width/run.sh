@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The whole measurement on a machine with an Nvidia card (Linux or WSL):  bash run.sh CORPUS CORE OUT
 # CORPUS: the folder with the development boards and manifest.json. CORE: the folder that holds the compiled pcbroute_core of this
-# source (rust/ is the same in both versions). OUT: a new folder outside the repository. PYTHON: the Python of the pcbroute environment.
+# source (rust/ is the same in both versions). OUT: a new folder outside the repository. PYTHON: the Python of the copperway environment.
 # The same command goes on after a stop. DRY=1 before it: only make both versions and list the runs.
 set -euo pipefail
 OLD=7a67774 NEW=6cb2d99
@@ -17,7 +17,7 @@ for v in "old $OLD" "new $NEW"; do
   read -r name commit <<< "$v"
   if [ ! -f "$out/src/$name/ready" ]; then
     mkdir -p "$out/src/$name"
-    git -C "$root" archive "$commit" pcbroute | tar x -C "$out/src/$name"
+    git -C "$root" archive "$commit" copperway | tar x -C "$out/src/$name"
     cp -r "$core" "$out/src/$name/site"
     touch "$out/src/$name/ready"
   fi

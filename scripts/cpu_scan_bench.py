@@ -1,6 +1,6 @@
 """Benchmark the numba CPU scans against the plain CPU relaxation. Run from the repo root (needs `pip install numba`):
     python scripts/cpu_scan_bench.py [--board PATH ...] [--budget 300] [--repeat 2] [--device cpu]
-Routes tests/fixtures/si and ecc83 (plus any --board) with PCBROUTE_CPU_SCAN=0 (plain) and =1 (numba), in subprocesses.
+Routes tests/fixtures/si and ecc83 (plus any --board) with COPPERWAY_CPU_SCAN=0 (plain) and =1 (numba), in subprocesses.
 The first numba run uses an empty numba cache (cold: includes compiling), the next ones the filled cache (warm).
 Checks that both modes give the same routes (segments / vias lines of the output boards) and the same counters, prints a
 table and a copy-pasteable JSON summary. Keep the machine otherwise idle while it runs. Exit 0 = identical results."""
@@ -40,7 +40,7 @@ def routes(path):  # the output board's tracks and vias, without uuids (the rout
 
 
 def run(board, mode, cache, out):
-    env = {**env0, "PCBROUTE_CPU_SCAN": mode, "NUMBA_CACHE_DIR": cache}
+    env = {**env0, "COPPERWAY_CPU_SCAN": mode, "NUMBA_CACHE_DIR": cache}
     p = run_route(board, out, ["--device", a.device], budget=a.budget, env=env)
     r = p.report
     if r is None:

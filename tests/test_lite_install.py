@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import cli
+from copperway import cli
 
 
 def _board(tmp_path):
@@ -17,12 +17,12 @@ def _board(tmp_path):
 
 
 def test_check_env_has_no_engine_rows():
-    from pcbroute import check_env
+    from copperway import check_env
     assert not [k for k in check_env.CHECKS if "engine" in k]
 
 
 def test_check_env_askiff_failure_is_a_warning_only(monkeypatch):
-    from pcbroute import check_env
+    from copperway import check_env
     monkeypatch.setitem(check_env.CHECKS, "askiff_roundtrip", lambda: {"ok": False})
     monkeypatch.setitem(check_env.CHECKS, "platform", lambda: {"ok": True})
     monkeypatch.setitem(check_env.CHECKS, "kicad_cli_drc", lambda: {"ok": True})
@@ -31,7 +31,7 @@ def test_check_env_askiff_failure_is_a_warning_only(monkeypatch):
 
 
 def test_doctor_has_no_engine_row():
-    from pcbroute.ui import doctor
+    from copperway.ui import doctor
     assert not [name for name, _ in doctor.CHECKS if "engine" in name.lower()]
 
 
@@ -54,15 +54,15 @@ def test_removed_commands_and_options_are_gone(capsys):
 
 
 def test_verify_without_kicad_cli_says_so(tmp_path, capsys, monkeypatch):
-    from pcbroute.verify import drc_kicad
+    from copperway.verify import drc_kicad
     monkeypatch.setattr(drc_kicad, "find_kicad_cli", lambda *a, **k: None)
     assert cli.main(["verify", _board(tmp_path)]) == 1
     assert "kicad-cli" in capsys.readouterr().err
 
 
 def test_the_command_line_loads_no_removed_module():
-    code = ("import sys, pcbroute.cli, pcbroute.place.run, pcbroute.router.route, pcbroute.verify.practice, "
-            "pcbroute.ui.doctor, pcbroute.ui.__main__; "
+    code = ("import sys, copperway.cli, copperway.place.run, copperway.router.route, copperway.verify.practice, "
+            "copperway.ui.doctor, copperway.ui.__main__; "
             "print([m for m in sys.modules if m.split('.')[1:2] and m.split('.')[1] in "
             "('executor', 'planner', 'revise', 'select', 'grid', 'agent', 'portfolio', 'auto')])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout

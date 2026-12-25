@@ -4,10 +4,10 @@ import json
 import pytest
 import yaml
 
-from pcbroute.constraints import rules_file
-from pcbroute.router import board as bmod
-from pcbroute.router import route
-from pcbroute.router.route import Router
+from copperway.constraints import rules_file
+from copperway.router import board as bmod
+from copperway.router import route
+from copperway.router.route import Router
 
 
 def _board(path, rules=None):

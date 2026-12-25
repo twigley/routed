@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from _route_run import run_route  # noqa: E402
-os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # before the torch import (see pcbroute/router/mps_env.py)
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # before the torch import (see copperway/router/mps_env.py)
 
 import torch  # noqa: E402
 

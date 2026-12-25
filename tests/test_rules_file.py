@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.constraints import rules_file as rf
-from pcbroute.constraints import standards
-from pcbroute.router import board as bmod
-from pcbroute.router import guides as gmod
-from pcbroute.verify import drc_kicad, si_rules
+from copperway.constraints import rules_file as rf
+from copperway.constraints import standards
+from copperway.router import board as bmod
+from copperway.router import guides as gmod
+from copperway.verify import drc_kicad, si_rules
 
 FIX = Path(__file__).parent / "fixtures"
 SI = FIX / "si"
@@ -50,7 +50,7 @@ def test_file_problems_name_the_key(tmp_path, text, want):
 def test_every_legacy_key_is_known():
     """The schema of constraints/derive_rules.py: each key is applied, recorded, or refused by name (never dropped)."""
     import inspect
-    from pcbroute.constraints import derive_rules
+    from copperway.constraints import derive_rules
     doc = inspect.getdoc(derive_rules)
     for key in ("current_a", "voltage_v", "z0_ohm", "role", "width_mm", "zdiff_ohm", "gap_mm", "max_skew_mm", "min_mm",
                 "temp_rise_c", "outer_copper_mm", "inner_copper_mm", "dielectric_h_mm", "er", "voltage_clearance_table"):
@@ -97,7 +97,7 @@ def test_rules_that_do_not_fit_the_board_stop(si_board, tmp_path, text, want):
 
 
 def test_current_on_a_board_with_inner_layers_uses_the_inner_width(si_board, monkeypatch):
-    from pcbroute.constraints import derive_rules, ipc2221
+    from copperway.constraints import derive_rules, ipc2221
     facts = derive_rules.board_facts(si_board)
     facts["copper_layers"] = 4
     monkeypatch.setattr(derive_rules, "board_facts", lambda _b: facts)
@@ -135,7 +135,7 @@ def test_guides_problems_name_the_key(tmp_path):
 def test_guides_steer_the_router(si_board):
     """A corridor on B.Cu around SPI_SCK puts most of its track there; order and lock_on_success route it first and
     hold it."""
-    from pcbroute.router import route
+    from copperway.router import route
     g = {"version": 1, "nets": {"SPI_SCK": {"order": 1, "lock_on_success": True,
                                             "corridors": [{"layer": "B.Cu", "polygon": [[112, 118], [153, 118], [153, 122], [112, 122]]}]},
                                 "NOPE": {"order": 2}}}
@@ -180,7 +180,7 @@ def test_the_si_checks_read_the_board_file(si_board):
 def test_route_with_the_rules_file(si_board, monkeypatch):
     """The SI fixture: the length group is tuned, the file's rules are in the
     output project, KiCad finds no routing error with them, and the input files do not change."""
-    from pcbroute.router import route
+    from copperway.router import route
     before = {f.name: f.read_bytes() for f in si_board.parent.glob("si.kicad_*")}
     out = si_board.parent / "out"
     rc = route.main([str(si_board), str(out), "--device", "cpu", "--budget", "120", "--plain",
@@ -243,7 +243,7 @@ def _board_without_volts(tmp_path):
 
 
 def test_the_router_names_each_rule_from_a_net_name_and_c_none_turns_them_off(tmp_path, capsys):
-    from pcbroute.router import route
+    from copperway.router import route
     p = _hv_board(tmp_path)
     assert route.main([str(p), str(tmp_path / "out"), "--device", "cpu", "--budget", "60", "--plain", "--no-drc"]) == 0
     assert "rule from the net name: +48V gets 0.6 mm clearance" in capsys.readouterr().out

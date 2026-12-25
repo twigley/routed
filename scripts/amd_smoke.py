@@ -42,7 +42,7 @@ def gpu_checks(device):
     check("matmul vs cpu", torch.allclose((x @ x).cpu(), x.cpu() @ x.cpu(), rtol=1e-3, atol=1e-2))
     if device != "cuda":
         return
-    from pcbroute.router import core, sweep
+    from copperway.router import core, sweep
     D = torch.full((1, 1, 4, 4), float("inf"), device="cuda")
     D[0, 0, 0, 0] = 0
     C = torch.ones_like(D)
@@ -85,7 +85,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     fails.clear()
     gpu_checks(a.device)
-    from pcbroute.verify.drc_kicad import find_kicad_cli
+    from copperway.verify.drc_kicad import find_kicad_cli
     compare_routes(a.board, a.device, a.budget, bool(find_kicad_cli()))
     return 1 if fails else 0
 

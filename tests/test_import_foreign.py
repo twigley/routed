@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.io import foreign
-from pcbroute.verify import drc_kicad
+from copperway import cli
+from copperway.io import foreign
+from copperway.verify import drc_kicad
 
 SAMPLE = Path(__file__).parent / "samples" / "mini_geda.pcb"  # written for this repo, no outside licence
 

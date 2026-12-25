@@ -2,7 +2,7 @@
 
 Status: design note, 2026-12-22. It is the groundwork for target 2 of the [research targets](RESEARCH_TARGETS.md), dense
 boards that stop improving. The router now records one reason for each connection that it leaves open. The code is
-`pcbroute/router/why.py`, and the fields are in the [reference](../REFERENCE.md#reasons-for-open-connections).
+`copperway/router/why.py`, and the fields are in the [reference](../REFERENCE.md#reasons-for-open-connections).
 
 ## What the code can prove
 

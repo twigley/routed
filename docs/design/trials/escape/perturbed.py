@@ -1,4 +1,4 @@
-"""`python -m pcbroute.router.route` with a small change of the cost map: python perturbed.py SEED BOARD OUT [options]
+"""`python -m copperway.router.route` with a small change of the cost map: python perturbed.py SEED BOARD OUT [options]
 
 Runs of one version repeat almost exactly, so three plain runs are one sample. Seed 0 changes nothing. Any other seed adds
 0 to 1 % to the cost of a track, one random value for each square millimetre of each layer (the first conflict of a cell
@@ -10,7 +10,7 @@ import sys
 import numpy as np
 import torch
 
-from pcbroute.router import route
+from copperway.router import route
 
 AMOUNT, SQUARE_MM = 0.01, 1.0
 

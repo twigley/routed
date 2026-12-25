@@ -12,7 +12,7 @@ import pytest
 
 for v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(v, "1")
-if sys.platform == "win32":  # as pcbroute/__init__.py does, but before pytest_configure imports torch: else numpy's
+if sys.platform == "win32":  # as copperway/__init__.py does, but before pytest_configure imports torch: else numpy's
     os.environ.setdefault("MKL_THREADING_LAYER", "SEQUENTIAL")  # MKL loads a second libiomp5md.dll (OMP: Error #15)
 
 DEFAULT_TIMEOUT_S = 600
@@ -29,7 +29,7 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def _restore_environ():
-    """A command run in-process (cli.main) sets variables such as PCBROUTE_REFILL_POURS; they must not leak into
+    """A command run in-process (cli.main) sets variables such as COPPERWAY_REFILL_POURS; they must not leak into
     later tests (one leaked into a DRC run that then rewrote a fixture board in place)."""
     saved = dict(os.environ)
     yield
@@ -59,9 +59,9 @@ def pytest_runtest_call(item):
 @pytest.fixture
 def wsl(monkeypatch):
     """Behave as under WSL2 whatever the host is (CI runs on plain Linux): for tests of Windows-path handling."""
-    for v in ("PCBROUTE_NO_WSL", "PCBROUTE_FAKE_MACOS"):
+    for v in ("COPPERWAY_NO_WSL", "COPPERWAY_FAKE_MACOS"):
         monkeypatch.delenv(v, raising=False)
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
     monkeypatch.setattr("platform.release", lambda: "5.15.0-microsoft-standard-WSL2")
 
 
@@ -165,6 +165,6 @@ def _no_real_profile(monkeypatch, tmp_path_factory):
     for name in ("write_bytes", "write_text", "open", "touch", "mkdir", "unlink"):
         monkeypatch.setattr(Path, name, guarded(getattr(Path, name), name))
     yield
-    stray = [str(f) for d in _REAL_DIRS if d.is_dir() for pat in ("pcbroute.cmd", "pcbroute.command", "pcbroute.desktop")
+    stray = [str(f) for d in _REAL_DIRS if d.is_dir() for pat in ("copperway.cmd", "copperway.command", "copperway.desktop")
              for f in [d / pat] if f.exists()]
     assert not stray, "a test left files on the real Desktop: " + "; ".join(stray)

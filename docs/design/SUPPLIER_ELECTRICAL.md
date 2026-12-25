@@ -5,7 +5,7 @@
 ## Check the selected process
 
 ```bash
-pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb
+copperway verify out/best/board.kicad_pcb --strict --fab jlcpcb
 ```
 
 Read `practice.must` for measured violations of the selected profile. A strict run fails if this list contains an entry. The worst pair of features, measured gap and applicable limit are grouped by rule, source and limit. Feature coordinates use mm.
@@ -51,7 +51,7 @@ Save a file such as `nets.json`. Use the exact KiCad net names. The numbers belo
 ```
 
 ```bash
-pcbroute verify out/best/board.kicad_pcb --strict --critical-nets nets.json
+copperway verify out/best/board.kicad_pcb --strict --critical-nets nets.json
 ```
 
 Only `reference` is required for each signal. Omit `layers` to allow all signal layers. Omit `reference_layers` to consider all adjacent copper layers. Specify the mate separately as a top-level key to inspect its own gaps, transitions and allowed layers. On a two-layer board use `B.Cu` as the reference layer for front traces.

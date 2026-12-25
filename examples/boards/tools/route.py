@@ -1,8 +1,8 @@
-"""Route one example board with pcbroute and record the result. Run with the Python of the pcbroute environment:
+"""Route one example board with copperway and record the result. Run with the Python of the Copperway environment:
 
     python examples/boards/tools/route.py <name> [--budget 5m] [--no-dru | --no-rules]
 
-The script copies the project to a temporary folder, runs `pcbroute auto`, copies the routed board to
+The script copies the project to a temporary folder, runs `copperway auto`, copies the routed board to
 `<name>/routed/` and writes `<name>/result.json`. It does not change the unrouted project.
 `--no-dru` leaves the custom rules file out and writes `routed_no_dru/` and `result_no_dru.json`.
 `--no-rules` leaves `rules.yaml` out and writes `routed_no_rules/` and `result_no_rules.json`."""
@@ -32,7 +32,7 @@ def main(name, budget=None, no_dru=False, no_rules=False):
     for ext in ("kicad_pcb", "kicad_pro") + (() if no_dru else ("kicad_dru",)):
         if (src / f"{name}.{ext}").exists():
             shutil.copy(src / f"{name}.{ext}", work)
-    cmd = [sys.executable, "-m", "pcbroute.cli", "auto", str(work / f"{name}.kicad_pcb"), "-o", str(tmp / "out"),
+    cmd = [sys.executable, "-m", "copperway.cli", "auto", str(work / f"{name}.kicad_pcb"), "-o", str(tmp / "out"),
            "--budget", budget]
     if (src / "rules.yaml").exists() and not no_rules:
         cmd += ["-c", str(src / "rules.yaml")]
@@ -44,7 +44,7 @@ def main(name, budget=None, no_dru=False, no_rules=False):
     (tmp / "log.txt").write_text(log, encoding="utf-8")
     rep_path = tmp / "out" / "report.json"
     res = dict(board=name, budget=budget, seconds=secs, exit_code=r.returncode, device=f"cpu (laptop, {os.environ.get('NUMBA_NUM_THREADS', '8')} threads)",
-               pcbroute_commit=subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
+               copperway_commit=subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
                                               capture_output=True, text=True).stdout.strip())
     m = re.search(r"(\d+) pads, (\d+) nets, (\d+) connections", log)
     if m:

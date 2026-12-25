@@ -2,7 +2,7 @@
 
 python static.py BOARD.kicad_pcb [--seconds 300] [--keep all|locked]
 
-No routing. It loads the board as the router does and asks pcbroute/router/why.py, for each planned connection, if a
+No routing. It loads the board as the router does and asks copperway/router/why.py, for each planned connection, if a
 way exists past the fixed obstacles (pads, keep-outs, kept copper, board edge, rules). Prints one JSON line."""
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ import torch
 sys.path.insert(0, str(Path(__file__).parent))
 from parts import hard_parts  # noqa: E402
 
-from pcbroute.constraints import rules_file  # noqa: E402
-from pcbroute.router import board as bmod, route, why  # noqa: E402
+from copperway.constraints import rules_file  # noqa: E402
+from copperway.router import board as bmod, route, why  # noqa: E402
 
 
 class _Pool:
@@ -38,7 +38,7 @@ _F, route.F = route.F, _Pool()
 
 
 def load(path: Path, keep: str = "locked"):
-    """The board with the rules that `python -m pcbroute.router.route BOARD OUT` uses."""
+    """The board with the rules that `python -m copperway.router.route BOARD OUT` uses."""
     return bmod.load(path, "jlcpcb", keep=keep, rules_file=rules_file.inferred(path), rules_name=rules_file.INFERRED,
                      copper_rules="auto")
 

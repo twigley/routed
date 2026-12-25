@@ -1,17 +1,17 @@
-# Power-net track widths: designer against pcbroute
+# Power-net track widths: designer against Copperway
 
 Status: reference. This is a measurement of 2026-12-06 on three boards: the routing of the designer against the output of
-the pcbroute GPU router. It is a snapshot. We did not run it again. `<corpus>` and `<out>` stand for local folders with
+the Copperway GPU router. It is a snapshot. We did not run it again. `<corpus>` and `<out>` stand for local folders with
 boards and run results.
 
 How to read the tables:
 
-- **D** is the designer board. **P** is the pcbroute board.
+- **D** is the designer board. **P** is the Copperway board.
 - `netclass w` is the track width of the netclass in mm. `zone D/P` shows whether a pour exists on the net in the
-  designer board and in the pcbroute board (Y or -).
+  designer board and in the Copperway board (Y or -).
 - `D len` and `P len` are the track length of the net in mm. `min/med/max` are the track widths in mm.
-- The last column is "yes" when the median width of pcbroute is at least the median width of the designer.
-- Each board has a second table. It lists the longest pcbroute power tracks that are thinner than the designer median
+- The last column is "yes" when the median width of Copperway is at least the median width of the designer.
+- Each board has a second table. It lists the longest Copperway power tracks that are thinner than the designer median
   for the same net, with the nearest pad of any net.
 
 
@@ -19,7 +19,7 @@ How to read the tables:
 
 designer `<corpus>/machdyne-werkzeug/werkzeug.kicad_pcb`
 
-pcbroute `<out>/compare_weave/werkzeug/pcbroute/werkzeug.kicad_pcb`
+Copperway `<out>/compare_weave/werkzeug/copperway/werkzeug.kicad_pcb`
 
 | net | netclass w | zone D/P | D len mm | D min/med/max | P len mm | P min/med/max | P med >= D med |
 |---|---|---|---|---|---|---|---|
@@ -28,7 +28,7 @@ pcbroute `<out>/compare_weave/werkzeug/pcbroute/werkzeug.kicad_pcb`
 
 Nets in both with P median >= D median: 2/2. P power length thinner than designer's median on same net: 67.9 of 239.7 mm (28.3%).
 
-Longest pcbroute power segments thinner than the designer's median for that net:
+Longest Copperway power segments thinner than the designer's median for that net:
 
 | net | len mm | P w | D med w | layer | at (x,y) | nearest pad (net) | dist mm |
 |---|---|---|---|---|---|---|---|
@@ -49,7 +49,7 @@ Longest pcbroute power segments thinner than the designer's median for that net:
 
 designer `tests/fixtures/pic_programmer/pic_programmer.kicad_pcb`
 
-pcbroute `<out>/compare_weave/pic-programmer/pcbroute/pic-programmer.kicad_pcb`
+Copperway `<out>/compare_weave/pic-programmer/copperway/pic-programmer.kicad_pcb`
 
 | net | netclass w | zone D/P | D len mm | D min/med/max | P len mm | P min/med/max | P med >= D med |
 |---|---|---|---|---|---|---|---|
@@ -59,7 +59,7 @@ pcbroute `<out>/compare_weave/pic-programmer/pcbroute/pic-programmer.kicad_pcb`
 
 Nets in both with P median >= D median: 2/2. P power length thinner than designer's median on same net: 37.5 of 306.4 mm (12.2%).
 
-Longest pcbroute power segments thinner than the designer's median for that net:
+Longest Copperway power segments thinner than the designer's median for that net:
 
 | net | len mm | P w | D med w | layer | at (x,y) | nearest pad (net) | dist mm |
 |---|---|---|---|---|---|---|---|
@@ -80,7 +80,7 @@ Longest pcbroute power segments thinner than the designer's median for that net:
 
 designer `<corpus>/am32-esc-development-board/vimdrones_esc_development_board.kicad_pcb`
 
-pcbroute `<out>/review/2-am32/designer/vimdrones_esc_development_board.kicad_pcb`
+Copperway `<out>/review/2-am32/designer/vimdrones_esc_development_board.kicad_pcb`
 
 | net | netclass w | zone D/P | D len mm | D min/med/max | P len mm | P min/med/max | P med >= D med |
 |---|---|---|---|---|---|---|---|
@@ -89,7 +89,7 @@ pcbroute `<out>/review/2-am32/designer/vimdrones_esc_development_board.kicad_pcb
 
 Nets in both with P median >= D median: 2/2. P power length thinner than designer's median on same net: 0.0 of 88.9 mm (0.0%).
 
-Longest pcbroute power segments thinner than the designer's median for that net:
+Longest Copperway power segments thinner than the designer's median for that net:
 
 | net | len mm | P w | D med w | layer | at (x,y) | nearest pad (net) | dist mm |
 |---|---|---|---|---|---|---|---|

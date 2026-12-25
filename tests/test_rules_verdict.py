@@ -4,13 +4,13 @@ import json
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.bench.suite import _metrics
-from pcbroute.constraints import rules_file
-from pcbroute.router.route import outcome
-from pcbroute.ui.__main__ import compute_result
-from pcbroute.verify import si_rules
-from pcbroute.verify.si_rules import Track
+from copperway import cli
+from copperway.bench.suite import _metrics
+from copperway.constraints import rules_file
+from copperway.router.route import outcome
+from copperway.ui.__main__ import compute_result
+from copperway.verify import si_rules
+from copperway.verify.si_rules import Track
 
 NOT_MET = ["pair /D+ and /D-: the two tracks run at the 0.2 mm gap on 24% of their length, at least 80% is needed"]
 
@@ -26,7 +26,7 @@ def _router_report(not_met, **kicad):
 def router(monkeypatch):
     """The router replaced by a function that writes a report with these unmet rules."""
     def use(not_met, **kicad):
-        from pcbroute.router import route
+        from copperway.router import route
 
         def main(argv):
             out = cli.Path(argv[1])
@@ -112,7 +112,7 @@ def routed(tmp_path):
 
 
 def test_verify_checks_the_rules_of_the_run(routed, tmp_path, capsys, monkeypatch):
-    from pcbroute.verify import drc_kicad, practice
+    from copperway.verify import drc_kicad, practice
     monkeypatch.setattr(drc_kicad, "find_kicad_cli", lambda: "kicad-cli")
     monkeypatch.setattr(drc_kicad, "run_drc", lambda *a, **k: drc_kicad.parse_drc_json({"violations": [], "unconnected_items": []}))
     monkeypatch.setattr(practice, "check", lambda *a, **k: {"fab": "jlcpcb", "must": [], "counts": {}})

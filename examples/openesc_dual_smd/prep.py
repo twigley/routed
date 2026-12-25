@@ -13,8 +13,8 @@ import sys
 import uuid
 from pathlib import Path
 
-from pcbroute.io import sexpr
-from pcbroute.verify.drc_kicad import _arg_path, find_kicad_cli, run_drc
+from copperway.io import sexpr
+from copperway.verify.drc_kicad import _arg_path, find_kicad_cli, run_drc
 
 
 def kid(n, h):

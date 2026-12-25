@@ -3,16 +3,16 @@
 Status: design note, 2026-12-20. This is a feasibility study. No product code changed. We tested the installed
 KiCad 10.0.6 on Windows with sample boards from KiCad's own test data.
 
-The question: pcbroute reads and writes KiCad files only. How can it accept designs from other tools, and can the
+The question: Copperway reads and writes KiCad files only. How can it accept designs from other tools, and can the
 result go back to them?
 
 **Update, 2026-12-20, after this study.** The [impedance module](IMPEDANCE_SOURCES.md) was written again without KiCad
 code, and the project moved to the [PolyForm Shield License](../../LICENSE). The text below that calls the old
 `impedance.py` a licence problem describes the state before that change.
 
-**Update, 2026-12-21: first step started.** `pcbroute import`, and `pcbroute auto` or `route` with a foreign board, now
-run `kicad-cli pcb import` (code: `pcbroute/io/foreign.py`). The source is copied to a temporary folder first. The
-result goes to `<output>/import/`, with the KiCad import report and any rule files that KiCad wrote. pcbroute then warns
+**Update, 2026-12-21: first step started.** `copperway import`, and `copperway auto` or `route` with a foreign board, now
+run `kicad-cli pcb import` (code: `copperway/io/foreign.py`). The source is copied to a temporary folder first. The
+result goes to `<output>/import/`, with the KiCad import report and any rule files that KiCad wrote. Copperway then warns
 about missing rules (and names its defaults), a missing outline, no nets and undefined layers, and stops with a clear
 message when `kicad-cli` is missing or has no `pcb import`. Not done yet: moving items from undefined layers, a refill
 and DRC before routing, a stop on a broken outline, and a rules file from the user. The only test sample is a small gEDA
@@ -22,7 +22,7 @@ board that we wrote (`tests/samples/mini_geda.pcb`); the other formats have mock
 ## Recommendation
 
 1. **First step: import a foreign board through KiCad (input only).** `kicad-cli pcb import` already converts Altium,
-   Eagle, PADS, Allegro, EasyEDA and gEDA boards without a window. Wrap it in a pcbroute command. The wrapper must do
+   Eagle, PADS, Allegro, EasyEDA and gEDA boards without a window. Wrap it in a Copperway command. The wrapper must do
    one thing that KiCad does not: carry the design rules. The result is a KiCad board.
 2. **Second step: Specctra files in and out (round trip).** A design file (`.dsn`) goes in and a session file (`.ses`)
    comes out. This one pair can return tracks to EasyEDA Pro and LibrePCB, and probably to Allegro. Altium has a
@@ -33,12 +33,12 @@ board that we wrote (`tests/samples/mini_geda.pcb`); the other formats have mock
 **Demand is unknown.** We found no user request, survey or usage figure in this repository. The ranking below uses our
 judgement of value. Ask users which tool they use before step 2.
 
-**Planned licence change.** Both steps can work with a source-available licence if pcbroute only starts KiCad as a
+**Planned licence change.** Both steps can work with a source-available licence if Copperway only starts KiCad as a
 separate program. See [licence effects](#licence-effects). This is not legal advice.
 
 ## What we tested
 
-We ran `kicad-cli pcb import` on one sample per format. We read each result with pcbroute's own board reader.
+We ran `kicad-cli pcb import` on one sample per format. We read each result with Copperway's own board reader.
 
 | Source | Sample | Import | Parts, nets to route | Finding |
 |---|---|---|---|---|
@@ -58,13 +58,13 @@ Three results matter most:
   [KiCad 10 source](https://gitlab.com/kicad/code/kicad/-/blob/10.0/pcbnew/pcbnew_jobs_handler.cpp) shows the same.
   This is not documented, so it can change.
 - **The design rules are lost.** The command writes a `.kicad_pcb` only. Net classes and board minimums belong in a
-  `.kicad_pro` file, and it writes none. pcbroute then uses its defaults, for example 0.2 mm clearance for a board
+  `.kicad_pro` file, and it writes none. Copperway then uses its defaults, for example 0.2 mm clearance for a board
   drawn at 0.127 mm. The import report says nothing about this: its `warnings` list was empty each time.
 - **The rules are present in KiCad's memory.** KiCad's bundled Python showed them for all six boards that we tried.
   Examples are the Eagle class `highpower` (0.3048 mm tracks) and the Allegro pair classes. Saving the project from
   that Python stopped with a crash.
 
-We also routed the Allegro sample from start to finish on the CPU. pcbroute replaced the tracks and connected all 39
+We also routed the Allegro sample from start to finish on the CPU. Copperway replaced the tracks and connected all 39
 connections in 78 s. There were no fab violations. The report still said `NOT READY TO ORDER`. All four errors were
 `invalid_outline`, which the imported outline already had. The run used the default rules, not the rules of the
 designer.
@@ -72,9 +72,9 @@ designer.
 Limits of the test: one sample per format, one computer, no comparison with the original tool. A successful import does
 not prove that the geometry is correct.
 
-## Where pcbroute depends on KiCad
+## Where Copperway depends on KiCad
 
-36 of the Python files in `pcbroute/` name KiCad board files or the s-expression parser. The important points are
+36 of the Python files in `copperway/` name KiCad board files or the s-expression parser. The important points are
 these:
 
 | Area | Code | Dependence |
@@ -108,7 +108,7 @@ DRC, and it would add no new user.
 
 ## Candidates
 
-"Input" means that the design can reach pcbroute. "Output" means that the tracks can return to the original tool. "CLI"
+"Input" means that the design can reach Copperway. "Output" means that the tracks can return to the original tool. "CLI"
 means `kicad-cli` 10.0.6, without a window.
 
 | Candidate | Format open? | Input | Output | Main loss |
@@ -210,8 +210,8 @@ cannot export or plot. KiCad 11 adds a mode without a window. The present comman
 
 ## Licence effects
 
-The owner plans a source-available licence: free for your own boards, but nobody else may sell or host pcbroute. The
-table uses this rule: pcbroute may start a program under the GNU General Public License (GPL), but it may not copy or
+The owner plans a source-available licence: free for your own boards, but nobody else may sell or host Copperway. The
+table uses this rule: Copperway may start a program under the GNU General Public License (GPL), but it may not copy or
 link GPL code. The Free Software Foundation says that pipes and command-line arguments
 [normally mean two separate programs](https://www.gnu.org/licenses/gpl-faq.html#MereAggregation). It adds that a very
 close exchange of internal data can change this.
@@ -220,15 +220,15 @@ close exchange of internal data can change this.
 |---|---|---|
 | `kicad-cli pcb import`, DRC | GPLv3 or later | **Yes**, as a separate program. Do not bundle KiCad without advice |
 | Our own DSN reader and SES writer | None | **Yes**, if written from the format description. Do not copy KiCad or Freerouting code |
-| `pcbroute/bench/ses_to_kicadpcb.py` | BSD-3-Clause | **Yes**. Keep the notice. It reads SES, so it helps with tests |
+| `copperway/bench/ses_to_kicadpcb.py` | BSD-3-Clause | **Yes**. Keep the notice. It reads SES, so it helps with tests |
 | `askiff` board library | Apache-2.0 | **Yes**. Keep the notices |
-| `import pcbnew` inside pcbroute | GPL | **No**. This loads KiCad code into our process |
+| `import pcbnew` inside Copperway | GPL | **No**. This loads KiCad code into our process |
 | A small helper script run by KiCad's Python | GPL on KiCad's side | **Uncertain**. Keep the helper separate and publish it under the GPL. Get advice first |
 | IPC API with `kicad-python` | [MIT](https://gitlab.com/kicad/code/kicad-python/-/blob/main/LICENSE) | **Probably yes**. The plugin is a separate process. KiCad states no rule that we could find, so this is uncertain |
 | Copying KiCad's API `.proto` files | GPL header | **Do not copy them**. Use the MIT package |
 | An old in-process KiCad plugin (SWIG) | GPL | **No**. KiCad 11 also removes it |
-| KiCad's official plugin list | Needs a [GPL-compatible open licence](https://dev-docs.kicad.org/en/addons/index.html) | **No** for pcbroute itself. A separate repository is allowed for closed packages |
-| An open plugin in the official list that starts pcbroute | MIT or GPL for the plugin | **Uncertain**. Ask the KiCad team before you build it |
+| KiCad's official plugin list | Needs a [GPL-compatible open licence](https://dev-docs.kicad.org/en/addons/index.html) | **No** for Copperway itself. A separate repository is allowed for closed packages |
+| An open plugin in the official list that starts Copperway | MIT or GPL for the plugin | **Uncertain**. Ask the KiCad team before you build it |
 | Freerouting | GPL-3.0 | Separate program only |
 | Code from LibrePCB or Horizon EDA | GPL-3.0 | **Do not copy**. Their files may be read by our own code |
 | atopile, SKiDL | MIT | **Yes** |
@@ -236,7 +236,7 @@ close exchange of internal data can change this.
 
 Two more points for the licence work:
 
-- pcbroute already contains GPL code from KiCad. `pcbroute/constraints/impedance.py` is a port of KiCad's calculator,
+- Copperway already contains GPL code from KiCad. `copperway/constraints/impedance.py` is a port of KiCad's calculator,
   as [THIRD_PARTY](../../THIRD_PARTY.md) records. Replace it before a licence change. This study did not audit the rest.
 - A route service for tscircuit fits only if the owner hosts it, or if each user runs it on their own computer.
 

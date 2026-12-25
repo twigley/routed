@@ -94,7 +94,7 @@ def child_card(a) -> dict:
     job("first kernel", lambda: torch.ones(1000, device=dev).sum().item() == 1000)
     job("PyTorch kernels", lambda: torch.equal(torch.unique(v.to(dev)).cpu(), torch.unique(v)) and torch.equal(F.max_pool2d(x.to(dev), 9, 1, 4).cpu(), F.max_pool2d(x, 9, 1, 4)))
     job("matrix product (rocBLAS)", lambda: torch.allclose((A.to(dev) @ A.to(dev)).cpu(), A @ A, rtol=1e-4))
-    from pcbroute.router import sweep
+    from copperway.router import sweep
     if sweep.triton is not None and a.device != "cpu":
         def scan():
             D = torch.full((1, 1, 4, 4), float("inf"), device=dev)
@@ -148,11 +148,11 @@ def child_gpu(a) -> dict:
     if a.device == "cpu":
         return {"ok": True, **out}
     if not out["cuda_available"]:
-        from pcbroute.device import amd_cards
+        from copperway.device import amd_cards
         why = "PyTorch sees no GPU" + (": is the Adrenalin driver 26.11.2 or newer?" if WINDOWS else "")
         return {"ok": False, "error": why, "linux_driver_reports": amd_cards(), **out}
-    from pcbroute.device import gpu_info
-    from pcbroute.router import core, grid, sweep
+    from copperway.device import gpu_info
+    from copperway.router import core, grid, sweep
     out.update(gpu_info(), free_gb=round(torch.cuda.mem_get_info()[0] / 2**30, 1), rust_core_loaded=core.load() is not None,
                graphs_default=grid.GRAPHS, scan_options=sweep.scan_opts())
     path = "plain relaxation (slow)" if WINDOWS else "Triton scans"  # (there is no Triton for Windows: that is as it should be)
@@ -245,7 +245,7 @@ def _scan(sweep, D, C, flag, dy, dx, opts):
 def child_kernels(a) -> dict:
     """Each Triton kernel against the CPU path (numba) on fixed inputs, bit for bit, and the change flag."""
     import torch
-    from pcbroute.router import cpu_scan, grid, sweep
+    from copperway.router import cpu_scan, grid, sweep
     dev = _dev(a)
     if not cpu_scan.available(torch.zeros(1)):
         return {"ok": False, "error": "numba is missing: the CPU path to compare with is not there"}
@@ -326,7 +326,7 @@ def child_kernels(a) -> dict:
 def child_graphs(a) -> dict:
     """Capture one round of the scans in a graph and replay it: the same distances as round by round? It can hang."""
     import torch
-    from pcbroute.router import grid
+    from copperway.router import grid
     dev = _dev(a)
     if a.device == "cpu":
         return {"ok": True, "note": "device cpu: no graphs"}
@@ -365,8 +365,8 @@ def child_graphs(a) -> dict:
 def _load_core() -> str | None:
     """Turn the HIP core on in this process. Returns None, or why it does not start."""
     import warnings
-    from pcbroute.router import core
-    os.environ["PCBROUTE_HIP_CORE"] = "1"
+    from copperway.router import core
+    os.environ["COPPERWAY_HIP_CORE"] = "1"
     core._CORE = False
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
@@ -390,8 +390,8 @@ def child_core_compile(a) -> dict:
 def _router_with_classes(device):
     """pic_programmer after a few rounds, with a class that has a required width, a larger clearance and larger vias."""
     import tempfile
-    from pcbroute.router import board
-    from pcbroute.router.route import Router
+    from copperway.router import board
+    from copperway.router.route import Router
     src = SMALL["pic_programmer"]
     pro = json.loads(src.with_suffix(".kicad_pro").read_text(encoding="utf-8"))
     ns = pro["net_settings"]
@@ -409,7 +409,7 @@ def _router_with_classes(device):
 def child_core_kernels(a) -> dict:
     """Each kernel of the HIP core against the CPU path (numba, or plain torch for the costs), bit for bit."""
     import torch
-    from pcbroute.router import core, cpu_scan, grid
+    from copperway.router import core, cpu_scan, grid
     dev = _dev(a)
     if why := _load_core():
         return {"ok": False, "error": why}
@@ -425,11 +425,11 @@ def child_core_kernels(a) -> dict:
             r.setdefault("first_bad", info)
 
     def relax(D, C, CV, n, tgt, on):
-        os.environ["PCBROUTE_CORE"] = on
+        os.environ["COPPERWAY_CORE"] = on
         try:
             return grid.relax(D, C, CV[:, None], n, scan=True, tgt=tgt)
         finally:
-            os.environ["PCBROUTE_CORE"] = "1"
+            os.environ["COPPERWAY_CORE"] = "1"
     stream = torch.cuda.current_stream().cuda_stream
     for s, shape in enumerate(((1, 1, 4, 4), (3, 2, 70, 50), (1, 4, 257, 131), (2, 1, 3, 700), (4, 4, 512, 384), (150, 2, 33, 31),
                                (1, 1, 1, 1), (2, 2, 1, 200), (2, 2, 200, 1), (1, 2, 2, 129))):  # (one row, one column, one cell)
@@ -477,9 +477,9 @@ def child_core_kernels(a) -> dict:
         r.g.owner_vs = [r.g.owner_v, *r.g.owner_vs[1:]]
         for hard in (False, True):
             for n in range(0, len(jobs), 7):
-                os.environ["PCBROUTE_CORE"] = "0"
+                os.environ["COPPERWAY_CORE"] = "0"
                 want = r._costs(jobs[n:n + 7], 3.7, hard)
-                os.environ["PCBROUTE_CORE"] = "1"
+                os.environ["COPPERWAY_CORE"] = "1"
                 got = r._costs(jobs[n:n + 7], 3.7, hard)
                 note(f"costs int{bits}", all(torch.equal(x, y) for x, y in zip(want, got)), f"jobs {n}, hard {hard}")
     return {"ok": all(v["bad"] == 0 for v in res.values()), "kernels": res}
@@ -488,7 +488,7 @@ def child_core_kernels(a) -> dict:
 def child_core_stress(a) -> dict:
     """The same searches again and again: a race or a lost flag shows as another result. And the time against Triton."""
     import torch
-    from pcbroute.router import grid, sweep
+    from copperway.router import grid, sweep
     dev = _dev(a)
     if why := _load_core():
         return {"ok": False, "error": why}
@@ -505,11 +505,11 @@ def child_core_stress(a) -> dict:
                 bad[str(shape)] = bad.get(str(shape), 0) + 1
     D, C, CV = (x.to(dev) for x in _case((2, 4, 1500, 1500) if a.repeat > 20 else (1, 2, 200, 300), 9))
     ms, out = {}, {}
-    from pcbroute.router import cpu_scan
+    from copperway.router import cpu_scan
     cpu_scan.available(torch.zeros(1))
     on_cpu = [x.cpu() for x in (D, C, CV)]
     for name, on in ((other, "0"), ("core", "1"), (other, "0"), ("core", "1")):  # (the first of each pair warms up)
-        os.environ["PCBROUTE_CORE"] = on
+        os.environ["COPPERWAY_CORE"] = on
         d, c, cv = on_cpu if name == "cpu" else (D, C, CV)
         x = d.clone()
         _sync(dev)
@@ -517,7 +517,7 @@ def child_core_stress(a) -> dict:
         n = grid.relax(x, c, cv[:, None], 5000, scan=True)
         _sync(dev)
         ms[name], out[name] = round(1000 * (time.perf_counter() - t), 1), (x, n)
-    os.environ["PCBROUTE_CORE"] = "1"
+    os.environ["COPPERWAY_CORE"] = "1"
     same = out[other][1] == out["core"][1] and torch.equal(out[other][0].cpu(), out["core"][0].cpu())
     return {"ok": not bad and same, "runs_each": runs, "different_results": bad, f"equals_{other}": same, "big_search_ms": ms,
             "rounds": out["core"][1], **({} if not bad and same else {"error": f"the results differ between runs or from the {other} path"})}
@@ -549,12 +549,12 @@ def _tracks(board: Path) -> str:
 def child_route(a) -> dict:
     """One board through the router, with the peak GPU memory."""
     import torch
-    from pcbroute.device import gpu_info
-    from pcbroute.router import route
+    from copperway.device import gpu_info
+    from copperway.router import route
     path = gpu_info()["path"] if a.device != "cpu" else "CPU"
-    if os.environ.get("PCBROUTE_HIP_CORE") == "1" and path != "Rust core":
+    if os.environ.get("COPPERWAY_HIP_CORE") == "1" and path != "Rust core":
         return {"ok": False, "error": f"the HIP core does not start (see the warning in log.txt), path: {path}"}
-    from pcbroute.verify.drc_kicad import find_kicad_cli
+    from copperway.verify.drc_kicad import find_kicad_cli
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)  # an old report must never pass for a new one
     args = [a.board, str(out), "--device", a.device, "--budget", str(a.budget), *(["--iters", str(a.iters)] if a.iters else [])]
@@ -595,7 +595,7 @@ def run_child(argv) -> int:
     ap.add_argument("--no-drc", action="store_true", help="route: leave out the design rule check")
     a = ap.parse_args(argv)
     sys.path.insert(0, str(ROOT))
-    if site := os.environ.get("PCBROUTE_CORE_SITE"):  # the core lives apart, so that no Triton step can see it
+    if site := os.environ.get("COPPERWAY_CORE_SITE"):  # the core lives apart, so that no Triton step can see it
         sys.path.insert(0, site)
     try:
         r = CHILDREN[a.name](a)
@@ -651,7 +651,7 @@ def _run(cmd, log: Path, limit: float, env=None) -> tuple[int | None, float]:
 def files_id() -> str:
     """Names the version of the code where git cannot (a ZIP file from GitHub): --files-id gives the same for the commit."""
     h = hashlib.sha256()
-    files = [*(ROOT / "pcbroute").rglob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "scripts").glob("*.ps1")]
+    files = [*(ROOT / "copperway").rglob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "scripts").glob("*.ps1")]
     for f in sorted(files, key=lambda p: p.relative_to(ROOT).as_posix()):
         h.update(f.relative_to(ROOT).as_posix().encode() + b"\0" + f.read_bytes().replace(b"\r", b""))
     return f"files-{h.hexdigest()[:9]}"
@@ -675,10 +675,10 @@ def versions(d: Path, limit: float, dev: str) -> dict:
             "rocm-smi": ["rocm-smi", "--showproductname", "--showmeminfo", "vram"], "lscpu": ["lscpu"], "memory": ["free", "-g"],
             "disk": ["df", "-h", str(ROOT)], "kernel": ["uname", "-srvmo"], "os": ["cat", "/etc/os-release"], "gcc": ["gcc", "--version"],
             "pip": [sys.executable, "-m", "pip", "freeze"], 
-            "kicad": [sys.executable, "-P", "-c", "from pcbroute.verify.drc_kicad import find_kicad_cli as f, kicad_cli_version as v; "
+            "kicad": [sys.executable, "-P", "-c", "from copperway.verify.drc_kicad import find_kicad_cli as f, kicad_cli_version as v; "
                       "c = f(); print(c, c and v(c)); raise SystemExit(not c)"],
-            "doctor": [sys.executable, "-P", "-m", "pcbroute.ui.doctor"],
-            "check-env": [sys.executable, "-P", "-m", "pcbroute.cli", "check-env"],
+            "doctor": [sys.executable, "-P", "-m", "copperway.ui.doctor"],
+            "check-env": [sys.executable, "-P", "-m", "copperway.cli", "check-env"],
             "kernel-log": ["sh", "-c", "(dmesg 2>/dev/null || journalctl -k -b --no-hostname 2>/dev/null) | grep -iE 'amdgpu|kfd|drm' | tail -120"],
             "devices": ["sh", "-c", "ls -ln /dev/kfd /dev/dri; cat /sys/class/kfd/kfd/topology/nodes/*/properties | grep -E 'gfx_target_version|simd_count|vendor_id|device_id'"]}
     if WINDOWS:  # chosen facts only: systeminfo would name the owner and the computer
@@ -691,9 +691,9 @@ def versions(d: Path, limit: float, dev: str) -> dict:
     codes = {}
     for name, cmd in cmds.items():
         codes[name] = _run(cmd, d / f"{name}.txt", min(limit, 120))[0]
-    keep = ("PCBROUTE_", "HIP_", "HSA_", "ROCR_", "ROCM_", "TRITON_", "PYTORCH_", "MIOPEN_", "CUDA_VISIBLE")
+    keep = ("COPPERWAY_", "HIP_", "HSA_", "ROCR_", "ROCM_", "TRITON_", "PYTORCH_", "MIOPEN_", "CUDA_VISIBLE")
     (d / "environment.txt").write_text("".join(f"{k}={v}\n" for k, v in sorted(os.environ.items()) if k.startswith(keep)))
-    own = os.environ.get("PCBROUTE_OWN_ENV") == "1"  # a private PC: KiCad is optional there, and gcc is in our environment
+    own = os.environ.get("COPPERWAY_OWN_ENV") == "1"  # a private PC: KiCad is optional there, and gcc is in our environment
     need = [n for n in ("pip", *([] if WINDOWS or own else ["kicad"]), *(["gcc"] if dev != "cpu" and not WINDOWS and not own else [])) if codes[n] != 0]
     note = {"note": "no KiCad on this PC: the design rule check is left out"} if codes["kicad"] != 0 else {}
     return {"ok": not need, "exit_codes": codes, **note, **({"error": f"missing: {', '.join(need)}"} if need else {})}
@@ -822,7 +822,7 @@ def pack_boards(corpus: Path, dst: Path) -> int:
         t.add(corpus / "manifest.json", ".work/corpus/manifest.json")
         for e in rows:
             t.add(corpus / e["slug"], f".work/corpus/{e['slug']}", filter=lambda i: None if Path(i.name).name in (".git", ".history") else i)
-    print(f"{dst}: {len(rows)} of {len(want)} boards, {dst.stat().st_size / 1e6:.0f} MB. Unpack it in the pcbroute folder on the machine.")
+    print(f"{dst}: {len(rows)} of {len(want)} boards, {dst.stat().st_size / 1e6:.0f} MB. Unpack it in the copperway folder on the machine.")
     return 0 if len(rows) == len(want) else 1
 
 
@@ -837,7 +837,7 @@ def quick_check(dev: str) -> list[dict]:
 def plan_windows(dev: str) -> list[dict]:
     """Native Windows has no Triton. The general path is then the slow plain one, so it gets one small board. The CPU is the
     measure for the HIP core: with a fixed number of rounds both must give the same tracks."""
-    py, hip = [sys.executable, "-P"], dict(core=True, env={"PCBROUTE_HIP_CORE": "1"})
+    py, hip = [sys.executable, "-P"], dict(core=True, env={"COPPERWAY_HIP_CORE": "1"})
     S = [*quick_check(dev), dict(id="gpu", child="gpu", limit=180), dict(id="versions", fn=versions, limit=600), dict(id="ops", child="ops", limit=300, gpu=True),
          dict(id="conv", child="conv", limit=240, gpu=True)]
 
@@ -875,7 +875,7 @@ def plan(mode: str, dev: str) -> list[dict]:
         S.append(dict(id=f"route-{name}{f'-{iters}rounds' if iters else ''}{'-hip' if hip else '-cpu' if device == 'cpu' != dev else ''}-{n}", child="route", board=str(board),
                       budget=budget, device=device, limit=limit or budget * 2 + 300, gpu=device != "cpu", route=name,
                       **(dict(iters=iters) if iters else {}),
-                      **(dict(core=True, env={"PCBROUTE_HIP_CORE": "1"}) if hip else {})))
+                      **(dict(core=True, env={"COPPERWAY_HIP_CORE": "1"}) if hip else {})))
     for n in (1, 2):  # twice: the same board must give the same tracks
         route("si", SMALL["si"], 60, n)
     route("si", SMALL["si"], 60, device="cpu") if dev != "cpu" else None
@@ -902,9 +902,9 @@ def plan(mode: str, dev: str) -> list[dict]:
             for slug, p in corpus_boards().items():
                 for hip in (False, True) if dev != "cpu" else (False,):
                     route(slug, p, 300, n, limit=1800, hip=hip)  # (the slowest took 797 s on the Nvidia box)
-    S.append(dict(id="graphs", child="graphs", limit=300, gpu=True, last=True, env={"PCBROUTE_GRAPHS": "1"}))
+    S.append(dict(id="graphs", child="graphs", limit=300, gpu=True, last=True, env={"COPPERWAY_GRAPHS": "1"}))
     S.append(dict(id="route-si-graphs", child="route", board=str(SMALL["si"]), budget=60, device=dev, limit=300, gpu=True, last=True,
-                  env={"PCBROUTE_GRAPHS": "1"}))
+                  env={"COPPERWAY_GRAPHS": "1"}))
     return S
 
 
@@ -1038,7 +1038,7 @@ def main(argv=None) -> int:
                     cmd = s.get("cmd") or [sys.executable, "-P", str(Path(__file__).resolve()), "--child", s["child"], str(f), "--device", s.get("device", a.device),
                                            *(["--board", s["board"], "--out", str(d / "out"), "--budget", str(s["budget"])] if "board" in s else []),
                                            *(["--iters", str(s["iters"])] if "iters" in s else [])]
-                    env = {**s.get("env", {}), **({"PCBROUTE_CORE_SITE": str(res / "core-site")} if s.get("core") else {})}
+                    env = {**s.get("env", {}), **({"COPPERWAY_CORE_SITE": str(res / "core-site")} if s.get("core") else {})}
                     code, _ = _run(cmd, d / "log.txt", limit, env)
                     try:
                         r = json.loads(f.read_text(encoding="utf-8")) if "child" in s else {"ok": code == 0}

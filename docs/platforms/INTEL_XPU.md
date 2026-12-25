@@ -15,15 +15,15 @@ triton 3.9.0.
 
 ## Run
 
-Normal use: `pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out` (see the
+Normal use: `copperway auto board.kicad_sch --frame board.kicad_pcb -o out` (see the
 [README](../../README.md)). The router chooses the device itself.
 
 To run the router alone on a placed board:
 
-    python -W ignore -m pcbroute.router.route board.kicad_pcb out_dir --device xpu
+    python -W ignore -m copperway.router.route board.kicad_pcb out_dir --device xpu
 
 The `--device` option defaults to cuda, else xpu, else cpu. The router takes xpu only if its Triton scans work or the
-CPU has no numba scans (`device.pick_device`). `PCBROUTE_DEVICE` overrides the choice. `pcbroute check-env` shows what
+CPU has no numba scans (`device.pick_device`). `COPPERWAY_DEVICE` overrides the choice. `copperway check-env` shows what
 torch sees.
 Stock torch prints `UserWarning: Can't initialize Level Zero Sysman` when it starts on Intel. The warning is
 harmless. `-W ignore` hides it.
@@ -66,11 +66,11 @@ On the tested stack (compute runtime 26.01) four torch operations return wrong r
 - These operations are correct: `sort`, `cumsum`, `count_nonzero`, `gather`, `index_add_`, and the integer form of
   `repeat_interleave`.
 
-`pcbroute/router/xpu_compat.py` replaces the wrong operations (for XPU tensors only) with sort-based versions.
+`copperway/router/xpu_compat.py` replaces the wrong operations (for XPU tensors only) with sort-based versions.
 `repeat_interleave` runs on the CPU. `Router.__init__` installs the shim only when a 0.9 s probe finds a wrong
-stock operation. `PCBROUTE_XPU_SHIM=1` or `0` forces the shim on or off.
+stock operation. `COPPERWAY_XPU_SHIM=1` or `0` forces the shim on or off.
 
-To check your stack, run `python -m pcbroute.router.xpu_compat`. It compares each stock operation with the CPU and says
+To check your stack, run `python -m copperway.router.xpu_compat`. It compares each stock operation with the CPU and says
 whether the shim is still needed. `tests/test_xpu_compat.py` checks the shim on an XPU machine. The shim adds a host
 sync to each call. Compute runtime 26.40 fixes all four operations (see
 [Compute runtime 26.40](#compute-runtime-2640-fixes-the-stock-operations)).
@@ -148,7 +148,7 @@ sudo apt install --only-upgrade libze-intel-gpu1 intel-opencl-icd    # 26.01.367
 # back: sudo apt install libze-intel-gpu1=26.01.36711.4-1~24.04~ppa1 intel-opencl-icd=26.01.36711.4-1~24.04~ppa1
 ```
 
-After the upgrade, `python -m pcbroute.router.xpu_compat` reports `ok` for `nonzero`, `bool index`, `unique` and
+After the upgrade, `python -m copperway.router.xpu_compat` reports `ok` for `nonzero`, `bool index`, `unique` and
 `repeat_interleave(tensor)` ("shim NOT needed on this stack"). Before the upgrade it reported all four as WRONG.
 We found no upstream report of the bug, so the driver fix is our observation, not a documented one.
 

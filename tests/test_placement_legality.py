@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import footprints, function, placer, run
-from pcbroute.place.netlist import Netlist
+from copperway.io import sexpr
+from copperway.place import footprints, function, placer, run
+from copperway.place.netlist import Netlist
 
 
 def part(ref, pads, *, court="", **pose):

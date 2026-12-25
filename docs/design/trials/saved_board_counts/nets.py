@@ -13,8 +13,8 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from pcbroute.constraints import rules_file
-from pcbroute.router import board as bmod
+from copperway.constraints import rules_file
+from copperway.router import board as bmod
 
 HELD_OUT = Path(__file__).resolve().parents[2] / "corpus_sets/new_heldout.txt"
 BLOCKED = ("congestion", "ripped")

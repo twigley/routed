@@ -49,7 +49,7 @@ def facts() -> dict:
 
 def stock_probe() -> dict | None:
     import torch  # noqa: F401
-    from pcbroute.router import xpu_compat
+    from copperway.router import xpu_compat
     try:
         rep = xpu_compat.stock_report()
     except Exception as e:  # noqa: BLE001
@@ -81,7 +81,7 @@ def main() -> int:
         return 1
     stock = None
     if f["xpu"]:
-        print("== stock XPU ops vs CPU (python -m pcbroute.router.xpu_compat)")
+        print("== stock XPU ops vs CPU (python -m copperway.router.xpu_compat)")
         stock = stock_probe()
         print(" ", {k: ("ok" if v is True else "WRONG" if v is False else v) for k, v in stock.items()})
         if "error" not in stock:
@@ -90,7 +90,7 @@ def main() -> int:
         print("== no Intel GPU: torch.xpu.is_available() is False.")
         print("   Windows: update the Intel graphics driver (32.0.101.9175 or newer) and check the torch build is '+xpu'.")
         print("   Doing the CPU part only.")
-    tmp = Path(tempfile.mkdtemp(prefix="pcbroute-xpu-smoke-"))
+    tmp = Path(tempfile.mkdtemp(prefix="copperway-xpu-smoke-"))
     runs = []
     try:
         for dev in (["xpu"] if f["xpu"] else []) + ([] if a.skip_cpu else ["cpu"]):

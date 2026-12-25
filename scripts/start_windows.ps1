@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Sets up pcbroute on Windows the first time, then opens the pcbroute page. Start-pcbroute.cmd calls this script.
+  Sets up copperway on Windows the first time, then opens the Copperway page. Start-copperway.cmd calls this script.
 .DESCRIPTION
   ASCII only: Windows PowerShell 5.1 reads a file without a BOM in the ANSI code page.
   The script checks the PC before it downloads anything. It needs no administrator rights, no git and no WSL.
-  It installs into one folder: PCBROUTE_WORK if you set it, else .work in this folder if pcbroute is already
-  installed there, else %USERPROFILE%\pcbroute.
+  It installs into one folder: COPPERWAY_WORK if you set it, else .work in this folder if Copperway is already
+  installed there, else %USERPROFILE%\copperway.
 .PARAMETER CheckOnly
   Run the checks, then stop. Nothing is downloaded or changed.
 .PARAMETER DryRun
@@ -17,7 +17,7 @@
 .PARAMETER Yes
   Do not wait for Enter before the download.
 .PARAMETER NoShortcut
-  Do not put the pcbroute icon on the Desktop.
+  Do not put the copperway icon on the Desktop.
 .PARAMETER ShortcutFolder
   Put the icon in this folder instead of the Desktop.
 .PARAMETER NoStart
@@ -70,14 +70,14 @@ function Read-Native([string]$Exe, [string[]]$Arguments) {
 
 # --- where things are -------------------------------------------------------------------------------------------------
 $Local = Join-Path $Root '.work'
-if ($env:PCBROUTE_WORK) { $Work = $env:PCBROUTE_WORK }
+if ($env:COPPERWAY_WORK) { $Work = $env:COPPERWAY_WORK }
 elseif (Test-Path (Join-Path $Local 'mamba\envs\pcbroute\python.exe')) { $Work = $Local }
-else { $Work = Join-Path $env:USERPROFILE 'pcbroute' }
-$env:PCBROUTE_WORK = $Work                       # setup_env.ps1 uses the same folder
+else { $Work = Join-Path $env:USERPROFILE 'copperway' }
+$env:COPPERWAY_WORK = $Work                       # setup_env.ps1 uses the same folder
 $Py = Join-Path $Work 'mamba\envs\pcbroute\python.exe'
 $DoneFile = Join-Path $Work 'setup-complete.txt'
 
-# The install is complete for this folder and these setup files. A new or moved pcbroute folder runs the setup again.
+# The install is complete for this folder and these setup files. A new or moved copperway folder runs the setup again.
 # The setup skips the parts that are already there.
 $files = @(foreach ($f in 'scripts\setup_env.ps1', 'scripts\env-lite.yml', 'pyproject.toml') { (Get-FileHash (Join-Path $Root $f)).Hash })
 $CoreWheel = @(Get-ChildItem -Path (Join-Path $Root 'wheels') -Filter 'pcbroute_core-*win_amd64.whl' -File -ErrorAction SilentlyContinue)
@@ -100,7 +100,7 @@ function Find-Nvidia {
 
 function Find-KiCad {
     $c = @()
-    if ($env:PCBROUTE_KICAD_CLI) { $c += $env:PCBROUTE_KICAD_CLI }
+    if ($env:COPPERWAY_KICAD_CLI) { $c += $env:COPPERWAY_KICAD_CLI }
     $onPath = Get-Command 'kicad-cli.exe' -ErrorAction SilentlyContinue
     if ($onPath) { $c += $onPath.Source }
     $dirs = @()
@@ -116,18 +116,18 @@ function Find-KiCad {
 
 function Test-ThisPC {
     Say 'Checking this PC:'
-    if (-not [Environment]::Is64BitOperatingSystem) { Stop-Plain 'This is 32-bit Windows. pcbroute needs 64-bit Windows 10 or 11.' @() }
-    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Note 'This PC has an ARM processor. Nobody has tried pcbroute on one.' }
+    if (-not [Environment]::Is64BitOperatingSystem) { Stop-Plain 'This is 32-bit Windows. Copperway needs 64-bit Windows 10 or 11.' @() }
+    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Note 'This PC has an ARM processor. Nobody has tried copperway on one.' }
 
     $cli = Find-KiCad
     $kicadNext = @('1. Install KiCad 10 from https://www.kicad.org/download/windows/ and keep the folder that it suggests.',
-        '2. Start Start-pcbroute.cmd again.',
+        '2. Start Start-copperway.cmd again.',
         'Is KiCad 10 in a different folder? Press the Windows key, type cmd, press Enter. Then run this line with your folder:',
-        '  setx PCBROUTE_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"')
-    if (-not $cli) { Stop-Plain 'KiCad 10 was not found. pcbroute uses it to read the schematic and to check the board.' $kicadNext }
+        '  setx COPPERWAY_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"')
+    if (-not $cli) { Stop-Plain 'KiCad 10 was not found. Copperway uses it to read the schematic and to check the board.' $kicadNext }
     $v = [regex]::Match((Read-Native $cli @('--version')), '\d+(\.\d+)+').Value
     if (-not $v) { Stop-Plain "KiCad does not start: $cli" @('Open KiCad once by hand. If it does not open, install KiCad 10 again.') }
-    if ([int]($v -split '\.')[0] -lt 10) { Stop-Plain "KiCad $v was found, but pcbroute needs KiCad 10." $kicadNext }
+    if ([int]($v -split '\.')[0] -lt 10) { Stop-Plain "KiCad $v was found, but Copperway needs KiCad 10." $kicadNext }
     Good "KiCad $v"
 
     $haveEnv = Test-Path $Py
@@ -140,9 +140,9 @@ function Test-ThisPC {
     if ($free -lt 0) { Note "The free space for $Work could not be read. The setup needs $needGB GB." }
     elseif ($free -lt $needGB) {
         Stop-Plain ("Only {0:n1} GB is free on the drive of {1}. The setup needs {2} GB." -f $free, $Work, $needGB) @(
-            'Free some space, then start Start-pcbroute.cmd again.',
+            'Free some space, then start Start-copperway.cmd again.',
             'To use a different drive, press the Windows key, type cmd, press Enter, and run this line:',
-            '  setx PCBROUTE_WORK "D:\pcbroute"')
+            '  setx COPPERWAY_WORK "D:\copperway"')
     } else { Good ("{0:n0} GB of free disk space ({1} GB needed)" -f $free, $needGB) }
 
     # The longest file name inside the package folder is 217 characters (measured 2026-12-20). Windows allows 259 by default.
@@ -150,8 +150,8 @@ function Test-ThisPC {
     try { $long = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction Stop).LongPathsEnabled } catch { }
     if (-not $haveEnv -and $long -ne 1 -and ($Work.Length + 2 + 217) -gt 259) {
         Stop-Plain "The folder name $Work is too long for Windows." @(
-            'Press the Windows key, type cmd, press Enter, and run this line. Then start Start-pcbroute.cmd again:',
-            '  setx PCBROUTE_WORK "C:\pcbroute"')
+            'Press the Windows key, type cmd, press Enter, and run this line. Then start Start-copperway.cmd again:',
+            '  setx COPPERWAY_WORK "C:\copperway"')
     }
     if ($env:OneDrive -and $Work.StartsWith($env:OneDrive, [StringComparison]::OrdinalIgnoreCase)) {
         Note "$Work is in OneDrive. OneDrive will upload the whole install. Use a different folder if you can."
@@ -162,9 +162,9 @@ function Test-ThisPC {
 $ready = $false
 if (($done -contains $stamp) -and -not $switching -and (Test-Path $Py)) {
     Push-Location $Root
-    $ready = (Read-Native $Py @('-W', 'ignore', '-c', 'import torch, askiff, pcbroute; print(1)')).Trim() -eq '1'
+    $ready = (Read-Native $Py @('-W', 'ignore', '-c', 'import torch, askiff, copperway; print(1)')).Trim() -eq '1'
     Pop-Location
-    if (-not $ready) { Say 'A part of pcbroute is damaged or missing. The setup repairs it now.' }
+    if (-not $ready) { Say 'A part of Copperway is damaged or missing. The setup repairs it now.' }
 }
 
 if ($CheckOnly -or $DryRun -or -not $ready) {
@@ -178,14 +178,14 @@ if ($CheckOnly -or $DryRun -or -not $ready) {
         if ($nv.Count -ge 2 -and $CoreWheel.Count -gt 0) {
             Say ''
             Say "This PC has an Nvidia card: $($nv[0]), driver $($nv[1])."
-            Say '  pcbroute can use it. The GPU build needs 2.4 GB of download and 5.4 GB of disk space.'
+            Say '  Copperway can use it. The GPU build needs 2.4 GB of download and 5.4 GB of disk space.'
             Say '  The CPU build needs 0.4 GB of download and 2.6 GB of disk space.'
             Say '  The GPU helps on large boards. Small boards take a few seconds on the CPU too.'
             Say '  The GPU build is new on Windows without WSL. Nobody has measured its speed there yet.'
             if ([version]([regex]::Match($nv[1], '^\d+\.\d+').Value) -lt [version]'595.0') {
                 Say '  Your driver is too old for the GPU build. It needs 595 or newer: https://www.nvidia.com/drivers'
-                Say '  After the update, run: Start-pcbroute.cmd -Gpu'
-            } elseif ($Yes) { Say '  To use the card, run: Start-pcbroute.cmd -Gpu' }
+                Say '  After the update, run: Start-copperway.cmd -Gpu'
+            } elseif ($Yes) { Say '  To use the card, run: Start-copperway.cmd -Gpu' }
             else {
                 $a = Read-Host 'Press Enter for the CPU build, or type G and press Enter for the GPU build'
                 if ("$a".Trim() -eq 'G') { $script:chosenGpu = $true; $wantGpu = $true; Test-ThisPC }
@@ -199,10 +199,10 @@ if ($CheckOnly -or $DryRun -or -not $ready) {
         exit $script:Code
     }
     Say ''
-    Say 'The first start sets up pcbroute. You do this only once.'
+    Say 'The first start sets up copperway. You do this only once.'
     if ($wantGpu) { Say '  Download: about 2.4 GB. Disk space used: about 5.4 GB (with GPU support).' } else { Say '  Download: about 0.4 GB. Disk space used: about 2.6 GB.' }
     Say "  Install folder: $Work"
-    Say '  It changes no Windows settings. To remove pcbroute later, delete that folder.'
+    Say '  It changes no Windows settings. To remove copperway later, delete that folder.'
     Say '  You may see a warning about package scripts. It is normal: it comes from the package tool.'
     if (-not $Yes) { [void](Read-Host 'Press Enter to start, or close this window to cancel') }
 
@@ -213,7 +213,7 @@ if ($CheckOnly -or $DryRun -or -not $ready) {
     if ($script:Code -ne 0) {
         Stop-Plain 'The setup did not finish. The lines above show the step that failed.' @(
             '1. Check your internet connection.',
-            '2. Start Start-pcbroute.cmd again. It keeps the finished steps.',
+            '2. Start Start-copperway.cmd again. It keeps the finished steps.',
             'If it fails at the same step again: a company network or an antivirus program can block the download.',
             'Copy the text of this window into a bug report.')
     }
@@ -221,30 +221,30 @@ if ($CheckOnly -or $DryRun -or -not $ready) {
     # --- 4. check the result ------------------------------------------------------------------------------------------
     Push-Location $Root
     Say ''
-    Invoke-Native $Py @('-W', 'ignore', '-m', 'pcbroute.ui.doctor')
+    Invoke-Native $Py @('-W', 'ignore', '-m', 'copperway.ui.doctor')
     $numba = (Read-Native $Py @('-c', 'import numba; print(1)')).Trim() -eq '1'
     Pop-Location
-    if ($script:Code -ne 0) { Stop-Plain 'pcbroute is installed, but a check failed.' @('Do the step after "->" in each line marked FAIL. Then start Start-pcbroute.cmd again.') }
-    if (-not $numba) { Note 'The package numba is missing. pcbroute works, but routing on the CPU is many times slower.' }
+    if ($script:Code -ne 0) { Stop-Plain 'Copperway is installed, but a check failed.' @('Do the step after "->" in each line marked FAIL. Then start Start-copperway.cmd again.') }
+    if (-not $numba) { Note 'The package numba is missing. copperway works, but routing on the CPU is many times slower.' }
     $mark = @($stamp); if ($wantGpu) { $mark += 'gpu' }
     $mark | Out-File -LiteralPath $DoneFile -Encoding utf8
 
     if (-not $NoShortcut) {
-        $a = @('-m', 'pcbroute.cli', 'ui', '--make-shortcut')
+        $a = @('-m', 'copperway.cli', 'ui', '--make-shortcut')
         if ($ShortcutFolder) { $a += @('--dest', $ShortcutFolder) }
         Push-Location $Root
         Invoke-Native $Py $a
-        if ($script:Code -ne 0) { Note 'The Desktop icon could not be made. Use Start-pcbroute.cmd instead.' }
+        if ($script:Code -ne 0) { Note 'The Desktop icon could not be made. Use Start-copperway.cmd instead.' }
         Pop-Location
     }
 }
 
 # --- 5. open the page -------------------------------------------------------------------------------------------------
-if ($NoStart) { Say 'pcbroute is ready.'; exit 0 }
+if ($NoStart) { Say 'Copperway is ready.'; exit 0 }
 Say ''
-Say 'pcbroute opens in your browser. Keep this window open while you use it. Close it to stop pcbroute.'
+Say 'Copperway opens in your browser. Keep this window open while you use it. Close it to stop copperway.'
 $env:PYTHONUTF8 = '1'
 Push-Location $Root
-Invoke-Native $Py @('-m', 'pcbroute.cli', 'ui')
+Invoke-Native $Py @('-m', 'copperway.cli', 'ui')
 Pop-Location
 exit $script:Code

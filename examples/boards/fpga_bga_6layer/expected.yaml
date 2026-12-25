@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: fpga_bga_6layer
 purpose: FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, three regulators, 64 I/O on headers, five LVDS inputs.
 layers: 6
 stackup: "1.6 mm: F.Cu, In1 ground, In2 signal, In3 power, In4 ground, B.Cu. 0.1 mm prepreg below each outer layer"
-connections: 209        # as pcbroute counts them, after the pours
+connections: 209        # as copperway counts them, after the pours
 shows:
   - the escape of a BGA with 0.8 mm pitch (0.127 mm tracks, 0.45 / 0.2 mm vias between the balls)
   - ground and power planes that the escape vias must not cut into pieces

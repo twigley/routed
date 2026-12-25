@@ -499,7 +499,7 @@ class Design:
         doc = ["kicad_sch", ["version", "20250610"], ["generator", q("eeschema")], ["generator_version", q("10.0")],
                ["uuid", q(root)], ["paper", q(paper)],
                ["title_block", ["title", q(self.title)], ["rev", q(self.rev)],
-                ["comment", "1", q("pcbroute example board. An example, not a proven design.")]],
+                ["comment", "1", q("copperway example board. An example, not a proven design.")]],
                ["lib_symbols"] + list(libs.values())] + items + \
               [["sheet_instances", ["path", q("/"), ["page", q("1")]]], ["embedded_fonts", "no"]]
         return dump(doc) + "\n", root
@@ -662,7 +662,7 @@ class Design:
         tb = b.GetTitleBlock()
         tb.SetTitle(self.title)
         tb.SetRevision(self.rev)
-        tb.SetComment(0, "pcbroute example board. An example, not a proven design.")
+        tb.SetComment(0, "copperway example board. An example, not a proven design.")
         pcbnew.SaveBoard(str(path), b)
         # the board reads its net classes from the project file: load again, then fill the pours
         text = Path(path).read_text(encoding="utf-8")

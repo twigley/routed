@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from pcbroute.verify.drc_kicad import find_kicad_cli, _arg_path
+from copperway.verify.drc_kicad import find_kicad_cli, _arg_path
 
 ap = argparse.ArgumentParser()
 ap.add_argument("frames", type=Path)
@@ -97,7 +97,7 @@ for i, c in enumerate(caps):
     d = ImageDraw.Draw(im)
     d.text((28, 14), c["title"], font=big, fill=(255, 255, 255))
     d.text((28, 58), c["caption"], font=small, fill=(190, 200, 210))
-    d.text((im.width - 28, 20), "pcbroute", font=big, fill=(110, 200, 160), anchor="ra")
+    d.text((im.width - 28, 20), "copperway", font=big, fill=(110, 200, 160), anchor="ra")
     im.save(out_dir / f"{i:04d}.png")
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", str(a.fps), "-i", str(out_dir / "%04d.png"),
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(a.out)], check=True)

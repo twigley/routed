@@ -2,7 +2,7 @@
 
     python docs/design/trials/retry_order/trial.py BOARD.kicad_pcb ORDER [--rounds 5] [--retries 3] [--variants base,first]
 
-It patches the source of pcbroute/router/route.py in memory. The run up to the first retry is the same for each variant, so
+It patches the source of copperway/router/route.py in memory. The run up to the first retry is the same for each variant, so
 it runs once. Then each variant goes on from that state. Limits are counts of rounds and of retries, not times: the result
 does not depend on the speed or the load of the machine. The last line is JSON: the open connections at the start of the
 first retry, and for each variant after each retry.
@@ -15,8 +15,8 @@ import time
 import types
 from pathlib import Path
 
-import pcbroute.router.board as bmod
-import pcbroute.router.route as route
+import copperway.router.board as bmod
+import copperway.router.route as route
 
 VARIANTS = ("base", "first", "alone")
 KEEP = ("path", "win", "grown", "via_level", "src", "dst", "end", "blocked", "tries", "unreachable", "via_end", "fan")
@@ -43,8 +43,8 @@ def patched():
     end = text.index('        if progress:\n            n, total, _, left = settled()')
     text = text[:start] + '            self.lefts.append(left)\n            kept, todo = self.retry()\n' \
         '        self.lefts.append(left)\n        return {}\n' + text[end:]
-    mod = types.ModuleType("pcbroute.router.route_trial")
-    mod.__package__, mod.__file__ = "pcbroute.router", route.__file__
+    mod = types.ModuleType("copperway.router.route_trial")
+    mod.__package__, mod.__file__ = "copperway.router", route.__file__
     sys.modules[mod.__name__] = mod
     exec(compile(text, "route_trial.py", "exec"), mod.__dict__)
     return mod

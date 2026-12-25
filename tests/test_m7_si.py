@@ -1,5 +1,5 @@
 """M7: the SI checks (pair coupling, length groups, keep-away) find problems."""
-from pcbroute.verify import si_rules
+from copperway.verify import si_rules
 
 
 def test_si_checks_detect_problems():

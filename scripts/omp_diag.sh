@@ -2,7 +2,7 @@
 # Diagnose "OMP: Error #15: libomp already initialized" (two OpenMP runtimes in one process, seen on macOS).
 # Run from the repo root:  bash scripts/omp_diag.sh      Prints only; changes nothing.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PY="${PCBROUTE_PYTHON:-$ROOT/.work/mamba/envs/pcbroute/bin/python}"
+PY="${COPPERWAY_PYTHON:-$ROOT/.work/mamba/envs/pcbroute/bin/python}"
 MM="$ROOT/.work/mm/bin/micromamba"
 echo "python: $PY"
 "$PY" --version 2>&1
@@ -18,7 +18,7 @@ try "numpy then torch" "import numpy, torch"
 try "scipy then torch" "import scipy, torch"
 try "torch then scipy" "import torch, scipy"
 try "askiff then torch" "import askiff, torch"
-try "pcbroute.check_env" "import pcbroute.check_env"
+try "copperway.check_env" "import copperway.check_env"
 echo
 echo "OpenMP runtimes inside the environment:"
 find "$ROOT/.work/mamba/envs/pcbroute" \( -name 'libomp*.dylib' -o -name 'libiomp*.dylib' -o -name 'libgomp*' \) 2>/dev/null

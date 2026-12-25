@@ -5,9 +5,9 @@ import numpy as np
 
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import board, footprints, function, placer
-from pcbroute.place.netlist import Netlist, Part, parse
+from copperway.io import sexpr
+from copperway.place import board, footprints, function, placer
+from copperway.place.netlist import Netlist, Part, parse
 
 FP_R = """(footprint "R_0603" (version 20260206) (generator "x") (layer "F.Cu")
  (property "Reference" "REF**" (at 0 -1.4 0) (layer "F.SilkS"))
@@ -181,7 +181,7 @@ def test_auto_outline_fits_largest():
 
 
 def test_edge_loops_and_shape_containment():
-    from pcbroute.place.run import edge_loops
+    from copperway.place.run import edge_loops
     seg = lambda a, b: f'(gr_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) (layer "Edge.Cuts"))'  # noqa: E731
     pts = [(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20)]  # L shape, drawn out of order + reversed piece
     lines = [seg(pts[i], pts[(i + 1) % 6]) for i in range(6)]
@@ -207,7 +207,7 @@ def test_edge_loops_and_shape_containment():
 
 
 def test_frame_obstacles_block_their_side():
-    from pcbroute.place.run import frame_obstacles
+    from copperway.place.run import frame_obstacles
     root = sexpr.parse('(kicad_pcb (via (at 5 5) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "GND"))'
                        ' (zone (net "VBAT") (layer "F.Cu") (filled_polygon (layer "F.Cu") (pts (xy 10 0) (xy 14 0) (xy 14 4) (xy 10 4))))'
                        ' (zone (net "GND") (layer "B.Cu") (filled_polygon (layer "B.Cu") (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))'
@@ -275,7 +275,7 @@ def test_escape_room_for_fine_pitch_ics_only():
 
 
 def test_frame_text_and_track_keepouts_block():
-    from pcbroute.place.run import frame_obstacles
+    from copperway.place.run import frame_obstacles
     root = sexpr.parse('(kicad_pcb (gr_text "BAT+" (at 5 5 0) (layer "F.SilkS") (effects (font (size 1 1))))'
                        ' (zone (net "") (layers "F.Cu") (keepout (tracks not_allowed) (footprints allowed))'
                        '  (polygon (pts (xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14)))))')
@@ -305,7 +305,7 @@ def test_tht_part_meets_other_side_obstacles_with_pins_only():
 
 def test_translate_constraints(tmp_path):
     import yaml
-    from pcbroute.place.run import translate_constraints
+    from copperway.place.run import translate_constraints
     src = tmp_path / "c.yaml"
     src.write_text("via_necks:\n  - {net: M1_LS, min_mm: 1.4}\nnets: {M1_LS: {width_mm: 2}, GND: {}}\n")
     out = translate_constraints(src, {"M1_LS": "Net-(U103-IN+)"}, tmp_path / "o.yaml")
@@ -387,7 +387,7 @@ def test_buck_input_cap_and_inductor_pull_hard():
 
 
 def test_vias_only_block_pads_and_inner_track_keepouts_ignored():
-    from pcbroute.place.run import frame_obstacles
+    from copperway.place.run import frame_obstacles
     root = sexpr.parse('(kicad_pcb (via (at 5 5) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "GND"))'
                        ' (zone (net "") (layers "In2.Cu") (keepout (tracks not_allowed) (footprints allowed))'
                        '  (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20)))))')
@@ -414,8 +414,8 @@ def test_satellite_may_touch_its_owner_only():
 
 def test_roles_sheet_paths_and_small_discretes():
     # "/GND" from a hierarchical sheet is ground; a SOT-23 diode or a 6-pin switch is a discrete part, not an IC
-    from pcbroute.place import function
-    from pcbroute.place.netlist import Netlist, Part
+    from copperway.place import function
+    from copperway.place.netlist import Netlist, Part
     nl = Netlist(parts={"U1": Part("U1", "", "Package_SO:SOIC-8", "", pins={str(i): ("/+3V3" if i == 8 else "/GND" if i == 4 else f"n{i}", "power_in", "") for i in range(1, 9)}),
                         "C1": Part("C1", "", "Capacitor_SMD:C_0805", "", pins={"1": ("/+3V3", "passive", ""), "2": ("/GND", "passive", "")}),
                         "D1": Part("D1", "", "Package_TO_SOT_SMD:SOT-23", "", pins={"1": ("/+3V3", "passive", ""), "2": ("n1", "passive", ""), "3": ("/GND", "passive", "")}),
@@ -432,7 +432,7 @@ def test_roles_sheet_paths_and_small_discretes():
 
 def test_grow_frame_moves_only_free_sides(tmp_path):
     # a connector near the left edge holds that side; the right side, top and bottom grow, the pour follows
-    from pcbroute.place.run import frame_parts, grow_frame
+    from copperway.place.run import frame_parts, grow_frame
     fp = lambda ref, x, y: (f'(footprint "X" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
                             f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))')
     src = tmp_path / "f.kicad_pcb"
@@ -448,8 +448,8 @@ def test_grow_frame_moves_only_free_sides(tmp_path):
 
 def test_foreign_frame_footprints_block_their_courtyard():
     # mounting holes all named REF** (not in the schematic) each block their own area; a schematic part does not
-    from pcbroute.io import sexpr
-    from pcbroute.place.run import _foreign
+    from copperway.io import sexpr
+    from copperway.place.run import _foreign
     hole = lambda x, y: (f'(footprint "MountingHole" (layer "F.Cu") (at {x} {y} 90) (property "Reference" "REF**") '  # noqa: E731
                          '(fp_circle (center 0 0) (end 3.45 0) (layer "F.CrtYd")) '
                          '(pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu")))')
@@ -548,7 +548,7 @@ def test_card_edge_fingers_on_both_sides_hold_both_sides():
     assert footprints.info("L:E", edge).tht and not footprints.info("L:S", one).tht
 
 def test_routing_layers_skip_inner_planes():
-    from pcbroute.place.run import routing_layers
+    from copperway.place.run import routing_layers
     z = lambda lay, x1: sexpr.parse(f'(zone (net 1) (net_name "GND") (layer "{lay}") (polygon (pts (xy 0 0) (xy {x1} 0) (xy {x1} 10) (xy 0 10))))')  # noqa: E731
     root = sexpr.parse("(kicad_pcb)")
     root[len(root):] = [z("In1.Cu", 10), z("In2.Cu", 10), z("In3.Cu", 3)]
@@ -626,7 +626,7 @@ def test_refine_and_tidy_preserve_assembly_spacing():
 
 
 def test_footprint_drawing_on_edge_cuts_is_pinned_in_the_frame():
-    from pcbroute.bench.corpus import pinned
+    from copperway.bench.corpus import pinned
     fp = sexpr.parse('(kicad_pcb (footprint "lib:motor" (layer "F.Cu") (at 10 10) (property "Reference" "M1")'
                      ' (fp_circle (center 0 0) (end 3 0) (layer "Edge.Cuts"))))').children("footprint")[0]
     plain = sexpr.parse('(kicad_pcb (footprint "lib:R_0603" (layer "F.Cu") (at 10 10) (property "Reference" "R1")'
@@ -640,7 +640,7 @@ def test_footprint_drawing_on_edge_cuts_is_pinned_in_the_frame():
 
 
 def test_edge_loops_reads_kicad5_arcs():
-    from pcbroute.place.run import edge_loops
+    from copperway.place.run import edge_loops
     root = sexpr.parse('(kicad_pcb (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts"))'
                        ' (gr_arc (start 10 4) (end 14 4) (angle -90) (layer "Edge.Cuts"))'
                        ' (gr_line (start 14 4) (end 14 10) (layer "Edge.Cuts")) (gr_line (start 14 10) (end 0 10) (layer "Edge.Cuts"))'
@@ -718,7 +718,7 @@ def test_carry_moves_owned_parts_with_their_owner():
 
 def test_fixed_moved_reports_moved_and_missing_frame_parts(tmp_path):
     """docs/design/V5_DECISION.md: a part the user placed is never moved; placement raises when the check finds one."""
-    from pcbroute.place.run import fixed_moved
+    from copperway.place.run import fixed_moved
     fpx = lambda ref, x, rot=0, side="F.Cu": f'(footprint "L:X" (layer "{side}") (at {x} 5 {rot}) (property "Reference" "{ref}"))'  # noqa: E731
     frame, out = tmp_path / "f.kicad_pcb", tmp_path / "o.kicad_pcb"
     frame.write_text(f'(kicad_pcb {fpx("J1", 1)} {fpx("U1", 10, 90)} {fpx("H1", 20)} '
@@ -732,7 +732,7 @@ def test_fixed_moved_reports_moved_and_missing_frame_parts(tmp_path):
 
 def test_mask_openings_keep_parts_off():
     """Owner's review of am32: parts placed on a drawn solder-mask opening (bare power copper) would short."""
-    from pcbroute.place.run import frame_obstacles
+    from copperway.place.run import frame_obstacles
     root = sexpr.parse('(kicad_pcb (gr_rect (start 1 1) (end 4 6) (layer "F.Mask"))'
                        ' (gr_poly (pts (xy 10 10) (xy 14 10) (xy 12 14)) (layer "B.Mask"))'
                        ' (gr_rect (start 1 1) (end 4 6) (layer "F.SilkS")))')
@@ -771,7 +771,7 @@ def test_tidy_lines_small_parts_up():
 def test_frame_parts_left_off_the_board_are_not_pinned(tmp_path):
     # KiCad's "Update PCB from Schematic" drops new parts beside the outline: those are unplaced, not the user's
     # choice; a connector hanging over the edge with a pad on the board is still pinned
-    from pcbroute.place.run import frame_parts
+    from copperway.place.run import frame_parts
     fp = lambda ref, x, y: (f'(footprint "X" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
                             f'(pad "1" smd rect (at 2 0) (size 1 1) (layers "F.Cu")))')
     src = tmp_path / "f.kicad_pcb"
@@ -799,7 +799,7 @@ def test_auto_reset_transistors_are_not_a_power_stage():
 
 def test_edge_loops_read_bezier_curves():
     # corne-cherry-hotswap has 100 of them. Without them its edge was open, and no part fitted anywhere.
-    from pcbroute.place.run import edge_loops
+    from copperway.place.run import edge_loops
     root = sexpr.parse('(kicad_pcb (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts")) '
                        '(gr_line (start 10 5) (end 0 5) (layer "Edge.Cuts")) (gr_line (start 0 5) (end 0 0) (layer "Edge.Cuts")) '
                        '(gr_curve (pts (xy 10 0) (xy 14 0) (xy 14 5) (xy 10 5)) (layer "Edge.Cuts")))')

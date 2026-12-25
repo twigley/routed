@@ -4,10 +4,10 @@ The table of cases was measured with kicad-cli 10 (docs/design/PLACEMENT_ROUTABI
 """
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import footprints, mask, placer, run
-from pcbroute.place.function import Roles
-from pcbroute.place.netlist import Netlist, Part
+from copperway.io import sexpr
+from copperway.place import footprints, mask, placer, run
+from copperway.place.function import Roles
+from copperway.place.netlist import Netlist, Part
 
 LINE = '(gr_line (start 5 10) (end 30 10) (stroke (width 0.2) (type solid)) (layer "F.Mask"))'
 POUR = '(zone (net "GND") (layer "F.Cu") (polygon (pts (xy 0 0) (xy 40 0) (xy 40 20) (xy 0 20))))'
@@ -110,7 +110,7 @@ def test_user_text_of_a_footprint_is_read():
 
 def test_a_footprint_with_knockout_text_can_go_to_the_bottom():
     # thunderscope-rev53 stopped the placement with an AttributeError
-    from pcbroute.place import board
+    from copperway.place import board
     node = sexpr.parse('(footprint "l:L" (layer "F.Cu") (fp_text user "X" (at 1 0) (layer "F.SilkS" knockout)) '
                        '(fp_text user "Y" (at 1 0) (layer "F.Mask" (knockout yes))))')
     board._flip(node)

@@ -22,13 +22,13 @@ placed. It does not change the input files. It reports these items:
 - the constraints that the tool does not support
 - the quality metrics of the routes
 
-The tool can also route a board that is already placed: `pcbroute auto board.kicad_pcb`.
+The tool can also route a board that is already placed: `copperway auto board.kicad_pcb`.
 
 ## What changed from v4
 
 | v4 | v5 |
 |---|---|
-| Router: plan search executed by KiCad's push-and-shove router (PNS) | Router: our own GPU router (`pcbroute/router/`, M10) is the primary backend; the PNS portfolio is a legacy backend kept for comparison |
+| Router: plan search executed by KiCad's push-and-shove router (PNS) | Router: our own GPU router (`copperway/router/`, M10) is the primary backend; the PNS portfolio is a legacy backend kept for comparison |
 | Placement a non-goal | Placement of the non-fixed parts is in scope; the user's placed parts are never moved |
 | Claude as the planner / reviser when revision stalls | Optional and experimental (5 wins in 58 rounds); never required to finish a board |
 | All board sizes | Small / mid boards; large FPGA / SoC / BGA boards are not qualified (warn, don't promise) |
@@ -68,7 +68,7 @@ This order comes from the project review. Algorithm work waits for steps 1 to 4.
   both backends; constraints and guides carried into the GPU router (until then they are refused).
 - 3 done (bc24d89, 19cc183): one torch CPU thread and a per-test timeout in tests/conftest.py; a deadline inside the
   router's Python search loops (the Rust/CUDA loop does not check it yet); `run_drc` no longer rewrites the board
-  it checks (it did with `PCBROUTE_REFILL_POURS=1`, including a user's board under `pcbroute verify`); a fast
+  it checks (it did with `COPPERWAY_REFILL_POURS=1`, including a user's board under `copperway verify`); a fast
   GitHub CI lane (156 passed, 37 skipped without KiCad / engine / GPU). Full local suite: 177 passed, 19 skipped,
   ~45 s.
 - 4: the invariant is in (e307e8d): placement fails if a frame part is missing or moved; checked through routing.

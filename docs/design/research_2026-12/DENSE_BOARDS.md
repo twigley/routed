@@ -26,7 +26,7 @@ These are three different problems:
 - **`olimex-gatemate-a1-evb`:** legalisation never reaches the connections.
 - **`kimchi-micro` and two thirds of `ebaz4205`:** real congestion.
 
-**What the code does** (`pcbroute/router/route.py`):
+**What the code does** (`copperway/router/route.py`):
 
 - Negotiation may use 80 % of the budget (line 1613). Legalisation gets the rest.
 - Legalisation removes every connection still in conflict, on both sides (1635-1641). It then routes them one at a time (1644-1668).

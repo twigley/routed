@@ -8,8 +8,8 @@ the rule reader on one test board, and six KiCad 10.0.6 checks. We ran no routin
 This page uses these terms. DRC is KiCad's design rule check. A net class is a named group of nets in KiCad with
 shared sizes. The legacy router is the `portfolio` router. It drives KiCad 9's push-and-shove router through the
 PCBWorld engine. Paths are relative to the repository. The short names `cli.py`, `board.py`, `grid.py`, `escape.py` and
-`route.py` mean `pcbroute/cli.py` and the files in `pcbroute/router/`. `derive_rules.py`, `infer.py`, `writeback.py` and
-`impedance.py` are in `pcbroute/constraints/`. `critical.py` is in `pcbroute/verify/`.
+`route.py` mean `copperway/cli.py` and the files in `copperway/router/`. `derive_rules.py`, `infer.py`, `writeback.py` and
+`impedance.py` are in `copperway/constraints/`. `critical.py` is in `copperway/verify/`.
 
 **Update, 2026-12-20, after this study.** The [impedance module](IMPEDANCE_SOURCES.md) was written again without KiCad
 code, and the project moved to the [PolyForm Shield License](../../LICENSE). The text below that calls the old
@@ -39,7 +39,7 @@ text describes the code at `7f7de94`. What changed:
 **Update, 2026-12-21: `auto` no longer falls back to the legacy router.** Blockers (a) and (c) of the removal are
 done. The other text still describes the code at `7f7de94`. What changed:
 
-- **Rules file.** The GPU router reads `-c` (`pcbroute/constraints/rules_file.py`). It uses the schema of
+- **Rules file.** The GPU router reads `-c` (`copperway/constraints/rules_file.py`). It uses the schema of
   `derive_rules.py` and the same derivation (`derive_rules.derive`), so a file gives the same widths and clearances in both
   routers. Each key is applied, mapped or refused by name. `width_mm`, `current_a`, `voltage_v`, `z0_ohm`,
   `diff_pairs`, `fab` and the length groups are applied. A length group gets bumps after routing (`_tune_groups`).
@@ -48,7 +48,7 @@ done. The other text still describes the code at `7f7de94`. What changed:
   net, or a current without a copper thickness stops the run. The rules go into the output project as `prt_*` net
   classes and `.kicad_dru` rules, and the input DRC uses the same rules ([Precedence](#precedence) and stage 1 to 4 of
   [Stages](#stages), without the `version: 2` schema).
-- **Guides.** The GPU router reads `--guides` (`pcbroute/router/guides.py`). `order` and `lock_on_success` route a
+- **Guides.** The GPU router reads `--guides` (`copperway/router/guides.py`). `order` and `lock_on_success` route a
   net first, and the second also holds it. `corridors` and `via_regions` are soft costs. `mode_pref`, `anchors` and
   `weights` are refused.
 - **`auto`.** It always picks the GPU router unless you give `--router portfolio`. A key that only the legacy router
@@ -97,8 +97,8 @@ pair gap and step 4 of the [plan](#plan). The other text still describes the cod
   - A voltage clearance only raises a clearance, and a missing one is a safety problem. So it is the one guess that we
     apply without a file. Since 2026-12-22 it counts only above 30 V (see [the regression on zynq-som](ROUTER_VARIATION.md)). A user who wants all the guesses runs `infer-constraints` and gives the file with `-c`.
 - **Step 4: one comparison.** Commit: this change on top of `8f58f0b`. The legacy router ran in WSL with the engine
-  of `~/routed/.work` (`pcbroute route --no-verify`, because WSL cannot start the Windows `kicad-cli`). The GPU router
-  ran on native Windows on CPU (`pcbroute auto`). KiCad 10.0.6 DRC checked both outputs, with pours refilled.
+  of `~/routed/.work` (`copperway route --no-verify`, because WSL cannot start the Windows `kicad-cli`). The GPU router
+  ran on native Windows on CPU (`copperway auto`). KiCad 10.0.6 DRC checked both outputs, with pours refilled.
 
   | Board | Router, budget | Wall time | Open connections | DRC errors | Notes |
   |---|---|---|---|---|---|
@@ -124,7 +124,7 @@ other text still describes the code at `7f7de94`. All runs were on CPU. What cha
 
 - **`via_necks`.** The rule is not a neck-down of a track at a via. It limits where a via of another net may cut a
   bus pour: at least `min_mm` of weighted copper must stay across the bus. The measure moved to
-  `pcbroute/router/necks.py`, and `executor/via_neck.py` imports it from there, so both routers use one measure. The
+  `copperway/router/necks.py`, and `executor/via_neck.py` imports it from there, so both routers use one measure. The
   GPU router keeps a via of another net out of each grid cell where one more via would leave too little copper
   (`ViaNecks.ban`, with the kept vias counted). Two new vias can break the rule together, so after routing
   `Router._neck_repair` finds them (`ViaNecks.bad`), routes their connections again with every other via counted, and
@@ -135,7 +135,7 @@ other text still describes the code at `7f7de94`. All runs were on CPU. What cha
   it read a KiCad 9 copy.
 - **dual_smd.** `prep.py` needs no engine now: without one, KiCad 10's DRC finds the dangling vias (95 vias kept, as
   before). The example runs with the GPU router again. One CPU run with `rules.yaml` and 5 min (7 min 22 s wall time) left 172 of 293 connections open, as `-c none` did above, with 0 routing DRC errors and 0 via neck violations. The rule rerouted nothing on that run: few vias reached the buses.
-- **Claude rounds, `revise` and `plan`** (`pcbroute/router/rounds.py`, since removed except `revise`). They drive the GPU router through guides:
+- **Claude rounds, `revise` and `plan`** (`copperway/router/rounds.py`, since removed except `revise`). They drive the GPU router through guides:
   - `auto --agent` (off by default): if the first route is incomplete, each round writes `failures.json` (from the
     report's `open_connections`, with a corridor and the nets with the most track in it), `board.json`, the current
     guides and one PNG for each layer. These come from the board file, not from the engine. Claude returns a patch.
@@ -147,7 +147,7 @@ other text still describes the code at `7f7de94`. All runs were on CPU. What cha
   - `plan` writes `board.json` from the board file (no engine) and starts the chat. Without the Claude CLI it writes
     `board.json` and stops with a message.
   - The patch schema (`router/guides.SCHEMA`) has only `order`, `corridors`, `via_regions` and `lock_on_success`, so
-    Claude cannot return `mode_pref`, `anchors` or `weights`. The skill (`.claude/skills/pcbroute-plan`) describes this
+    Claude cannot return `mode_pref`, `anchors` or `weights`. The skill (`.claude/skills/copperway-plan`) describes this
     output and the new `failures.json`.
   - Tests mock the Claude call (`tests/test_gpu_rounds.py`). We did not call Claude, and we have no measure of the
     rounds with the GPU router.
@@ -158,11 +158,11 @@ placement hints showed no clear gain ([model review](../history/MODEL_REVIEW.md)
 above describes the code before this change. What changed:
 
 - **Removed:** `auto --agent`, `--no-agent`, `--agent-rounds`, `--agent-budget`, `--agent-model`, `place --agent`,
-  `--rules-only`, the `pcbroute plan` command, `agent/planner_agent.py`, `agent/render.py`, `place/agent.py`, the two
-  skills (`pcbroute-plan`, `pcbroute-place`), the Claude check in `check-env` and in the web page doctor, and the
+  `--rules-only`, the `copperway plan` command, `agent/planner_agent.py`, `agent/render.py`, `place/agent.py`, the two
+  skills (`copperway-plan`, `copperway-place`), the Claude check in `check-env` and in the web page doctor, and the
   "Use Claude" box of the web page. The legacy `auto` phase of Claude escalation is gone, and `agent_cost_usd` is no
   longer in its report.
-- **Kept:** `pcbroute revise` with your own guides file, on a GPU run and on a portfolio run, and the guides code
+- **Kept:** `copperway revise` with your own guides file, on a GPU run and on a portfolio run, and the guides code
   (`router/guides.py`, `agent/guides.py`, `agent/schema_guides.json`). The strip of the guided nets moved from
   `router/rounds.py` to `router/reroute.py`.
 - **Removed later (commit `4602d1d`, 2026-12-22):** `Roles.apart`, `Roles.escape` and `Roles.notes` in the placer, and
@@ -211,7 +211,7 @@ router now.
 - **Checks.** The engine DRC in `verify` (and `checks.engine`), the engine rows of `check-env` and of the web page
   doctor, and the "Older router" choice of the web page.
 - **Set-up.** `--with-engine` in `setup_env.sh`, `-WithEngine` in `setup_env.ps1`, `scripts/env-engine.yml`,
-  `scripts/prepare_data.sh`, `PCBROUTE_ENGINE_DIR` and the engine notes. The `jsonschema` dependency left with the
+  `scripts/prepare_data.sh`, `COPPERWAY_ENGINE_DIR` and the engine notes. The `jsonschema` dependency left with the
   guides schema.
 - **Tests.** The test files that only covered this code (`test_m0_engine`, `test_m0_k10bridge`, `test_m2_astar`,
   `test_m2_executor`, `test_m3_select`, `test_m4_planner`, `test_m5_revise`, `test_m6_auto`, `test_m6_guides`,
@@ -250,15 +250,15 @@ hand-routed nets.
 - Keeping tracks has no workaround in the GPU router, so it comes first. KiCad net classes can hold widths and
   clearances, so the rules file does not need to delay the removal. Do not port guides, `plan`, `revise` or the
   candidate search.
-- The wanted licence (free to use, but nobody else may sell or host pcbroute) also needs the removal. The removal is not
+- The wanted licence (free to use, but nobody else may sell or host Copperway) also needs the removal. The removal is not
   enough. `impedance.py` and the KiCad demo boards stay, and need their own work ([GPL ties](#gpl-ties)).
 - The plan deletes about 4,900 lines of code, tests and setup files, and about 11,100 lines of benchmark lists.
 
-**B. Whose design rules are they?** Mostly the rules of your KiCad project. pcbroute adds the limits of the selected
+**B. Whose design rules are they?** Mostly the rules of your KiCad project. Copperway adds the limits of the selected
 fab and some choices of its own, such as wider tracks for nets with supply names.
 
-- An external rules file is worth having, and most of the schema exists (`pcbroute/constraints/derive_rules.py:3-11`).
-- The file must not be a second, hidden set of rules. pcbroute must write the result into the output project. Then
+- An external rules file is worth having, and most of the schema exists (`copperway/constraints/derive_rules.py:3-11`).
+- The file must not be a second, hidden set of rules. Copperway must write the result into the output project. Then
   KiCad shows and checks the same rules where it can.
 - The smallest useful first step is one setting: a track width for each net.
 
@@ -266,16 +266,16 @@ fab and some choices of its own, such as wider tracks for nets with supply names
 
 ### What the code depends on
 
-We imported each entry point in a new process and listed the pcbroute modules that it loaded.
+We imported each entry point in a new process and listed the Copperway modules that it loaded.
 
 - The GPU router, the placer and the fab checks load nothing from `executor/`, `planner/`, `revise/`, `select/`,
   `grid/` or `agent/`.
 - The `auto` command loads the legacy code on each run, also for the GPU router. The cause is an import at
-  `pcbroute/cli.py:445` (and `cli.py:193`). The engine itself does not start.
+  `copperway/cli.py:445` (and `cli.py:193`). The engine itself does not start.
 - Before 2026-12-21 the placer with `--agent` used `agent/planner_agent.py`. Both are removed, so `agent/` holds
   legacy code only.
-- The GPU router uses `constraints/`: name matching and stack-up (`pcbroute/router/board.py:18-20`), and supply net
-  names (`pcbroute/router/quality.py:27`).
+- The GPU router uses `constraints/`: name matching and stack-up (`copperway/router/board.py:18-20`), and supply net
+  names (`copperway/router/quality.py:27`).
 
 | Module | Class | Detail |
 |---|---|---|
@@ -286,21 +286,21 @@ We imported each entry point in a new process and listed the pcbroute modules th
 | `grid/waypoint_astar.py` | Legacy only | 225 lines |
 | `grid/edt.py`, `sweep_torch.py`, `sweep_reference.py` | Benchmark only | 302 lines. The GPU router has its own code in `router/`. The root `sweep_reference.py` is an identical copy |
 | `constraints/standards.py`, `derive_rules.py`, `infer.py` | Used by the GPU path | Fab limits, matching, stack-up, supply names. `derive_rules.derive` runs only on the legacy path |
-| `constraints/impedance.py` | Shared | Used by `verify --critical-nets` (`pcbroute/verify/critical.py:11`) |
+| `constraints/impedance.py` | Shared | Used by `verify --critical-nets` (`copperway/verify/critical.py:11`) |
 | `constraints/ipc2221.py` | Legacy only now | Keep it: part B needs it |
 | `constraints/prepare.py`, `writeback.py` | Legacy only | 155 lines. They write a KiCad 9 copy. Reuse the net class writer. `cli.py:44` loads `prepare` on each command |
 | `io/downconvert.py` | Legacy only | 126 lines. Converts KiCad 10 to KiCad 9 for the engine |
 | `io/splice.py` | Split | `refuse_overwrite` is shared (`router/route.py:42`). `splice_copper` is legacy |
 | `verify/si_rules.py` | Legacy only | 237 lines. The check functions are useful, but they read tracks from the engine (`si_rules.py:226-237`) |
 | `bench/pcbworld_bench.py`, `freerouting_runner.py`, `ses_to_kicadpcb.py`, `splits/` | Legacy only | 694 lines of code and 11,096 lines of lists |
-| `bench/suite.py`, `paired.py`, `corpus.py`, `trial_move.py`, `pool.py` | Shared | The current benchmark tools. They start pcbroute as a command |
+| `bench/suite.py`, `paired.py`, `corpus.py`, `trial_move.py`, `pool.py` | Shared | The current benchmark tools. They start Copperway as a command |
 
 Other places that know about the legacy router:
 
 - **Strict verify.** If the engine is installed, `verify` also runs its DRC (`cli.py:542-558`). It can fail a board that
   KiCad 10 passes. It cannot replace the KiCad 10 check. Removal loses a second opinion, not a required check.
-- **Web page.** It offers "Older router" (`pcbroute/ui/page.py:271`). Without that choice, a board with tracks gets
-  `--rip-existing` and a warning (`pcbroute/ui/__main__.py:76-78`). The page never falls back to the legacy router.
+- **Web page.** It offers "Older router" (`copperway/ui/page.py:271`). Without that choice, a board with tracks gets
+  `--rip-existing` and a warning (`copperway/ui/__main__.py:76-78`). The page never falls back to the legacy router.
 - **Setup.** `scripts/setup_env.sh:150-185`, `scripts/env-engine.yml`, `scripts/prepare_data.sh` and the engine patch.
   Windows refuses the engine (`scripts/setup_env.ps1:47`), and so does macOS (`setup_env.sh:35`).
 - **Skills.** Both Claude skills are removed (2026-12-21).
@@ -394,7 +394,7 @@ at two class clearances. A blocked net stays open and does not move kept copper.
 | 6. Continue | Slice 2, and the rules file in part B | Nothing from the legacy router | +600 to 1,000 |
 
 **If the licence is urgent,** step 3 can follow step 5. Step 4 then uses the tagged version. The cost is clear: until
-step 3, no pcbroute router keeps hand-routed tracks, and the report must say so. The licence goal is a reason for this
+step 3, no Copperway router keeps hand-routed tracks, and the report must say so. The licence goal is a reason for this
 order. It is not evidence that the GPU router replaces the feature. `-c` must give an error, not a silent result, until
 part B exists.
 
@@ -425,7 +425,7 @@ the net class writer of `writeback.py`.
 
 ### GPL ties
 
-The owner wants a licence that lets anyone use pcbroute for their own boards, but lets nobody else sell or host it. The
+The owner wants a licence that lets anyone use Copperway for their own boards, but lets nobody else sell or host it. The
 GPL permits sale and hosting, so GPL code from other people cannot be in that product. This section is an engineering
 inventory, not legal advice. We searched the repository for stated origins and read `THIRD_PARTY.md`. A copy with no
 note about its origin would not show in this search.
@@ -434,7 +434,7 @@ note about its origin would not show in this search.
 
 | Item | Tie |
 |---|---|
-| The PCBWorld engine, which `setup_env.sh` downloads and builds | GPL-3.0, and it links KiCad. It is not in the repository. pcbroute starts it as a separate program (`pcbroute/executor/engine_client.py:1-7`) |
+| The PCBWorld engine, which `setup_env.sh` downloads and builds | GPL-3.0, and it links KiCad. It is not in the repository. Copperway starts it as a separate program (`copperway/executor/engine_client.py:1-7`) |
 | `third_party/patches/pcbworld-engine-0001-router-rules.patch` | In the repository. A change to GPL-3.0 code, so it is GPL-3.0 |
 | FreeRouting in `prepare_data.sh` and `bench/freerouting_runner.py` | GPL-3.0. Downloaded, and run as a separate program |
 | `bench/ses_to_kicadpcb.py` and `bench/splits/` | Not GPL. They are BSD-3-Clause and only need their notice. They leave with the benchmark |
@@ -444,8 +444,8 @@ note about its origin would not show in this search.
 | Item | What to do |
 |---|---|
 | `impedance.py` | The file says that a part is ported from KiCad's calculator. Replace the whole file from published sources. See the next section |
-| `tests/fixtures/ecc83`, `ecc83_k10`, `pic_programmer`, `multichannel` | KiCad demo boards with no stated licence. Tests and `check-env` use them (`pcbroute/check_env.py:22-25`). Replace them with our own boards, or get permission |
-| `kicad-cli` | pcbroute runs the user's installed KiCad as a separate program. It copies no KiCad code. The pod image contains KiCad, so a published image keeps KiCad's terms |
+| `tests/fixtures/ecc83`, `ecc83_k10`, `pic_programmer`, `multichannel` | KiCad demo boards with no stated licence. Tests and `check-env` use them (`copperway/check_env.py:22-25`). Replace them with our own boards, or get permission |
+| `kicad-cli` | Copperway runs the user's installed KiCad as a separate program. It copies no KiCad code. The pod image contains KiCad, so a published image keeps KiCad's terms |
 | Licence notes in `pyproject.toml:10-11`, `rust/pcbroute-core/Cargo.toml:6` and `THIRD_PARTY.md` | Our own text. Change it with the licence decision. `THIRD_PARTY.md` still says that the Rust file states MIT, which is out of date |
 | Old versions | The git history keeps the patch and `impedance.py`. People who received a GPL version keep their rights to that version |
 
@@ -526,7 +526,7 @@ This is the behavior of the GPU router. "Largest" means that the strictest value
 
 Notes on the table:
 
-- **Net classes.** KiCad copies the `Default` values into each new class. So pcbroute cannot see a class value that you
+- **Net classes.** KiCad copies the `Default` values into each new class. So Copperway cannot see a class value that you
   set to the same number as `Default`.
 - **Several classes on one net.** KiCad uses the class with the highest priority, for each value on its own. The
   router does the same since 2026-12-24. Before, it used the largest value (in our probe 1.0 mm, KiCad 0.4 mm).
@@ -554,7 +554,7 @@ We put one 0.25 mm track on a test board and ran KiCad 10.0.6 DRC.
 | Net class clearance of 1.2 mm, 0.875 mm present | Error: clearance |
 | Custom rule: clearance of 1.5 mm between nets A and B | Error: clearance |
 
-So a clean DRC does not prove that a power track has the width that you asked for. pcbroute must report that itself.
+So a clean DRC does not prove that a power track has the width that you asked for. Copperway must report that itself.
 It has this measurement for class widths now (`quality.below_class_width`, `route.py:1671-1673`).
 
 ### Proposed rules file
@@ -646,7 +646,7 @@ each value, and a hash of the file, in `rule_audit`.
 2. **Give the clearances to the placer** (`place/run.py:599-625`). Otherwise it can put pads closer than the file
    allows. Follow renamed frame nets, as `translate_constraints` does (`place/run.py:412-426`).
 3. **Write the rules into the output copy only.** Never change the input project.
-   - In `.kicad_pro`: a class `pcbroute_*` for each set of values, with the highest priority. `writeback.py:27-46` and
+   - In `.kicad_pro`: a class `copperway_*` for each set of values, with the highest priority. `writeback.py:27-46` and
      `98-106` do this now. Add the custom fab limits to the board minimums.
    - In `.kicad_dru`: for each width, a rule with `min` set to the neck width and `opt` set to the requested width. A
      full-width `min` would report each planned neck at a pad. Put our rules in a marked block.

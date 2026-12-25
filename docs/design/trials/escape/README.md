@@ -22,7 +22,7 @@ The [summary of the 32 runs](summary_short_2026-12-23.txt) has all numbers.
 
 An escape (or fan-out) is the short track from a pad of a ball grid array (BGA) or fine-pitch part to the free area
 beside the part, with the via that it needs. The router has no separate stage for it: one search routes each connection
-from pad to pad. The exception is the exact stub for a pin with no legal cell (`pcbroute/router/escape.py`).
+from pad to pad. The exception is the exact stub for a pin with no legal cell (`copperway/router/escape.py`).
 
 Do boards with large BGA and fine-pitch parts fail because this stage is missing? Of the boards with more
 than 400 connections, 0 of 10 with a BGA connect, and 5 of 17 without (saved runs of 2026-12-21, commit `c9dc387`).
@@ -32,7 +32,7 @@ not help the router, our own escape stage, which will not be better than the des
 
 ## Step 1: which connections have no way at all
 
-`static.py` loads each board as the router does and asks `pcbroute/router/why.py`, for each planned connection, if a way
+`static.py` loads each board as the router does and asks `copperway/router/why.py`, for each planned connection, if a way
 exists past the fixed obstacles. It does not route. We ran it on the CPU of a laptop on the 43 boards of the check `s40l`
 and the 25 held-out boards, with commit `348da22`.
 
@@ -317,7 +317,7 @@ rounds of A from 7 to 9, so the perturbation has an effect. This board says noth
 
 ## How to run it
 
-The scripts change nothing in `pcbroute/`. All commands need `PYTHONPATH` set to the tree under test, and on the GPU test
+The scripts change nothing in `copperway/`. All commands need `PYTHONPATH` set to the tree under test, and on the GPU test
 machine also to the folder of the Rust core that was built from that tree. The boards come from the corpus.
 
 1. Make the variants once, on any machine (about 2 to 25 minutes for each board):

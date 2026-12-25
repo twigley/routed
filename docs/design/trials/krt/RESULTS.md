@@ -1,4 +1,4 @@
-# KiCadRoutingTools against pcbroute: where it is better, and what we can take
+# KiCadRoutingTools against Copperway: where it is better, and what we can take
 
 Status: design note, 2026-12-23. **One run for each board and tool.** We stopped the [full protocol](README.md) after the first
 order: we need ideas, not a proof. So a difference of a few connections on a dense board can be chance.
@@ -6,14 +6,14 @@ order: we need ideas, not a proof. So a difference of a few connections on a den
 ## Method
 
 The boards, the seal, the inputs and the judge are those of the [protocol](README.md). KRT is KiCadRoutingTools at commit `d16e4e5`,
-pcbroute is commit `4b9da30`. "Project's rules" is KRT with `--board-rules --keep-placement`. "Its default" lowers the
+Copperway is commit `4b9da30`. "Project's rules" is KRT with `--board-rules --keep-placement`. "Its default" lowers the
 rules and can move parts. Each cell has the open connections and the routing errors that KiCad finds with the original
 rules. KiCad stops counting at 199 or 499 errors of one type, so large error counts are minimums.
 
-pcbroute had a budget of 1800 seconds. The KRT columns are its final results: **KRT had up to 3 hours**. KRT ran on the
-processor, three boards at once, and pcbroute alone on a graphics card (RTX 3070 Ti laptop).
+Copperway had a budget of 1800 seconds. The KRT columns are its final results: **KRT had up to 3 hours**. KRT ran on the
+processor, three boards at once, and Copperway alone on a graphics card (RTX 3070 Ti laptop).
 
-| Board | Connections | pcbroute | Time | KRT, project's rules | Time | KRT, its default | Time |
+| Board | Connections | Copperway | Time | KRT, project's rules | Time | KRT, its default | Time |
 |---|---:|---|---:|---|---:|---|---:|
 | `loadshed` | 189 | 0 + 0 | 21 s | 3 + 0 | 90 s | 0 + 230 | 36 s |
 | `sparkfun-gnss-zed-x20p` | 205 | 1 + 0 | 26 s | **0** + 4 | 33 s | 1 + 14 | 36 s |
@@ -34,7 +34,7 @@ processor, three boards at once, and pcbroute alone on a graphics card (RTX 3070
 
 ## Where KRT is better, and where not
 
-- **Small and middle boards (the first ten rows): not better.** With the project's rules KRT finishes 5 of them and pcbroute 8.
+- **Small and middle boards (the first ten rows): not better.** With the project's rules KRT finishes 5 of them and Copperway 8.
   KRT needs 1.3 to 7 times as long, but without a graphics card. Its only gain is one connection on
   `sparkfun-gnss-zed-x20p`.
 - **`ottercast-audio-v2` and `cynthion`: it joins more connections.** It joins 23 of the 33 connections that we leave open on
@@ -59,7 +59,7 @@ processor, three boards at once, and pcbroute alone on a graphics card (RTX 3070
 We checked these at the exact connections, in both boards and in KiCad. Then we tried each idea on a throwaway copy of our router
 (300 seconds, one run, judged with the original rules).
 
-| Cause in pcbroute | Connections | Trial | Before | After |
+| Cause in Copperway | Connections | Trial | Before | After |
 |---|---|---|---|---|
 | **One via size for each net class.** The project allows a smaller via, but the router never uses it. | 6 balls on `cynthion`, many on `ottercast-audio-v2` | Class via 0.4572 / 0.2032 mm set to 0.41 / 0.16 mm on `cynthion`, 0.6 / 0.3 mm to 0.48 / 0.2 mm on `ottercast-audio-v2` | 14 and 30 | **5** and **15**, no errors |
 | **A sense pad inside a shunt pad is closed.** The two pads are a net tie, and KiCad allows a track out of the small pad. Our map blocks it. | 8 on `cynthion` | A short drawn track out of each sense pad (in the run above) | 8 open | 4 open |
@@ -125,5 +125,5 @@ weekly set.
 
 ## Limits
 
-One run for each board, and one for each trial. The trials used a changed copy of the router in a scratch folder. No code of pcbroute changed.
+One run for each board, and one for each trial. The trials used a changed copy of the router in a scratch folder. No code of Copperway changed.
 Another job shared the machine during the first trials on `cynthion`, before the runs of the table.

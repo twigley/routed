@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: buck_5v
 purpose: Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and a TVS diode for small transients only.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 29        # as pcbroute counts them, after the pours
+connections: 29        # as copperway counts them, after the pours
 shows:
   - wide tracks from a current in the rules file
   - a hot loop that must stay short and on one layer

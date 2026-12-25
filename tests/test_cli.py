@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from pcbroute import cli
+from copperway import cli
 
 BOARD = '(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {copper})'
 TRACK = '(segment (start 0 0) (end 1 0) (width 0.2) (layer "F.Cu") (net 1))'
@@ -126,8 +126,8 @@ def test_router_gpu_is_still_accepted(board, stubs, tmp_path):
 
 
 def test_the_place_command_reaches_the_placer(tmp_path, monkeypatch, capsys):
-    """`pcbroute place` has no --fab and no -c option: it stopped with an AttributeError before it placed a part."""
-    from pcbroute.place import run
+    """`copperway place` has no --fab and no -c option: it stopped with an AttributeError before it placed a part."""
+    from copperway.place import run
     seen = {}
 
     def fake(sch, out, **kw):

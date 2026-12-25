@@ -2,7 +2,7 @@
 
 VARIANTS holds one folder for each board (variants.py). A run that has a RUNS/<name>.json is not run again, so start the
 same command again after a stop. RUNS/DONE.<set> appears at the end and names the runs that failed (start again to repeat
-only these). summary.py makes the table. The caller sets PYTHONPATH to the pcbroute tree (and the folder of its Rust core)."""
+only these). summary.py makes the table. The caller sets PYTHONPATH to the copperway tree (and the folder of its Rust core)."""
 from __future__ import annotations
 
 import argparse

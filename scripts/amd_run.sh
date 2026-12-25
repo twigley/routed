@@ -13,8 +13,8 @@
 # First passed on a Radeon RX 6700 XT, 2026-12-22 (docs/platforms/AMD_ROCM_PLAN.md). It uploads nothing.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-IMAGE="${PCBROUTE_ROCM_IMAGE:-rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0}"
-NAME=pcbroute-amd
+IMAGE="${COPPERWAY_ROCM_IMAGE:-rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0}"
+NAME=copperway-amd
 OUT="$ROOT/amd-results"
 MODE="${1:-}"
 case "$MODE" in
@@ -26,8 +26,8 @@ mkdir -p "$OUT"
 say() { echo "==> $(date +%H:%M:%S) $*"; }
 
 rocm_python() {  # a Python 3.12 or newer whose torch is the ROCm build
-    local more=""; if [ "${PCBROUTE_IN_CONTAINER:-0}" = 1 ] || [ "$(id -u)" = 0 ]; then more="python3 python /opt/venv/bin/python"; fi
-    for c in "${PCBROUTE_PYTHON:-}" "$ROOT/.work/mamba/envs/pcbroute/bin/python" $more; do   # (never the Python of a private PC)
+    local more=""; if [ "${COPPERWAY_IN_CONTAINER:-0}" = 1 ] || [ "$(id -u)" = 0 ]; then more="python3 python /opt/venv/bin/python"; fi
+    for c in "${COPPERWAY_PYTHON:-}" "$ROOT/.work/mamba/envs/pcbroute/bin/python" $more; do   # (never the Python of a private PC)
         [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 || continue
         if "$c" -c "import sys, torch; sys.exit(0 if sys.version_info >= (3, 12) and torch.version.hip else 1)" >/dev/null 2>&1; then
             command -v "$c"; return 0
@@ -54,8 +54,8 @@ system_packages() {  # gcc for Triton's launcher, KiCad 10 for the design rule c
 }
 
 # --- the card, from the kernel driver: gfx_target_version 100301 = gfx1031 (the variables are for tests)
-KFD_NODES="${PCBROUTE_KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"
-KFD_DEV="${PCBROUTE_KFD_DEV:-/dev/kfd}"
+KFD_NODES="${COPPERWAY_KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"
+KFD_DEV="${COPPERWAY_KFD_DEV:-/dev/kfd}"
 CARD=""; RANK=0
 for f in "$KFD_NODES"/*/properties; do
     [ -r "$f" ] || continue
@@ -70,12 +70,12 @@ for f in "$KFD_NODES"/*/properties; do
     esac
     if [ "$r" -gt "$RANK" ]; then CARD="$g"; RANK=$r; fi
 done
-IN_C="${PCBROUTE_IN_CONTAINER:-0}"
+IN_C="${COPPERWAY_IN_CONTAINER:-0}"
 OWN=0                                                                     # 1: an environment of our own, all inside this folder
-if [ "$IN_C" != 1 ] && { [ "$RANK" = 1 ] || [ "$RANK" = 2 ] || [ "${PCBROUTE_OWN_ENV:-}" = 1 ]; }; then OWN=1; fi
+if [ "$IN_C" != 1 ] && { [ "$RANK" = 1 ] || [ "$RANK" = 2 ] || [ "${COPPERWAY_OWN_ENV:-}" = 1 ]; }; then OWN=1; fi
 
 own_folder() {  # nothing of this test outside its folder: caches, temporary files, package files
-    export PCBROUTE_OWN_ENV=1 PCBROUTE_AMD_TRY=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_WARN_SCRIPT_LOCATION=0
+    export COPPERWAY_OWN_ENV=1 COPPERWAY_AMD_TRY=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_WARN_SCRIPT_LOCATION=0
     local w="$ROOT/.work" c="$ROOT/.work/cache"
     mkdir -p "$w/tmp" "$c/triton" "$c/miopen" "$c/comgr" "$c/numba" "$c/xdg"
     export CONDA_PKGS_DIRS="$w/p" TMPDIR="$w/tmp" XDG_CACHE_HOME="$c/xdg" TRITON_CACHE_DIR="$c/triton" NUMBA_CACHE_DIR="$c/numba"
@@ -149,7 +149,7 @@ elif ! PY="$(rocm_python)"; then
             only=()
             for n in HIP_VISIBLE_DEVICES HSA_OVERRIDE_GFX_VERSION; do if [ -n "${!n:-}" ]; then only+=(-e "$n=${!n}"); fi; done
             docker run -d --name "$NAME" --device /dev/kfd --device /dev/dri --group-add video --ipc=host "${only[@]}" \
-                --security-opt seccomp=unconfined -e PCBROUTE_IN_CONTAINER=1 \
+                --security-opt seccomp=unconfined -e COPPERWAY_IN_CONTAINER=1 \
                 -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/root/routed -v "$ROOT":/root/routed -w /root/routed \
                 "$IMAGE" sleep infinity || { echo "ERROR: the container did not start" >&2; exit 1; }
         fi
@@ -174,9 +174,9 @@ fi
 # 3. Set-up
 say "Python: $PY"
 if [ "$OWN" = 0 ]; then system_packages; fi
-if ! "$PY" -c "import askiff, numba, scipy, yaml, matplotlib, pytest, pcbroute" >/dev/null 2>&1; then
+if ! "$PY" -c "import askiff, numba, scipy, yaml, matplotlib, pytest, copperway" >/dev/null 2>&1; then
     say "installing the Python libraries"
-    case "$PY" in "$ROOT"/.work/*) ;; *) export PCBROUTE_PYTHON="$PY" ;; esac
+    case "$PY" in "$ROOT"/.work/*) ;; *) export COPPERWAY_PYTHON="$PY" ;; esac
     bash "$ROOT/scripts/setup_env.sh" || { echo "ERROR: the Python set-up failed" >&2; exit 1; }
 fi
 if [ "$MODE" = setup ]; then say "set-up done"; exit 0; fi
@@ -225,6 +225,6 @@ if [ "$OWN" = 1 ]; then
     echo "To remove everything, delete the folder $ROOT"
 else
     echo "Copy the results to your own computer, for example:"
-    echo "    scp root@MACHINE:$(echo "$FILE" | sed 's#^/root/routed#PCBROUTE_FOLDER#') ."
+    echo "    scp root@MACHINE:$(echo "$FILE" | sed 's#^/root/routed#COPPERWAY_FOLDER#') ."
     echo "Then DESTROY the machine: a machine that is switched off still costs money."
 fi

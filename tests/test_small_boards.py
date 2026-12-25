@@ -6,11 +6,11 @@ import math
 import numpy as np
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router import route
-from pcbroute.router.grid import FREE, Grid, pad_dist
-from pcbroute.router.route import Router, thermal_spokes
-from pcbroute.verify import drc_kicad
+from copperway.router import board as bmod
+from copperway.router import route
+from copperway.router.grid import FREE, Grid, pad_dist
+from copperway.router.route import Router, thermal_spokes
+from copperway.verify import drc_kicad
 
 NETS = {"A": 1, "B": 2, "C": 3, "D": 4, "E": 5}
 

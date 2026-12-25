@@ -25,7 +25,7 @@ Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 
 
 ## Last result
 
-pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
+Copperway at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
 - 47 connections, 0 open, 0 KiCad DRC errors, 20 s.
 - Message: All connections routed, no design-rule errors from the routing.

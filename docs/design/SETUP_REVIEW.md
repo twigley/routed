@@ -9,7 +9,7 @@ instructions, read the [install guide](../INSTALL.md).
 ## Summary
 
 - **Native Windows is now the first path.** It removes WSL, git and the terminal from the steps.
-- **One file does the work.** `Start-pcbroute.cmd` checks the PC, sets up pcbroute, makes an icon and opens the page.
+- **One file does the work.** `Start-copperway.cmd` checks the PC, sets up Copperway, makes an icon and opens the page.
 - **The CPU build of PyTorch is the default on Windows.** It is a smaller download, and it routes faster than the Intel
   GPU there.
 - **The largest open risk:** nobody has done a full install with the new start file on a clean PC.
@@ -24,7 +24,7 @@ instructions, read the [install guide](../INSTALL.md).
 | Install `git` and `curl`, get the code | The README had no command for this. The reader must know where to put the folder |
 | Run `bash scripts/setup_env.sh` | A terminal, with no disk check. Without Nvidia it downloads the Intel GPU build |
 | Run `check-env` | Output for developers, with words such as "askiff round-trip" |
-| Run `pcbroute auto` with `/mnt/c/...` paths | The reader must translate Windows paths. The web page came last, in one sentence |
+| Run `copperway auto` with `/mnt/c/...` paths | The reader must translate Windows paths. The web page came last, in one sentence |
 | Open the result | It is in a Linux folder that is hard to find in File Explorer |
 
 ### With native Windows
@@ -74,13 +74,13 @@ ask for 4 GB. The Intel GPU environment on the laptop uses 4.3 GB.
 
 ## What changed
 
-- **`Start-pcbroute.cmd` and `scripts/start_windows.ps1`**
+- **`Start-copperway.cmd` and `scripts/start_windows.ps1`**
   - They check for 64-bit Windows, KiCad 10, disk space, path length and OneDrive before any download.
   - They tell the user the download size and the folder, and wait for Enter.
   - Each error names the next step, without a PowerShell stack trace.
   - A second start opens the page at once. A damaged install, a moved folder or a new version runs the setup again. The
     setup skips the finished parts.
-  - The install goes to `%USERPROFILE%\pcbroute`. This path is short, and a new version uses it again.
+  - The install goes to `%USERPROFILE%\copperway`. This path is short, and a new version uses it again.
   - The script policy changes for that one process only. No step needs administrator rights.
 - **`scripts/setup_env.ps1`**
   - It needs no git: askiff comes as a ZIP file of one fixed commit.

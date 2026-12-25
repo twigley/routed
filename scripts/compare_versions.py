@@ -35,8 +35,8 @@ def arm(text: str) -> tuple[str, Path, list[str]]:
     head, *options = text.split(",")
     name, _, folder = head.rpartition("=")
     path = Path(folder).resolve()
-    if not (path / "pcbroute" / "router" / "route.py").exists():
-        raise SystemExit(f"{folder}: no pcbroute source there")
+    if not any((path / n / "router" / "route.py").exists() for n in ("copperway", "pcbroute")):  # (pcbroute: the name before)
+        raise SystemExit(f"{folder}: no copperway source there")
     return name or path.name, path, options
 
 
@@ -148,7 +148,7 @@ def child(seed: int, rounds: int, args: list[str]) -> int:
     import hashlib
     import random
 
-    from pcbroute.router import route as R  # (first: it loads torch in the right order)
+    from copperway.router import route as R  # (first: it loads torch in the right order)
     import numpy as np
 
     def digest(*items) -> str:

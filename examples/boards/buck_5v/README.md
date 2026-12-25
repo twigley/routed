@@ -26,7 +26,7 @@ Step-down converter, 7 V to 30 V in, 5 V and 2 A out. AP63200, input fuse and a 
 
 ## Last result
 
-pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
+Copperway at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
 - 29 connections, 0 open, 0 KiCad DRC errors, 19 s.
 - Message: All connections routed, no design-rule errors from the routing.

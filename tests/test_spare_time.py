@@ -5,10 +5,10 @@ import time
 import pytest
 import torch
 
-from pcbroute.router import board as bmod
-from pcbroute.router import route as rmod
-from pcbroute.router import small_via
-from pcbroute.router.route import Router
+from copperway.router import board as bmod
+from copperway.router import route as rmod
+from copperway.router import small_via
+from copperway.router.route import Router
 
 from test_open_reasons import _board, _crossing, _keep
 

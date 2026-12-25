@@ -2,8 +2,8 @@
 size and clearance from the tracks and vias that it already has."""
 import json
 
-from pcbroute.router import board as bmod
-from pcbroute.router import copper_rules as cr
+from copperway.router import board as bmod
+from copperway.router import copper_rules as cr
 
 
 def _board(tmp_path, width=0.1, pitch=0.22, vias=((0.4, 0.2),) * 8, tracks=40, stubs=1):

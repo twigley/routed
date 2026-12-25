@@ -6,10 +6,10 @@ import json
 import statistics as st
 from pathlib import Path
 
-import pcbroute.router.route  # noqa: F401  (first: it loads torch in the right order)
-from pcbroute.router import board as bmod
-from pcbroute.router.quality import _pairs
-from pcbroute.verify import si_rules
+import copperway.router.route  # noqa: F401  (first: it loads torch in the right order)
+from copperway.router import board as bmod
+from copperway.router.quality import _pairs
+from copperway.verify import si_rules
 
 from run import CFG, ORDERS
 

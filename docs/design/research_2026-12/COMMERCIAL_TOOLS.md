@@ -50,7 +50,7 @@ How far each source was read: **Text** is the original text, **Page** is a page 
 - **Evidence:** Proteus advises more repeats, not more passes, on dense boards. EAGLE is a separate product. It says that re-routing tracks one at a time can connect more, because it frees paths.
 - **Our own data:** in the [retry trial](../trials/retry_order/README.md), plain retries cut open connections from 178 to 111 (my sum of its table). It used only 5 rounds for each negotiation.
 - **Helps:** struggle 1.
-- **Have we got it? In part.** `_run` in `pcbroute/router/route.py` retries only the open connections. `_straighten`, `_improve` and `_unvia` run after the last retry, and nothing tries the open connections again after them. No retry starts after half the budget (`RETRY_BEFORE`), so dense boards may never get one.
+- **Have we got it? In part.** `_run` in `copperway/router/route.py` retries only the open connections. `_straighten`, `_improve` and `_unvia` run after the last retry, and nothing tries the open connections again after them. No retry starts after half the budget (`RETRY_BEFORE`), so dense boards may never get one.
 - **Fit:** good. The hard single re-route already exists in `_unvia`.
 - **Cheapest test:** add a variant `clean` to `docs/design/trials/retry_order/trial.py`. Before each retry, re-route every connection alone with 3 times the via cost. That trial counts rounds, so it runs on the CPU. If it wins, test an earlier end of the first negotiation on the GPU.
 

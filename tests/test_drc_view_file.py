@@ -1,7 +1,7 @@
 """The KiCad check leaves no `.kicad_prl` beside the board, and never changes one that is there."""
 import pytest
 
-from pcbroute.verify import drc_kicad
+from copperway.verify import drc_kicad
 from test_drc_failure import BOARD
 
 pytestmark = pytest.mark.skipif(drc_kicad.find_kicad_cli() is None, reason="kicad-cli not installed")

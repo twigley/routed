@@ -7,11 +7,11 @@ Status: current, 2026-12-11. Each document has one of three status words:
   A note can say "plan" (not done) or "reference" (a snapshot).
 - **history**: a record of what we decided or measured. Do not use it to learn how to run the tool.
 
-## Use pcbroute
+## Use Copperway
 
 | Document | Content | Status |
 |---|---|---|
-| [README](../README.md) | What pcbroute is, install, quick start, main options | current |
+| [README](../README.md) | What Copperway is, install, quick start, main options | current |
 | [User guide](USER_GUIDE.md) | Step by step for a new PCB designer: prepare in KiCad, run, read the result, finish by hand, check before you order | current |
 | [Install](INSTALL.md) | Requirements, install, GPU support, other platforms | current |
 | [Reference](REFERENCE.md) | Commands, options, output files, `report.json`, fab minimums, troubleshooting | current |
@@ -24,7 +24,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Release notes](release/RELEASE_NOTES.md) | Version proposal, what works, what does not | draft |
 | [Quick start](release/QUICK_START.md) | First board in 15 minutes, with a sample board | draft |
 | [Feedback form](release/FEEDBACK.md) | Questions for testers, and what to send and not to send | draft |
-| [Clean-PC test](release/CLEAN_PC_TEST.md) | Checklist of 15 to 20 minutes on a PC that never had pcbroute | draft |
+| [Clean-PC test](release/CLEAN_PC_TEST.md) | Checklist of 15 to 20 minutes on a PC that never had Copperway | draft |
 | [Package check](release/PACKAGE_CHECK.md) | What must not ship: paths, names, keys, large files, boards without a licence | draft |
 | [Sample circuit check](release/SAMPLE_CIRCUIT_CHECK.md) | The nine example boards read against the data sheets of their parts, with findings by level | draft |
 
@@ -38,7 +38,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Native Windows](platforms/NATIVE_WINDOWS.md) | Setup script, GPU and Triton facts, known gaps | current; not tested on a real machine |
 | [Apple GPU (MPS)](platforms/APPLE_MPS.md) | Research and one smoke run on a Mac | design note (reference) |
 | [CPU scans with numba](platforms/CPU_SCAN.md) | Fast CPU scans: design and measurements | current (with measurements) |
-| [Test pcbroute on your AMD card](platforms/AMD_TEST.md) | Steps for a person who lends an AMD card for one test on Linux | guide |
+| [Test Copperway on your AMD card](platforms/AMD_TEST.md) | Steps for a person who lends an AMD card for one test on Linux | guide |
 | [AMD ROCm plan](platforms/AMD_ROCM_PLAN.md) | State, the first run on an AMD card, risks, and the steps to test on a rented GPU | design note |
 
 ## Design and decisions (`design/`)
@@ -48,7 +48,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Routing CLI fix plan](design/CLI_FIX_PLAN.md) | Exit codes, output files, time limits, reports and JSON | design note (implemented and tested) |
 | [V5 decision](design/V5_DECISION.md) | The product decision: schematic plus your floorplan, own GPU router, the three result words | design note: current decision (2026-12-05) |
 | [DRU audit](design/DRU_AUDIT.md) | Which `.kicad_pro` and `.kicad_dru` settings the router honors, reads or skips | design note (reference); line numbers drift |
-| [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against pcbroute, three boards | design note (reference) |
+| [Power widths](design/POWER_WIDTHS.md) | Measured power-net track widths: designer against Copperway, three boards | design note (reference) |
 | [Known gaps](design/GAPS.md) | Living list of gaps in placement, routing and standards | design note (living list) |
 | [Supplier and electrical checks](design/SUPPLIER_ELECTRICAL.md) | Process limits, advisory checks and critical-net examples | current |
 | [Impedance sources](design/IMPEDANCE_SOURCES.md) | How `impedance.py` calculates impedance: derivation, sources, accuracy, limits and provenance | design note (2026-12-20) |
@@ -80,14 +80,14 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Legacy router and rules file](design/LEGACY_AND_RULES.md) | The removal of the legacy router (done 2026-12-22): what was ported and what was dropped. Where each design rule comes from, and the external rules file | design note (done) |
 | [Integration options](design/INTEGRATION_OPTIONS.md) | Input and output for other PCB tools: what works, what is lost, what to build first | design note (plan) |
 | [Setup review](design/SETUP_REVIEW.md) | The path of a new user from KiCad to the first routed board, and further options | design note |
-| [Licence review](design/LICENCE_REVIEW.md) | What the GPL meant for pcbroute, the options, and the decision | design note |
+| [Licence review](design/LICENCE_REVIEW.md) | What the GPL meant for Copperway, the options, and the decision | design note |
 | [Project assessment](ASSESSMENT.md) | Main gaps, a check of each claim in the first draft, and recommended work, with the Windows runs and the licence change of 2026-12-20 | design note |
 
 ## Developer reference
 
 | Document | Content | Status |
 |---|---|---|
-| [UI API](UI_API.md) | The HTTP API of `pcbroute ui` | current |
+| [UI API](UI_API.md) | The HTTP API of `copperway ui` | current |
 
 ## Project rules
 
@@ -112,7 +112,7 @@ All documents in this table have the status **history**. They are records of dec
 | [M9 review](history/M9_REVIEW.md) and the briefs [1](history/M9_REVIEW_BRIEF.md), [5](history/M9_REVIEW5_BRIEF.md), [6](history/M9_REVIEW6_BRIEF.md) | Outside reviews of placement and routing direction, with our checks |
 | [M10 review](history/M10_REVIEW.md), [M10 review 2](history/M10_REVIEW2.md) | Outside reviews of the router, and of speed and GPU use |
 | [M11 review](history/M11_REVIEW.md), [M11 review 2](history/M11_REVIEW2.md), [brief](history/M11_REVIEW_BRIEF.md) | Outside review of routing quality, rules and measurement |
-| [Model review](history/MODEL_REVIEW.md) | Should we train our own model? Model use in pcbroute, and the placement-hint benchmark |
+| [Model review](history/MODEL_REVIEW.md) | Should we train our own model? Model use in Copperway, and the placement-hint benchmark |
 | [Usability plan](history/USABILITY_PLAN.md) | From a heavy CLI to something a newcomer can use |
 | [Thread follow-ups plan](history/THREAD_FOLLOWUPS_PLAN.md), [Weave comparison plan](history/WEAVE_COMPARISON_PLAN.md) | What to take from the public WeaveEngine discussion, and the head-to-head plan (executed 2026-12-06) |
 
@@ -120,4 +120,4 @@ All documents in this table have the status **history**. They are records of dec
 
 - [Demo recording](../scripts/demo/README.md): how the demo animation is recorded and rendered (developer tool).
 - [Real-board example](../examples/openesc_dual_smd/README.md): a finished 6-layer board, stripped and routed from scratch (design note: commands current, results from 2026-11-24).
-- `examples/bench/m9_suite.yaml`: the placement A/B suite (run it with `python -m pcbroute.bench.suite`).
+- `examples/bench/m9_suite.yaml`: the placement A/B suite (run it with `python -m copperway.bench.suite`).

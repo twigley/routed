@@ -6,11 +6,11 @@ import sys
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.io import outputs
-from pcbroute.io.outputs import publish
-from pcbroute.router import route
-from pcbroute.verify import drc_kicad
+from copperway import cli
+from copperway.io import outputs
+from copperway.io.outputs import publish
+from copperway.router import route
+from copperway.verify import drc_kicad
 
 
 def _result(folder, version):

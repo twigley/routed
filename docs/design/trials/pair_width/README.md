@@ -85,7 +85,7 @@ Warning: use a machine with an Nvidia card and nothing else on it. The script st
    DRY=1 bash docs/design/trials/pair_width/run.sh ~/routed/.work/corpus ~/core ~/pair_trial
    ```
 
-4. Start the measurement, with the Python of the pcbroute environment:
+4. Start the measurement, with the Python of the Copperway environment:
 
    ```sh
    PYTHON=~/routed/.work/mamba/envs/pcbroute/bin/python nohup bash docs/design/trials/pair_width/run.sh \

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pcbroute.place import pin_access, run
+from copperway.place import pin_access, run
 
 
 def _board(tmp_path, shape="rect", keepout=""):
@@ -26,7 +26,7 @@ def test_blocked_pin_and_unconnected_evidence(tmp_path, monkeypatch):
     assert report["counts"] == {"access": 1, "blocked": 1, "unknown": 0}
     assert report["pins"][0]["status"] == "blocked"
     assert report["pins"][1]["track_exit_layers"] == ["F.Cu", "B.Cu"]
-    monkeypatch.setattr("pcbroute.verify.drc_kicad.run_drc", lambda p: SimpleNamespace(
+    monkeypatch.setattr("copperway.verify.drc_kicad.run_drc", lambda p: SimpleNamespace(
         kicad_version="test", unconnected=[{"items": [{"uuid": "a"}, {"uuid": "track"}]}]))
     result = pin_access.compare(report, path)
     assert result["matched_pads"] == 2
@@ -111,10 +111,10 @@ def test_placement_embeds_opt_in_diagnostic_with_schematic_rules(tmp_path, monke
         escape_room={}, dropped_to_fit=[], failed=[]))
     monkeypatch.setattr(run.board, "write", lambda dst, *args, **kwargs: dst.write_bytes(sample.read_bytes()))
     monkeypatch.setattr(run, "_refill_and_check", lambda *_, **kw: {})
-    monkeypatch.delenv("PCBROUTE_PIN_ACCESS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PIN_ACCESS", raising=False)
     assert "pin_access" not in run.place_schematic(sch, out)
     assert (out / dru.name).read_bytes() == dru.read_bytes()
-    monkeypatch.setenv("PCBROUTE_PIN_ACCESS", "1")
+    monkeypatch.setenv("COPPERWAY_PIN_ACCESS", "1")
     diag = run.place_schematic(sch, out)["pin_access"]
     assert diag["status"] == "complete"
     assert diag["pins"][0]["clearance_mm"] == 0.35

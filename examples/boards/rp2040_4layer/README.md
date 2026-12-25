@@ -26,7 +26,7 @@ RP2040 microcontroller board. QSPI flash, 12 MHz crystal, USB-C, 3.3 V regulator
 
 ## Last result
 
-pcbroute at commit `30234f2`, on the CPU of a laptop with 3 threads, budget 15m:
+Copperway at commit `30234f2`, on the CPU of a laptop with 3 threads, budget 15m:
 
 - 133 connections, 0 open, 0 KiCad DRC errors, 126 s.
 - Message: RULES NOT MET: all connections are routed, but 6 of your own rules (rules file) are not met: /USB_CON_D+: 1 mm of 9.21 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_CON_D-: 1.57 mm of 9.26 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_D+: 0.66 mm of 5.8 mm is up to 101.9 ohm, the rule asks for 90 ohm; /USB_D-: 1.72 mm of 5.81 mm is up to 101.9 ohm, the rule asks for 90 ohm; pair /USB_CON_D+ and /USB_CON_D-: the two tracks run at the 0.15 mm gap on 59% of their length, at least 80% is needed; pair /USB_CON_D+ and /USB_CON_D-: the lengths differ by 0.96 mm, at most 0.5 mm is allowed. KiCad's design rule check does not look at these rules. It found no error from the routing.
@@ -46,7 +46,7 @@ The routed board is `routed/rp2040_4layer.kicad_pcb`.
 
 ## Notes on the result
 
-All connections are routed and KiCad's DRC finds no error. pcbroute still ends with `RULES NOT MET` and exit code 2,
+All connections are routed and KiCad's DRC finds no error. Copperway still ends with `RULES NOT MET` and exit code 2,
 because the USB pair misses rules of the rules file. A person must look at the pair:
 
 - The pair from R1 and R2 to U1 meets its pair rule: coupled on 80 % of its length, lengths 0.04 mm apart.

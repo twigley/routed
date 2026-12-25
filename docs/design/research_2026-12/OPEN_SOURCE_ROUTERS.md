@@ -85,7 +85,7 @@ opened. All figures are the projects' own, and nobody repeated them unless the t
 
 - **Watch:** gpuroute (nearest to our method), 9thAxis, pcbweave, kopt, [Huckcity Tracewright](https://github.com/Huckcity/tracewright) (MIT).
 - **Not rivals:** OrthoRoute (MIT; 2 % clean on ordinary boards, made for backplanes), Topola (MIT, unfinished, crash reports open), tscircuit (own format), MetalRouter (Mac only), GridLess (MIT, early).
-- **Name clash:** techcantv's public MIT router is already called `pcbroute`, and embeddedci's Python package has the same name.
+- **Name clash:** techcantv's public MIT router is already called `pcbroute`, and embeddedci's Python package has the same name. This project was also called `pcbroute` until 2026-12-25.
 
 ## 5. Public test boards
 

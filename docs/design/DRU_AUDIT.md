@@ -1,4 +1,4 @@
-# pcbroute: audit of custom rules and board settings
+# Copperway: audit of custom rules and board settings
 
 Status: reference, audit of 2026-12-06. The file and line references are from that date and have moved. One finding is
 out of date: the GPU router now reports skipped rules at run time (see "Run-time reporting of skipped rules" below).
@@ -7,11 +7,11 @@ pad clearance are from 2026-12-24 (see [Clearances as in KiCad](#clearances-as-i
 
 This audit is read-only. It lists which settings of `.kicad_pro` and `.kicad_dru` the router honors, reads or skips.
 
-Paths are relative to the `pcbroute/` package. Two routers exist:
+Paths are relative to the `copperway/` package. Two routers exist:
 
 - **GPU router** (`router/board.py` and `router/route.py`). It reads `.kicad_pro` and `.kicad_dru` itself. It is the
-  default of `pcbroute auto` (`--router gpu`). Everything below is about this router, unless marked PNS.
-  *Correction: the first version of this audit said that `pcbroute auto` defaults to `--router portfolio`. That was
+  default of `copperway auto` (`--router gpu`). Everything below is about this router, unless marked PNS.
+  *Correction: the first version of this audit said that `copperway auto` defaults to `--router portfolio`. That was
   wrong at the time of this edit. The default is `gpu`. A rules file (`-c`), `--guides` or a board with tracks (without
   `--rip-existing`) switch the run to `portfolio`, with a note.*
 - **Portfolio** (`executor/worker.py` and a patched KiCad PNS engine). The patch
@@ -128,7 +128,7 @@ or setting that the router does not honor. The list covers:
 - keepouts that the router cannot enforce
 
 The router prints each sentence as `warning: ...` at the start of a run. It writes the list to `report.json` as
-`skipped_rules` (`out/best/report.json` for `pcbroute auto`). This list does not cover the PNS (portfolio) path. The
+`skipped_rules` (`out/best/report.json` for `copperway auto`). This list does not cover the PNS (portfolio) path. The
 text after this paragraph is the original finding, kept as a record.
 
 Original finding (2026-12-06): the GPU router had no log or warning in `router/board.py` (a search for warn, log and

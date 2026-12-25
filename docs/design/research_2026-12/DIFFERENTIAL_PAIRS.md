@@ -5,7 +5,7 @@ router for it. The [summary](README.md) has the corrections, the order of work a
 
 Line numbers are those of commit `558d84f`. The pass limits of the tests are proposals: fix them before the first run.
 
-Labels: **[M]** measured in our data, **[C]** read in our code, **[S]** stated by a source, **[I]** inferred. "R" is `pcbroute/router/route.py`.
+Labels: **[M]** measured in our data, **[C]** read in our code, **[S]** stated by a source, **[I]** inferred. "R" is `copperway/router/route.py`.
 
 ## 1. Diagnosis
 
@@ -35,7 +35,7 @@ Labels: **[M]** measured in our data, **[C]** read in our code, **[S]** stated b
 - If the class gap is smaller than the clearance, the router keeps the clearance but the measure still expects the gap. The share can then be near 0 by construction.
 - It samples one half only, and counts connector loops and side branches.
 
-**Vias.** Group tuning counts them as 0. Our check counts the full 1.6 mm for each via (`pcbroute\verify\si_rules.py:95-101, 284`). KiCad's length tuner counts only the part between the layers used [S]. So some of the 6.7 mm on `fpga_bga_6layer` may be our check's error [I].
+**Vias.** Group tuning counts them as 0. Our check counts the full 1.6 mm for each via (`copperway\verify\si_rules.py:95-101, 284`). KiCad's length tuner counts only the part between the layers used [S]. So some of the 6.7 mm on `fpga_bga_6layer` may be our check's error [I].
 
 ## 2. What others do
 

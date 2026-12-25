@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.constraints import derive_rules, infer, ipc2221
+from copperway.constraints import derive_rules, infer, ipc2221
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -38,7 +38,7 @@ def test_derive_current_impedance_voltage_and_flags():
 
 
 def test_voltage_without_table_uses_ipc2221b():
-    from pcbroute.constraints import standards
+    from copperway.constraints import standards
     assert [standards.ipc2221b_b2(v) for v in (5, 30, 48, -48, 400, 600)] == [0.1, 0.1, 0.6, 0.6, 2.5, 3.0]
     pro = {"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}}
     specs, _, rep = derive_rules.derive({"nets": {"HV": {"voltage_v": 400}, "LV": {"voltage_v": 24}}},
@@ -55,7 +55,7 @@ def test_opposite_rails_are_spaced_for_their_difference():
 
 
 def test_fab_floors():
-    from pcbroute.constraints import standards
+    from copperway.constraints import standards
     assert standards.fab_floors("jlcpcb", 6)["min_track_width"] == 0.09
     assert standards.fab_floors("jlcpcb", 2, 0.07)["min_track_width"] == 0.16  # 2 oz
     assert standards.via_costs_extra("jlcpcb", 0.2, 0.35) and not standards.via_costs_extra("jlcpcb", 0.2, 0.45)

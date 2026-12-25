@@ -6,14 +6,14 @@ import numpy as np
 import pytest
 import torch
 
-from pcbroute import cli
-from pcbroute.router import board as bmod
-from pcbroute.router import grid as gridmod
-from pcbroute.router import route as rmod
-from pcbroute.router import why
-from pcbroute.router.grid import widen
-from pcbroute.router.route import Router, outcome
-from pcbroute.verify.opens import REASONS, by_category, counts, describe
+from copperway import cli
+from copperway.router import board as bmod
+from copperway.router import grid as gridmod
+from copperway.router import route as rmod
+from copperway.router import why
+from copperway.router.grid import widen
+from copperway.router.route import Router, outcome
+from copperway.verify.opens import REASONS, by_category, counts, describe
 
 
 def _board(tmp_path, w, h, pads, extra="", layers=("F.Cu",)):
@@ -191,7 +191,7 @@ def test_the_time_limit_gives_unknown_not_a_guess(tmp_path):
 
 def test_flood_agrees_with_the_search(tmp_path):
     # reachability by labels against the router's own search, on random maps of two layers with vias
-    from pcbroute.router import grid
+    from copperway.router import grid
     g = Router(bmod.load(_board(tmp_path, 10, 10, [("A1", 2, 2, "A"), ("A2", 8, 8, "A")], layers=("F.Cu", "B.Cu"))), 0.1, "cpu").g
     rng, seen = np.random.default_rng(1), set()
     for _ in range(60):

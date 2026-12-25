@@ -1,7 +1,7 @@
-"""Measures of a placed board before routing: spanning trees, crossings, track demand (pcbroute.place.routability)."""
+"""Measures of a placed board before routing: spanning trees, crossings, track demand (copperway.place.routability)."""
 import json
 
-from pcbroute.place import routability as rt
+from copperway.place import routability as rt
 
 
 def _board(tmp_path, name, pads, extra=""):

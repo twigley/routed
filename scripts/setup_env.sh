@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Reproducible, sudo-free setup for pcbroute on Linux / WSL2 (tested: WSL2 Ubuntu 24.04) and macOS (untested).
+# Reproducible, sudo-free setup for copperway on Linux / WSL2 (tested: WSL2 Ubuntu 24.04) and macOS (untested).
 #
 #   bash scripts/setup_env.sh                # micromamba env, torch (CUDA + CuPy if an NVIDIA GPU is visible, else
-#                                            #   the Intel XPU build), pcbroute, a kicad-cli check.
+#                                            #   the Intel XPU build), copperway, a kicad-cli check.
 #   bash scripts/setup_env.sh --dry-run      # print what each step would do; downloads and installs nothing
 #
 # AMD (tested on one card, docs/platforms/AMD_ROCM_PLAN.md): with a supported AMD GPU and no NVIDIA GPU, the ROCm build of torch.
@@ -27,7 +27,7 @@ case "$OS/$(uname -m)" in
     Darwin/x86_64) MM_PLAT=osx-64 ;;
     *) echo "unsupported platform: $OS/$(uname -m)" >&2; exit 2 ;;
 esac
-WORK="${PCBROUTE_WORK:-$ROOT/.work}"
+WORK="${COPPERWAY_WORK:-$ROOT/.work}"
 export MAMBA_ROOT_PREFIX="$WORK/mamba"
 MM="$WORK/mm/bin/micromamba"
 ENV_DIR="$MAMBA_ROOT_PREFIX/envs/pcbroute"
@@ -46,9 +46,9 @@ NVSMI=""
 if [ "$OS" = Linux ]; then NVSMI="$(command -v nvidia-smi || ls /usr/lib/wsl/lib/nvidia-smi 2>/dev/null || true)"; fi  # WSL: not on PATH
 HAS_NV=0
 if [ -n "$NVSMI" ] && "$NVSMI" -L >/dev/null 2>&1; then HAS_NV=1; fi
-KFD_NODES="${PCBROUTE_KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"   # (the variable is for tests)
+KFD_NODES="${COPPERWAY_KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"   # (the variable is for tests)
 AMD_GFX=""
-AMD_TRY=""   # a card that AMD does not list, but has files for: only scripts/amd_run.sh asks for it (PCBROUTE_AMD_TRY=1)
+AMD_TRY=""   # a card that AMD does not list, but has files for: only scripts/amd_run.sh asks for it (COPPERWAY_AMD_TRY=1)
 if [ "$OS" = Linux ] && [ "$HAS_NV" = 0 ]; then
     for f in "$KFD_NODES"/*/properties; do
         [ -r "$f" ] || continue
@@ -63,13 +63,13 @@ if [ "$OS" = Linux ] && [ "$HAS_NV" = 0 ]; then
         esac
     done
     if [ -z "$AMD_GFX" ] && [ -n "$AMD_TRY" ]; then
-        if [ "${PCBROUTE_AMD_TRY:-}" = 1 ]; then AMD_GFX="$AMD_TRY"
+        if [ "${COPPERWAY_AMD_TRY:-}" = 1 ]; then AMD_GFX="$AMD_TRY"
         else echo "note: AMD GPU $AMD_TRY is not on AMD's list, so it is not used here. To test it: bash scripts/amd_run.sh short"; fi
     fi
 fi
-IMG_PY=""   # a Python that has a ROCm torch already: keep both (PCBROUTE_PYTHON names it)
-if [ -n "$AMD_GFX${PCBROUTE_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ] && [ "${PCBROUTE_OWN_ENV:-}" != 1 ]; then
-    for c in "${PCBROUTE_PYTHON:-}" python3 python /opt/venv/bin/python; do
+IMG_PY=""   # a Python that has a ROCm torch already: keep both (COPPERWAY_PYTHON names it)
+if [ -n "$AMD_GFX${COPPERWAY_PYTHON:-}" ] && [ ! -d "$ENV_DIR" ] && [ "${COPPERWAY_OWN_ENV:-}" != 1 ]; then
+    for c in "${COPPERWAY_PYTHON:-}" python3 python /opt/venv/bin/python; do
         [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 || continue
         if "$c" -c "import sys, torch; sys.exit(0 if sys.version_info >= (3, 12) and torch.version.hip else 1)" >/dev/null 2>&1; then
             IMG_PY="$(command -v "$c")"; break
@@ -102,7 +102,7 @@ else  # minimal images (Ubuntu 26.04 WSL) have no bzip2: unpack with Python
     rm -f "$WORK/mm.tar.bz2"
 fi
 
-step "environment 'pcbroute' (Python 3.12)"
+step "environment 'copperway' (Python 3.12)"
 if [ "$DRY" != 1 ] && [ -f "$CREATING" ] && [ -d "$ENV_DIR" ]; then
     echo "    the last setup stopped halfway: making the environment again (downloaded packages are kept)"
     rm -rf "$ENV_DIR"
@@ -135,8 +135,8 @@ elif [ "$HAS_NV" = 1 ]; then
 elif [ -n "$AMD_GFX" ]; then
     # AMD's own index: PyTorch 2.15 for ROCm 10.2 with Triton, and the libraries for this one card only (about 1.6 GB). PyTorch's
     # index has the files of all cards, and none for gfx1031 to gfx1036. No CuPy. First run on a card: 2026-12-22, gfx1031.
-    if [ -n "${PCBROUTE_ROCM_INDEX:-}" ]; then
-        do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url "$PCBROUTE_ROCM_INDEX"
+    if [ -n "${COPPERWAY_ROCM_INDEX:-}" ]; then
+        do_ "$PY" -m pip install -q "$TORCH_SPEC" --index-url "$COPPERWAY_ROCM_INDEX"
     else
         do_ "$PY" -m pip install "torch[device-$AMD_GFX]==2.15.0+rocm10.2.0" --index-url https://stable.repo.amd.com/rocm/whl-next/
     fi
@@ -172,7 +172,7 @@ fi
 # The compiled GPU search core for an Nvidia card (a release has it in wheels/); where it is, the next two steps need it.
 CORE_WHEEL=""
 if [ "$HAS_NV" = 1 ] && [ "$MM_PLAT" = linux-64 ] && [ -z "$IMG_PY" ]; then
-    CORE_WHEEL="${PCBROUTE_CORE_WHEEL:-}"
+    CORE_WHEEL="${COPPERWAY_CORE_WHEEL:-}"
     if [ -z "$CORE_WHEEL" ]; then
         for d in "$ROOT/wheels" "$ROOT"; do
             CORE_WHEEL="$(ls -t "$d"/pcbroute_core-*manylinux*x86_64.whl 2>/dev/null | head -n 1 || true)"
@@ -194,14 +194,14 @@ if [ "$NEED_CC" = 1 ] && ! command -v gcc >/dev/null 2>&1 && ! command -v cc >/d
     fi
 fi
 
-step "pcbroute (editable install from $ROOT)"
+step "copperway (editable install from $ROOT)"
 do_ "$PY" -m pip install -q -e "$ROOT"
 
 step "numba (optional: routing on the CPU is 14-35x faster with it; same routes)"
 if [ -x "$PY" ] && "$PY" -c "import numba" >/dev/null 2>&1; then
     skip "numba is already importable"
 elif [ "$DRY" = 1 ]; then
-    echo "    would run: $PY -m pip install -q numba   (non-fatal: pcbroute works without it)"
+    echo "    would run: $PY -m pip install -q numba   (non-fatal: copperway works without it)"
 elif ! "$PY" -m pip install -q numba; then
     echo "    WARNING: numba could not be installed; routing on the CPU stays slow (optional: $PY -m pip install numba)" >&2
 fi
@@ -212,18 +212,18 @@ if [ "$HAS_NV" = 1 ] && [ "$MM_PLAT" = linux-64 ] && [ -z "$IMG_PY" ]; then
     step "GPU search core (pcbroute_core, a ready-made file: nothing is built on this PC)"
     if [ -n "$CORE_WHEEL" ] && [ ! -f "$CORE_WHEEL" ]; then echo "ERROR: the file $CORE_WHEEL does not exist" >&2; exit 1; fi
     if [ -z "$CORE_WHEEL" ]; then
-        echo "    WARNING: this folder has no file wheels/pcbroute_core-...-manylinux...whl. Without it pcbroute runs the GPU with the Triton scans (about 1.4 times slower;" >&2
-        echo "    the plain path, much slower than the CPU, if Triton finds no C compiler). The ZIP file of a pcbroute release has the file. Then run this script again." >&2
+        echo "    WARNING: this folder has no file wheels/pcbroute_core-...-manylinux...whl. Without it Copperway runs the GPU with the Triton scans (about 1.4 times slower;" >&2
+        echo "    the plain path, much slower than the CPU, if Triton finds no C compiler). The ZIP file of a copperway release has the file. Then run this script again." >&2
     elif [ "$DRY" = 1 ]; then
         echo "    would check that $CORE_WHEEL fits these sources and starts (scripts/amd_session.py --check-wheel), then run: $PY -m pip install -q --no-deps --force-reinstall $CORE_WHEEL"
     elif ! "$PY" "$ROOT/scripts/amd_session.py" --check-wheel "$CORE_WHEEL"; then
-        echo "    WARNING: $(basename "$CORE_WHEEL") was not installed: it was built from other sources, or it does not start on this PC. pcbroute runs the GPU with the Triton scans (about 1.4 times slower), or the plain path if there is no C compiler." >&2
+        echo "    WARNING: $(basename "$CORE_WHEEL") was not installed: it was built from other sources, or it does not start on this PC. Copperway runs the GPU with the Triton scans (about 1.4 times slower), or the plain path if there is no C compiler." >&2
     else
         "$PY" -m pip install -q --no-deps --force-reinstall "$CORE_WHEEL"
-        if "$PY" -W ignore -c "import sys; from pcbroute.router import core; sys.exit(0 if core.load() else 1)" >/dev/null 2>&1; then
+        if "$PY" -W ignore -c "import sys; from copperway.router import core; sys.exit(0 if core.load() else 1)" >/dev/null 2>&1; then
             echo "    the core starts on this GPU"
         else
-            echo "    WARNING: the core is installed but does not start: $("$PY" -W ignore -c "from pcbroute.router import core; core.load(); print(core.WHY or 'unknown')" 2>/dev/null | tail -n 1). pcbroute runs the GPU with the Triton scans (about 1.4 times slower), or the plain path if there is no C compiler." >&2
+            echo "    WARNING: the core is installed but does not start: $("$PY" -W ignore -c "from copperway.router import core; core.load(); print(core.WHY or 'unknown')" 2>/dev/null | tail -n 1). Copperway runs the GPU with the Triton scans (about 1.4 times slower), or the plain path if there is no C compiler." >&2
         fi
     fi
 fi
@@ -241,13 +241,13 @@ esac
 
 step "kicad-cli (KiCad 10: reads schematics, final DRC)"
 if [ "$DRY" = 1 ]; then
-    echo "    would look for kicad-cli (PCBROUTE_KICAD_CLI, PATH, the usual native dirs, the KiCad.app bundle on macOS, or the Windows KiCad folder under WSL2) and warn if it is missing"
-elif "$PY" -c "import sys; from pcbroute.verify.drc_kicad import find_kicad_cli as f; sys.exit(0 if f() else 1)" 2>/dev/null; then
-    echo "    found: $("$PY" -c "from pcbroute.verify.drc_kicad import find_kicad_cli as f; print(f())")"
+    echo "    would look for kicad-cli (COPPERWAY_KICAD_CLI, PATH, the usual native dirs, the KiCad.app bundle on macOS, or the Windows KiCad folder under WSL2) and warn if it is missing"
+elif "$PY" -c "import sys; from copperway.verify.drc_kicad import find_kicad_cli as f; sys.exit(0 if f() else 1)" 2>/dev/null; then
+    echo "    found: $("$PY" -c "from copperway.verify.drc_kicad import find_kicad_cli as f; print(f())")"
 else
     echo "    WARNING: kicad-cli not found. Install KiCad 10 (macOS: brew install --cask kicad, or https://www.kicad.org/download/macos/; WSL2: the Windows installer, default folder; native Ubuntu:" >&2
     echo "    sudo add-apt-repository ppa:kicad/kicad-10.0-releases, other distros: https://www.kicad.org/download/linux/)," >&2
-    echo "    or set PCBROUTE_KICAD_CLI to the kicad-cli path. pcbroute needs it to read schematics and for the final check." >&2
+    echo "    or set COPPERWAY_KICAD_CLI to the kicad-cli path. Copperway needs it to read schematics and for the final check." >&2
 fi
 
 if [ -n "$IMG_PY" ] && [ "$DRY" != 1 ]; then
@@ -255,7 +255,7 @@ if [ -n "$IMG_PY" ] && [ "$DRY" != 1 ]; then
     if [ "$TORCH_IS" != "$TORCH_WAS" ]; then echo "ERROR: the torch of this image changed: $TORCH_WAS -> $TORCH_IS" >&2; exit 1; fi
     echo
     echo "installed into the Python of this image ($PY); torch $TORCH_IS is unchanged"
-    echo "check:  $PY -m pcbroute.cli check-env"
+    echo "check:  $PY -m copperway.cli check-env"
     exit 0
 fi
 
@@ -263,6 +263,6 @@ echo
 if [ "$DRY" = 1 ]; then
     echo "dry run finished: nothing was changed."
 else
-    echo "installed: micromamba env 'pcbroute' ($ENV_DIR), torch, askiff, pcbroute"
+    echo "installed: micromamba env 'copperway' ($ENV_DIR), torch, askiff, copperway"
 fi
-echo "check:  $ENV_DIR/bin/pcbroute check-env"
+echo "check:  $ENV_DIR/bin/copperway check-env"

@@ -2,7 +2,7 @@
 
 Status: implemented 2026-12-09. **Run end to end on a native Windows machine on 2026-12-20** (see
 "Native Windows run, 2026-12-20" below). The run covered the command line only. **An Nvidia card ran on native Windows on
-2026-12-23** (see "Nvidia card on native Windows, 2026-12-23"). The web page and the Desktop icon were not tried. pcbroute is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
+2026-12-23** (see "Nvidia card on native Windows, 2026-12-23"). The web page and the Desktop icon were not tried. Copperway is a single-user local tool. The WSL2 route in the [README](../../README.md) keeps working
 unchanged.
 
 ## What was simulated and what was run
@@ -12,14 +12,14 @@ The code was developed on WSL2.
 **Simulated.** `tests/test_native_windows.py` simulates these items (the 2026-12-20 run below also ran them for
 real):
 
-- detection (`PCBROUTE_FAKE_WINDOWS=1`)
+- detection (`COPPERWAY_FAKE_WINDOWS=1`)
 - the `kicad-cli` search, library folders and pasted paths
 - the open helpers, job stop, launcher text and doctor rows
 
 All tests point their environment variables at a temporary folder on a Linux file system.
 
 **Run on Windows from WSL.** Test setup: Windows 10/11 host, PowerShell 5.1, KiCad 10.0.6 in
-`C:\Program Files\KiCad\10.0`, and a stock Python 3.14 without the pcbroute environment. Every file created on the
+`C:\Program Files\KiCad\10.0`, and a stock Python 3.14 without the Copperway environment. Every file created on the
 Windows side was deleted afterwards.
 
 - The real `kicad-cli.exe` ran with plain Windows paths and no `wslpath`:
@@ -36,7 +36,7 @@ Windows side was deleted afterwards.
     The Desktop is read from the registry.
   - Job stop: a child in a new process group with a grandchild. `taskkill /PID n /T /F` killed both in about 1 s.
   - The generated `.cmd` file ran under the real `cmd.exe` with a stub in place of python. It ran `pushd` into a
-    folder with a space and passed `-m pcbroute.cli ui` and `PYTHONUTF8=1`.
+    folder with a space and passed `-m copperway.cli ui` and `PYTHONUTF8=1`.
   - A second server bind on a busy port is refused. Python's `ThreadingHTTPServer` is safe on Windows. No change is
     needed.
 - Facts about that Windows Python:
@@ -58,7 +58,7 @@ Windows side was deleted afterwards.
 **Not verified at all:**
 
 - The micromamba install and the conda environment creation.
-- `pip install` of torch, askiff and pcbroute on Windows.
+- `pip install` of torch, askiff and Copperway on Windows.
 - The whole UI in a real session: browser opening with `os.startfile`, the Stop button and the preview.
 - A double-click on the Desktop icon.
 - Any GPU, including Intel XPU.
@@ -67,7 +67,7 @@ Windows side was deleted afterwards.
 
 ## Native Windows run, 2026-12-20
 
-This section records what was run for real with the Windows Python of the pcbroute environment. Nothing ran under WSL.
+This section records what was run for real with the Windows Python of the Copperway environment. Nothing ran under WSL.
 The times are indicative only: other programs shared the laptop.
 
 **Machine and versions**
@@ -76,30 +76,30 @@ The times are indicative only: other programs shared the laptop.
 - Python 3.12.16 (the conda environment in `.work\mamba\envs\pcbroute`), torch 2.15.0+xpu, numba 0.68.1.
 - KiCad 10.0.6 in `C:\Program Files\KiCad\10.0`. Claude Code 2.1.353.
 - GPU: Intel Arc 140V. torch reports `xpu_available=True`.
-- Device chosen by pcbroute (`--device` not given): **cpu** (numba scans, 8 threads). This matches
-  "Which device pcbroute uses" below: Intel without Triton scans runs on the CPU.
+- Device chosen by Copperway (`--device` not given): **cpu** (numba scans, 8 threads). This matches
+  "Which device Copperway uses" below: Intel without Triton scans runs on the CPU.
 
 **Commands.** Run from the folder with the copied files. `PYTHONPATH` pointed at the checkout.
 
-1. `python -m pcbroute.cli check-env`: every row OK, overall OK. torch 8.0 s, askiff round trip 1.7 s,
+1. `python -m copperway.cli check-env`: every row OK, overall OK. torch 8.0 s, askiff round trip 1.7 s,
    `kicad-cli.exe` 10.0.6 found at the Program Files path and the DRC of `ecc83-pp.kicad_pcb` gave 17 violations
    (169 s while the laptop was busy). The engine rows are SKIP ("not possible on native Windows"). The Claude CLI was
    found.
 2. Placed board, route only: copy of `tests/fixtures/pic_programmer/pic_programmer.kicad_pcb`.
-   `python -m pcbroute.cli auto pic_programmer.kicad_pcb --rip-existing -o out --budget 5m`.
+   `python -m copperway.cli auto pic_programmer.kicad_pcb --rip-existing -o out --budget 5m`.
    Result: 125 of 125 connections routed, 470 segments, 3 vias, device cpu, KiCad DRC 0 errors and 0 unconnected.
    Route time 123 s, whole run 145 s (153 s wall). The last line was `BOARD CLEAN`.
-3. `python -m pcbroute.cli report out`: `BOARD CLEAN`, "kicad-cli passed, fab passed". 0.2 s.
-4. `python -m pcbroute.cli verify --strict out\best\pic_programmer.kicad_pcb`: exit code 0, `"ok": true`, 10 s.
+3. `python -m copperway.cli report out`: `BOARD CLEAN`, "kicad-cli passed, fab passed". 0.2 s.
+4. `python -m copperway.cli verify --strict out\best\pic_programmer.kicad_pcb`: exit code 0, `"ok": true`, 10 s.
 5. Schematic with a frame, `pic_programmer`: the KiCad 10 demo schematic, with the placed board above as the frame.
    For a real placement test the frame had its tracks and vias removed and 41 resistors, capacitors and diodes moved
    to a pile below the outline (y = 165 mm and more). The outline spans y = 40.6 to 139.7 mm.
-   `python -m pcbroute.cli auto pic_programmer.kicad_sch --frame frame.kicad_pcb -o <absolute path> --budget 8m --rules-only`.
+   `python -m copperway.cli auto pic_programmer.kicad_sch --frame frame.kicad_pcb -o <absolute path> --budget 8m --rules-only`.
    Result: 63 parts, 0 unplaced, 0 missing footprints, 125 of 125 connections routed, no DRC errors
    (`BOARD CLEAN`). Placement and checks 165 s, route 166 s, about 6.5 min wall time under load.
    `report` and `verify --strict` on the result gave the same passes (`"ok": true`, 38 s).
 6. Schematic with a frame, `ecc83`: the KiCad demo `ecc83-pp.kicad_sch` with its own board as the frame (6 parts
-   moved out of the outline, tracks removed, KiCad 9 file format that pcbroute upgraded). 15 parts, 0 unplaced,
+   moved out of the outline, tracks removed, KiCad 9 file format that Copperway upgraded). 15 parts, 0 unplaced,
    20 of 20 connections routed, `BOARD CLEAN`, 82 s wall. `report` and `verify --strict`: exit code 0, 17 s.
 
 The fixtures have no schematics, so the schematic runs used the demo projects of the KiCad install
@@ -112,11 +112,11 @@ on the CPU, with the real `kicad-cli.exe` and `verify --strict`. Paths with back
 **Still untested on native Windows**
 
 - Running on the Intel GPU (`--device xpu`) and CUDA. No Nvidia card on this machine.
-- The web page (`pcbroute ui`), the Stop button, the browser opening and the Desktop icon. Tests for them run with
+- The web page (`copperway ui`), the Stop button, the browser opening and the Desktop icon. Tests for them run with
   fakes only.
 - `setup_env.ps1` without `-DryRun` on a clean machine. The environment used here was built earlier.
 - Folders with spaces or non-ASCII names, OneDrive-redirected folders, paths over 260 characters.
-- The Claude passes (`--agent`) and the `pcbroute plan` command were not tested. We removed them on 2026-12-21.
+- The Claude passes (`--agent`) and the `copperway plan` command were not tested. We removed them on 2026-12-21.
 
 **Scripts need LF line endings.** A Windows checkout with `core.autocrlf=true` gives the `.sh` files CRLF endings.
 Then `bash scripts/setup_env.sh` and `bash -n` fail (`syntax error near unexpected token do\r`). The repository has
@@ -129,7 +129,7 @@ A second laptop with an RTX 3070 Ti (8 GB, driver 621.47), Windows 11 and KiCad 
 wheel is the one in `wheels\`. `scripts/amd_session.py --check-wheel` said that it fits these sources. Nothing else used the
 card during the timed runs. The laptop was plugged in. Everything ran in its own folder, with no administrator rights.
 
-**Install** (`Start-pcbroute.cmd -Gpu -Yes -NoShortcut -NoStart`, with `PCBROUTE_WORK` set for that one window):
+**Install** (`Start-copperway.cmd -Gpu -Yes -NoShortcut -NoStart`, with `COPPERWAY_WORK` set for that one window):
 
 - It worked at the first try. It chose the `cu132` wheels, installed the Rust core and ended with the doctor line
   `PyTorch 2.15.0+cu132 on cuda: NVIDIA GeForce RTX 3070 Ti Laptop GPU, search path: Rust core`.
@@ -144,10 +144,10 @@ card during the timed runs. The laptop was plugged in. Everything ran in its own
 | Does torch see the card? | Yes: `cuda.is_available()` is true, a matrix product ran on the card | script, output read |
 | Does the Rust core load? | Yes: `core.load()` returns the module, `arch()` is `sm_86`, `abi()` is 2, no warning. Triton is `None` | script, output read |
 | Does the router use it? | Yes. In one run of `sensor_node` the core had 219 `relax`, 219 `trace` and 213 `costs` calls (we counted them with a wrapper around the module). The card showed 100 % load and 3.5 GB of memory | counted, and sampled with `nvidia-smi` |
-| Which device does pcbroute pick without `--device`? | `cuda` (`pick_device()`), and the report says `search path: Rust core` | output read |
+| Which device does Copperway pick without `--device`? | `cuda` (`pick_device()`), and the report says `search path: Rust core` | output read |
 
 **Routes.** Five of the boards of [`examples/boards`](../../examples/boards/README.md) and the fixture `pic_programmer`, with
-`pcbroute auto` and a budget of 5 minutes. One run each, one after the other. The files that a board has (`rules.yaml`) were given
+`copperway auto` and a budget of 5 minutes. One run each, one after the other. The files that a board has (`rules.yaml`) were given
 with `-c`. The result was the same in all 18 runs: 0 open connections, KiCad found 0 errors. "Windows GPU" is the Rust core.
 "WSL GPU" is Ubuntu in WSL2 on the same laptop. It ran the plain path (this laptop has no C compiler, so Triton did not start; inferred from the machine, not logged). The Linux wheel of the core was not installed there either.
 The time is the whole run in seconds. The time in brackets is the search only.
@@ -174,8 +174,8 @@ The time is the whole run in seconds. The time in brackets is the search only.
 
 **WSL2 on the same laptop, set up by `scripts/setup_env.sh`, 2026-12-24** (commit `00abb90`, one run for each cell). With the
 Linux wheel in `wheels/`, the script installed the core and said "the core starts on this GPU". A wheel from other sources was refused
-with a warning, as intended. With no core and no C compiler, pcbroute then chose the CPU by itself. For the Triton column we turned
-the core off (`PCBROUTE_CORE=0`) and put a C compiler in the environment. All 14 runs ended with 0 open connections and 0 errors.
+with a warning, as intended. With no core and no C compiler, Copperway then chose the CPU by itself. For the Triton column we turned
+the core off (`COPPERWAY_CORE=0`) and put a C compiler in the environment. All 14 runs ended with 0 open connections and 0 errors.
 The time is the whole run in seconds, with the search in brackets.
 
 | Board | Rust core | Triton | CPU (numba) |
@@ -207,9 +207,9 @@ passed only where torch has XPU support. We fixed the test.
 
 The tracks of the core are the same as on the CPU and as in the stored Linux reference. This is the proof that the real driver takes
 the kernels and gives the right bits. The GPU without the core (the plain path) is 60 to 140 times slower than with it, which is
-why pcbroute needs the core on Windows. We did not run `windows_gpu_test.ps1` itself (its own install into a second folder).
+why Copperway needs the core on Windows. We did not run `windows_gpu_test.ps1` itself (its own install into a second folder).
 
-**Stop.** We stopped three runs with the stop file (`PCBROUTE_STOP_FILE`, the file that the web page makes), during routing and during the
+**Stop.** We stopped three runs with the stop file (`COPPERWAY_STOP_FILE`, the file that the web page makes), during routing and during the
 checks. The router said "Stopping" in the same second. The search ended 0.4 to 2.7 s after the file appeared. The board was
 complete in these runs, so the stop kept all tracks. The rest of the time (15 to 35 s) is KiCad's check of the finished board. We
 did not stop a board that was far from done.
@@ -228,26 +228,26 @@ did not stop a board that was far from done.
 
 | | WSL2 | Native Linux | Native Windows |
 |---|---|---|---|
-| Detection | `is_wsl()` | `is_native_linux()` | `platform_env.is_windows()`: `sys.platform == "win32"`, or `PCBROUTE_FAKE_WINDOWS=1` (tests) |
-| kicad-cli | env, PATH, `/mnt/c/Program Files/KiCad/*` | env, PATH, `/usr/bin`... | `$PCBROUTE_KICAD_CLI`, PATH, `%ProgramFiles%\KiCad\*\bin\kicad-cli.exe` (also `ProgramW6432`, x86), `%LocalAppData%\Programs\KiCad\*\bin`; newest first |
+| Detection | `is_wsl()` | `is_native_linux()` | `platform_env.is_windows()`: `sys.platform == "win32"`, or `COPPERWAY_FAKE_WINDOWS=1` (tests) |
+| kicad-cli | env, PATH, `/mnt/c/Program Files/KiCad/*` | env, PATH, `/usr/bin`... | `$COPPERWAY_KICAD_CLI`, PATH, `%ProgramFiles%\KiCad\*\bin\kicad-cli.exe` (also `ProgramW6432`, x86), `%LocalAppData%\Programs\KiCad\*\bin`; newest first |
 | Paths to kicad-cli | `wslpath -w` | plain | plain Windows paths (verified above) |
 | Library dirs | Windows share dir under `/mnt/c` | `/usr/share/kicad`... | `<install>\share\kicad`, `%APPDATA%\kicad\10.0\fp-lib-table`, `Documents\KiCad\10.0\3rdparty` (also `OneDrive*\Documents`) |
 | UI start folder | Windows `Documents/KiCad` | `~/Documents/KiCad` | `Documents\KiCad` (or OneDrive's), else the user folder |
 | UI pasted paths | `C:\`, `\\wsl.localhost` converted | passed through | quotes, `~`, `%VAR%`, `/mnt/c/...` -> `C:\...`; UNC kept |
 | Open browser / folder | wslview, explorer.exe | xdg-open | `os.startfile` (a `.kicad_pcb` opens in KiCad); falls back to `webbrowser` |
 | UI job stop | `killpg(SIGTERM)` | same | `CREATE_NEW_PROCESS_GROUP` + `taskkill /T /F` (kills the engine and kicad-cli children too) |
-| Desktop shortcut | `pcbroute.cmd` via `wsl.exe` | `.desktop` | `pcbroute.cmd` calling the env python directly (`pushd`, `PYTHONUTF8=1`); Desktop from the registry; `--dest DIR` overrides. No `.lnk` (a `.cmd` is enough, shows a console window which is the server) |
+| Desktop shortcut | `copperway.cmd` via `wsl.exe` | `.desktop` | `copperway.cmd` calling the env python directly (`pushd`, `PYTHONUTF8=1`); Desktop from the registry; `--dest DIR` overrides. No `.lnk` (a `.cmd` is enough, shows a console window which is the server) |
 | Setup | `setup_env.sh` | `setup_env.sh` | `scripts\setup_env.ps1` |
 | check-env `platform` | ok, wsl2 true | ok, note | ok, note |
 | KiCad 9 engine (`--router portfolio`, removed 2026-12-22) | yes (build) | yes (build) | **no** |
 
-Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`, `check_env.py`, `ui/*` and `cli.py` only dispatch.
+Logic lives in `copperway/platform_windows.py`; `platform_env.py`, `launcher.py`, `check_env.py`, `ui/*` and `cli.py` only dispatch.
 
 ## Install steps (native Windows)
 
 1. **Install KiCad 10 for Windows.** Use the [KiCad download page](https://www.kicad.org/download/windows/) (default
-   folder) or run `winget install KiCad.KiCad`. If you install it elsewhere, set `PCBROUTE_KICAD_CLI` to the full path
-   of `kicad-cli.exe`: `setx PCBROUTE_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"`.
+   folder) or run `winget install KiCad.KiCad`. If you install it elsewhere, set `COPPERWAY_KICAD_CLI` to the full path
+   of `kicad-cli.exe`: `setx COPPERWAY_KICAD_CLI "D:\KiCad\10.0\bin\kicad-cli.exe"`.
 2. **Install git** (askiff needs it): `winget install Git.Git`. Windows 10 1803 and later already have `tar.exe`.
    The setup script uses it to unpack micromamba.
 3. **Choose a GPU (optional).** The script decides from what Windows reports. `-DryRun` prints the decision and the
@@ -267,22 +267,22 @@ Logic lives in `pcbroute/platform_windows.py`; `platform_env.py`, `launcher.py`,
    is next to an Intel GPU, the script prints a command to replace it (`pip uninstall -y torch`, then the install).
    The script does not uninstall anything. After an XPU install the script runs the `xpu_compat` self-check. If
    `torch.xpu` is not available, the script says why in plain words.
-4. **Install pcbroute.** In PowerShell, run these commands. The script needs no administrator rights. It puts
+4. **Install Copperway.** In PowerShell, run these commands. The script needs no administrator rights. It puts
    everything under `.work\`. You can run it again.
 
        git clone <this repository>
-       cd pcbroute
+       cd copperway
        .\scripts\setup_env.ps1 -DryRun
        .\scripts\setup_env.ps1
 
    If Windows blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_env.ps1`.
 5. **Check the install.** Run these two commands. You can also put `.work\mamba\envs\pcbroute\Scripts` on your PATH
-   and use `pcbroute ...`.
+   and use `copperway ...`.
 
-       .\.work\mamba\envs\pcbroute\python.exe -m pcbroute.cli check-env
-       .\.work\mamba\envs\pcbroute\python.exe -m pcbroute.ui.doctor
+       .\.work\mamba\envs\pcbroute\python.exe -m copperway.cli check-env
+       .\.work\mamba\envs\pcbroute\python.exe -m copperway.ui.doctor
 
-6. **Run pcbroute.** Run `... -m pcbroute.cli ui`. Run `... -m pcbroute.cli ui --make-shortcut` to put `pcbroute.cmd`
+6. **Run Copperway.** Run `... -m copperway.cli ui`. Run `... -m copperway.cli ui --make-shortcut` to put `copperway.cmd`
    on the Desktop. `--remove-shortcut` deletes it.
 
 Sources for the script:
@@ -306,16 +306,16 @@ An Nvidia GPU has two fast search paths. Both do the same work and give the same
 - **Triton** is a compiler package for GPU code. PyTorch has it on Linux only. A community build for Windows exists
   (`triton-windows`). We did not try it.
 - **The Rust core** (`pcbroute_core`) is our own compiled file. Since 2026-12-22 it also builds for Windows. It is the only
-  fast path that pcbroute offers there.
+  fast path that Copperway offers there.
 
-Without both, the GPU runs the plain path: one cell in each round, not a whole straight run. That is slow, so pcbroute then
-chooses the CPU with numba (`pcbroute/device.py`). `--device cuda` still forces the card.
+Without both, the GPU runs the plain path: one cell in each round, not a whole straight run. That is slow, so Copperway then
+chooses the CPU with numba (`copperway/device.py`). `--device cuda` still forces the card.
 
 ### The GPU build
 
 | Item | Value |
 |---|---|
-| Command | `Start-pcbroute.cmd -Gpu`. The first start also offers it when it sees an Nvidia card. `-Cpu` goes back |
+| Command | `Start-copperway.cmd -Gpu`. The first start also offers it when it sees an Nvidia card. `-Cpu` goes back |
 | Download | 2.4 GB, of which PyTorch is 2.1 GB (CPU build: 0.4 GB) |
 | Disk | 5.4 GB, measured on 2026-12-22, and 4.4 GB on a second laptop (CPU build: 2.6 GB). The setup asks for 10 GB free, because the download needs space too |
 | Setup time | 212 s on the developer laptop, 559 s on a second laptop (2026-12-23) |
@@ -325,8 +325,8 @@ chooses the CPU with numba (`pcbroute/device.py`). `--device cuda` still forces 
 
 Until 2026-12-22 the setup used the index `cu128`. It has no PyTorch 2.15, so `-Gpu` could not install.
 
-How the core finds its libraries (`pcbroute/router/core.py`): the driver is `nvcuda.dll` in System32. The run-time compiler NVRTC
-is `torch\lib\nvrtc64_130_0.dll`, which the CUDA build of PyTorch brings. If one is missing or too old, `pcbroute doctor` says
+How the core finds its libraries (`copperway/router/core.py`): the driver is `nvcuda.dll` in System32. The run-time compiler NVRTC
+is `torch\lib\nvrtc64_130_0.dll`, which the CUDA build of PyTorch brings. If one is missing or too old, `copperway doctor` says
 which, and what to do.
 
 ### What is proved without a card
@@ -344,23 +344,23 @@ Only a card can prove the speed, and that the real driver takes the kernels. The
 
 1. On the development PC, put both wheels (`win_amd64` and `manylinux`) into the folder `wheels`. Then make the ZIP file:
 
-       python scripts/gpu_test.py --pack pcbroute-gpu-test.zip --corpus CORPUS
+       python scripts/gpu_test.py --pack copperway-gpu-test.zip --corpus CORPUS
 
 2. On the test PC, install KiCad 10 and Nvidia driver 595 or newer. Extract the ZIP file into a short folder, for example `C:\pt`.
    Connect the charger, and close other programs.
 3. If the PC has WSL2, run the Linux half first. In the WSL2 terminal, with a copy in the Linux home folder:
 
-       cp -r /mnt/c/pt/pcbroute-gpu-test ~/pt && cd ~/pt && bash scripts/setup_env.sh
+       cp -r /mnt/c/pt/copperway-gpu-test ~/pt && cd ~/pt && bash scripts/setup_env.sh
        .work/mamba/envs/pcbroute/bin/python scripts/gpu_test.py
        cp gpu-test-results/wsl2/tracks.json /mnt/c/pt/wsl2-tracks.json
 
-4. In PowerShell, in the folder `C:\pt\pcbroute-gpu-test`:
+4. In PowerShell, in the folder `C:\pt\copperway-gpu-test`:
 
        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_gpu_test.ps1 -Reference C:\pt\wsl2-tracks.json
 
    Add `-Quick` for a first try with two small boards.
 5. Read the summary at the end. Send back the ZIP file that it names, and the one from WSL2.
-6. Delete `C:\pt` and `%USERPROFILE%\pcbroute-gpu-test`.
+6. Delete `C:\pt` and `%USERPROFILE%\copperway-gpu-test`.
 
 The test routes each board with 3 fixed rounds: on the CPU, on the GPU without the core (small boards) and on the GPU with the core
 three times. It compares the tracks with each other, with `scripts/gpu_reference.json` (Linux) and with the WSL2 run.
@@ -395,20 +395,20 @@ label: **verified** (with source and date), **inferred** or **unknown**.
 | Supported GPUs | The page lists Arc A-/B-Series, Core Ultra (Series 1) Meteor Lake-H, Core Ultra (Series 2) Arrow Lake-H and "Core Ultra Mobile Processors (Series 2) with Intel Arc Graphics (Lunar Lake)", Panther Lake. The name "Arc 140V" is not written out; Lunar Lake is the 140V/130V iGPU | verified (page); 140V = Lunar Lake: inferred (general knowledge) |
 | Driver | Intel: "validated against Windows graphics driver 32.0.101.9175 WHQL Certified. We recommend using this version or newer." The author's driver is exactly that one. Older drivers: unknown | verified: Intel prerequisites page, 2026-12-09 |
 | Visual C++ redistributable, Windows build minimum | not mentioned by either page | unknown (a missing VC++ runtime would show as a DLL load error on `import torch`; that is the generic torch-on-Windows cause, inferred) |
-| `torch.xpu` prints warnings on Windows? | None known. On Linux/WSL2 stock torch prints "Can't initialize Level Zero Sysman"; the Windows behaviour was not seen. pcbroute's own code suppresses it around `is_available()` | unknown |
+| `torch.xpu` prints warnings on Windows? | None known. On Linux/WSL2 stock torch prints "Can't initialize Level Zero Sysman"; the Windows behaviour was not seen. Copperway's own code suppresses it around `is_available()` | unknown |
 | Triton for XPU on Windows? | Yes, wheels exist: `triton_xpu-3.6.0 ... 3.9.0-cp312-cp312-win_amd64.whl` (about 247 MB for 3.9.0), and torch 2.15.0+xpu **requires `triton-xpu~=3.9.0`** on every platform, so pip installs it with torch (same 3.9.0 as the Linux env) | verified: index + METADATA, 2026-12-09 |
 | What does Triton-XPU need on Windows to compile kernels? | A C compiler (MSVC, from Visual Studio / Build Tools: needs an administrator install) and Level Zero headers. PyTorch's Intel page: "include LevelZeroSDK in the installation package for `torch.compile` usage on Windows". Community reports: the headers are not in the driver; a `level-zero-win-sdk-*.zip` from https://github.com/oneapi-src/level-zero/releases unzipped with `ZE_PATH` pointing at it (tested with v1.19.2 by that report) | Intel page: verified 2026-12-09; the rest: web search of Intel xpu-backend issue 3386 and a torch-xpu-ops discussion, not reproduced here; whether the wheel bundles headers/launcher sources: unknown (the wheel was not downloaded) |
 | Optional flag in the script? | **No**: MSVC Build Tools need administrator rights, so this stays a manual step (below); nothing is installed for you | decision |
 | Stock-op bugs (nonzero, bool index, unique, repeat_interleave) on Windows drivers? | **Unknown.** Seen on Linux compute runtime 26.01, fixed by 26.40 under WSL2. Windows ships its own user-mode driver (32.0.101.9175); whether it has the same bug was not measured | unknown |
 
-What this means for pcbroute: nothing breaks if Triton cannot compile.
+What this means for Copperway: nothing breaks if Triton cannot compile.
 
 - `sweep.available()` does one trial launch. If any exception occurs (no compiler, no headers), it prints one warning,
   "Triton scans unavailable, using the plain relaxation".
 - The router then runs the plain path. The answer is the same, but it needs about 20 to 60x more rounds on Linux
   (`si`: 75.6 s plain, 3.9 s Triton; see [Intel XPU](INTEL_XPU.md)).
-- The `xpu_compat` shim probes for the bugs (`PCBROUTE_XPU_SHIM=0|1` forces it) and has no code for one operating
-  system. `tests/test_windows_xpu.py` runs it under `PCBROUTE_FAKE_WINDOWS=1`.
+- The `xpu_compat` shim probes for the bugs (`COPPERWAY_XPU_SHIM=0|1` forces it) and has no code for one operating
+  system. `tests/test_windows_xpu.py` runs it under `COPPERWAY_FAKE_WINDOWS=1`.
 - Only an XPU run on a real Windows machine shows whether the shim is needed there.
 
 **Optional manual step for Triton scans.** This step is untested. Do it only after the plain XPU path works.
@@ -416,7 +416,7 @@ What this means for pcbroute: nothing breaks if Triton cannot compile.
 1. Install Visual Studio Build Tools with the "Desktop development with C++" workload. This needs administrator rights.
 2. Unzip the Level Zero SDK.
 3. Set `ZE_PATH` to the unzipped folder.
-4. Run pcbroute from a "Developer Command Prompt", so that `cl.exe` is on the PATH.
+4. Run Copperway from a "Developer Command Prompt", so that `cl.exe` is on the PATH.
 
 The doctor still reports OK for the torch row. To see the speed, look at the route time in `scripts\xpu_smoke.py`
 and check that the "Triton scans unavailable" warning is gone.
@@ -475,14 +475,14 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 | `cli.py:32,109,220,278,315,372,400,426,450,1537`, `auto.py:92-147`, `bench/*` `read_text()`/`write_text()` without encoding | cp1252 | none needed: the content is `json.dumps` (ASCII) or the stdlib decides; the bench is Linux-side. `setup_console()` plus child `PYTHONUTF8=1` cover prints and pipes |
 | `cli.py` start of `main` | stdout/stderr are cp1252 when redirected (verified: `print("\u03a9")` fails) | `platform_windows.setup_console()` reconfigures to UTF-8 |
 | `cli.py:62` `_default_workers` | `/sys/devices/system/cpu` | removed with the legacy router (2026-12-22) |
-| `cli.py:512-537`, `launcher.py` | shortcut is WSL `.cmd` or Linux `.desktop` | Windows `.cmd` (`platform_windows.cmd_text`, pure and tested); `pcbroute.cmd` run for real with a stub |
+| `cli.py:512-537`, `launcher.py` | shortcut is WSL `.cmd` or Linux `.desktop` | Windows `.cmd` (`platform_windows.cmd_text`, pure and tested); `copperway.cmd` run for real with a stub |
 | `launcher.py:70-90` | `cmd.exe`, `wslpath` | `platform_windows.desktop_dirs()` (registry, `%USERPROFILE%\Desktop`, OneDrive) |
 | `executor/engine_client.py:77-100` | `AF_UNIX` socket, `python3`, KiCad 9 `.so` | removed with the legacy router (2026-12-22) |
 | `router/core.py` | `libnvrtc.so`, `RTLD_GLOBAL` | loads `nvcuda.dll` and `torch\lib\nvrtc64_*_0.dll` (see GPU facts) |
 | `router/sweep.py:17-30` | `bin/gcc`, triton import | degrades (see GPU facts); the `CC` fixup only fires if `Prefix\bin\gcc` exists |
-| `bench/*` (`ProcessPoolExecutor`, `/proc/cpuinfo`, `Path(sys.executable).with_name("pcbroute")`, `java`) | Linux layout, fork | not ported; benchmarks are run on Linux (spawn needs `if __name__ == "__main__"` guards, `Scripts\pcbroute.exe` is not next to python) |
+| `bench/*` (`ProcessPoolExecutor`, `/proc/cpuinfo`, `Path(sys.executable).with_name("copperway")`, `java`) | Linux layout, fork | not ported; benchmarks are run on Linux (spawn needs `if __name__ == "__main__"` guards, `Scripts\copperway.exe` is not next to python) |
 | `scripts/*.sh` | bash | `setup_env.ps1` replaces `setup_env.sh`; `prepare_data.sh`, demo/bench scripts stay Linux/WSL only |
-| shell=True / `sh -c` / fork / fcntl / flock / symlinks / `os.chmod` / `rtk`-style wrappers | any? | none found in `pcbroute/` (grepped) |
+| shell=True / `sh -c` / fork / fcntl / flock / symlinks / `os.chmod` / `rtk`-style wrappers | any? | none found in `copperway/` (grepped) |
 | case-insensitive FS | `suffix in KINDS` | files KiCad writes are lowercase; a hand-renamed `.KiCad_Pcb` is not listed (known, minor) |
 | long paths (>260) | KiCad projects in deep folders | not handled; enable Windows long paths or keep projects near the drive root (unverified) |
 | `.work\` env lives in the checkout | space or non-ASCII in the checkout path | `.cmd` quotes every path and switches to code page 65001 for non-ASCII; conda may dislike spaces in the prefix (unverified: keep the checkout in a simple path) |
@@ -495,19 +495,19 @@ Line numbers are those of the audit commit and drift. "Fix" is what the code doe
 - There is no `.lnk` shortcut, no installer and no PowerShell 7 test.
 - The Rust core with CUDA ran on one real Nvidia card on native Windows (RTX 3070 Ti, 2026-12-23). Other cards and
   `triton-windows` are untried.
-- The setup script sets up Intel XPU on Windows, but pcbroute never routed on the Intel GPU there (torch sees it; the
+- The setup script sets up Intel XPU on Windows, but Copperway never routed on the Intel GPU there (torch sees it; the
   router runs on the CPU). AMD is not set up.
 
-## Which device pcbroute uses
+## Which device Copperway uses
 
 On Windows the Intel GPU has no Triton scans, unless you set up MSVC Build Tools and the Level Zero SDK by hand. It
-then runs the slow plain path. So pcbroute routes on the CPU with numba scans (`setup_env.ps1` installs them). It
+then runs the slow plain path. So Copperway routes on the CPU with numba scans (`setup_env.ps1` installs them). It
 uses the GPU only if its Triton scans work.
 
 Measured on a laptop with an Arc 140V: `si` takes 99 s on the GPU plain path and 3.1 s on the CPU with numba (see
 [CPU scans](CPU_SCAN.md), section 4c).
 
-Force a device with `--device xpu|cpu` or `PCBROUTE_DEVICE`.
+Force a device with `--device xpu|cpu` or `COPPERWAY_DEVICE`.
 
 An Nvidia card without the compiled search core says so at the start of a run and in the doctor (`device.core_note`). The words name the path that runs. With the Triton scans the note is mild: they were about 1.4 times
 slower than the core on an RTX 3070 (`docs/history/M10_REPORT.md`, `hackrf` 94.8 s against 66.7 s). Without Triton the card runs the plain path,

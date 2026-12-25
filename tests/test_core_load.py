@@ -1,7 +1,7 @@
-"""pcbroute.router.core.load falls back to the torch / Triton path when the Rust core cannot start."""
+"""copperway.router.core.load falls back to the torch / Triton path when the Rust core cannot start."""
 import pytest
 
-from pcbroute.router import core
+from copperway.router import core
 
 
 def test_core_load_falls_back_on_a_rust_panic(monkeypatch):

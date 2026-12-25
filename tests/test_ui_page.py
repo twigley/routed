@@ -1,7 +1,7 @@
 """The web UI page is one offline file; keep it that way and keep server text out of innerHTML."""
 import re
 
-from pcbroute.ui.page import PAGE
+from copperway.ui.page import PAGE
 
 
 def test_no_external_resources():

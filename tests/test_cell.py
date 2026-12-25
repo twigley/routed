@@ -3,8 +3,8 @@ import math
 
 import pytest
 
-from pcbroute.router import route  # noqa: F401  (first: it loads torch in the right order)
-from pcbroute.router.board import Rules
+from copperway.router import route  # noqa: F401  (first: it loads torch in the right order)
+from copperway.router.board import Rules
 
 
 @pytest.mark.parametrize("track,clearance", [(0.127, 0.127), (0.1, 0.127), (0.25, 0.2), (0.1, 0.09), (0.5, 0.3), (1.5, 0.5)])

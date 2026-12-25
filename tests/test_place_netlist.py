@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.place import kicad, netlist
+from copperway.place import kicad, netlist
 
 
 def _symbol(uid, uses, extra="", prop="R?"):

@@ -3,10 +3,10 @@ import math
 
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import run
-from pcbroute.place.footprints import edge_points
-from pcbroute.router import board
+from copperway.io import sexpr
+from copperway.place import run
+from copperway.place.footprints import edge_points
+from copperway.router import board
 
 EDGE = '(layer "Edge.Cuts")'
 P = ((0, 0), (10, 20), (30, -20), (40, 0))

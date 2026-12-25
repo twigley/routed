@@ -1,7 +1,7 @@
 # Example boards
 
-Status: current, 2026-12-23. Nine boards that we made for pcbroute. Each board is a complete KiCad 10 project with a
-schematic and a placed board that has no tracks. Eight have a routed copy from pcbroute.
+Status: current, 2026-12-23. Nine boards that we made for Copperway. Each board is a complete KiCad 10 project with a
+schematic and a placed board that has no tracks. Eight have a routed copy from Copperway.
 
 **Warning:** These boards are examples, not proven designs. Nobody built or tested them. We checked the circuits
 against the data sheets by reading only: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md) for
@@ -34,7 +34,7 @@ board. Check the values against the current data of your fab before you rely on 
 
 ## Start here: `sensor_node`
 
-`sensor_node` is the best first board. It is small, it has a clear purpose, and pcbroute routes it completely in about
+`sensor_node` is the best first board. It is small, it has a clear purpose, and Copperway routes it completely in about
 one minute on a laptop without a graphics card.
 
 ![The routed sensor_node board from above: a microcontroller in the middle, the regulator on the left, the sensor on the right, two pin headers](sensor_node/sensor_node_routed.png)
@@ -46,13 +46,13 @@ bottom layer.
 Route it yourself (see the [user guide](../../docs/USER_GUIDE.md) for the installation):
 
 ```bash
-pcbroute auto examples/boards/sensor_node/sensor_node.kicad_pcb -o out/sensor_node --budget 3m
+copperway auto examples/boards/sensor_node/sensor_node.kicad_pcb -o out/sensor_node --budget 3m
 ```
 
 Give the rules file with `-c` for a board that has one:
 
 ```bash
-pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/usbc_uart/rules.yaml -o out/usbc_uart
+copperway auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/usbc_uart/rules.yaml -o out/usbc_uart
 ```
 
 ## What is in each folder
@@ -64,8 +64,8 @@ pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/u
 | `<name>.kicad_pro` | The project: net classes and design rules |
 | `<name>.kicad_dru` | Custom rules (only `rs485_isolated`) |
 | `rules.yaml` | Rules that KiCad does not hold: currents, impedances, pairs, equal lengths, keep-aways. Give it with `-c` |
-| `expected.yaml` | The purpose, the problems that the board shows, the checks that matter and the time budget. For people and test scripts. pcbroute does not read it |
-| `result.json` | What pcbroute did with the board on the date of the file |
+| `expected.yaml` | The purpose, the problems that the board shows, the checks that matter and the time budget. For people and test scripts. Copperway does not read it |
+| `result.json` | What Copperway did with the board on the date of the file |
 | `routed/` | The routed board from that run, with its project file |
 | `README.md`, `NOTES.md` | A short page for the board. `tools/board_readme.py` writes `README.md` from the other files |
 | `*.png` | Pictures from `kicad-cli pcb render` |
@@ -73,8 +73,8 @@ pcbroute auto examples/boards/usbc_uart/usbc_uart.kicad_pcb -c examples/boards/u
 
 ## Results
 
-pcbroute at the router code of commit `da2d1db` (the working branch merged; the later commits change only example files), 2026-12-23, on the CPU of one laptop (4 threads, no graphics card used). `usbc_uart` and `rp2040_4layer` were changed and routed again later that day at `f466a19` and `30234f2`, with 3 threads. The boards were corrected after the check against the data sheets: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md). "Connections" is the
-number that pcbroute counts after it reads the pours.
+Copperway at the router code of commit `da2d1db` (the working branch merged; the later commits change only example files), 2026-12-23, on the CPU of one laptop (4 threads, no graphics card used). `usbc_uart` and `rp2040_4layer` were changed and routed again later that day at `f466a19` and `30234f2`, with 3 threads. The boards were corrected after the check against the data sheets: see the [sample circuit check](../../docs/release/SAMPLE_CIRCUIT_CHECK.md). "Connections" is the
+number that Copperway counts after it reads the pours.
 
 | Board | Connections | Budget | Time | Open | KiCad DRC errors | Result |
 |---|---|---|---|---|---|---|
@@ -123,12 +123,12 @@ A person must still check these things by eye. No tool here checks them:
 - **The schematic drawing.** A script places the symbols and the labels. Some labels and power symbols overlap.
   The drawing is correct (ERC, netlist) but it is not as clear as a schematic that a person drew with wires.
 - **The checks in `expected.yaml`** on the routed boards: pair coupling, the hot loop, the plane cuts, the
-  track width at high current. pcbroute reports some of them in `result.json`. The others need a look in KiCad.
+  track width at high current. Copperway reports some of them in `result.json`. The others need a look in KiCad.
 - **The stackup values**, against your fab.
 
-## Faults that the boards showed in pcbroute
+## Faults that the boards showed in Copperway
 
-The first runs used pcbroute at commit `7f08f70`. They showed five faults, which are fixed since 2026-12-23:
+The first runs used Copperway at commit `7f08f70`. They showed five faults, which are fixed since 2026-12-23:
 
 1. **A clearance between two groups of nets counted against all nets.** This was so for a keep-away of the rules file and for
    a KiCad rule such as `A.NetClass == 'Bus' && B.NetClass == 'Logic'`. `rs485_isolated` had 41 open connections,
@@ -171,8 +171,8 @@ place of each. We did not change the tests.
 | Demo fixture | What the tests and scripts use it for | Replacement |
 |---|---|---|
 | `ecc83` (KiCad 9 file, routed) | `tests/test_m0_io.py` and `tests/test_m1_constraints.py` read a KiCad 9 file and compare it with the KiCad 10 copy. `tests/test_compare_versions.py` holds hashes of its routing stages. `scripts/cpu_scan_bench.py` and the platform notes use it as the small benchmark board | `sensor_node/routed` for the small routed board and the benchmark. No example is in KiCad 9 format: save one copy of `sensor_node/routed` with KiCad 9, or let the test use `tests/fixtures/si`, which is in KiCad 9 format. The hashes in `test_compare_versions.py` must be made again |
-| `ecc83_k10` (the same board, saved by KiCad 10) | `tests/test_m0_io.py` (format version 20260206, a DRC run, a copy with its project), `tests/test_keep_tracks.py` (locks each n-th track of a routed board), `pcbroute/check_env.py` (first board of the environment check) | `sensor_node/routed/sensor_node.kicad_pcb`: KiCad 10 format, routed, small, with a project file. `test_keep_tracks.py` needs a board with tracks: this one has them |
-| `pic_programmer` (KiCad 10 demo, 2 layers, larger, routed) | `tests/test_core.py`, `tests/test_rules_file.py` (`board_copper`: existing tracks and vias), `tests/test_rules_skipped.py`, `tests/test_m1_constraints.py` (net classes of the project), `pcbroute/check_env.py`, `scripts/amd_session.py` (routes it, also with a wide class) | `usbc_uart/routed` or `macropad_4x4/routed` for a routed 2-layer board with net classes. `buck_5v` or `motor_driver` where the test needs a class with a required width, a larger clearance and larger vias |
+| `ecc83_k10` (the same board, saved by KiCad 10) | `tests/test_m0_io.py` (format version 20260206, a DRC run, a copy with its project), `tests/test_keep_tracks.py` (locks each n-th track of a routed board), `copperway/check_env.py` (first board of the environment check) | `sensor_node/routed/sensor_node.kicad_pcb`: KiCad 10 format, routed, small, with a project file. `test_keep_tracks.py` needs a board with tracks: this one has them |
+| `pic_programmer` (KiCad 10 demo, 2 layers, larger, routed) | `tests/test_core.py`, `tests/test_rules_file.py` (`board_copper`: existing tracks and vias), `tests/test_rules_skipped.py`, `tests/test_m1_constraints.py` (net classes of the project), `copperway/check_env.py`, `scripts/amd_session.py` (routes it, also with a wide class) | `usbc_uart/routed` or `macropad_4x4/routed` for a routed 2-layer board with net classes. `buck_5v` or `motor_driver` where the test needs a class with a required width, a larger clearance and larger vias |
 | `multichannel` (unrouted, medium size, repeated channels) | `scripts/amd_session.py` (medium benchmark) and the design notes | `rp2040_4layer` (133 connections, 4 layers) as the medium board. `macropad_4x4` for the repeated structure. `fpga_bga_6layer` (221 connections) as the larger one |
 
 The tests assert numbers of the demo boards (pads, nets, layer counts, rule values). The agent that replaces the
@@ -191,8 +191,8 @@ python examples/boards/tools/route.py sensor_node
 - `tools/kgen.py` is the generator. It copies each symbol and footprint from the KiCad installation into the files,
   so the projects need no library.
 - `tools/check.py` runs ERC, DRC with parity and the net comparison. `--png` also writes a picture.
-- `tools/route.py` routes a board with pcbroute in a temporary folder, copies the result to `routed/` and writes
-  `result.json`. Run it with the Python of the pcbroute environment.
+- `tools/route.py` routes a board with Copperway in a temporary folder, copies the result to `routed/` and writes
+  `result.json`. Run it with the Python of the Copperway environment.
 - `tools/show.py` prints the pins of a symbol and the pads of a footprint.
 - Set `KICAD_SHARE` if KiCad is not in `C:/Program Files/KiCad/10.0/share/kicad`.
 
@@ -207,5 +207,5 @@ library parts do not change the licence of these designs. See [`THIRD_PARTY.md`]
 
 **Note for the owner:** A freer licence for this folder would help. Users will copy parts of an example into their
 own board, and the Shield licence makes them ask whether they may. A licence such as CC0 or MIT-0 for
-`examples/boards/` only (not for pcbroute) removes the question, costs nothing, and lets other projects use the
+`examples/boards/` only (not for Copperway) removes the question, costs nothing, and lets other projects use the
 boards as public test cases. If you agree, add a `LICENSE` file in this folder and one row in `THIRD_PARTY.md`.

@@ -1,10 +1,10 @@
 """A symbol with an empty Footprint field: kept from the frame when the frame holds it, else reported as missing."""
 from pathlib import Path
 
-from pcbroute import cli
-from pcbroute.io import sexpr
-from pcbroute.place import run
-from pcbroute.place.netlist import Netlist, Part
+from copperway import cli
+from copperway.io import sexpr
+from copperway.place import run
+from copperway.place.netlist import Netlist, Part
 
 FRAME = """(kicad_pcb (version 20260206) (generator "pcbnew")
   (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
@@ -76,8 +76,8 @@ def test_hidden_mask_text_of_a_frame_footprint_is_a_keepout(tmp_path):
 def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_path, monkeypatch):
     # The keep-out of test_hidden_mask_text_of_a_frame_footprint_is_a_keepout went to the placer in the shape of
     # frame_obstacles (kind, side, net, polygon), and Problem stopped with a TypeError on Bitaxe.
-    from pcbroute.place import placer
-    from pcbroute.place.function import Roles
+    from copperway.place import placer
+    from copperway.place.function import Roles
     logo = ('  (footprint "bitaxe:logo" (layer "B.Cu") (at 20 15 180)\n'
             '    (property "Reference" "REF**" (at 0 0 0) (layer "B.SilkS"))\n'
             '    (fp_text value "LOGO" (at -3.17 -9.735) (layer "B.Mask") hide\n'
@@ -102,7 +102,7 @@ def test_mask_text_of_a_frame_footprint_reaches_the_placer_as_an_obstacle(tmp_pa
     monkeypatch.setattr(run, "check_frame", lambda *a, **kw: None)
     run.place_schematic(sch, out, frame=frame)
     assert [o.bottom for o in seen["openings"]] == [True]  # by its nets (mask.py)
-    monkeypatch.setenv("PCBROUTE_PLACE_MASK", "0")
+    monkeypatch.setenv("COPPERWAY_PLACE_MASK", "0")
     run.place_schematic(sch, out, frame=frame)
     assert seen["openings"] == []
     keepouts = [o for o in seen["obstacles"] if len(o) == 3 and o[0] is True and len(o[1]) == 4 and o[2] is False]

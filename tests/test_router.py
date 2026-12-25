@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 import torch
 
-from pcbroute.router import board as bmod
-from pcbroute.router.route import Router, stitching_that_fits, write
+from copperway.router import board as bmod
+from copperway.router.route import Router, stitching_that_fits, write
 
 
 DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))]
@@ -72,7 +72,7 @@ def test_plane_net_fans_out_to_vias_and_prefers_to_keep_off_the_plane(tmp_path, 
 
 
 def test_same_net_vias_closer_than_the_hole_rule_merge():
-    from pcbroute.router.route import merge_vias
+    from copperway.router.route import merge_vias
     segs = [(0, 0, 1, 0, "F.Cu", "G", .2), (1.2, 0, 2, 0, "F.Cu", "G", .2), (1.2, 0, 1.2, 1, "B.Cu", "G", .15)]
     vias = [(1, 0, "G"), (1.2, 0, "G"), (1.2, 0.2, "S"), (3, 0, "G")]
     s, v = merge_vias(segs, vias, 0.55, 0.6)
@@ -129,7 +129,7 @@ def test_net_tie_copper_keeps_vias_out_and_lets_its_own_nets_in(tmp_path):
     b = bmod.load(p)
     (layer, poly, _, nets), = b.copper_shapes
     assert layer == "F.Cu" and sorted(nets) == ["G", "H"] and [round(v, 6) for v in poly[0]] == [9.75, 10.5]
-    from pcbroute.router.grid import BLOCKED, Grid
+    from copperway.router.grid import BLOCKED, Grid
     g = Grid(b, 0.05)
     G = g.net_id["G"]
     assert g.owner_v[(0, *g.cell(10, 10))] == BLOCKED             # no via (hole) in the tie's copper
@@ -171,7 +171,7 @@ def test_fine_pitch_pin_escapes_with_a_narrow_track(tmp_path, dev):
 @pytest.mark.parametrize("dev", DEVICES)
 def test_zero_slack_pins_get_exact_staggered_escapes(tmp_path, dev):
     import numpy as np
-    from pcbroute.router.escape import _seg_seg
+    from copperway.router.escape import _seg_seg
     # RP2040-style: 0.2 mm pins at 0.4 mm pitch, 0.2 mm clearance, 0.2 mm minimum width -> only the pin axis is legal
     xs = [10 + (i - 3) * 0.4 for i in range(7)]
     pins = " ".join(f'(pad "{i + 1}" smd rect (at {(i - 3) * 0.4:.1f} 0) (size 0.2 0.875) (layers "F.Cu") (net {i + 1} "N{i}"))'
@@ -221,7 +221,7 @@ def test_zero_slack_pins_get_exact_staggered_escapes(tmp_path, dev):
 def test_search_does_not_start_on_a_blocked_source(tmp_path, dev):
     # hard routing: a terminal cell inside another net's footprint must not be a free start
     import numpy as np
-    from pcbroute.router import grid
+    from copperway.router import grid
     g = Router(bmod.load(_board(tmp_path)), 0.1, dev).g
     job = {"net": 0, "win": (0, 20, 0, 20), "src": np.array([[0, 5, 5]]), "dst": np.array([[0, 5, 15]])}
     C, CV = torch.ones((1, g.L, 20, 20), device=dev), torch.full((1, 20, 20), 50.0, device=dev)
@@ -256,7 +256,7 @@ def test_cheap_through_hole_via_only_where_every_layer_is_free(tmp_path, dev):
 
 
 def test_scan_relaxation_matches_the_plain_one():
-    from pcbroute.router import grid, sweep
+    from copperway.router import grid, sweep
     D = torch.full((3, 2, 70, 50), float("inf"), device="cuda" if torch.cuda.is_available() else "cpu")
     if not sweep.available(D):
         pytest.skip("needs CUDA + Triton")
@@ -276,7 +276,7 @@ def test_scan_relaxation_matches_the_plain_one():
 def test_relax_stops_at_the_deadline(monkeypatch):
     """Project review: the budget was only checked between negotiation rounds; one CPU search could run 100 s past a
     60 s budget. Past grid.DEADLINE the plain relaxation stops within 8 rounds (unreached targets: unrouted)."""
-    from pcbroute.router import grid
+    from copperway.router import grid
     D = torch.full((1, 1, 400, 400), float("inf"))
     D[0, 0, 0, 0] = 0
     C = torch.ones_like(D)
@@ -375,7 +375,7 @@ def test_custom_pad_is_its_shapes_not_their_bounding_box(tmp_path):
     b = bmod.load(p)
     ae = next(q for q in b.pads if q.ref == "AE1")
     assert (round(ae.w, 6), round(ae.h, 6)) == (5.35, 4.35) and len(ae.prims) == 3
-    from pcbroute.router.grid import FREE, Grid
+    from copperway.router.grid import FREE, Grid
     g = Grid(b, 0.05)
     A = g.net_id["ANT"]
     assert g.owner_t[(0, 0, *g.cell(11, 13))] == FREE   # inside the bounding box, far from the copper
@@ -394,7 +394,7 @@ def test_footprint_mask_opening_keeps_its_pad_reachable(tmp_path):
                  '(footprint "R" (layer "F.Cu") (at 15 15) (fp_text reference "R1") (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "V"))))')
     b = bmod.load(p)
     assert [o for *_, o in b.mask_openings] == [("V",)]  # pad 2 (W) is outside this opening
-    from pcbroute.router.grid import BLOCKED, Grid
+    from copperway.router.grid import BLOCKED, Grid
     g = Grid(b, 0.05)
     assert g.owner_t[(0, 0, *g.cell(10, 10))] == g.net_id["V"]  # the pad its opening exposes
     assert g.owner_t[(0, 0, *g.cell(11.2, 10))] == g.net_id["V"]  # the opening's ring belongs to its pad's net
@@ -490,8 +490,8 @@ def test_outlines_with_arcs_are_read(tmp_path):
 
 def test_review_fixes_footprints_planes_holes_and_stale_fills(tmp_path):
     """Review points Q1, Q5, Q6, Q10 (docs/history/M10_REVIEW.md)."""
-    from pcbroute.router.grid import BLOCKED, Grid
-    from pcbroute.router.route import write
+    from copperway.router.grid import BLOCKED, Grid
+    from copperway.router.route import write
     edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
                     for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
     p = tmp_path / "r.kicad_pcb"
@@ -530,7 +530,7 @@ def test_review_fixes_footprints_planes_holes_and_stale_fills(tmp_path):
 
 
 def test_quality_metrics_compare_with_the_designer(tmp_path):
-    from pcbroute.router.route import design_stats
+    from copperway.router.route import design_stats
     p = _board(tmp_path)
     t = p.read_text()
     p.write_text(t[:t.rfind(")")] + ' (segment (start 3 5) (end 7 5) (width 0.25) (layer "F.Cu") (net 1)) '
@@ -559,7 +559,7 @@ def test_copper_in_a_non_tie_footprint_is_no_nets_and_edge_defaults_to_kicads(tm
 
 def test_same_net_vias_keep_the_hole_rule_while_routing():
     import numpy as np
-    from pcbroute.router.route import Router
+    from copperway.router.route import Router
     r = Router.__new__(Router)  # only the hole helpers: no board needed
     r.dev, n, hole = "cpu", 4, 3.5
     yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
@@ -631,7 +631,7 @@ def test_improve_pass_shortens_a_detour(tmp_path):
 
 
 def test_plane_fill_reads_kicads_islands(tmp_path):
-    from pcbroute.router.route import plane_fill
+    from copperway.router.route import plane_fill
     p = tmp_path / "f.kicad_pcb"
     pad = lambda ref, x: (f'(footprint "R" (layer "F.Cu") (at {x} 5) (property "Reference" "{ref}") '  # noqa: E731
                           f'(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND")))')
@@ -702,7 +702,7 @@ def test_window_grows_when_the_only_way_is_outside_it(tmp_path):
 
 
 def test_quality_score_reads_pairs_reference_power_and_shape(tmp_path):
-    from pcbroute.router.quality import score
+    from copperway.router.quality import score
     pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
                                         f'(pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net {code} "{net}")))')
     seg = lambda x1, y1, x2, y2, w, code: (f'(segment (start {x1} {y1}) (end {x2} {y2}) (width {w}) (layer "F.Cu") '  # noqa: E731
@@ -726,7 +726,7 @@ def test_quality_score_reads_pairs_reference_power_and_shape(tmp_path):
 
 
 def test_pool_draw_spans_strata_and_is_seeded():
-    from pcbroute.bench.pool import draw, stratum
+    from copperway.bench.pool import draw, stratum
     m = [{"slug": f"{c}{k}", "category": c, "copper_layers": layers, "footprints": fps, "looks_routed": True}
          for c, layers, fps in [("fpga", 6, 300), ("power", 2, 30), ("rf", 4, 120)] for k in range(5)]
     m.append({"slug": "unrouted", "category": "power", "copper_layers": 2, "footprints": 30, "looks_routed": False})
@@ -738,7 +738,7 @@ def test_pool_draw_spans_strata_and_is_seeded():
 
 @pytest.mark.parametrize("dev", DEVICES)
 def test_pair_runs_side_by_side_and_lengths_match(tmp_path, dev):
-    from pcbroute.router.quality import score
+    from copperway.router.quality import score
     pad = lambda ref, x, y, net, code: (f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '  # noqa: E731
                                         f'(pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net {code} "{net}")))')
     edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
@@ -882,7 +882,7 @@ def test_board_shape_over_one_nets_pad_is_that_nets(tmp_path):
 def test_full_circle_arc_is_a_circle():
     # quiver-fc's round keep-outs are one arc with start == end: they read as a 6 mm line, and tracks crossed them
     import math
-    from pcbroute.place.footprints import _arc
+    from copperway.place.footprints import _arc
     pts = _arc((121.0, 81.25), (127.0, 81.25), (121.0, 81.25))
     assert len(pts) > 8 and all(abs(math.dist(p, (124.0, 81.25)) - 3.0) < 1e-9 for p in pts)
     xs = [p[0] for p in pts]
@@ -890,7 +890,7 @@ def test_full_circle_arc_is_a_circle():
 
 
 def test_plated_hole_clearance_mask_text_and_netted_shapes(tmp_path):
-    from pcbroute.router.grid import BLOCKED, FREE, Grid
+    from copperway.router.grid import BLOCKED, FREE, Grid
     p = tmp_path / "h.kicad_pcb"
     edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
                     for a, b in [("0 0", "20 0"), ("20 0", "20 10"), ("20 10", "0 10"), ("0 10", "0 0")])
@@ -945,7 +945,7 @@ def test_shape_on_several_layers(tmp_path):
 
 def test_split_at_tees():
     # a track ending on the middle of another of its net and layer: KiCad calls that end dangling, so split there
-    from pcbroute.router.route import split_at_tees
+    from copperway.router.route import split_at_tees
     segs = [(0.0, 0.0, 1.0, 1.0, "F.Cu", "A", 0.2), (0.5, 0.5, 0.5, 2.0, "F.Cu", "A", 0.2),
             (0.0, 0.0, 2.0, 0.0, "B.Cu", "A", 0.2), (1.0, 0.0, 1.0, 1.0, "F.Cu", "B", 0.2)]
     out = split_at_tees(segs)
@@ -955,7 +955,7 @@ def test_split_at_tees():
 
 def test_arcs_are_sampled_finely_enough():
     import math
-    from pcbroute.place.footprints import _arc
+    from copperway.place.footprints import _arc
     pts = _arc((-3.3, 0.0), (0.0, 3.3), (3.3, 0.0))  # a half circle of radius 3.3
     worst = max(3.3 - math.hypot((x0 + x1) / 2, (y0 + y1) / 2) for (x0, y0), (x1, y1) in zip(pts, pts[1:]))
     assert worst <= 0.001 + 1e-9  # no chord more than 1 um inside the arc
@@ -964,7 +964,7 @@ def test_arcs_are_sampled_finely_enough():
 @pytest.mark.parametrize("dev", DEVICES)
 def test_corridor_routes_big_windows_coarse_to_fine(tmp_path, dev, monkeypatch):
     import numpy as np
-    from pcbroute.router import route
+    from copperway.router import route
     monkeypatch.setattr(route, "CORRIDOR_CELLS", 1000)  # (every window counts as board-sized here)
     monkeypatch.setattr(route, "CORRIDOR_PIECE", 4)
     b = bmod.load(_board(tmp_path))
@@ -983,7 +983,7 @@ def test_corridor_routes_big_windows_coarse_to_fine(tmp_path, dev, monkeypatch):
 def test_a_big_window_checks_the_via_at_the_end_of_a_fan_out(tmp_path, dev, monkeypatch):
     """A fan-out ends in a via on every layer. In a board-sized window, no search may put that via on another net's
     track (open-can-keypad: a +5V via on /EN and /RG_D55)."""
-    from pcbroute.router import route
+    from copperway.router import route
     monkeypatch.setattr(route, "CORRIDOR_CELLS", 1000)
     p = _board(tmp_path)
     p.write_text(p.read_text().replace('(31 "B.Cu" signal)', '(1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal)')[:-1] +
@@ -1032,7 +1032,7 @@ def test_netclass_patterns_match_as_regex_or_wildcard():
 
 def test_text_box_expands_variables_and_drops_trailing_blank_lines():
     # lpddr4: "Rev. ${REVISION}" is "Rev. 1.2.2" on the board; its mask copy ends in "\n", which draws nothing
-    from pcbroute.io import sexpr
+    from copperway.io import sexpr
     g = sexpr.parse('(gr_text "AB\\nRev. ${REVISION}\\n" (at 0 0 0) (layer "F.Mask") '
                     '(effects (font (size 1 1) (thickness 0.1)) (justify left)))')
     poly, _ = bmod._text_box(g, {"REVISION": "1.2"})
@@ -1091,7 +1091,7 @@ def test_via_cleanup_moves_the_crossed_track_out_of_the_way(tmp_path, monkeypatc
 def test_net_graph_counts_each_track_once(monkeypatch):
     from types import SimpleNamespace as NS
     from scipy.sparse.csgraph import dijkstra
-    from pcbroute.router import quality
+    from copperway.router import quality
     monkeypatch.setattr(quality, "pad_dist", lambda p, x, y: np.hypot(p.x - x, p.y - y) - 0.2)
     pad = lambda x: NS(x=x, y=0.0, drill=0, layers=["F.Cu"], net="n")  # noqa: E731
     b = NS(copper=["F.Cu", "B.Cu"], pads=[pad(0.0), pad(10.0)])
@@ -1102,7 +1102,7 @@ def test_net_graph_counts_each_track_once(monkeypatch):
 
 
 def test_pair_names_with_a_hyphen():
-    from pcbroute.router.quality import _pairs
+    from copperway.router.quality import _pairs
     assert _pairs(["/USB-DP", "/USB-DN", "/X_DP", "/X_DN"]) == [("/USB-DP", "/USB-DN"), ("/X_DP", "/X_DN")]
 
 
@@ -1221,7 +1221,7 @@ def test_jogs_are_pulled_straight(tmp_path):
 
 
 def test_output_over_the_input_is_refused(tmp_path):
-    from pcbroute.router import route
+    from copperway.router import route
     p = _board(tmp_path)
     before = p.read_text()
     with pytest.raises(SystemExit, match="overwrite the input"):
@@ -1234,8 +1234,8 @@ def test_output_over_the_input_is_refused(tmp_path):
     '(via locked (at 4 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))',
     '(segment (start 3 5) (end 4 5) (width 0.25) (layer "F.Cu") (net 1) (uuid "s1")) (group "" (locked yes) (members "s1"))'])
 def test_locked_copper_is_kept_not_refused(tmp_path, extra):
-    from pcbroute.io import sexpr
-    from pcbroute.router import route
+    from copperway.io import sexpr
+    from copperway.router import route
     p = _board(tmp_path)
     p.write_text(p.read_text().rstrip()[:-1] + extra + ")")
     assert route.locked_copper(p) == 1
@@ -1315,7 +1315,7 @@ def test_a_stitching_via_on_the_end_of_another_nets_long_pad_is_dropped(tmp_path
 
 
 def test_a_starved_pad_gets_a_track_into_the_pour_that_reaches_the_net(tmp_path):
-    from pcbroute.router.route import thermal_spokes
+    from copperway.router.route import thermal_spokes
     pad = lambda ref, y: (f'(footprint "R" (layer "F.Cu") (at 5 {y}) (property "Reference" "{ref}") '  # noqa: E731
                           '(pad "1" smd rect (at 0 0) (size 0.4 0.8) (layers "F.Cu") (net 2 "B")))')
     fill = lambda y0, y1: f'(filled_polygon (layer "F.Cu") (pts (xy 4 {y0}) (xy 6 {y0}) (xy 6 {y1}) (xy 4 {y1})))'  # noqa: E731
@@ -1347,7 +1347,7 @@ def test_a_starved_pad_gets_a_track_into_the_pour_that_reaches_the_net(tmp_path)
 
 
 def test_pair_length_is_between_the_shared_parts_not_the_whole_copper(tmp_path):
-    from pcbroute.router.quality import pair_lengths
+    from copperway.router.quality import pair_lengths
     def fp(ref, pads):  # (number, x, y, net)
         return (f'(footprint "U" (layer "F.Cu") (at 0 0) (property "Reference" "{ref}") ' + " ".join(
             f'(pad "{k}" smd rect (at {x} {y}) (size 0.3 1) (layers "F.Cu") (net {c} "{n}")))'[:-1]
@@ -1365,7 +1365,7 @@ def test_pair_length_is_between_the_shared_parts_not_the_whole_copper(tmp_path):
 
 
 def test_two_connections_running_along_each_other_are_written_once():
-    from pcbroute.router.route import drop_doubles, split_at_tees
+    from copperway.router.route import drop_doubles, split_at_tees
     t = lambda x1, x2, w=0.2, n="A": (x1, 0.0, x2, 0.0, "F.Cu", n, w)
     got = drop_doubles(split_at_tees([t(0, 10), t(15, 5, 0.3), t(0, 10, n="B")]))
     assert sorted((min(s[0], s[2]), max(s[0], s[2]), s[5], s[6]) for s in got) == \
@@ -1373,7 +1373,7 @@ def test_two_connections_running_along_each_other_are_written_once():
 
 
 def test_speakers_and_leds_are_not_signal_pairs():
-    from pcbroute.router.quality import _pairs
+    from copperway.router.quality import _pairs
     no = ["/AUDIO/SPK", "LED", "HEATER", "/C1", "OUTA", "VLED", "IN", "A_SHA_V"]
     yes = ["/USB/D", "d", "USB_MCU", "ETH0_A", "Ethernet_P0.D1", "CSI2_CLK", "PCIe.TX0", "PHY_D", "TD", "HDMI_D0"]
     got = _pairs([n + s for n in no + yes for s in "+-"])
@@ -1381,7 +1381,7 @@ def test_speakers_and_leds_are_not_signal_pairs():
 
 
 def test_via_ratio_compares_the_written_boards_vias(tmp_path):
-    from pcbroute.router import route
+    from copperway.router import route
     p = _board(tmp_path)
     zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
     stitch = '(via (at 5 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'  # kept, so on both boards
@@ -1442,7 +1442,7 @@ def test_pull_keeps_a_larger_netclass_clearance(tmp_path):
 
 
 def test_drc_errors_compare_by_item_not_by_count():
-    from pcbroute.router.route import drc_new_and_routing, outcome
+    from copperway.router.route import drc_new_and_routing, outcome
     err = lambda x, what="Pad 1 of U1": {"type": "starved_thermal", "items": [{"description": what, "pos": {"x": x, "y": 0}}]}  # noqa: E731
     new, routing = drc_new_and_routing([err(1), err(3), err(4, "Track [A] on F.Cu")], [err(1), err(2), err(4, "Track [A] on F.Cu")])
     assert new == [err(3)] and routing == [err(3), err(4, "Track [A] on F.Cu")]  # one fixed, one introduced: seen
@@ -1452,7 +1452,7 @@ def test_drc_errors_compare_by_item_not_by_count():
 
 
 def test_search_drops_a_walk_that_does_not_reach_its_source(monkeypatch):
-    from pcbroute.router import cpu_scan, grid
+    from copperway.router import cpu_scan, grid
     monkeypatch.setattr(cpu_scan, "available", lambda D: False)  # the plain trace-back
     tgt_only = lambda D, *a, **k: D[0, 0, 0].__setitem__(3, 1.0) or 1  # noqa: E731  (stopped early: no chain back)
     monkeypatch.setattr(grid, "relax", tgt_only)
@@ -1462,8 +1462,8 @@ def test_search_drops_a_walk_that_does_not_reach_its_source(monkeypatch):
 
 
 def test_only_exposed_pads_take_vias():
-    from pcbroute.router.board import Pad
-    from pcbroute.router.grid import exposed_pads
+    from copperway.router.board import Pad
+    from copperway.router.grid import exposed_pads
     pad = lambda x, y, w, h, fp: Pad("U", "1", "A", x, y, w, h, 0.0, 0.0, ("F.Cu",), fp=fp)  # noqa: E731
     pins = lambda fp: [pad(x, y, 0.3, 0.8, fp) for x in (-1, 0, 1) for y in (-3, 3)]  # noqa: E731
     ep, shield = pad(0, 0, 3, 3, 0), [pad(x, 0, 1.6, 2, 1) for x in (-3, 3)]
@@ -1670,7 +1670,7 @@ def test_the_grid_follows_the_narrowest_netclass(tmp_path):
 @pytest.mark.parametrize("e", [0, 1, 2, 3, 7, 40])
 def test_a_large_window_is_pooled_by_rows_and_columns_with_the_same_values(e):
     import torch.nn.functional as F
-    from pcbroute.router.route import _box_max
+    from copperway.router.route import _box_max
     t = torch.rand((2, 37, 91), generator=torch.Generator().manual_seed(e))
     assert torch.equal(_box_max(t, e), torch.nn.functional.max_pool2d(t, 2 * e + 1, 1, e)) if e < 19 else torch.equal(_box_max(t, e)[0, 0], torch.stack([t[0, :e + 1, max(0, x - e):x + e + 1].max() for x in range(91)]))
     z = F.pad(t, (e, e, e, e), value=1.0)

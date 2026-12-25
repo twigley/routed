@@ -3,13 +3,13 @@
 The device "cuda" is the CPU in disguise, and the Triton kernels are their numba twins. This finds typing errors in
 the code that runs only on AMD. It proves nothing about a real AMD GPU.
 
-PCBROUTE_FAKE_HIP_LIBS names a folder with the pretend libamdhip64 and libhiprtc (mock_hip.cpp). They are loaded as PyTorch
-would load the real ones, so the real Rust core runs on them with PCBROUTE_HIP_CORE=1.
+COPPERWAY_FAKE_HIP_LIBS names a folder with the pretend libamdhip64 and libhiprtc (mock_hip.cpp). They are loaded as PyTorch
+would load the real ones, so the real Rust core runs on them with COPPERWAY_HIP_CORE=1.
 
-PCBROUTE_FAKE_CARD=gfx1031 makes the card a Radeon RX 6700 XT.
+COPPERWAY_FAKE_CARD=gfx1031 makes the card a Radeon RX 6700 XT.
 
-PCBROUTE_FAKE_CUDA names a pretend Nvidia driver (nvcuda.dll or libcuda.so.1 from mock_hip.cpp). Then torch looks like a CUDA
-build with one RTX 3070 Ti, and the core compiles with torch's real NVRTC. With PCBROUTE_FAKE_DEVICE=1 each tensor says
+COPPERWAY_FAKE_CUDA names a pretend Nvidia driver (nvcuda.dll or libcuda.so.1 from mock_hip.cpp). Then torch looks like a CUDA
+build with one RTX 3070 Ti, and the core compiles with torch's real NVRTC. With COPPERWAY_FAKE_DEVICE=1 each tensor says
 that it is on "cuda", so the router takes its GPU code: for whole boards, not for comparisons with the CPU. "routes" does
 that only in the board runs of amd_session.py and gpu_test.py."""
 import ctypes
@@ -17,8 +17,8 @@ import os
 import sys
 import types
 
-DRIVER = os.environ.get("PCBROUTE_FAKE_CUDA")
-if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.argv[0]:
+DRIVER = os.environ.get("COPPERWAY_FAKE_CUDA")
+if (DRIVER or os.environ.get("COPPERWAY_FAKE_HIP") == "1") and "pip" not in sys.argv[0]:
     if sys.platform == "win32":  # as tests/conftest.py: before numpy and torch load (OMP: Error #15)
         os.environ.setdefault("MKL_THREADING_LAYER", "SEQUENTIAL")
     import torch
@@ -33,10 +33,10 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
             return torch.device("cpu")
         return x
 
-    LIBS = os.environ.get("PCBROUTE_FAKE_HIP_LIBS")
+    LIBS = os.environ.get("COPPERWAY_FAKE_HIP_LIBS")
     IS_CUDA, DEVICE = torch.Tensor.is_cuda.__get__, torch.Tensor.device.__get__
-    SPOOF = os.environ.get("PCBROUTE_FAKE_DEVICE") == "1" or \
-        os.environ.get("PCBROUTE_FAKE_DEVICE") == "routes" and "route" in sys.orig_argv and "cpu" not in sys.orig_argv
+    SPOOF = os.environ.get("COPPERWAY_FAKE_DEVICE") == "1" or \
+        os.environ.get("COPPERWAY_FAKE_DEVICE") == "routes" and "route" in sys.orig_argv and "cpu" not in sys.orig_argv
     ON_GPU = torch.device("cuda", 0)
 
     class _CudaIsCpu(TorchFunctionMode):
@@ -63,7 +63,7 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
     c.is_available, c.device_count, c.current_device = (lambda: True), (lambda: 1), (lambda: 0)
     NAME, ARCH, GB = ("NVIDIA GeForce RTX 3070 Ti Laptop GPU (pretend)", None, 8) if DRIVER else \
         ("AMD Instinct MI300X (pretend)", "gfx942:sramecc+:xnack-", 192)
-    if os.environ.get("PCBROUTE_FAKE_CARD") == "gfx1031":
+    if os.environ.get("COPPERWAY_FAKE_CARD") == "gfx1031":
         NAME, ARCH, GB = "AMD Radeon RX 6700 XT (pretend)", "gfx1031", 12
     c.get_device_name = lambda *_: NAME
     c.get_device_properties = lambda *_: types.SimpleNamespace(gcnArchName=ARCH, total_memory=GB << 30, name=NAME)
@@ -71,7 +71,7 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
     c.synchronize = lambda *_: None
     c.max_memory_allocated = c.max_memory_reserved = lambda *_: 0
     c.CUDAGraph = _Graph
-    os.environ.setdefault("PCBROUTE_GRAPHS", "0")
+    os.environ.setdefault("COPPERWAY_GRAPHS", "0")
     c.graph_pool_handle = lambda: 0
 
     c.init = lambda: None
@@ -81,8 +81,8 @@ if (DRIVER or os.environ.get("PCBROUTE_FAKE_HIP") == "1") and "pip" not in sys.a
     if DRIVER:  # (found by its name after this, as the real one is)
         ctypes.CDLL(DRIVER, mode=ctypes.RTLD_GLOBAL)
 
-    from pcbroute.router import cpu_scan, sweep
-    if os.environ.get("PCBROUTE_FAKE_NO_TRITON") == "1":  # as on Windows
+    from copperway.router import cpu_scan, sweep
+    if os.environ.get("COPPERWAY_FAKE_NO_TRITON") == "1":  # as on Windows
         sweep.triton = None
     elif not DRIVER and cpu_scan.available(torch.zeros(1)):
         class _Kernel:

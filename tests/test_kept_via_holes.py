@@ -4,10 +4,10 @@ import json
 import numpy as np
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router.grid import FREE, Grid, pad_dist
-from pcbroute.router.route import drc_new_and_routing, input_copper, merge_vias, outcome, thermal_spokes
-from pcbroute.verify import drc_kicad
+from copperway.router import board as bmod
+from copperway.router.grid import FREE, Grid, pad_dist
+from copperway.router.route import drc_new_and_routing, input_copper, merge_vias, outcome, thermal_spokes
+from copperway.verify import drc_kicad
 
 
 def test_a_small_ring_does_not_let_a_track_into_the_hole_clearance(tmp_path):

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from pcbroute.verify import fab, practice
+from copperway.verify import fab, practice
 
 
 def _board(tmp_path, *body):
@@ -96,7 +96,7 @@ def test_pour_to_edge_in_blocks_gives_the_full_matrix_result():
     of equal minima, as one argmin over the full distance matrix."""
     import numpy as np
 
-    from pcbroute.router.route import _pt_seg
+    from copperway.router.route import _pt_seg
     rng = np.random.default_rng(1)
     P, S = rng.uniform(0, 10, (997, 2)), rng.uniform(0, 10, (61, 4))
     P[700] = P[3]  # an equal minimum in a later block: the earlier one wins
@@ -111,7 +111,7 @@ def test_pour_to_edge_with_a_cap_keeps_the_exact_value_below_it():
     full matrix; with no pair below the cap, no result."""
     import numpy as np
 
-    from pcbroute.router.route import _pt_seg
+    from copperway.router.route import _pt_seg
     rng = np.random.default_rng(2)
     P, S = rng.uniform(0, 10, (3000, 2)), rng.uniform(0, 10, (400, 4))
     S[:, 2:] = S[:, :2] + rng.uniform(-0.3, 0.3, (400, 2))  # (short segments, as on a detailed outline)

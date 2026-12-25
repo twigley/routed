@@ -10,7 +10,7 @@ connections, but one board became worse by more than its own spread. The rule an
   their paths, and the cost history of the grid stays. From round 1 on, an open connection has no priority. Each batch
   sorts by the size of the search window, and the legalisation sorts by the number of pad cells. The better result of the
   two stays. Three retries in a row without a gain end the search.
-- **`pcbroute revise`** removes the unlocked tracks of the nets in the guides file and keeps all other copper. A net that
+- **`copperway revise`** removes the unlocked tracks of the nets in the guides file and keeps all other copper. A net that
   failed gets no priority, unless the user names it under `first` in the guides.
 - **The same board again.** With all tracks kept (the default), the router searches only the open connections, and the
   kept copper cannot move. With `--keep-tracks locked` the run starts from zero and knows nothing of the first one.

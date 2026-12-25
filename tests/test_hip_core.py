@@ -2,7 +2,7 @@
 real kernels.cu on the CPU behind the real Rust code, and can make any call fail.
 
 Needs Linux, g++, numba and a wheel of these sources: a pcbroute_core-*.whl in the repository root or in
-rust/pcbroute-core/target/wheels, or the folder PCBROUTE_TEST_CORE_SITE. With PCBROUTE_ROCM_SDK (the folder of an
+rust/pcbroute-core/target/wheels, or the folder COPPERWAY_TEST_CORE_SITE. With COPPERWAY_ROCM_SDK (the folder of an
 unpacked rocm-sdk-core package that holds lib/) the real hipRTC compiles the kernels too, and we read the machine code."""
 import json
 import os
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import amd_session  # noqa: E402
 
 CRATE = ROOT / "rust" / "pcbroute-core"
-SDK = os.environ.get("PCBROUTE_ROCM_SDK")
+SDK = os.environ.get("COPPERWAY_ROCM_SDK")
 FLAGS = ["-O2", "-std=c++20", "-fPIC", "-shared", "-fopenmp", "-ffp-contract=off", "-fvisibility=hidden"]
 linux = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("g++"), reason="needs Linux and g++")
 
@@ -40,7 +40,7 @@ def mock(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def site(tmp_path_factory):
-    if s := os.environ.get("PCBROUTE_TEST_CORE_SITE"):
+    if s := os.environ.get("COPPERWAY_TEST_CORE_SITE"):
         return Path(s)
     for w in [*ROOT.glob("pcbroute_core-*.whl"), *(CRATE / "target" / "wheels").glob("pcbroute_core-*.whl")]:
         d = tmp_path_factory.mktemp("site")
@@ -53,10 +53,10 @@ def site(tmp_path_factory):
 
 
 def _env(mock, site, **more):
-    env = {**os.environ, "PCBROUTE_FAKE_HIP": "1", "PCBROUTE_CORE_SITE": str(site), "OMP_WAIT_POLICY": "passive",
+    env = {**os.environ, "COPPERWAY_FAKE_HIP": "1", "COPPERWAY_CORE_SITE": str(site), "OMP_WAIT_POLICY": "passive",
            "PYTHONPATH": os.pathsep.join([str(ROOT / "tests" / "fake_hip"), str(site), str(ROOT)]), **more}
     if mock:
-        env["PCBROUTE_FAKE_HIP_LIBS"] = str(mock)
+        env["COPPERWAY_FAKE_HIP_LIBS"] = str(mock)
     for v in ("OMP_NUM_THREADS",):  # (conftest sets 1; the pretend GPU runs its blocks in parallel)
         env.pop(v, None)
     return env
@@ -66,7 +66,7 @@ LOAD = """
 import json, warnings
 with warnings.catch_warnings(record=True) as w:
     warnings.simplefilter("always")
-    from pcbroute.router import core
+    from copperway.router import core
     pc = core.load()
     core.load()
 print(json.dumps([pc is not None, [str(x.message) for x in w if "HIP core" in str(x.message)]]))
@@ -74,7 +74,7 @@ print(json.dumps([pc is not None, [str(x.message) for x in w if "HIP core" in st
 
 
 def _load(mock, site, code=LOAD, **more):
-    r = subprocess.run([sys.executable, "-c", code], env=_env(mock, site, **{"PCBROUTE_HIP_CORE": "1", **more}), capture_output=True, text=True, cwd=ROOT)
+    r = subprocess.run([sys.executable, "-c", code], env=_env(mock, site, **{"COPPERWAY_HIP_CORE": "1", **more}), capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -87,7 +87,7 @@ def test_the_core_starts_only_when_asked(mock, site, tmp_path):
     assert "--offload-arch=gfx942:sramecc+:xnack- -O3 -std=c++17 -ffp-contract=off" in log.read_text() and "destroyed" in log.read_text()
     log.unlink()
     for off in ("0", ""):
-        assert _load(mock, site, PCBROUTE_HIP_CORE=off, MOCK_HIP_LOG=str(log)) == [False, []]
+        assert _load(mock, site, COPPERWAY_HIP_CORE=off, MOCK_HIP_LOG=str(log)) == [False, []]
     assert not log.exists()  # nothing was compiled
 
 
@@ -133,7 +133,7 @@ def test_buffers_outlive_the_calls_that_got_them(mock, site, tmp_path):
 def test_an_error_after_the_start_raises_and_does_not_hang(mock, site):
     code = """
 import torch, json
-from pcbroute.router import core, grid
+from copperway.router import core, grid
 assert core.load() is not None
 D = torch.full((1, 1, 90, 90), float("inf"), device="cuda"); D[0, 0, 0, 0] = 0
 try:
@@ -191,7 +191,7 @@ def test_repeated_searches_agree_with_triton(mock, site, tmp_path):
 @pytest.fixture(scope="module")
 def sdk():
     if not SDK or not (Path(SDK) / "lib" / "libhiprtc.so.7").exists():
-        pytest.skip("set PCBROUTE_ROCM_SDK to the folder of an unpacked rocm-sdk-core package")
+        pytest.skip("set COPPERWAY_ROCM_SDK to the folder of an unpacked rocm-sdk-core package")
     return Path(SDK)
 
 

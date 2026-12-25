@@ -2,10 +2,10 @@
 
 Status: implemented 2026-12-09. The code was developed on WSL2 and tried on **one real Apple-silicon Mac**
 (check-env, doctor, GPU smoke test, CPU routing). A full end-to-end run on a Mac is not done. The simulation uses
-`PCBROUTE_FAKE_MACOS=1`, monkeypatched paths and a fake `uname` for `setup_env.sh --dry-run` (`tests/test_macos.py`).
+`COPPERWAY_FAKE_MACOS=1`, monkeypatched paths and a fake `uname` for `setup_env.sh --dry-run` (`tests/test_macos.py`).
 
 Apple Silicon is the first target. Intel Macs work on a best-effort basis: PyTorch publishes no recent Intel-Mac
-wheels, so the torch step can fail there. pcbroute is a single-user local tool.
+wheels, so the torch step can fail there. Copperway is a single-user local tool.
 
 ## GPU summary
 
@@ -16,19 +16,19 @@ wheels, so the torch step can fail there. pcbroute is a single-user local tool.
   [Apple GPU (MPS)](APPLE_MPS.md), section 0.
 - To measure your own Mac, run `python scripts/mps_smoke.py`.
 
-All macOS logic is in `pcbroute/platform_macos.py`. The files `platform_env.py`, the launcher, the doctor and
+All macOS logic is in `copperway/platform_macos.py`. The files `platform_env.py`, the launcher, the doctor and
 check-env only call it.
 
 ## What differs
 
 | | Linux / WSL2 | macOS |
 |---|---|---|
-| Detection | `is_wsl()` / `is_native_linux()` | `platform_env.is_macos()` (`sys.platform == "darwin"`; `PCBROUTE_FAKE_MACOS=1` pretends, for tests) |
-| kicad-cli | see [Native Linux](NATIVE_LINUX.md) | `$PCBROUTE_KICAD_CLI`, PATH (the Homebrew cask links it into `$(brew --prefix)/bin`), `/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli`, `~/Applications/...`, `/opt/homebrew/bin`, `/usr/local/bin` |
+| Detection | `is_wsl()` / `is_native_linux()` | `platform_env.is_macos()` (`sys.platform == "darwin"`; `COPPERWAY_FAKE_MACOS=1` pretends, for tests) |
+| kicad-cli | see [Native Linux](NATIVE_LINUX.md) | `$COPPERWAY_KICAD_CLI`, PATH (the Homebrew cask links it into `$(brew --prefix)/bin`), `/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli`, `~/Applications/...`, `/opt/homebrew/bin`, `/usr/local/bin` |
 | Footprint libraries | `/usr/share/kicad` ... | `/Applications/KiCad/KiCad.app/Contents/SharedSupport`, `~/Library/Preferences/kicad/10.0/fp-lib-table`, `~/Documents/KiCad/10.0/3rdparty` |
 | Open browser / folder | xdg-open ... | `open` (then Python's `webbrowser`) |
 | UI start folder | `~/Documents/KiCad` else `~` | same (KiCad's default project folder on macOS is also `~/Documents/KiCad`) |
-| `pcbroute ui --make-shortcut` | `.desktop` / `.cmd` | `~/Desktop/pcbroute.command` (`chmod 755`; double-click opens Terminal); `--remove-shortcut` deletes it; `--dest DIR` overrides |
+| `copperway ui --make-shortcut` | `.desktop` / `.cmd` | `~/Desktop/copperway.command` (`chmod 755`; double-click opens Terminal); `--remove-shortcut` deletes it; `--dest DIR` overrides |
 | `setup_env.sh` | linux-64 | `uname -s/-m` picks micromamba `osx-arm64` / `osx-64` (also `linux-aarch64`); torch from PyPI; no CUDA/XPU probing |
 | check-env / doctor `platform` | | passes, shows macOS version, arch and the GPU note |
 
@@ -44,14 +44,14 @@ check-env only call it.
      (`kicad-unified-universal-10.0.8.dmg` when we read it; macOS 12 or newer). Drag KiCad to `/Applications`.
 
    Check the install: `/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli --version` must print 10.x. If
-   `kicad-cli` is somewhere else, set `PCBROUTE_KICAD_CLI` (add the `export` line to `~/.zshrc`). On the first start
-   of the dmg app, macOS can show the usual Gatekeeper prompt. This concerns KiCad, not pcbroute.
-3. **Install pcbroute.** Use a native arm64 terminal. A terminal under Rosetta reports `x86_64` and gets the Intel
+   `kicad-cli` is somewhere else, set `COPPERWAY_KICAD_CLI` (add the `export` line to `~/.zshrc`). On the first start
+   of the dmg app, macOS can show the usual Gatekeeper prompt. This concerns KiCad, not Copperway.
+3. **Install Copperway.** Use a native arm64 terminal. A terminal under Rosetta reports `x86_64` and gets the Intel
    build. Only the lite install exists on macOS. The script needs no `sudo`. It puts a private Python 3.12
    environment under `.work/`.
 
-       git clone <this repository> ~/pcbroute
-       cd ~/pcbroute
+       git clone <this repository> ~/copperway
+       cd ~/copperway
        bash scripts/setup_env.sh --dry-run
        bash scripts/setup_env.sh
 
@@ -60,18 +60,18 @@ check-env only call it.
    "Platform" row that names macOS and the CPU-only note, and `kicad-cli` 10.x.
 
        export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
-       pcbroute check-env
-       python -m pcbroute.ui.doctor
+       copperway check-env
+       python -m copperway.ui.doctor
 
-5. **Run pcbroute.**
-   - On a Mac the router already chooses the CPU. To make this explicit, set `PCBROUTE_DEVICE=cpu`.
-   - `pcbroute ui` opens your browser with `open`.
-   - `pcbroute ui --make-shortcut` writes `~/Desktop/pcbroute.command`. Double-click it.
+5. **Run Copperway.**
+   - On a Mac the router already chooses the CPU. To make this explicit, set `COPPERWAY_DEVICE=cpu`.
+   - `copperway ui` opens your browser with `open`.
+   - `copperway ui --make-shortcut` writes `~/Desktop/copperway.command`. Double-click it.
 
    If macOS refuses to open the file ("cannot be opened ... unidentified developer"), macOS put it in quarantine.
-   This happens only if the file came through a browser or AirDrop. pcbroute writes the file locally, so it normally
+   This happens only if the file came through a browser or AirDrop. Copperway writes the file locally, so it normally
    opens. To fix it, right-click the file and choose Open, or run
-   `xattr -d com.apple.quarantine ~/Desktop/pcbroute.command`.
+   `xattr -d com.apple.quarantine ~/Desktop/copperway.command`.
 
 ## Audit: what breaks on macOS
 
@@ -85,20 +85,20 @@ check-env only call it.
 | `scripts/setup_env.sh` PyTorch step | `nvidia-smi` probe, `/usr/lib/wsl/lib`, CUDA/CuPy, XPU index | probed only when `uname -s` is Linux; Darwin gets `pip install torch` (PyPI) |
 | `scripts/setup_env.sh` `--with-engine` | KiCad 9 engine build is Linux-only | refused on Darwin (the option is removed since 2026-12-22: "unknown option", exit 2) |
 | `scripts/setup_env.sh` git check, kicad warning | `sudo apt install git`, Linux install hints | macOS hints added (`xcode-select --install`, brew cask, download page) |
-| `scripts/setup_env.sh`, `scripts/pcbroute-ui.sh` | bashisms for macOS's bash 3.2 | audited: none (no `[[`, arrays, `${v,,}`, `mapfile`, `sed -i`, `readlink -f`, `date -d`, `stat -c`, `nproc`, `grep -P`); a test greps for them. `sed -n`, `command -v`, `printf`, `case` are fine |
-| `pcbroute/platform_env.py` | Linux-only candidate dirs, openers, hint | dispatch to `platform_macos` |
-| `pcbroute/platform_env.py:is_wsl` | reads `/proc/sys/...` | harmless on macOS (path absent, kernel release has no "microsoft"); short-circuited on macOS anyway |
-| `pcbroute/launcher.py` | `.desktop` / `.cmd` only | `~/Desktop/pcbroute.command`, executable |
-| `pcbroute/cli.py` (`--make-shortcut` message) | "application menu" wording | Desktop wording on macOS |
-| `pcbroute/cli.py:_default_workers` | reads Linux sysfs for physical cores | falls back to `os.cpu_count()`; Apple Silicon has no SMT, so equal to cores. The function is removed with the legacy router (2026-12-22) |
-| `pcbroute/check_env.py:check_platform` | `ok` only on `sys.platform == "linux"`; `/etc/os-release` | ok on macOS, adds `macos`, `arch`, GPU note; os-release read is guarded by `exists()` |
-| `pcbroute/ui/doctor.py:_wsl` | "unsupported platform" for non-Linux | macOS row; torch-on-CPU row says expected |
-| `pcbroute/ui/doctor.py:_kicad_cli` | none | already warns when version is not 10.x; hint from `kicad_install_hint()` |
-| `pcbroute/bench/gpu_kernels.py:33` | `/proc/cpuinfo` | guarded by `exists()`, falls back to `platform.processor()` ("arm" on Apple Silicon). Benchmark label only |
-| `pcbroute/ui/__main__.py:91,200` | `start_new_session`, `os.killpg` | fine on macOS (POSIX) |
-| `pcbroute/ui/projects.py` | file kinds matched by exact lower-case suffix | APFS is case-insensitive but case-preserving; KiCad writes lower-case; `.KICAD_PCB` would be missed (unchanged, low risk) |
-| `pcbroute/executor/engine_client.py` | KiCad 9 engine | Removed with the legacy router (2026-12-22). It was Linux-only. `-c`, `--guides` and existing tracks work on the GPU router |
-| `pcbroute/device.py` | xpu -> cuda -> mps -> cpu | mps removed from the default (2026-12-09): opt-in with `PCBROUTE_DEVICE=mps` |
+| `scripts/setup_env.sh`, `scripts/copperway-ui.sh` | bashisms for macOS's bash 3.2 | audited: none (no `[[`, arrays, `${v,,}`, `mapfile`, `sed -i`, `readlink -f`, `date -d`, `stat -c`, `nproc`, `grep -P`); a test greps for them. `sed -n`, `command -v`, `printf`, `case` are fine |
+| `copperway/platform_env.py` | Linux-only candidate dirs, openers, hint | dispatch to `platform_macos` |
+| `copperway/platform_env.py:is_wsl` | reads `/proc/sys/...` | harmless on macOS (path absent, kernel release has no "microsoft"); short-circuited on macOS anyway |
+| `copperway/launcher.py` | `.desktop` / `.cmd` only | `~/Desktop/copperway.command`, executable |
+| `copperway/cli.py` (`--make-shortcut` message) | "application menu" wording | Desktop wording on macOS |
+| `copperway/cli.py:_default_workers` | reads Linux sysfs for physical cores | falls back to `os.cpu_count()`; Apple Silicon has no SMT, so equal to cores. The function is removed with the legacy router (2026-12-22) |
+| `copperway/check_env.py:check_platform` | `ok` only on `sys.platform == "linux"`; `/etc/os-release` | ok on macOS, adds `macos`, `arch`, GPU note; os-release read is guarded by `exists()` |
+| `copperway/ui/doctor.py:_wsl` | "unsupported platform" for non-Linux | macOS row; torch-on-CPU row says expected |
+| `copperway/ui/doctor.py:_kicad_cli` | none | already warns when version is not 10.x; hint from `kicad_install_hint()` |
+| `copperway/bench/gpu_kernels.py:33` | `/proc/cpuinfo` | guarded by `exists()`, falls back to `platform.processor()` ("arm" on Apple Silicon). Benchmark label only |
+| `copperway/ui/__main__.py:91,200` | `start_new_session`, `os.killpg` | fine on macOS (POSIX) |
+| `copperway/ui/projects.py` | file kinds matched by exact lower-case suffix | APFS is case-insensitive but case-preserving; KiCad writes lower-case; `.KICAD_PCB` would be missed (unchanged, low risk) |
+| `copperway/executor/engine_client.py` | KiCad 9 engine | Removed with the legacy router (2026-12-22). It was Linux-only. `-c`, `--guides` and existing tracks work on the GPU router |
+| `copperway/device.py` | xpu -> cuda -> mps -> cpu | mps removed from the default (2026-12-09): opt-in with `COPPERWAY_DEVICE=mps` |
 | temp files | `tempfile` only; no `/tmp` literals | fine (macOS `$TMPDIR` is a per-user folder) |
 
 ## Verified, simulated, unverified
@@ -136,7 +136,7 @@ CPU the fast scan kernels that the NVIDIA and Intel paths use. On one Apple-sili
 and `ecc83` from 13.2 s to 0.9 s, with identical routes (see [CPU scans](CPU_SCAN.md), section 4b).
 
 - The first run compiles for a few seconds. Later runs use the cache.
-- `PCBROUTE_CPU_SCAN=0` turns the numba scans off.
+- `COPPERWAY_CPU_SCAN=0` turns the numba scans off.
 - Without numba everything works, but more slowly.
 
 ## Troubleshooting
@@ -144,7 +144,7 @@ and `ecc83` from 13.2 s to 0.9 s, with identical routes (see [CPU scans](CPU_SCA
 ### OMP error 15 when you import torch
 
 Error text: `OMP: Error #15: Initializing libomp.dylib, but found libomp.dylib already initialized`. The error aborts
-`import torch`. Then `pcbroute check-env` and the doctor stop. We saw it on an Apple-silicon Mac on 2026-12-09.
+`import torch`. Then `copperway check-env` and the doctor stop. We saw it on an Apple-silicon Mac on 2026-12-09.
 
 Cause: the conda OpenBLAS is the OpenMP build. It loads the `libomp.dylib` of conda (`llvm-openmp`), and the PyTorch
 wheel ships its own copy.

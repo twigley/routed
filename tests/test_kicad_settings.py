@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.place import kicad
-from pcbroute.verify import drc_kicad
+from copperway.place import kicad
+from copperway.verify import drc_kicad
 
 GOOD = {"kicad_version": "10.0.6", "violations": [{"type": "clearance", "severity": "error", "items": []},
                                                  {"type": "lib_footprint_issues", "severity": "warning", "items": []}],
@@ -20,7 +20,7 @@ def cli(monkeypatch):
     """kicad-cli that answers in turn with (exit code, report or None). It records the settings folder of each call."""
     monkeypatch.setattr(drc_kicad, "_quiet", {"home": None, "off": False})
     monkeypatch.delenv("KICAD_CONFIG_HOME", raising=False)
-    monkeypatch.delenv("PCBROUTE_REFILL_POURS", raising=False)
+    monkeypatch.delenv("COPPERWAY_REFILL_POURS", raising=False)
 
     def use(*answers):
         homes = []

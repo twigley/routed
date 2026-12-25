@@ -9,7 +9,7 @@ import pytest
 
 from test_legalize_pinned import CASES, crowd, digest, mixed
 
-from pcbroute.place import placer, run
+from copperway.place import placer, run
 
 
 def _legal(problem, failed):

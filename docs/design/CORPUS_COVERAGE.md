@@ -58,7 +58,7 @@ Cells of 6 or more layers are thin for most sizes. We list them in `coverage.md`
 
 ## The 68 used boards
 
-The 43 development boards are the list `s40l` of the [benchmark of 2026-12-21](BENCHMARK_2026-12-21.md). The 25 held-out boards are [`heldout.txt`](../../pcbroute/bench/heldout.txt). The copies are `corpus_sets/old_development_43.txt` and `old_heldout_25.txt`. We did not change them.
+The 43 development boards are the list `s40l` of the [benchmark of 2026-12-21](BENCHMARK_2026-12-21.md). The 25 held-out boards are [`heldout.txt`](../../copperway/bench/heldout.txt). The copies are `corpus_sets/old_development_43.txt` and `old_heldout_25.txt`. We did not change them.
 
 - **They are not representative.** 6 or more layers: 23 % of the development boards and 20 % of the held-out boards, against 13.5 % of the corpus. Over 1000 connections: 14 % and 12 %, against 9.6 %. Under 200 connections: 42 % and 28 %, against 50 %. The held-out part has 40 % of its boards at 400 to 1000 connections, against 17 % of the corpus.
 - **The held-out part is not unseen.** It was scored twice, and 4 of its boards were in the net class comparison (see [the assessment](../ASSESSMENT.md)). The new held-out part does not use it.
@@ -90,7 +90,7 @@ To continue, run `trees` on the rest of the candidates, then run `batch` again. 
 
 The script `scripts/corpus_sets.py` draws the sets with seed 20261222. It never looks at routing results. The rules:
 
-- **Pool.** An eligible board (see above) with a board file of 40 MB or less. The held-out part also needs a board that nothing names: not the 68, and not a slug in `docs/`, `tests/`, `pcbroute/`, `scripts/`, `examples/`, the git log of both repositories, the project notes or the names of the result folders in `.work`. 119 of the 282 boards are named somewhere. 149 eligible boards are clean.
+- **Pool.** An eligible board (see above) with a board file of 40 MB or less. The held-out part also needs a board that nothing names: not the 68, and not a slug in `docs/`, `tests/`, `copperway/`, `scripts/`, `examples/`, the git log of both repositories, the project notes or the names of the result folders in `.work`. 119 of the 282 boards are named somewhere. 149 eligible boards are clean.
 - **Draw.** Round by round over the cells (connections by layers by dense or plain). Cells of 2 and 4 layers with up to 1000 connections get two picks in each round. A cell with no boards left is skipped.
 - **Limits.** At most 2 boards for each repository. An owner is in one part only. When a board is picked, the other boards of its near-duplicate group are not eligible. So no near duplicate crosses the two parts.
 - **Held-out.** Taken first from clean boards, to about 37 % of all picks.
@@ -155,4 +155,4 @@ python scripts/corpus_sets.py --profile profile.csv --manifest ~/routed/.work/co
     --corpus-names corpus --mentions mentions.json --out docs/design/corpus_sets
 ```
 
-Run `corpus_profile.py` with a Python that has numpy, matplotlib and torch (the `pcbroute` environment). It sets `-I`, so it ignores the current folder. See the headers of the scripts for the options.
+Run `corpus_profile.py` with a Python that has numpy, matplotlib and torch (the `copperway` environment). It sets `-I`, so it ignores the current folder. See the headers of the scripts for the options.

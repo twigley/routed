@@ -7,7 +7,7 @@ the [benchmark of 2026-12-20](BENCHMARK_2026-12-20.md).
 
 ### Cause
 
-The fab check (`pcbroute/verify/fab.py`, `check`) measured the gap from each pour to the board edge with one
+The fab check (`copperway/verify/fab.py`, `check`) measured the gap from each pour to the board edge with one
 distance matrix: every sample point of the pour outline against every board edge segment. The samples are 0.02 mm
 apart. A pour that follows a detailed outline (quiver-main has rounded corners made of many short segments) gives a
 matrix of hundreds of millions of values, and `_pt_seg` makes several temporary arrays of that size.

@@ -41,7 +41,7 @@ class Pc:
             (self.root / "scripts" / f).write_text((ROOT / "scripts" / f).read_text(encoding="utf-8"), encoding="utf-8")
         env_bin = self.root / ".work/mamba/envs/pcbroute/bin"
         (self.root / "scripts" / "setup_env.sh").write_text(f"""#!/bin/bash
-echo "setup try=$PCBROUTE_AMD_TRY own=$PCBROUTE_OWN_ENV tmp=$TMPDIR" >> "$PCB_TEST_LOG"
+echo "setup try=$COPPERWAY_AMD_TRY own=$COPPERWAY_OWN_ENV tmp=$TMPDIR" >> "$PCB_TEST_LOG"
 mkdir -p "{env_bin}"; cp "{tmp}/python" "{env_bin}/python"; chmod +x "{env_bin}/python"
 """)
         (tmp / "python").write_text(PYTHON)
@@ -55,9 +55,9 @@ mkdir -p "{env_bin}"; cp "{tmp}/python" "{env_bin}/python"; chmod +x "{env_bin}/
             if name != "docker" or docker:
                 (b / name).write_text(f"#!/bin/bash\n{body}\n")
                 (b / name).chmod(0o755)
-        self.env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_KFD_NODES": str(nodes), "PCBROUTE_KFD_DEV": "/dev/null",
+        self.env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "COPPERWAY_KFD_NODES": str(nodes), "COPPERWAY_KFD_DEV": "/dev/null",
                     "PCB_TEST_LOG": str(self.log), "PCB_TEST_ROOT": str(self.root), "FAIL": "", "CHIP": ""}
-        for v in ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES", "PCBROUTE_PYTHON"):
+        for v in ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES", "COPPERWAY_PYTHON"):
             self.env.pop(v, None)
 
     def run(self, **env):
@@ -109,7 +109,7 @@ def test_the_other_small_radeons(tmp_path, version, gfx):
 @pytest.mark.parametrize("version", [90402, 110000, 100300, 90008, 110501])
 def test_a_listed_card_keeps_the_docker_way(tmp_path, version):
     code, out, log = Pc(tmp_path, version).run()
-    assert "docker run -d --name pcbroute-amd" in log and "docker exec" in log and "setup try" not in log
+    assert "docker run -d --name copperway-amd" in log and "docker exec" in log and "setup try" not in log
     assert "not on AMD's list" not in out and "HSA_OVERRIDE" not in log
     (tmp_path / "log").unlink()
     pc2 = tmp_path / "2"
@@ -120,13 +120,13 @@ def test_a_listed_card_keeps_the_docker_way(tmp_path, version):
 @linux
 def test_plain_words_when_it_cannot_start(tmp_path):
     pc = Pc(tmp_path, 100301)
-    code, out, log = pc.run(PCBROUTE_KFD_DEV=str(tmp_path / "none"))
+    code, out, log = pc.run(COPPERWAY_KFD_DEV=str(tmp_path / "none"))
     assert code == 1 and "STOPPED: there is no" in out and "modprobe amdgpu" in out and not log
     if os.getuid() != 0:
         locked = tmp_path / "kfd"
         locked.write_text("")
         locked.chmod(0)
-        code, out, log = pc.run(PCBROUTE_KFD_DEV=str(locked))
+        code, out, log = pc.run(COPPERWAY_KFD_DEV=str(locked))
         assert code == 1 and "usermod -aG render,video" in out and not log
     old = tmp_path / "old"
     old.mkdir()

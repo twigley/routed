@@ -21,8 +21,8 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from count import DISC, SLACKS, Exact, disc_ok, load  # noqa: E402
 
-from pcbroute.router import grid as gridmod, route  # noqa: E402
-from pcbroute.router.grid import Grid, pad_dist  # noqa: E402
+from copperway.router import grid as gridmod, route  # noqa: E402
+from copperway.router.grid import Grid, pad_dist  # noqa: E402
 
 STEPS = ((0, 1), (1, 0), (1, 1), (1, -1))
 PER_PAD = 6  # the tightest steps and vias of each pad that go to KiCad
@@ -144,7 +144,7 @@ def note(worst, key, gap, n):
 
 def kicad(b, pick, work, name):
     """One DRC for each net class: the tightest steps and vias as copper of one net of the class."""
-    from pcbroute.verify import drc_kicad
+    from copperway.verify import drc_kicad
     out = {}
     for ci, items in pick.items():
         per, segs, vias = defaultdict(int), set(), set()

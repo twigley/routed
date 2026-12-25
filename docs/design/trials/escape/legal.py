@@ -15,7 +15,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from pcbroute.verify import drc_kicad
+from copperway.verify import drc_kicad
 
 
 

@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 import torch
 
-from pcbroute.constraints.derive_rules import base_netclass_value
-from pcbroute.router import board as bmod
-from pcbroute.router.grid import FREE, Grid, pad_dist
-from pcbroute.router.route import Router
-from pcbroute.verify import drc_kicad
+from copperway.constraints.derive_rules import base_netclass_value
+from copperway.router import board as bmod
+from copperway.router.grid import FREE, Grid, pad_dist
+from copperway.router.route import Router
+from copperway.verify import drc_kicad
 
 CLASSES = [dict(name="Default", clearance=0.2, track_width=0.2, via_diameter=0.6, via_drill=0.3, priority=2147483647),
            dict(name="Big", clearance=0.4, priority=5), dict(name="Small", clearance=0.12, priority=6)]

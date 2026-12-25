@@ -63,7 +63,7 @@ def run_route(board, out, options=(), *, budget: float, timeout: float | None = 
     if out.exists() and any(out.iterdir()):  # an old report must never pass for a new one
         raise ValueError(f"{out} is not empty")
     limit = timeout or time_limit(budget)
-    cmd = [sys.executable, *python, "-m", "pcbroute.router.route", str(board), str(out), "--budget", str(budget), *map(str, options)]
+    cmd = [sys.executable, *python, "-m", "copperway.router.route", str(board), str(out), "--budget", str(budget), *map(str, options)]
     t = time.monotonic()
     code, rep, why = None, None, None
     try:

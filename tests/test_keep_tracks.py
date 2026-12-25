@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.router import board as bmod
-from pcbroute.router import route
-from pcbroute.router.grid import FREE
-from pcbroute.router.route import Router, write
+from copperway.io import sexpr
+from copperway.router import board as bmod
+from copperway.router import route
+from copperway.router.grid import FREE
+from copperway.router.route import Router, write
 from tests.test_router import DEVICES, _board
 
 FIX = Path(__file__).parent / "fixtures" / "ecc83_k10"
@@ -133,7 +133,7 @@ DETOUR = [(3, 5), (8, 5), (11, 2), (19, 2), (22, 5), (27, 5)]
 def test_the_free_half_of_a_pair_follows_the_kept_half(tmp_path, kept):
     """Whole: CLK_P is kept from pad to pad. Part: it is kept up to (19, 2) and routed from there. CLK_N follows the
     kept copper on its own side at the pair's gap; without that it runs straight (coupled 0.0 and 0.45)."""
-    from pcbroute.verify.si_rules import Track, check_diff_pairs
+    from copperway.verify.si_rules import Track, check_diff_pairs
     b = bmod.load(_pair_board(tmp_path, DETOUR[:kept]), keep="all")
     r = Router(b, 0.05, "cpu")
     assert set(r.kept_tracks) == {r.g.net_id["CLK_P"]}
@@ -187,7 +187,7 @@ def _locked_fixture(tmp_path: Path, every: int = 4) -> tuple[Path, list[str]]:
 
 
 def test_fixture_with_locked_tracks_routes_clean_around_them(tmp_path):
-    from pcbroute.verify import drc_kicad
+    from copperway.verify import drc_kicad
     if not drc_kicad.find_kicad_cli():
         pytest.skip("kicad-cli not found")
     p, kept = _locked_fixture(tmp_path)

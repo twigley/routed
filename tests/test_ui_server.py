@@ -1,4 +1,4 @@
-"""The UI server: a real server on an ephemeral port, a fake `pcbroute auto` (no GPU, no KiCad needed)."""
+"""The UI server: a real server on an ephemeral port, a fake `copperway auto` (no GPU, no KiCad needed)."""
 import http.client
 import json
 import sys
@@ -7,8 +7,8 @@ import time
 
 import pytest
 
-from pcbroute.ui import __main__ as ui
-from pcbroute.ui import projects
+from copperway.ui import __main__ as ui
+from copperway.ui import projects
 
 
 def test_start_folder_skips_inaccessible_profile(monkeypatch, tmp_path):
@@ -34,10 +34,10 @@ from pathlib import Path
 out, mode = Path(sys.argv[1]), sys.argv[2]
 print("placed: x.kicad_pcb (40 x 30 mm)", flush=True)
 import os
-assert os.environ["PCBROUTE_PROGRESS"] == "json"
+assert os.environ["COPPERWAY_PROGRESS"] == "json"
 print("KiCad DRC: a line of text must not change the stage", flush=True)
-print("@pcbroute-progress " + json.dumps({"stage": "resolving", "settled": 3, "total": 4, "message": "3 of 4"}), flush=True)
-stop = Path(os.environ["PCBROUTE_STOP_FILE"])
+print("@copperway-progress " + json.dumps({"stage": "resolving", "settled": 3, "total": 4, "message": "3 of 4"}), flush=True)
+stop = Path(os.environ["COPPERWAY_STOP_FILE"])
 if mode in ("slow", "deaf", "none"):
     (out / ".auto-x").mkdir(parents=True)  # the work folder of a run
     for _ in range(600):
@@ -150,7 +150,7 @@ def test_windows_paths(wsl):
 def test_run_status_result(server, tmp_path):
     make_project(tmp_path / "a")
     code, r = server("POST", "/api/run", {"path": str(tmp_path / "a")})
-    assert code == 200 and r["ok"] and "pcbroute-out/p-" in r["out"].replace("\\", "/")
+    assert code == 200 and r["ok"] and "copperway-out/p-" in r["out"].replace("\\", "/")
     assert server("GET", "/api/status")[1]["project"]["name"] == "p"
     st = wait_state(server, {"done", "failed"})
     assert st["state"] == "done" and st["phase"] == ""
@@ -225,7 +225,7 @@ def test_stop_and_one_job_at_a_time(server, tmp_path):
             break
         time.sleep(0.05)
     assert st["phase"] == "resolving" and st["progress"]["settled"] == 3
-    assert "KiCad DRC" in st["log"][-1] and not any("@pcbroute" in line for line in st["log"])
+    assert "KiCad DRC" in st["log"][-1] and not any("@copperway" in line for line in st["log"])
     assert not st["stopping"]
     flag = ui.JOB["stop_file"]
     assert server("POST", "/api/stop", {})[1] == {"ok": True}
@@ -257,8 +257,8 @@ def test_stop_without_a_result(server, tmp_path, mode, stops):
 
 def test_a_run_that_ends_before_it_sees_the_stop_is_a_normal_result(server, tmp_path, monkeypatch):
     make_project(tmp_path / "a")
-    monkeypatch.setattr(ui.stop, "ENV", "PCBROUTE_OTHER")  # (the run never learns of the stop)
-    monkeypatch.setenv("PCBROUTE_STOP_FILE", str(tmp_path / "never"))
+    monkeypatch.setattr(ui.stop, "ENV", "COPPERWAY_OTHER")  # (the run never learns of the stop)
+    monkeypatch.setenv("COPPERWAY_STOP_FILE", str(tmp_path / "never"))
     real = ui.compute_result
     monkeypatch.setattr(ui, "compute_result", lambda *a: ui.JOB.update(stopping=True) or real(*a))
     server("POST", "/api/run", {"path": str(tmp_path / "a")})
@@ -274,7 +274,7 @@ def test_schematic_only_project_is_placed_with_an_auto_outline(server, tmp_path)
 
 
 def test_pick_dialog(server, monkeypatch):
-    from pcbroute.ui import pick
+    from copperway.ui import pick
     seen = []
     monkeypatch.setattr(pick, "_command", lambda kind, start: seen.append((kind, start)) or [
         sys.executable, "-c", "print(r'C:\\x\\a.kicad_pro')"])
@@ -289,7 +289,7 @@ def test_pick_dialog(server, monkeypatch):
 
 
 def test_pick_powershell_script_has_no_unquoted_input(monkeypatch):
-    from pcbroute.ui import pick
+    from copperway.ui import pick
     monkeypatch.setattr(pick.shutil, "which", lambda n: "/x/powershell.exe")
     cmd = pick._powershell("file", "C:\\a' ; evil ; '")
     assert "evil" not in cmd[-1] and "FromBase64String('" in cmd[-1]

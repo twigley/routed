@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: motor_driver
 purpose: Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2 A each, fuse, TVS diode for small transients only, bulk capacitor.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 44        # as pcbroute counts them, after the pours
+connections: 44        # as copperway counts them, after the pours
 shows:
   - a high current (4 A supply, 2 A for each motor) that needs wide tracks
   - wide tracks that must neck down at pads with 1.27 mm pitch

@@ -28,9 +28,9 @@ import modal
 GPU, CORES, MEMORY_MB = "A10", 4.0, 16384
 USD_S = 0.000275 + CORES * 0.0000131 + MEMORY_MB / 1024 * 0.00000222  # for each second (modal.com/pricing, 2026-12-24)
 START_S = 30  # seconds to start a machine: paid, but not in the time of a run
-LONGEST_S = int(os.environ.get("PCBROUTE_JOB_S", "1500"))  # a job ends here at the latest
+LONGEST_S = int(os.environ.get("COPPERWAY_JOB_S", "1500"))  # a job ends here at the latest
 
-app = modal.App("pcbroute-trial")
+app = modal.App("copperway-trial")
 image = (
     modal.Image.from_registry("runpod/pytorch:2.2.0-cu1320-torch2150-ubuntu2404")
     .env({"PIP_BREAK_SYSTEM_PACKAGES": "1", "DEBIAN_FRONTEND": "noninteractive"})
@@ -80,6 +80,7 @@ def job(sources: dict, board: bytes, pcb: str, slug: str, order: int, budget: in
     return {"seconds": round(time.time() - t0, 1), "runs": out}
 
 
+# (pcbroute: the name of the package before 2026-12-25, for a comparison with an older version)
 def pack(folder: Path, names) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
@@ -120,7 +121,7 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
     if not go:
         print("Nothing started. Add --go to start.")
         return
-    sources = {a: pack(Path(p), ("pcbroute", "scripts", "docs", "pyproject.toml", "site")) for a, p in (("old", old), ("new", new))}
+    sources = {a: pack(Path(p), ("copperway", "pcbroute", "scripts", "docs", "pyproject.toml", "site")) for a, p in (("old", old), ("new", new))}
     for a, p in (("old", old), ("new", new)):
         if not (Path(p) / "site").exists():
             raise SystemExit(f"{p}: no `site` folder with the compiled core")

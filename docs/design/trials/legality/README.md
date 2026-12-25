@@ -56,7 +56,7 @@ M.2 fixed and alignment had identical poses. A one-open difference appeared even
 
 Both routers passed strict verification on the same two small PCBench controls with zero vias. Each had a 60 s allowance. FreeRouting 2.1.0 used a ten-pass limit. The projects ignored 14 checks. This is limited evidence on two easy boards.
 
-| PCBench board | pcbroute length (mm) | FreeRouting length (mm) |
+| PCBench board | Copperway length (mm) | FreeRouting length (mm) |
 |---|---:|---:|
 | 0004 S1G Mod JST Adapter | 53.544 | 61.342 |
 | 0005 AVR Playground hello world | 123.245 | 135.594 |

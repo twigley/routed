@@ -2,15 +2,15 @@
 
 Status: draft for the first release, 2026-12-22.
 
-Thank you for trying pcbroute. This page has a short form and a list of what to send and what to keep.
+Thank you for trying Copperway. This page has a short form and a list of what to send and what to keep.
 It takes about 5 minutes. Answer in plain words. Skip any question that you do not want to answer.
 
-**pcbroute collects no data.** It does not send anything over the internet, except the downloads of the first setup.
+**Copperway collects no data.** It does not send anything over the internet, except the downloads of the first setup.
 It has no usage counter, no crash report and no update check. We learn only what you choose to send us.
 
 ## What to send
 
-Send the answers of the form below, and, if you can, these files from the `pcbroute-out` folder of your run:
+Send the answers of the form below, and, if you can, these files from the `copperway-out` folder of your run:
 
 | File | What it holds | Why we want it |
 |---|---|---|
@@ -33,14 +33,14 @@ before you send it.
 
 ## How to send
 
-Send the form and the files by the way that the person who gave you pcbroute names. <!-- RELEASE: the owner names the address or the issue page here. This text names none. -->
+Send the form and the files by the way that the person who gave you Copperway names. <!-- RELEASE: the owner names the address or the issue page here. This text names none. -->
 
 ## The form
 
 Copy this text into a message or a file, and fill it in.
 
 ```text
-pcbroute feedback
+copperway feedback
 
 1. About me and the PC (one line each)
    Windows version (10 or 11):
@@ -49,7 +49,7 @@ pcbroute feedback
    My experience with KiCad (new / some / a lot):
 
 2. The install
-   Did Start-pcbroute work the first time (yes / no)?
+   Did Start-copperway work the first time (yes / no)?
    How long did the setup take (minutes)?
    Where did you stop, wait or doubt? (a step, a message)
 
@@ -61,7 +61,7 @@ pcbroute feedback
 
 4. What happened
    The result word on the page (BOARD CLEAN, ROUTER CLEAN, INCOMPLETE, NOT READY TO ORDER, NOT CHECKED):
-   How many connections stayed open (the page or `pcbroute report` shows it)?
+   How many connections stayed open (the page or `copperway report` shows it)?
    How long did the run take?
    Did the board open in KiCad (yes / no)?
    Did the KiCad Design Rules Checker find errors (how many)?
@@ -72,12 +72,12 @@ pcbroute feedback
    If no: what stopped you? (an open connection, an error, a track you do not trust, the placement,
    a missing feature, the doubt about the tool, something else)
    How long would the same work take you by hand (a guess, in hours)?
-   Would you use pcbroute again (yes / maybe / no), and why?
+   Would you use copperway again (yes / maybe / no), and why?
 
 6. Anything else
    A message that you did not understand:
    A word on the page or in the guide that you did not know:
-   What do you want that pcbroute does not do?
+   What do you want that copperway does not do?
 ```
 
 ## What we do with it

@@ -9,7 +9,7 @@ For the limits that a user must know, read the [limitations](LIMITATIONS.md). Fo
 
 ## Summary
 
-pcbroute is useful now for small and mid-size boards, placed by the designer or placed by pcbroute. It has one router,
+Copperway is useful now for small and mid-size boards, placed by the designer or placed by Copperway. It has one router,
 the GPU router. Three things still limit it most:
 
 1. **Placement from a schematic.** From a schematic with a frame, 8 of 28 runs (seeds 0 and 1) and 7 of 28 runs
@@ -28,10 +28,10 @@ the progress text, kept copper, board import, the rules file and the legacy rout
 
 | Area | Change |
 |---|---|
-| Install on Windows | `Start-pcbroute.cmd` runs on native Windows. It needs no WSL, git or administrator rights, and it checks the PC before any download ([setup review](design/SETUP_REVIEW.md)) |
+| Install on Windows | `Start-copperway.cmd` runs on native Windows. It needs no WSL, git or administrator rights, and it checks the PC before any download ([setup review](design/SETUP_REVIEW.md)) |
 | Setup | PyTorch is pinned to 2.15. An unpinned 2.16.0 failed to load on Windows |
 | Licence | PolyForm Shield 1.0.0 replaces GPLv3 (see [Licence](#licence)) |
-| Open connections | Each one is named in `report.json`, in `pcbroute report` and on the web page ([reference](REFERENCE.md#open-connections)). `pcbroute report` now also prints the via count of a placed-board run |
+| Open connections | Each one is named in `report.json`, in `copperway report` and on the web page ([reference](REFERENCE.md#open-connections)). `copperway report` now also prints the via count of a placed-board run |
 | Progress | Plain words, for example `[0:45 of 2:30] Resolving conflicts: 52 of 125 connections settled, 73 still competing for space`. A terminal gets a line at least every 10 s |
 | Kept copper | The GPU router keeps locked tracks and vias as fixed copper (`--keep-tracks`). All 8 boards that the router refused on 2026-12-20 now run, with no kept item changed ([benchmark of 2026-12-21](design/BENCHMARK_2026-12-21.md)) |
 | Memory and stall | The pour to board edge check works in blocks, so `quiver-main` and `zynq-sdr-dongle` no longer run out of memory. The stages after the search take 694 s on the 32 common boards, against 1376 s ([memory note](design/POST_SEARCH_MEMORY_AND_ZYNQ_SOM.md)) |
@@ -39,7 +39,7 @@ the progress text, kept copper, board import, the rules file and the legacy rout
 | Dense boards | The router does not search again a connection that has no way. The negotiation reaches the same state in about half the time. The open count after 300 s hardly changes ([search time](design/DENSE_BOARD_SPEED.md)) |
 | Rules and guides | The GPU router reads the rules file and the guides file, couples pairs and keeps `via_necks`. On `dual_smd` it left 2 connections open after 701 s. The legacy router left 58 open after 28 min 44 s ([confirmation runs](design/CONFIRM_2026-12-21.md)) |
 | Rules from copper | A board with no project rules gets its rules from its own copper (`--rules-from-copper auto`). The router writes them into the output `.kicad_pro`. On `zynq-sdr-dongle`: 412 to 228 unrouted, and routing errors 302 to 50 |
-| Board import | `pcbroute import` and `auto` take boards of Altium, Eagle, PADS, Allegro, EasyEDA and gEDA through `kicad-cli pcb import` ([reference](REFERENCE.md)) |
+| Board import | `copperway import` and `auto` take boards of Altium, Eagle, PADS, Allegro, EasyEDA and gEDA through `kicad-cli pcb import` ([reference](REFERENCE.md)) |
 | Placement | Frame parts of symbols with no footprint are kept (`eurorack-pmod` now places). Text on copper or mask is guarded. Legalisation is much faster, and refine, tidy and legalisation stop at the placement deadline. The placement share of a 300 s budget is 40 % of the time left |
 | Reports | A KiCad count of 499 open connections reads "at least 499". The router count is the exact one |
 | Held-out fixes | User-named copper layers, kept vias below the board minimums and dangling kept vias no longer cause the crash and the errors of `stm32-quadcopter`, `sparkfun-hstx-dvi`, `opentendo-motherboard` and `twistedfields-driver-module`. All four ran clean on the GPU |
@@ -57,7 +57,7 @@ numba was chosen automatically.
 | `pic_programmer`, from the schematic, 41 parts to place | BOARD CLEAN, 125 of 125, about 6.5 min under load |
 | `ecc83`, from the schematic | BOARD CLEAN, 20 of 20, 82 s |
 | `report` and `verify --strict` | Passed on all three |
-| Fresh install with `Start-pcbroute.cmd` into an empty folder | "pcbroute is ready" after 206 s, 2.0 GB on disk. Then `ecc83` routed BOARD CLEAN in 22 s |
+| Fresh install with `Start-copperway.cmd` into an empty folder | "copperway is ready" after 206 s, 2.0 GB on disk. Then `ecc83` routed BOARD CLEAN in 22 s |
 | Full test suite on native Windows | 908 passed, 57 skipped, 0 failed. It was 43 failed at `7f7de94` |
 
 These are three boards on one machine. They do not change the 11 of 56 baseline.
@@ -112,7 +112,7 @@ The owner disagreed with the first view of this item ("agree in part"): an avera
 
 Done ([setup review](design/SETUP_REVIEW.md)):
 
-- `Start-pcbroute.cmd` on Windows. It needs no WSL, no git and no administrator rights.
+- `Start-copperway.cmd` on Windows. It needs no WSL, no git and no administrator rights.
 - Checks before any download: 64-bit Windows, KiCad 10, disk space, path length and OneDrive.
 - A repair step for a half-made environment and for a PyTorch that does not start.
 - One clean install into an empty folder, on the developer laptop (206 s, 2.0 GB).
@@ -129,7 +129,7 @@ Not done:
 | Topic | What some pages say | What the evidence shows |
 |---|---|---|
 | macOS | Not tested on a real machine | Tried on one Apple Silicon Mac, with no full end-to-end run ([macOS](platforms/MACOS.md)) |
-| Default device | `cuda`, else `xpu`, else `cpu` ([install guide](INSTALL.md#gpu-support)) | An Intel GPU without Triton scans loses to a CPU with numba scans (`pcbroute/device.py`). Windows now picks the CPU |
+| Default device | `cuda`, else `xpu`, else `cpu` ([install guide](INSTALL.md#gpu-support)) | An Intel GPU without Triton scans loses to a CPU with numba scans (`copperway/device.py`). Windows now picks the CPU |
 | `dual_smd` example | The README said that the GPU router refuses a constraints file | Both routers read the file. The README is corrected (2026-12-21) |
 | Via size | One size for the whole board (the [known gaps](design/GAPS.md) said so until 2026-12-22) | The router follows the via size of a net class ([limitations](LIMITATIONS.md)) |
 
@@ -164,7 +164,7 @@ Native Windows is no longer "untested". See the runs above.
 |---|---|
 | Only basic DRC is done | KiCad DRC checks the whole board and the fab limits. `verify --strict` can add schematic parity |
 | No support for multi-layer boards | The benchmark has 4-layer boards, and the [real-board example](../examples/openesc_dual_smd/README.md) has 6 layers. Size and density are the limit |
-| Full automation needs Claude | pcbroute has no Claude or AI step. We removed the optional one on 2026-12-21. Placement and the GPU router use rules only |
+| Full automation needs Claude | Copperway has no Claude or AI step. We removed the optional one on 2026-12-21. Placement and the GPU router use rules only |
 | KiCad 9 engine against KiCad 10 boards is an open risk | The engine is removed with the legacy router |
 | Worker start-up cost is a problem | Only the legacy router started engine workers. It is removed |
 | The build uses `setup.py` | There is no `setup.py`. The project uses `pyproject.toml` |
@@ -191,7 +191,7 @@ one's own boards, but no competing product or hosted service. GPLv3 cannot do th
 The owner asked whose rules these are, and whether an external file is possible
 ([legacy router and rules, part B](design/LEGACY_AND_RULES.md#part-b-design-rules)).
 
-- The rules are mostly those of the KiCad project. pcbroute adds the limits of the selected fab and a few choices of
+- The rules are mostly those of the KiCad project. Copperway adds the limits of the selected fab and a few choices of
   its own, such as wider tracks for supply nets.
 - An external rules file exists now. The GPU router reads it (widths, currents, voltages, impedances, pairs, length
   groups, keep-away and `via_necks`). The output project carries the same rules, so KiCad shows them.
@@ -213,7 +213,7 @@ Removed on 2026-12-22. Commit `938b28b` is the last version that has it. See
 
 The owner wants to widen it ([integration options](design/INTEGRATION_OPTIONS.md)).
 
-1. **Input first.** Done. `pcbroute import` and `auto` wrap `kicad-cli pcb import`, which reads Altium, Eagle, PADS,
+1. **Input first.** Done. `copperway import` and `auto` wrap `kicad-cli pcb import`, which reads Altium, Eagle, PADS,
    Allegro, EasyEDA and gEDA boards. The wrapper copies the rules that KiCad writes and warns about missing rules. We
    have no run on a real board of each format.
 2. **Round trip later.** Specctra DSN in and SES out, only if users ask.

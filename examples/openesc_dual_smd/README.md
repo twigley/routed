@@ -17,7 +17,7 @@ The first step strips the board. The second step routes it with the GPU router.
 ```bash
 export PATH="$PWD/.work/mamba/envs/pcbroute/bin:$PATH"
 python examples/openesc_dual_smd/prep.py <OpenESC>/hardware/dual_smd/kicad/dual_esc.kicad_pcb .work/dual_smd
-PCBROUTE_REFILL_POURS=1 pcbroute auto .work/dual_smd/scratch.kicad_pcb -c examples/openesc_dual_smd/rules.yaml \
+COPPERWAY_REFILL_POURS=1 copperway auto .work/dual_smd/scratch.kicad_pcb -c examples/openesc_dual_smd/rules.yaml \
     -o .work/dual_smd/run --budget 30m
 ```
 
@@ -30,27 +30,27 @@ designer would pin: FETs, shunts and wiring pads. `--pin REGEX` changes this cho
 
 ```bash
 python examples/openesc_dual_smd/make_frame.py .work/dual_smd/scratch.kicad_pcb .work/dual_smd/frame.kicad_pcb
-pcbroute auto <OpenESC>/hardware/dual_smd/kicad/dual_esc.kicad_sch --frame .work/dual_smd/frame.kicad_pcb \
+copperway auto <OpenESC>/hardware/dual_smd/kicad/dual_esc.kicad_sch --frame .work/dual_smd/frame.kicad_pcb \
     --both-sides -c examples/openesc_dual_smd/rules.yaml -o .work/dual_smd/run_sch --budget 30m
 ```
 
 `rules.yaml` holds only a `via_necks` rule. See [Via necks](../../docs/USER_GUIDE.md#via-necks).
 
 `examples/bench/m9_suite.yaml` runs the same cases as a placement A/B suite. Its header lists what it needs. Run it with
-`python -m pcbroute.bench.suite examples/bench/m9_suite.yaml .work/bench/m9`.
+`python -m copperway.bench.suite examples/bench/m9_suite.yaml .work/bench/m9`.
 
 ## Files and settings
 
-- `PCBROUTE_REFILL_POURS=1`: a clash of new copper with a pour counts as resolved by the refill. The final `kicad-cli`
-  check refills the pours before it judges the board, and it saves the refilled board. `pcbroute auto` sets this
+- `COPPERWAY_REFILL_POURS=1`: a clash of new copper with a pour counts as resolved by the refill. The final `kicad-cli`
+  check refills the pours before it judges the board, and it saves the refilled board. `copperway auto` sets this
   variable to 1 by default. Set it to 0 to keep the old fills.
-- `rules.yaml`: the low-side bus via rule of the board (`via_necks`, see `pcbroute/router/necks.py`), without its
+- `rules.yaml`: the low-side bus via rule of the board (`via_necks`, see `copperway/router/necks.py`), without its
   isolated-via fallback.
 
 ## Results
 
 Test setup: one run on 2026-12-21 on a CUDA machine (RTX 3070 Laptop GPU with 8 GB, device `cuda`, KiCad 10.0.8),
-`pcbroute auto` with `-c examples/openesc_dual_smd/rules.yaml`, `--budget 30m`. The run was alone on the machine. The
+`copperway auto` with `-c examples/openesc_dual_smd/rules.yaml`, `--budget 30m`. The run was alone on the machine. The
 record is in [the confirmation runs](../../docs/design/CONFIRM_2026-12-21.md).
 
 - 2 of 293 connections open after 701 s (11 min 41 s). The router stopped early with 267 connections settled. The open

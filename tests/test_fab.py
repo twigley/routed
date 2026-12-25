@@ -3,15 +3,15 @@ import json
 
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router.route import outcome
-from pcbroute.verify import fab
+from copperway.router import board as bmod
+from copperway.router.route import outcome
+from copperway.verify import fab
 
 
 @pytest.mark.parametrize("profile,edge,expected", [("jlcpcb", 0.01, 0.2), ("pcbway", 0.01, 0.25),
                                                  ("none", 0.01, 0.01), ("jlcpcb", 0.5, 0.5)])
 def test_placement_refill_uses_fab_edge_rule(tmp_path, profile, edge, expected):
-    from pcbroute.place.run import _copy_project
+    from copperway.place.run import _copy_project
     src = tmp_path / "in.kicad_pro"
     dst = tmp_path / "out.kicad_pro"
     key = "min_copper_edge_clearance"

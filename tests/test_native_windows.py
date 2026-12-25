@@ -1,18 +1,18 @@
-"""Native Windows support, simulated: PCBROUTE_FAKE_WINDOWS=1, env vars pointed at a temp dir. No GPU, no kicad, no Windows."""
+"""Native Windows support, simulated: COPPERWAY_FAKE_WINDOWS=1, env vars pointed at a temp dir. No GPU, no kicad, no Windows."""
 from pathlib import Path
 
 import pytest
 
-from pcbroute import check_env, launcher, platform_env as pe, platform_windows as pw
-from pcbroute.place import footprints
-from pcbroute.ui import doctor, projects, to_wsl_path
-from pcbroute.verify import drc_kicad
+from copperway import check_env, launcher, platform_env as pe, platform_windows as pw
+from copperway.place import footprints
+from copperway.ui import doctor, projects, to_wsl_path
+from copperway.verify import drc_kicad
 
 
 @pytest.fixture
 def win(monkeypatch, tmp_path):
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "1")
-    for v in ("PCBROUTE_KICAD_CLI", "ProgramW6432", "ProgramFiles(x86)", "PCBROUTE_FP_LIB_TABLE"):
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "1")
+    for v in ("COPPERWAY_KICAD_CLI", "ProgramW6432", "ProgramFiles(x86)", "COPPERWAY_FP_LIB_TABLE"):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "pf"))
     monkeypatch.setenv("LocalAppData", str(tmp_path / "lad"))
@@ -40,7 +40,7 @@ def test_cli_candidates_order(win, monkeypatch):
     c = pe.kicad_cli_candidates()
     assert [Path(p).parent.parent.name for p in c] == ["10.1", "10.0", "9.0"]
     monkeypatch.setattr(pw.shutil, "which", lambda n: r"C:\tools\kicad-cli.EXE")
-    monkeypatch.setenv("PCBROUTE_KICAD_CLI", r"D:\my\kicad-cli.exe")
+    monkeypatch.setenv("COPPERWAY_KICAD_CLI", r"D:\my\kicad-cli.exe")
     assert pe.kicad_cli_candidates()[:2] == [r"D:\my\kicad-cli.exe", r"C:\tools\kicad-cli.EXE"]
     assert drc_kicad.find_kicad_cli() == r"D:\my\kicad-cli.exe"
 
@@ -114,15 +114,15 @@ def test_job_popen_kwargs_and_terminate(win, monkeypatch):
 
 
 def test_job_kwargs_posix(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_FAKE_WINDOWS", raising=False)
+    monkeypatch.delenv("COPPERWAY_FAKE_WINDOWS", raising=False)
     monkeypatch.setattr(pe.sys, "platform", "linux")
     assert pe.job_popen_kwargs() == {"start_new_session": True}
 
 
 def test_cmd_text():
-    t = pw.cmd_text(r"C:\Users\a b\pcbroute", r"C:\Users\a b\py\python.exe")
+    t = pw.cmd_text(r"C:\Users\a b\copperway", r"C:\Users\a b\py\python.exe")
     assert "\n" not in t.replace("\r\n", "")
-    assert 'pushd "C:\\Users\\a b\\pcbroute"' in t and '"C:\\Users\\a b\\py\\python.exe" -m pcbroute.cli ui' in t
+    assert 'pushd "C:\\Users\\a b\\copperway"' in t and '"C:\\Users\\a b\\py\\python.exe" -m copperway.cli ui' in t
     assert "wsl" not in t and "set PYTHONUTF8=1" in t and "chcp" not in t
     assert "100%%" in pw.cmd_text(r"C:\100%", "p")
     assert "chcp 65001" in pw.cmd_text("C:\\M\u00fcller", "p")
@@ -134,7 +134,7 @@ def test_make_and_remove_shortcut(win, tmp_path):
     d = tmp_path / "desk"
     d.mkdir()
     p = launcher.make_shortcut(str(d))
-    assert p == d / "pcbroute.cmd" and b"-m pcbroute.cli ui" in p.read_bytes()
+    assert p == d / "copperway.cmd" and b"-m copperway.cli ui" in p.read_bytes()
     assert launcher.remove_shortcut(str(d)) == p and launcher.remove_shortcut(str(d)) is None
     with pytest.raises(SystemExit):
         launcher.make_shortcut(str(tmp_path / "missing"))
@@ -161,6 +161,6 @@ def test_setup_script_is_ascii():
 
 def test_package_import_sets_sequential_mkl_on_windows():
     import subprocess, sys
-    code = "import sys; sys.platform = 'win32'; import pcbroute, os; print(os.environ.get('MKL_THREADING_LAYER'))"
+    code = "import sys; sys.platform = 'win32'; import copperway, os; print(os.environ.get('MKL_THREADING_LAYER'))"
     env = {k: v for k, v in __import__("os").environ.items() if k != "MKL_THREADING_LAYER"}
     assert subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.strip() == "SEQUENTIAL"

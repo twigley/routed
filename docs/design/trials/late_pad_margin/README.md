@@ -10,7 +10,7 @@ Can the smaller margin be used only for the connections that are still open at t
 
 ## The design
 
-The step works as the [smaller via](../small_via/README.md). The code is in `pcbroute/router/late_margin.py`. `Router._run` calls it in the last step
+The step works as the [smaller via](../small_via/README.md). The code is in `copperway/router/late_margin.py`. `Router._run` calls it in the last step
 (`smaller_vias` in `route.py`), after `last_try` and `spare_time`.
 
 1. **Normal routing does not change.** The search, the passes and the time left run with the margin of 0.01 mm at all pads, as before.

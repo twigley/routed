@@ -2,7 +2,7 @@ import json
 import shutil
 from pathlib import Path
 
-from pcbroute.router import board as bmod
+from copperway.router import board as bmod
 
 FIX = Path(__file__).parent / "fixtures" / "pic_programmer"
 

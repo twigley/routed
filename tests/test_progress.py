@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from pcbroute import progress
+from copperway import progress
 
 
 @pytest.fixture
@@ -80,8 +80,8 @@ class Spy:
 
 
 def test_router_reports_stages_and_keeps_its_log(tmp_path):
-    from pcbroute.router import board as bmod
-    from pcbroute.router.route import Router
+    from copperway.router import board as bmod
+    from copperway.router.route import Router
     from test_router import _board
     spy, log = Spy(), []
     r = Router(bmod.load(_board(tmp_path)), 0.1, "cpu")
@@ -101,7 +101,7 @@ def test_auto_output_is_words_and_json_stdout_is_clean(tmp_path, flags):
     """The real command with the real router on a small board, KiCad's DRC replaced by an empty result."""
     from test_router import _board
     board = _board(tmp_path)
-    code = ("import sys; from pcbroute import cli; from pcbroute.verify import drc_kicad as d; "
+    code = ("import sys; from copperway import cli; from copperway.verify import drc_kicad as d; "
             "d.run_drc = lambda *a, **k: d.parse_drc_json({}); sys.exit(cli.main(sys.argv[1:]))")
     run = subprocess.run([sys.executable, "-c", code, "auto", str(board), "-o", str(tmp_path / "out"),
                           "--rip-existing", "--budget", "60s", *flags], capture_output=True, text=True, timeout=300)
@@ -153,8 +153,8 @@ def test_the_heartbeat_stops_with_the_run(monkeypatch):
 
 def test_routes_are_the_same_with_and_without_progress(tmp_path):
     import numpy as np
-    from pcbroute.router import board as bmod
-    from pcbroute.router.route import Router
+    from copperway.router import board as bmod
+    from copperway.router.route import Router
     from test_router import _board
     board, paths = _board(tmp_path), []
     for on in (False, True):

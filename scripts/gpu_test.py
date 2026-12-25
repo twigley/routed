@@ -3,7 +3,7 @@
     python scripts/gpu_test.py [--quick] [--reference FILE] [--results DIR] [--fresh]
     python scripts/gpu_test.py --pack OUT.zip --corpus CORPUS       # on the development PC: one ZIP with all that a test PC needs
 
-On Windows, scripts/windows_gpu_test.ps1 installs pcbroute into a new folder and then starts this script.
+On Windows, scripts/windows_gpu_test.ps1 installs copperway into a new folder and then starts this script.
 Each board runs with a fixed number of rounds, so that no time limit decides the result. It runs on the CPU, on the GPU
 without the Rust core, and on the GPU with it. The tracks are compared between the runs and with stored results. All
 output goes to one folder. The script uploads nothing. A second start skips the steps that passed.
@@ -62,7 +62,7 @@ def find_core(res: Path) -> tuple[str | None, str]:
 
 def plan(quick: bool, core: bool) -> list[dict]:
     py = [sys.executable, "-W", "ignore"]
-    S = [dict(id="doctor", cmd=[*py, "-m", "pcbroute.ui.doctor"], limit=300),
+    S = [dict(id="doctor", cmd=[*py, "-m", "copperway.ui.doctor"], limit=300),
          dict(id="nvidia-smi", cmd=[_smi(), "--query-gpu=name,driver_version,memory.total,clocks.max.sm,power.limit", "--format=csv"], limit=60)]
     if core:
         S.append(dict(id="kernels", child="core-kernels", limit=900))
@@ -71,11 +71,11 @@ def plan(quick: bool, core: bool) -> list[dict]:
     for name, p in boards(quick).items():
         runs = [("core", "cuda", {}, n) for n in ((1,) if quick else (1, 2, 3))] if core else []
         if sys.platform != "win32":
-            runs.append(("triton", "cuda", {"PCBROUTE_CORE": "0"}, 1))
+            runs.append(("triton", "cuda", {"COPPERWAY_CORE": "0"}, 1))
         runs.append(("cpu", "cpu", {}, 1))
         if sys.platform == "win32":  # the path that Windows had until now. Slow: the small boards show it
             if name in ses.SMALL:
-                runs.append(("plain", "cuda", {"PCBROUTE_CORE": "0"}, 1))
+                runs.append(("plain", "cuda", {"COPPERWAY_CORE": "0"}, 1))
         S += [dict(id=f"{name}-{mode}-{n}", child="route", board=str(p), name=name, mode=mode, device=dev, env=env, limit=1800)
               for mode, dev, env, n in runs]
     return S
@@ -147,7 +147,7 @@ def judge(rows: list[dict], ref: dict, core_words: str) -> tuple[str, bool]:
 
 def pack(dst: Path, corpus: Path) -> int:
     """The tracked files of HEAD, the wheels of these sources and the corpus boards, in one ZIP with one top folder."""
-    top = "pcbroute-gpu-test/"
+    top = "copperway-gpu-test/"
     dst.unlink(missing_ok=True)
     subprocess.run(["git", "archive", "--format=zip", f"--prefix={top}", "-o", str(dst.resolve()), "HEAD"], cwd=ROOT, check=True)
     man = {e["slug"]: e["local_pcb"] for e in json.loads((corpus / "manifest.json").read_text(encoding="utf-8"))}
@@ -178,7 +178,7 @@ def main(argv=None) -> int:
         return pack(a.pack, a.corpus or ses.CORPUS)
     res = (a.results / here()).resolve()
     res.mkdir(parents=True, exist_ok=True)
-    os.environ["PCBROUTE_DEVICE"] = "cuda"  # test the card, also where pcbroute would choose the CPU
+    os.environ["COPPERWAY_DEVICE"] = "cuda"  # test the card, also where copperway would choose the CPU
     site, core_words = find_core(res)
     ref: dict[str, dict[str, str]] = {}
     for f in [REFERENCE, *a.reference]:
@@ -205,7 +205,7 @@ def main(argv=None) -> int:
                                                               if "board" in s else [])]
             env = {"PYTHONUTF8": "1", **s.get("env", {})}
             if site:
-                env["PCBROUTE_CORE_SITE"] = site
+                env["COPPERWAY_CORE_SITE"] = site
                 env["PYTHONPATH"] = os.pathsep.join([site, str(ROOT), os.environ.get("PYTHONPATH", "")])
             code, _ = ses._run(cmd, d / "log.txt", s["limit"], env)
             r = json.loads(cf.read_text(encoding="utf-8")) if cf.is_file() else {"ok": code == 0 and "child" not in s}

@@ -22,12 +22,12 @@ from pathlib import Path
 for name in ("OMP_NUM_THREADS", "NUMBA_NUM_THREADS"):
     os.environ.setdefault(name, "4")
 
-from pcbroute.router import route as R  # noqa: E402  (first: it loads torch in the right order)
+from copperway.router import route as R  # noqa: E402  (first: it loads torch in the right order)
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from pcbroute.router import why  # noqa: E402
-from pcbroute.router.grid import pad_dist  # noqa: E402
+from copperway.router import why  # noqa: E402
+from copperway.router.grid import pad_dist  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[4]
 ESCAPE_MM = 1.0

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from pcbroute.verify.critical import review
+from copperway.verify.critical import review
 
 
 def _run(tmp_path, opts, *, zones=((0, 12),), mate=10, change=False, incomplete=False):

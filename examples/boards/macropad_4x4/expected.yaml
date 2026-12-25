@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: macropad_4x4
 purpose: Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display header and a Raspberry Pi Pico.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 65        # as pcbroute counts them, after the pours
+connections: 65        # as copperway counts them, after the pours
 shows:
   - a repeated matrix, where rows and columns cross on two layers
   - parts on both sides (the diodes are on the bottom)

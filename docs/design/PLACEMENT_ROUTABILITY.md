@@ -45,10 +45,10 @@ Measured:
 
 Built (the two switches are removed now, see the [trial](#trial-on-the-gpu-test-machine-2026-12-22)):
 
-- `PCBROUTE_PLACE_FEEDBACK=1` (removed): the next placement attempt of `auto` gets the open connections of the best
+- `COPPERWAY_PLACE_FEEDBACK=1` (removed): the next placement attempt of `auto` gets the open connections of the best
   route. The value `room` uses only the half that gave a gain.
-- `PCBROUTE_PLACE_ONE_ROUTE=1` (removed): after a slow placement, one route gets all the time that is left.
-- `python -m pcbroute.place.routability`: the measures of this note for any placed board.
+- `COPPERWAY_PLACE_ONE_ROUTE=1` (removed): after a slow placement, one route gets all the time that is left.
+- `python -m copperway.place.routability`: the measures of this note for any placed board.
 
 Measured on the laptop (120-second routes, 5 development boards, one run each):
 
@@ -65,16 +65,16 @@ Measured on the laptop (120-second routes, 5 development boards, one run each):
 - **Existing run outputs.** The 28 baseline runs of 2026-12-21 on the GPU test machine (RTX 3070 Laptop GPU), from
   the `results.jsonl` of the suite. Each row holds the first attempt and the selected attempt, with the placement
   time and the route time of each.
-- **New placements.** The 14 development boards, staged with `python -m pcbroute.bench.paired` as in the
+- **New placements.** The 14 development boards, staged with `python -m copperway.bench.paired` as in the
   [protocol](BENCHMARK_PROTOCOL.md): the `fixed` arm (the frame holds the designer's ICs, connectors and holes, the
   placer places the rest) and the `replay` arm (all parts at the designer's poses, written by our writer with our
   ground pour). Commit `12283c1` plus the commits of this note.
-- **New routes.** `python -m pcbroute.router.route BOARD OUT --budget 120 --no-drc --fab jlcpcb`, one at a time, on a
+- **New routes.** `python -m copperway.router.route BOARD OUT --budget 120 --no-drc --fab jlcpcb`, one at a time, on a
   laptop: WSL2, Intel GPU (`xpu` device, no compiled core), KiCad 10.0.6. The count is the router's own count of
   connections without a path, not KiCad's count. 11 small held-out boards got the same treatment.
 - **Tools.** [`probe.py`](trials/routability/probe.py) routes a board in memory and lists the connections that stay
   open. [`place_variant.py`](trials/routability/place_variant.py) places one staged board with changed options.
-  `python -m pcbroute.place.routability` prints the measures.
+  `python -m copperway.place.routability` prints the measures.
 
 ### Is a 120-second route on the laptop a usable measure?
 
@@ -129,7 +129,7 @@ and the two runs of `pmw3360-breakout` connected in 28 s.
 Measured:
 
 - With a frame, `auto` plans two attempts and gives each route half of the time that is left
-  (`FRAME_SPREADS` and `allowance` in `pcbroute/cli.py`). The first route of a 300-second run gets 83 to 134 s.
+  (`FRAME_SPREADS` and `allowance` in `copperway/cli.py`). The first route of a 300-second run gets 83 to 134 s.
 - On `mushak-micromouse`, `pico-ice-rev3` and `ottercast-audio-v2`, the selected attempt is the first one. The
   100 to 140 s after it gave nothing. On the designer's own board, the router needs 284 s to bring
   `pico-ice-rev3` to 15 open connections ([s40l table](BENCHMARK_2026-12-21.md#s40l-results-for-each-board)).
@@ -141,7 +141,7 @@ Measured:
   `eurorack-pmod`).
 
 Inference: a slow placement costs twice. It takes time from the first route, and it makes a second attempt
-useless, because the second placement takes as long as the first. `PCBROUTE_PLACE_ONE_ROUTE=1` was the test of this
+useless, because the second placement takes as long as the first. `COPPERWAY_PLACE_ONE_ROUTE=1` was the test of this
 inference (see [One route after a slow placement](#one-route-after-a-slow-placement)). The trial did not test it,
 because the option never acted.
 
@@ -195,7 +195,7 @@ weight of a signal net helped some boards and hurt others
 
 ## Measures of a placement
 
-`python -m pcbroute.place.routability` reads the pads and nets of a placed board. It leaves out each net that has a
+`python -m copperway.place.routability` reads the pads and nets of a placed board. It leaves out each net that has a
 pour. For each other net it builds a spanning tree over the pad centres. It reports:
 
 - the total length of the trees and the half-perimeter wirelength (HPWL, the sum of the box sizes of the nets),
@@ -270,7 +270,7 @@ before placement. It does not help
 Removed on 2026-12-22. The [trial on the GPU test machine](#trial-on-the-gpu-test-machine-2026-12-22) did not show a
 gain. The last main development commit with the code is `c931508`. This section stays as the record.
 
-`PCBROUTE_PLACE_FEEDBACK=1`. After a route that leaves connections open, `auto` gives the list of the best route so
+`COPPERWAY_PLACE_FEEDBACK=1`. After a route that leaves connections open, `auto` gives the list of the best route so
 far to the next placement attempt (`placer.feedback_from_opens`, `place(feedback=...)`):
 
 - A net with an open connection weighs twice `max(its weight, 1)`. A ground or supply net with more than 6 pads is
@@ -305,7 +305,7 @@ Measured:
 
 Inference: the room for an IC with open pins is the useful half, and the net weights are not. One run for each
 cell cannot separate a difference of 2 or 3 connections from noise: the two seeds of the baseline differ by up to
-7 on one board. The switch keeps both halves, as built and measured. `PCBROUTE_PLACE_FEEDBACK=room` gives the room only. We added
+7 on one board. The switch keeps both halves, as built and measured. `COPPERWAY_PLACE_FEEDBACK=room` gives the room only. We added
 it after these runs and did not route it as a second attempt.
 
 Not measured: 11 small held-out boards were staged for the same comparison. 9 gave a first attempt, and 5 of them
@@ -314,7 +314,7 @@ left connections open after 120 s (`sparkfun-ideal-diode` 3, `starlighteye` 1, `
 other 2 (`axxsolder`, `piantor-left`) stopped in placement with "footprint library ... is not in any fp-lib-table",
 although the run names the designer's board with `--fp-board`. We did not look at why.
 
-We ran `pcbroute auto` with both switches on `machdyne-werkzeug` on the laptop, 300 s. The placement took 117 s
+We ran `copperway auto` with both switches on `machdyne-werkzeug` on the laptop, 300 s. The placement took 117 s
 there, so the one-route rule applied and the run made one attempt (14 open). The path from KiCad's list of open
 connections into the placer therefore ran only in the tests, with made-up rows, and not in a real run.
 
@@ -323,7 +323,7 @@ connections into the placer therefore ran only in the tests, with made-up rows, 
 Removed on 2026-12-22. In the [trial](#trial-on-the-gpu-test-machine-2026-12-22), the option never acted. The last
 main development commit with the code is `c931508`. This section stays as the record.
 
-`PCBROUTE_PLACE_ONE_ROUTE=1`. When the placement of an attempt took more than half of the route share of that
+`COPPERWAY_PLACE_ONE_ROUTE=1`. When the placement of an attempt took more than half of the route share of that
 attempt, a second placement of the same length leaves the next route less than half of the share. `auto` then
 gives all the time that is left to the first route. For a 300-second run with a frame this applies when the
 placement takes more than about 60 s.
@@ -400,17 +400,17 @@ HELD="antmicro-poe-usbc-pd anyshake-explorer axxsolder corne-cherry-hotswap cynt
 librevna machdyne-blaustahl machdyne-kolsch machdyne-sechzig-mx2 moteus-x1 olimex-gatemate-a1-evb \
 opentendo-motherboard rootthecause-dcdc sparkfun-ideal-diode starlighteye stm32-quadcopter tesla-m3du-logic \
 twistedfields-driver-module olimex-rp2350-pico2-xxl piantor-left sparkfun-hstx-dvi torvalds-1590a-compressor"
-python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-dev --budget 300s --timeout 1500
-python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-held --budget 300s --timeout 1500 \
+python -m copperway.bench.paired ~/routed/.work/corpus ~/bench_place/stage-dev --budget 300s --timeout 1500
+python -m copperway.bench.paired ~/routed/.work/corpus ~/bench_place/stage-held --budget 300s --timeout 1500 \
     --boards $HELD
 # 1. the baseline again and the regions (now on in `fixed`), development boards: 14 boards x 2 arms x 2 seeds = 56 runs
-python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
+python -m copperway.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
     --variants fixed noregions --seeds 0 4
 # 2. the same on the held-out boards, seed 0 first: 23 boards x 2 arms = 46 runs
-python -m pcbroute.bench.suite ~/bench_place/stage-held/paired.yaml ~/bench_place/trial-held \
+python -m copperway.bench.suite ~/bench_place/stage-held/paired.yaml ~/bench_place/trial-held \
     --variants fixed noregions --seeds 0
 # 3. only if time is left: the three earlier experiments on the development boards
-python -m pcbroute.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
+python -m copperway.bench.suite ~/bench_place/stage-dev/paired.yaml ~/bench_place/trial-dev \
     --variants capacity align power --seeds 0 4
 ```
 
@@ -433,13 +433,13 @@ Read these three limits before you use the recommendation below.
 - **The room half is not a clear winner.** Alone, it helped `twistedfields-rp2040-debugger` (12 to 2) and
   `antmicro-m2-pcie-adapter` (9 to 6). It did nothing on `machdyne-werkzeug` (11 to 11), where the weights helped (11
   to 6). Each value is one run.
-- **`PCBROUTE_PLACE_FEEDBACK` had not run from start to end** with a real list of open connections. The trial of
+- **`COPPERWAY_PLACE_FEEDBACK` had not run from start to end** with a real list of open connections. The trial of
   2026-12-22 ran it, and found no gain.
 
 ## Trial on the GPU test machine (2026-12-22)
 
 The run of step 1 of [Runs for the GPU test machine](#runs-for-the-gpu-test-machine), on 8 development boards. Commit
-`c931508`, budget 300 s, `pcbroute.bench.suite`, arms `fixed`, `feedback`, `feedbackroom` and `oneroute`, seeds 0 and 4.
+`c931508`, budget 300 s, `copperway.bench.suite`, arms `fixed`, `feedback`, `feedbackroom` and `oneroute`, seeds 0 and 4.
 That is 8 boards x 4 arms x 2 seeds = 64 runs.
 
 - The trial was stopped after 38 of the 64 runs.
@@ -489,7 +489,7 @@ Not shown by the rows: any effect on the number of connected boards, any result 
 for seed 4 beyond 2 boards.
 
 Decision: the owner keeps only features that have shown value. Neither switch has. We removed both
-(`PCBROUTE_PLACE_FEEDBACK` and `PCBROUTE_PLACE_ONE_ROUTE`). The last commit of the main development branch with the
+(`COPPERWAY_PLACE_FEEDBACK` and `COPPERWAY_PLACE_ONE_ROUTE`). The last commit of the main development branch with the
 code is `c931508`.
 
 ## Recommendation
@@ -510,18 +510,18 @@ code is `c931508`.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m pcbroute.bench.paired .work/corpus stage --budget 300s --timeout 1500
+python -m copperway.bench.paired .work/corpus stage --budget 300s --timeout 1500
 # a first placement (seed 0), its measures, and what a 100-second route leaves open
 python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/base
-python -m pcbroute.place.routability placed/base/*.kicad_pcb
+python -m copperway.place.routability placed/base/*.kicad_pcb
 python docs/design/trials/routability/probe.py placed/base/werkzeug.kicad_pcb probe/base.json 100
 # the second attempt of today
 python docs/design/trials/routability/place_variant.py stage machdyne-werkzeug placed/second --seed 1 --spread 1.6
-python -m pcbroute.router.route placed/second/werkzeug.kicad_pcb routed/second --budget 120 --no-drc --fab jlcpcb
+python -m copperway.router.route placed/second/werkzeug.kicad_pcb routed/second --budget 120 --no-drc --fab jlcpcb
 ```
 
 `place_variant.py` skips the KiCad check of the placement, so use it to compare placements only. For a result, run
-`pcbroute auto` with the switch.
+`copperway auto` with the switch.
 
 ## Follow-up of 2026-12-22: pair assignment and board regions
 
@@ -531,22 +531,22 @@ the GPU test machine.
 
 Results in short:
 
-- **Pair assignment does not help, so it is removed.** `PCBROUTE_PLACE_NEAR_PINS=1` worked as designed, but the measures of the
+- **Pair assignment does not help, so it is removed.** `COPPERWAY_PLACE_NEAR_PINS=1` worked as designed, but the measures of the
   placement move by less than the difference between two seeds, and the routes do not get better.
 - **The large pair distance was a wrong clue.** On 4 of 8 boards our capacitors are nearer to a supply pin than the
   designer's, and on 2 more they are at most 0.7 mm farther.
 - **The cause of the open sensor nets of `mushak-micromouse` is found.** Cut-outs give each of its four sensor
   channels its own small area. The necks between the areas take no track or one track. The placer does not know that.
   It puts parts of one channel into different areas, and the router then has no way for 20 or 21 connections. The designer's placement has none of these.
-- **`PCBROUTE_PLACE_REGIONS=1` removes the cause.** After 120 seconds on the laptop, 3 to 4 connections
+- **`COPPERWAY_PLACE_REGIONS=1` removes the cause.** After 120 seconds on the laptop, 3 to 4 connections
   stay open instead of 22 to 25 (seeds 0 and 4), and 1 instead of 27 on seed 8. This is one board.
 
 ### Pair assignment (failed attempt, removed)
 
-The switch `PCBROUTE_PLACE_NEAR_PINS` and the arm `nearpins` are not in the code any more. Commit `cb968d6` has them.
+The switch `COPPERWAY_PLACE_NEAR_PINS` and the arm `nearpins` are not in the code any more. Commit `cb968d6` has them.
 
 Before the solve, the placer gives each decoupling capacitor to the IC pin with the fewest capacitors on that net.
-`PCBROUTE_PLACE_NEAR_PINS=1` decided again at fixed points: after the first solve, before and after the ICs are
+`COPPERWAY_PLACE_NEAR_PINS=1` decided again at fixed points: after the first solve, before and after the ICs are
 legalised, and before the refine step. The capacitors of a net are shared out in rounds with the least total
 distance:
 
@@ -599,9 +599,9 @@ that fails there has no way at all. The count for the 262 connections, seed 0 / 
 |---|---|---|
 | Designer | 0 | 27 (raw replay board, no pour) |
 | Placer today | 20 / 21 | 25 / 22 |
-| `PCBROUTE_PLACE_NEAR_PINS=1` | 32 / 28 | 32 / 29 |
-| `PCBROUTE_PLACE_REGIONS=1`, closed areas only (channels 1 and 2) | 20 / 12 | 21 / 14 |
-| `PCBROUTE_PLACE_REGIONS=1`, as built (all four channels) | 2 / 0 | 4 / 3 |
+| `COPPERWAY_PLACE_NEAR_PINS=1` | 32 / 28 | 32 / 29 |
+| `COPPERWAY_PLACE_REGIONS=1`, closed areas only (channels 1 and 2) | 20 / 12 | 21 / 14 |
+| `COPPERWAY_PLACE_REGIONS=1`, as built (all four channels) | 2 / 0 | 4 / 3 |
 
 Measured:
 
@@ -630,7 +630,7 @@ What we ruled out first, by the total HPWL of the nets inside the sensor sheet (
 
 ### Regions
 
-`PCBROUTE_PLACE_REGIONS=1` (the state of that day; [later changes](#what-changed)):
+`COPPERWAY_PLACE_REGIONS=1` (the state of that day; [later changes](#what-changed)):
 
 1. The placer computes the regions from the outline, the cut-outs and the edge clearance. A neck counts as closed when
    two tracks of the project do not fit side by side. With one region, the switch does nothing.
@@ -681,7 +681,7 @@ The runs on the GPU test machine are done, and the switch is on by default now. 
 [next section](#on-by-default-2026-12-22).
 
 To repeat the capacitor distances and the refused spots, run [`spots.py`](trials/routability/spots.py). To place with a
-switch, run [`place_variant.py`](trials/routability/place_variant.py) with `--env PCBROUTE_PLACE_REGIONS=0` or `=1`.
+switch, run [`place_variant.py`](trials/routability/place_variant.py) with `--env COPPERWAY_PLACE_REGIONS=0` or `=1`.
 
 ## On by default (2026-12-22)
 
@@ -708,7 +708,7 @@ of each project. The first version of the switch found regions on 5 boards. It d
 | buspirate5-rev10 | 7 | 220 | 198 | Mistake: 11 edge lines do not close. The designer routes 7 nets through the "necks" |
 | corne-cherry-hotswap | 5 | 180 | 158 | Mistake: 37 edge lines did not close. The designer routes 47 nets through the "necks". The fault was ours, see the correction below |
 
-All five have a schematic, and `pcbroute` can place four of them from it.
+All five have a schematic, and `copperway` can place four of them from it.
 `corne-cherry-hotswap` did not finish on the laptop in 30 minutes, with the regions off or on
 
 Correction of the same day: the edge of `corne-cherry-hotswap` is correct, and KiCad accepts it. Our reader ignored its
@@ -778,9 +778,9 @@ Only `zynq-sdr-dongle` can change among the unseen boards. It has 285 parts and 
 of 900 s. 1 board x 2 arms x 2 seeds = 4 runs, at most about 70 minutes:
 
 ```bash
-python -m pcbroute.bench.paired ~/routed/.work/corpus ~/bench_place/stage-zynq --boards zynq-sdr-dongle \
+python -m copperway.bench.paired ~/routed/.work/corpus ~/bench_place/stage-zynq --boards zynq-sdr-dongle \
     --budget 900s --timeout 2400
-python -m pcbroute.bench.suite ~/bench_place/stage-zynq/paired.yaml ~/bench_place/trial-zynq \
+python -m copperway.bench.suite ~/bench_place/stage-zynq/paired.yaml ~/bench_place/trial-zynq \
     --variants noregions fixed --seeds 0 4
 ```
 
@@ -822,7 +822,7 @@ web of the board setup. Measured for 0 and 0.05 mm expansion with 0 and 0.1 mm w
 
 ### The rule
 
-[`mask.py`](../../pcbroute/place/mask.py) reads the openings with the shape reader of the router
+[`mask.py`](../../copperway/place/mask.py) reads the openings with the shape reader of the router
 (`router/board.py`), so both see the same drawings. For each opening it knows the nets of the copper under it. A spot is
 refused only when the pads of the part bring a second net to an opening.
 
@@ -833,7 +833,7 @@ refused only when the pads of the part bring a second net to an opening.
 - Limits: the drawings in the footprint of a part that moves are not checked against its neighbours. A local mask margin
   of a pad is not read.
 
-`PCBROUTE_PLACE_MASK=0` gives the old behaviour.
+`COPPERWAY_PLACE_MASK=0` gives the old behaviour.
 
 ### Off and on
 

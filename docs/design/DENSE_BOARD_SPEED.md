@@ -30,13 +30,13 @@ Measured:
   `cuda` with the compiled Rust core. The machine of the earlier benchmarks.
 - BASE is `84a158e`, exported with `git archive` into `~/work_dense/BASE`, with a private Rust core built from it
   (SHA-256 of the library starts `f89f25a4ee427b9e`). NEW is BASE with the two changed files of this note,
-  `pcbroute/router/route.py` and `pcbroute/router/grid.py`. The Rust core does not change. NEW uses the same core.
+  `copperway/router/route.py` and `copperway/router/grid.py`. The Rust core does not change. NEW uses the same core.
 - The router code of `84a158e` is the same as that of `c9dc387`, the commit of the
   [benchmark of 2026-12-21](BENCHMARK_2026-12-21.md). Only `Cargo.toml` differs.
 
 ### Profile
 
-A diagnosis script (not in the repository) loaded each board as `python -m pcbroute.router.route` does, then ran
+A diagnosis script (not in the repository) loaded each board as `python -m copperway.router.route` does, then ran
 `Router.run` with a 300-second budget. It wrapped the router's methods with timers that synchronise the GPU at each
 start and end, so that each timer holds the GPU work of its method. It counted the batches, their sizes and the
 cells that each search relaxed. For two negotiation rounds of `zynq-sdr-dongle`, `torch.profiler` recorded the time of
@@ -47,7 +47,7 @@ are therefore a little slower than in a normal run.
 
 ### Runs
 
-- The call of the benchmarks: `python -m pcbroute.router.route BOARD OUT --budget 300`, with the KiCad design rule
+- The call of the benchmarks: `python -m copperway.router.route BOARD OUT --budget 300`, with the KiCad design rule
   check (DRC) and the JLCPCB fab check after the search. One run at a time. Each board runs on both arms before the
   next board starts, and the arm that goes first alternates.
 - 3 runs per board on each arm. The scripts are the ones of `~/bench_20261221`, with the paths changed.
@@ -275,7 +275,7 @@ and the fab check must agree with the derived values. We did not test this.
 
 ### Result of the second change
 
-`pcbroute/router/copper_rules.py` reads the tracks and vias of the board file when the board has no project rules (no
+`copperway/router/copper_rules.py` reads the tracks and vias of the board file when the board has no project rules (no
 `.kicad_pro` or only KiCad's defaults, no `.kicad_dru`, no `-c` file). It takes:
 
 - the track width at the 10th percentile of all widths (the narrowest common width, not the odd stub);

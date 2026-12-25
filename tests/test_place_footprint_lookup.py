@@ -1,8 +1,8 @@
 """Footprint lookup for a schematic: the designer's board must be enough, and every missing footprint is named."""
 import pytest
 
-from pcbroute.place import board, footprints, run
-from pcbroute.place.netlist import Netlist, Part
+from copperway.place import board, footprints, run
+from copperway.place.netlist import Netlist, Part
 
 # A KiCad 6 board: reference and value are fp_text, not properties.
 OLD_BOARD = """(kicad_pcb (version 20211014) (generator pcbnew)

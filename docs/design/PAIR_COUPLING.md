@@ -79,7 +79,7 @@ Against the rule:
 runs from 0 to 4). But we set the rule before the test. The change is in the history of this branch: `93b0367`, `d3cbf3f` and
 `e868ac6`, with its tests. The router code is again that of `5ab12a4`.
 
-If the owner prefers the coupling, `git checkout e868ac6 -- pcbroute/router/route.py` brings the router part back. A better next step is a smaller change: the class width that counts twice
+If the owner prefers the coupling, `git checkout e868ac6 -- copperway/router/route.py` brings the router part back. A better next step is a smaller change: the class width that counts twice
 (cause 1) touches only pairs with a class width, and `machdyne-werkzeug` has none. It needs its own measurement, with changed costs and
 not with orders only. That change passed its test on 2026-12-24 and is in the code: see the [pair width trial](trials/pair_width/README.md). Only 19 of 51
 development boards with pairs have a pair class width, so it cannot give the whole gain of the table above.
@@ -118,7 +118,7 @@ On an empty board, with 13 development boards and two samples, the code couples 
 
 ## What the check measures
 
-The check in `pcbroute/verify/si_rules.py` had three measuring faults. We corrected them and kept the limits (80 % and 0.5 mm):
+The check in `copperway/verify/si_rules.py` had three measuring faults. We corrected them and kept the limits (80 % and 0.5 mm):
 
 - Each short track gave one sample too many. On `usbc_uart` the check counted 26.3 mm of a net that has 16.35 mm.
 - It looked at one half of the pair only.

@@ -8,7 +8,7 @@ See the [placement legality rerun](legality/README.md) for corrected geometry, n
 
 ## Priorities
 
-1. **Check placement legality before spending time on routing.** [The placement summary](../../../pcbroute/place/run.py) counts selected violation types. It omitted the OtterCast short, which appeared in the full KiCad DRC JSON. Preserve error counts and the involved references, distinguish violations inherited from fixed parts from newly introduced ones, and reject new pad shorts before selecting a placement. Add the J1/R72 case as a regression test. A successful frame check only establishes that the frame constraints were preserved.
+1. **Check placement legality before spending time on routing.** [The placement summary](../../../copperway/place/run.py) counts selected violation types. It omitted the OtterCast short, which appeared in the full KiCad DRC JSON. Preserve error counts and the involved references, distinguish violations inherited from fixed parts from newly introduced ones, and reject new pad shorts before selecting a placement. Add the J1/R72 case as a regression test. A successful frame check only establishes that the frame constraints were preserved.
 2. **Measure how often each change helps on clean inputs.** Separate fixed-frame and importer problems from movable-part errors. Confirm required footprints and check the input against the supplier profile. Repeat the same placement as a control and rotate routing order across multiple seeds. Count strict passes first, then compare copper length and vias on pairs that both pass.
 3. **Defer combined switches.** None demonstrated a repeatable strict-pass gain individually. Keep the single-component probe available to test specific hypotheses. A power-anchor move also needs an electrical check of the affected supply and return paths.
 
@@ -43,13 +43,13 @@ These were short diagnostic runs selected because placements changed. A single t
 
 ### Local move
 
-On a disposable PMW3360 fixed placement, the [trial probe](../../../pcbroute/bench/trial_move.py) moved C1 by +0.25 mm on X with a 1 mm assembly gap. Both [runs](nudge.json) passed strict checks with nine vias. Routed length increased from 258.0 to 258.4 mm. The earlier pilot saw a 0.8 mm spread on identical placements under a different budget. This single pair gives no reason to apply the move. Mechanical and electrical approval for a real design remains separate.
+On a disposable PMW3360 fixed placement, the [trial probe](../../../copperway/bench/trial_move.py) moved C1 by +0.25 mm on X with a 1 mm assembly gap. Both [runs](nudge.json) passed strict checks with nine vias. Routed length increased from 258.0 to 258.4 mm. The earlier pilot saw a 0.8 mm spread on identical placements under a different budget. This single pair gives no reason to apply the move. Mechanical and electrical approval for a real design remains separate.
 
 ### Independent router comparison
 
-Two consecutive PCBench cases following the [Grove pilot](../BENCHMARK_PROTOCOL.md) were tested with the original unrouted KiCad boards for pcbroute and matching DSNs for FreeRouting 2.1.0. The existing runner (`pcbroute/bench/freerouting_runner.py`, removed on 2026-12-22, see commit `938b28b`) used ten passes and imported each SES into the corresponding board. Both routers had a 60 s allowance. The timers cover different operations, so this comparison makes no speed claim.
+Two consecutive PCBench cases following the [Grove pilot](../BENCHMARK_PROTOCOL.md) were tested with the original unrouted KiCad boards for Copperway and matching DSNs for FreeRouting 2.1.0. The existing runner (`copperway/bench/freerouting_runner.py`, removed on 2026-12-22, see commit `938b28b`) used ten passes and imported each SES into the corresponding board. Both routers had a 60 s allowance. The timers cover different operations, so this comparison makes no speed claim.
 
-| PCBench ID | pcbroute mm | FreeRouting mm | pcbroute reduction |
+| PCBench ID | Copperway mm | FreeRouting mm | Copperway reduction |
 |---|---:|---:|---:|
 | 0004_S1G-Mod_JST_Adapter | 53.544 | 68.341 | 21.7% |
 | 0005_AVR-Playground_hello_world | 123.245 | 135.576 | 9.1% |
@@ -63,9 +63,9 @@ Start with the source revision above, the [screen driver](screen.py) from this d
 ```bash
 export PYTHONPATH=/path/to/frozen/source
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m pcbroute.bench.paired "$PYTHONPATH/.work/corpus" stage --budget 90s --timeout 210
+python -m copperway.bench.paired "$PYTHONPATH/.work/corpus" stage --budget 90s --timeout 210
 python /path/to/trials/screen.py
-python -m pcbroute.bench.trial_move screen/pmw3360-breakout/fixed/*.kicad_pcb \
+python -m copperway.bench.trial_move screen/pmw3360-breakout/fixed/*.kicad_pcb \
   --frame stage/pmw3360-breakout_fixed.kicad_pcb --ref C1 --dx 0.25 --budget 20
 ```
 
@@ -74,9 +74,9 @@ The driver runs to completion unless stopped externally. The recorded screen use
 For each row of routes.csv, set CASE and ARM to the first two fields. Use a fresh output directory per run. The suite wrapper used a 120 s external auto timeout and a 90 s verify timeout. Run verification even on partial outputs. The 20 s search allowance excludes some setup and reporting work.
 
 ```bash
-python -m pcbroute.cli auto screen/"$CASE"/"$ARM"/*.kicad_pcb --seed 0 --budget 20s \
+python -m copperway.cli auto screen/"$CASE"/"$ARM"/*.kicad_pcb --seed 0 --budget 20s \
   --fab jlcpcb --rip-existing -o "routed/$CASE/$ARM"
-python -m pcbroute.cli verify routed/"$CASE"/"$ARM"/best/*.kicad_pcb --strict --fab jlcpcb
+python -m copperway.cli verify routed/"$CASE"/"$ARM"/best/*.kicad_pcb --strict --fab jlcpcb
 ```
 
 For the PCBench rows, use `processed_v9_guide_v3_unrouted.kicad_pcb` under each ID in `.work/data/pcbench/exacad_sorted_dsn`, omit `--rip-existing` and set `--budget 60s`. Use `freerouting_runner._one((board_id, output_directory, 60, 10))` for the DSN arm and verify both outputs as above.

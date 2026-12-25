@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pcbroute import cli, progress, router, stop
+from copperway import cli, progress, router, stop
 
 
 @pytest.fixture(autouse=True)
@@ -38,9 +38,9 @@ def _crossing(path, n=6):
 RUN = r'''
 import os, signal, sys, time
 from pathlib import Path
-from pcbroute import cli
-from pcbroute.router import route as R
-from pcbroute.verify import drc_kicad as d
+from copperway import cli
+from copperway.router import route as R
+from copperway.verify import drc_kicad as d
 R.mps_env.default_device = lambda: "cpu"
 run = R.Router.run
 def spy(self, *a, **k):
@@ -85,7 +85,7 @@ def test_a_stop_during_the_search_keeps_the_finished_tracks(tmp_path, how):
     assert not rep["connected"] and not rep["router_clean"] and not rep["result"]["ok"]
     assert f"{n} connection(s) are open." in rep["result"]["message"] and rep["result"]["message"].startswith("You stopped the run")
     assert f"{n} connection(s) are open." in run.stdout and "INCOMPLETE" in run.stdout and "Stopping. If there are" in run.stdout
-    said = subprocess.run([sys.executable, "-m", "pcbroute.cli", "report", str(out)], capture_output=True, text=True).stdout
+    said = subprocess.run([sys.executable, "-m", "copperway.cli", "report", str(out)], capture_output=True, text=True).stdout
     assert said.startswith("stopped: You stopped the run")
 
 
@@ -99,7 +99,7 @@ def test_a_stop_before_any_result_says_so(tmp_path):
     flag.touch()
     run, out, _ = _auto(tmp_path, **{stop.ENV: str(flag)})
     assert run.returncode == stop.EXIT and not out.exists()
-    assert "pcbroute: You stopped the run" in run.stderr and "There is no routed board yet" in run.stderr
+    assert "copperway: You stopped the run" in run.stderr and "There is no routed board yet" in run.stderr
     assert "Traceback" not in run.stderr
 
 
@@ -110,17 +110,17 @@ def test_a_second_ctrl_c_ends_at_once(tmp_path):
 
 
 def test_a_run_without_a_stop_has_no_word_of_it(tmp_path):
-    from pcbroute.router import board as bmod
-    from pcbroute.router.route import Router, outcome
+    from copperway.router import board as bmod
+    from copperway.router.route import Router, outcome
     r = Router(bmod.load(_crossing(tmp_path / "b.kicad_pcb", 2)), 0.1, "cpu")
     rep = r.run(iters=3, budget_s=60, log=lambda *_: None)
     assert "stopped" not in outcome(rep)["message"] and stop.info() is None
 
 
 def test_the_router_ends_legal_and_early_after_a_stop(tmp_path):
-    from pcbroute.router import board as bmod
-    from pcbroute.router import grid
-    from pcbroute.router.route import Router, outcome
+    from copperway.router import board as bmod
+    from copperway.router import grid
+    from copperway.router.route import Router, outcome
     r, rounds = Router(bmod.load(_crossing(tmp_path / "b.kicad_pcb")), 0.1, "cpu"), []
 
     def log(row):
@@ -213,7 +213,7 @@ def test_a_stop_in_the_first_placement_has_no_result(job, capsys):
     assert code == stop.EXIT and rep["best"] is None and rep["stopped"]["stage"] == "placing"
     assert rep["reason"] == "You stopped the run while it was placing the parts. There is no routed board yet."
     assert rep["reason"] in capsys.readouterr().out and [p.name for p in job.out.iterdir()] == ["report.json"]
-    from pcbroute.ui.__main__ import compute_result
+    from copperway.ui.__main__ import compute_result
     page = compute_result(job.out, 1.0)
     assert page["verdict"] == "FAILED" and page["board"] is None and page["stopped"]
 
@@ -239,4 +239,4 @@ def test_a_report_line_only_while_the_run_goes_on(capsys):
             time.sleep(4 * stop.TICK_S)
         return 0
     assert stop.guard(command) == 0
-    assert capsys.readouterr().out.count("Routing: Stopping. If there are finished tracks, pcbroute keeps them") == 1
+    assert capsys.readouterr().out.count("Routing: Stopping. If there are finished tracks, Copperway keeps them") == 1

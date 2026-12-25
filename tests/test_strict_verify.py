@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.verify import drc_kicad, practice
+from copperway import cli
+from copperway.verify import drc_kicad, practice
 
 
 @pytest.fixture

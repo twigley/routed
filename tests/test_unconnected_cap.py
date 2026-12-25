@@ -2,10 +2,10 @@
 
 Evidence: cm4-baseboard (1428 connections) gave 499 in two runs while the router left 612 and 661 not settled.
 """
-from pcbroute import cli
-from pcbroute.router.route import outcome
-from pcbroute.verify import drc_kicad
-from pcbroute.verify.drc_kicad import UNCONNECTED_LIMIT, parse_drc_json
+from copperway import cli
+from copperway.router.route import outcome
+from copperway.verify import drc_kicad
+from copperway.verify.drc_kicad import UNCONNECTED_LIMIT, parse_drc_json
 
 
 def _drc(n):

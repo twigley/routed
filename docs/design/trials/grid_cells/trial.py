@@ -8,7 +8,10 @@ from pathlib import Path
 
 
 def child(src, order, board, out, budget):
-    from pcbroute.router import route  # noqa: F401  (first: it loads torch in the right order)
+    try:
+        from copperway.router import route  # noqa: F401  (first: it loads torch in the right order)
+    except ModuleNotFoundError:
+        from pcbroute.router import route  # noqa: F401  (the name of the package before 2026-12-25)
     sys.argv = ["compare_versions.py", "--child", order, "0", board, out, "--budget", budget, "--plain"]
     runpy.run_path(str(Path(src) / "scripts/compare_versions.py"), run_name="__main__")
 

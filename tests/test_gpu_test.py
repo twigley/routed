@@ -71,8 +71,8 @@ def test_the_zip_has_the_code_the_wheels_and_the_boards(tmp_path):
         (c / s / "notes.txt").write_text("not needed")
     gt.pack(tmp_path / "x.zip", c)
     names = zipfile.ZipFile(tmp_path / "x.zip").namelist()
-    assert "pcbroute-gpu-test/COMMIT.txt" in names and "pcbroute-gpu-test/gpu-test-boards/ecu/b.kicad_pcb" in names
-    assert "pcbroute-gpu-test/pcbroute/cli.py" in names and not any("notes.txt" in n or ".git/" in n for n in names)
+    assert "copperway-gpu-test/COMMIT.txt" in names and "copperway-gpu-test/gpu-test-boards/ecu/b.kicad_pcb" in names
+    assert "copperway-gpu-test/copperway/cli.py" in names and not any("notes.txt" in n or ".git/" in n for n in names)
 
 
 def test_the_starter_is_ascii_and_changes_no_policy():

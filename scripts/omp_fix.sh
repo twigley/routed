@@ -8,7 +8,7 @@
 # After each action it runs `import torch` and says whether the crash is gone. UNTESTED on a Mac before this run.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ENV="${PCBROUTE_ENV:-$ROOT/.work/mamba/envs/pcbroute}"
+ENV="${COPPERWAY_ENV:-$ROOT/.work/mamba/envs/pcbroute}"
 PY="$ENV/bin/python"
 TLIB="$("$PY" -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("torch").origin).parent / "lib")' 2>/dev/null)"
 

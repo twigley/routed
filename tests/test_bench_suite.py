@@ -1,6 +1,6 @@
 import json
 
-from pcbroute.bench.suite import outcome, summarise
+from copperway.bench.suite import outcome, summarise
 
 
 def test_outcome_and_summary(tmp_path):

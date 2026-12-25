@@ -26,7 +26,7 @@ FPGA board. iCE40HX4K in a 121-ball BGA (0.8 mm pitch), SPI flash, oscillator, t
 
 ## Last result
 
-pcbroute at commit `190a8f7`, on the CPU of a laptop with 4 threads, budget 20m:
+Copperway at commit `190a8f7`, on the CPU of a laptop with 4 threads, budget 20m:
 
 - 221 connections, 20 open, 6 KiCad DRC errors, 1295 s.
 - Message: NOT READY TO ORDER: 20 connection(s) are missing and KiCad found 6 design-rule error(s) from the routing. Open the board in KiCad and run Inspect > Design Rules Checker to see where. Open connections by reason: 20 not finished in the time limit. Also 7 of your own rules (rules file) are not met: pair /LVDS0_N and /LVDS0_P: the two tracks run at the 0.15 mm gap on 71% of their length, at least 80% is needed; pair /LVDS1_N and /LVDS1_P: the two tracks run at the 0.15 mm gap on 72% of their length, at least 80% is needed; pair /LVDS2_N and /LVDS2_P: the two tracks run at the 0.15 mm gap on 59% of their length, at least 80% is needed; pair /LVDS2_N and /LVDS2_P: the lengths differ by 5.34 mm, at most 0.5 mm is allowed; pair /LVDS3_N and /LVDS3_P: the two tracks run at the 0.15 mm gap on 70% of their length, at least 80% is needed; pair /LVDS_CLK_N and /LVDS_CLK_P: the two tracks run at the 0.15 mm gap on 65% of their length, at least 80% is needed; length group LVDS: the lengths differ by 12.34 mm, at most 2 mm is allowed.
@@ -48,7 +48,7 @@ pcbroute at commit `190a8f7`, on the CPU of a laptop with 4 threads, budget 20m:
 
 ## Known hard case: the BGA on a CPU
 
-pcbroute does not finish this board in 20 minutes on a laptop CPU. The folder has no routed copy for that reason. Try a
+Copperway does not finish this board in 20 minutes on a laptop CPU. The folder has no routed copy for that reason. Try a
 longer budget or a GPU. The number of open connections depends on what else the laptop does: the runs of 2026-12-23 ended with 9, 23 and 20 (the last on the corrected board, with four threads), and the run of 2026-12-22 with 40.
 
 On the corrected board (2.5 V for bank 3, a filter on each PLL supply, CLK12 on another bank) the router ends as follows:

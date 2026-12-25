@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.ui.__main__ import compute_result
+from copperway import cli
+from copperway.ui.__main__ import compute_result
 
 
 @pytest.fixture
 def run_auto(tmp_path, monkeypatch):
-    monkeypatch.setattr("pcbroute.ui.__main__.win_path", str)
+    monkeypatch.setattr("copperway.ui.__main__.win_path", str)
     calls = []
 
     def place(args, folder, *args_, **kwargs):

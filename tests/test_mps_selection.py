@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from pcbroute.router import mps_env, sweep
+from copperway.router import mps_env, sweep
 
 
 def _avail(monkeypatch, cuda=False, xpu=False, mps=False):
@@ -15,8 +15,8 @@ def _avail(monkeypatch, cuda=False, xpu=False, mps=False):
                                         (dict(mps=1), "cpu"), (dict(), "cpu")])
 def test_default_device_order(monkeypatch, flags, want):
     _avail(monkeypatch, **flags)
-    monkeypatch.setattr("pcbroute.device._cuda_beats_cpu", lambda: True)
-    monkeypatch.setattr("pcbroute.device._xpu_beats_cpu", lambda: True)  # the faked XPU cannot run the Triton probe
+    monkeypatch.setattr("copperway.device._cuda_beats_cpu", lambda: True)
+    monkeypatch.setattr("copperway.device._xpu_beats_cpu", lambda: True)  # the faked XPU cannot run the Triton probe
     assert mps_env.default_device() == want
 
 
@@ -27,9 +27,9 @@ def test_fallback_env_only_for_mps(monkeypatch):
                                     (["--device", "cpu"], None, True, False), (["--device", "xpu"], None, False, False),
                                     ([], None, False, False), ([], None, True, False)]:
         monkeypatch.delenv(mps_env.VAR, raising=False)
-        monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+        monkeypatch.delenv("COPPERWAY_DEVICE", raising=False)
         if env:
-            monkeypatch.setenv("PCBROUTE_DEVICE", env)
+            monkeypatch.setenv("COPPERWAY_DEVICE", env)
         monkeypatch.setattr(mps_env.sys, "platform", "darwin" if darwin else "linux")
         monkeypatch.setattr(mps_env.platform, "machine", lambda: "arm64")
         assert mps_env.prime(argv) is want

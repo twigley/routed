@@ -1,4 +1,4 @@
-# pcbroute: notes for agents
+# Copperway: notes for agents
 
 KiCad schematic or board in, placed and routed KiCad board out, with our own GPU router. Read `docs/README.md` for the
 document index.

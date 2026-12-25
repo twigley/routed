@@ -10,10 +10,10 @@ import random
 import numpy as np
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router import quality
-from pcbroute.router.route import Router, stitching_that_fits
-from pcbroute.verify import fab
+from copperway.router import board as bmod
+from copperway.router import quality
+from copperway.router.route import Router, stitching_that_fits
+from copperway.verify import fab
 
 W, H = 40.0, 30.0
 NETS = ["GND", "A", "B", "C", "USB_P", "USB_N", "VCC"]

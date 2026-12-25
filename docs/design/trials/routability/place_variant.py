@@ -2,9 +2,9 @@
 
     python docs/design/trials/routability/place_variant.py STAGE SLUG OUT [options]
 
-STAGE is a folder from `python -m pcbroute.bench.paired`. The script places the `fixed` arm of board SLUG into OUT
+STAGE is a folder from `python -m copperway.bench.paired`. The script places the `fixed` arm of board SLUG into OUT
 and prints one JSON line: the placer objective, the signal wirelength and the measures of
-`pcbroute.place.routability`. Options:
+`copperway.place.routability`. Options:
 
     --seed N              placement seed (default 0)
     --arm replay          use the designer's placement (all parts fixed)
@@ -13,7 +13,7 @@ and prints one JSON line: the placer objective, the signal wirelength and the me
     --set NAME=VALUE      set a constant, for example placer.TIDY=false or function.W_DECOUPLE=1.2
     --pairs X             multiply every affinity pair weight by X
     --kw NAME=VALUE       set an argument of placer.place(), for example assembly_gap=0
-    --env NAME=VALUE      set an environment variable, for example PCBROUTE_PLACE_CAPACITY=1
+    --env NAME=VALUE      set an environment variable, for example COPPERWAY_PLACE_CAPACITY=1
 
 This is a research script of docs/design/PLACEMENT_ROUTABILITY.md. It changes module constants in its own process
 only.
@@ -32,8 +32,8 @@ import yaml
 
 def designer_poses(replay: Path, cache: Path) -> dict:
     """ref -> (x, y, rotation, bottom) of the replay board. An older file format is upgraded into `cache` first."""
-    from pcbroute.io import sexpr
-    from pcbroute.place import run
+    from copperway.io import sexpr
+    from copperway.place import run
     poses = run.poses(sexpr.parse(replay.read_text(encoding="utf-8")))
     if len(poses) <= 1:
         done = sorted(cache.rglob("*.kicad_pcb")) if cache.exists() else []
@@ -62,8 +62,8 @@ def main(argv=None) -> int:
     for item in a.env:
         name, value = item.split("=", 1)
         os.environ[name] = value
-    from pcbroute.place import function, placer, routability, run
-    from pcbroute.router import board as rboard
+    from copperway.place import function, placer, routability, run
+    from copperway.router import board as rboard
     for item in a.set:
         name, value = item.split("=", 1)
         module, attr = name.split(".", 1)

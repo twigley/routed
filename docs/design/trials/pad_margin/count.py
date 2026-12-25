@@ -23,8 +23,8 @@ from scipy import ndimage
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "escape"))
 from static import load  # noqa: E402  (also the faster pooling)
 
-from pcbroute.router import escape, grid as gridmod, route, why  # noqa: E402
-from pcbroute.router.grid import FREE, _claim, margin  # noqa: E402
+from copperway.router import escape, grid as gridmod, route, why  # noqa: E402
+from copperway.router.grid import FREE, _claim, margin  # noqa: E402
 
 NEAR_MM = 2.0
 SLACKS = {"base": lambda p: 0.01, "all": lambda p: 0.001, "round": gridmod.pad_slack}

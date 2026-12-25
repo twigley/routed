@@ -41,13 +41,13 @@ jobs:
         run: echo 'C:\Program Files\Git\bin' >> "$GITHUB_PATH"
       - name: Find Microsoft's compiler (Windows)
         if: runner.os == 'Windows'
-        # tests/test_windows_amd.py and tests/test_windows_cuda.py read PCBROUTE_VCVARS; the image decides the Visual Studio folder.
+        # tests/test_windows_amd.py and tests/test_windows_cuda.py read COPPERWAY_VCVARS; the image decides the Visual Studio folder.
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $bat = "$vs\VC\Auxiliary\Build\vcvars64.bat"
           if (-not (Test-Path $bat)) { throw "vcvars64.bat not found: $bat" }
-          "PCBROUTE_VCVARS=$bat" >> $env:GITHUB_ENV
+          "COPPERWAY_VCVARS=$bat" >> $env:GITHUB_ENV
       - name: Install (CPU torch, numba)
         run: |
           python -m pip install --upgrade pip

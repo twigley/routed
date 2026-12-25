@@ -1,6 +1,6 @@
 ## Known hard case: the BGA on a CPU
 
-pcbroute does not finish this board in 20 minutes on a laptop CPU. The folder has no routed copy for that reason. Try a
+Copperway does not finish this board in 20 minutes on a laptop CPU. The folder has no routed copy for that reason. Try a
 longer budget or a GPU. The number of open connections depends on what else the laptop does: the runs of 2026-12-23 ended with 9, 23 and 20 (the last on the corrected board, with four threads), and the run of 2026-12-22 with 40.
 
 On the corrected board (2.5 V for bank 3, a filter on each PLL supply, CLK12 on another bank) the router ends as follows:

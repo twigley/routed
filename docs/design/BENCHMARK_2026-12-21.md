@@ -22,13 +22,13 @@ run on 2026-12-20.
   [M9 report](../history/M9_REPORT.md).
 - **One arm.** Only NEW ran. The values of the old commit come from the files of 2026-12-20 on the same machine
   (`~/bench_20261220/runs/main`), which we read again with the same collector. They are not new runs.
-- **Task for `s40l` and the held-out set.** `python -m pcbroute.router.route BOARD OUT --budget 300`, one run at a
-  time, in the order of the list. This is the call that `pcbroute auto --rip-existing` makes for the GPU router
-  (`_route_gpu` in `pcbroute/cli.py`, which passes `--keep-tracks locked`). The batch of 2026-12-20 used the same call.
+- **Task for `s40l` and the held-out set.** `python -m copperway.router.route BOARD OUT --budget 300`, one run at a
+  time, in the order of the list. This is the call that `copperway auto --rip-existing` makes for the GPU router
+  (`_route_gpu` in `copperway/cli.py`, which passes `--keep-tracks locked`). The batch of 2026-12-20 used the same call.
   The router replaces all tracks and vias that are not locked. It keeps the locked ones. The run limit was 2400 seconds
   (900 on 2026-12-20).
-- **Verification.** `pcbroute verify --strict --fab jlcpcb` ran on every written board after the timed runs.
-- **Baseline.** `python -m pcbroute.bench.paired` staged the 14 boards, and `python -m pcbroute.bench.suite` ran the
+- **Verification.** `copperway verify --strict --fab jlcpcb` ran on every written board after the timed runs.
+- **Baseline.** `python -m copperway.bench.paired` staged the 14 boards, and `python -m copperway.bench.suite` ran the
   `fixed` variant (frame with the designer's ICs, connectors and holes fixed, the placer places the rest) with
   `--budget 300s` and a timeout of 1500 s, as in the [protocol](BENCHMARK_PROTOCOL.md). Strict verification ran inside
   the suite. We ran seeds 0 and 1 only: 28 of the 56 runs (see [Baseline](#schematic-with-frame-baseline)).
@@ -44,7 +44,7 @@ with the compiled Rust core. This is the machine of 2026-12-20.
 
 NEW was exported with `git archive` into `~/bench_20261221/NEW`. We built a private Rust core from it with `maturin`
 (core interface version 2) and installed it in `NEW/site`, apart from the shared environment. The SHA-256 of the
-library starts `840cb0433a606dc0`. Before the runs we confirmed that `pcbroute` and `pcbroute_core` came from `NEW`.
+library starts `840cb0433a606dc0`. Before the runs we confirmed that `copperway` and `pcbroute_core` came from `NEW`.
 The private copy of `rust/pcbroute-core/Cargo.toml` lost its `license-file` line, because maturin refuses a file
 outside the crate. The shared tree is unchanged.
 
@@ -261,7 +261,7 @@ Measured changes:
   `corne-cherry-hotswap` 26 to 34.
 - `antmicro-sodimm-ddr5-tester` (12 layers) now gives a result: 499 open connections after 1591 s (354 s after the
   search). It had none on 2026-11-30. `glasgow-revc3` is as before: 499 open, 0 vias.
-- `stm32-quadcopter` stops in `thermal_spokes` (`pcbroute/router/route.py`, line 2054) with
+- `stm32-quadcopter` stops in `thermal_spokes` (`copperway/router/route.py`, line 2054) with
   `ValueError: 'PWR.Cu' is not in list`: a copper layer name that the board stack lacks. We ran the board on
   `7f7de94` and on `d386716` as well. It stops the same way on both.
 - `sparkfun-hstx-dvi`, `twistedfields-driver-module` and `opentendo-motherboard` gave the same routing errors on

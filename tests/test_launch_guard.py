@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import platform_env as pe
+from copperway import platform_env as pe
 import conftest
 
 
@@ -56,5 +56,5 @@ def test_write_to_real_desktop_is_refused():
     if not desk:
         pytest.skip("no real Desktop folder on this host")
     with pytest.raises(RuntimeError, match="real user folder"):
-        (desk[0] / "pcbroute-guard-test.txt").write_text("x")
-    assert not (desk[0] / "pcbroute-guard-test.txt").exists()
+        (desk[0] / "copperway-guard-test.txt").write_text("x")
+    assert not (desk[0] / "copperway-guard-test.txt").exists()

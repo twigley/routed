@@ -24,7 +24,7 @@ Macro pad with 16 mechanical keys in a diode matrix, a rotary encoder, a display
 
 ## Last result
 
-pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
+Copperway at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
 - 65 connections, 0 open, 0 KiCad DRC errors, 46 s.
 - Message: All connections routed, no design-rule errors from the routing.

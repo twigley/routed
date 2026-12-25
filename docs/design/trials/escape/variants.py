@@ -25,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from copper import Copper, hull, pad_corners, to_hull  # noqa: E402
 from parts import hard_parts  # noqa: E402
 
-from pcbroute.router import board as bmod  # noqa: E402
-from pcbroute.router.escape import _seg_segs  # noqa: E402
-from pcbroute.router.grid import pad_dist  # noqa: E402
+from copperway.router import board as bmod  # noqa: E402
+from copperway.router.escape import _seg_segs  # noqa: E402
+from copperway.router.grid import pad_dist  # noqa: E402
 
 STEPS = (0.5, 1.5, 3.0)  # mm: how much farther out to cut a net whose end is closed (open_ends)
 WHOLE_PADS = 20    # a net with more pads is never kept as a whole
@@ -253,7 +253,7 @@ def make(path: Path, out: Path, reach: float = 2.0, seed: int = 0) -> dict:
     info["hard_pads"] = sum(p.fp in hard and bool(p.net) for p in b.pads)
     info["variants"]["C"].update(parts=len(fps), reach_mm=r)
     # the same rules in all four?
-    from pcbroute.constraints import rules_file
+    from copperway.constraints import rules_file
     got = []
     for name in "ABCD":
         p = out / name / path.name
@@ -267,7 +267,7 @@ def make(path: Path, out: Path, reach: float = 2.0, seed: int = 0) -> dict:
 
 
 def pair_nets(nets) -> list:
-    from pcbroute.router.route import _pairs
+    from copperway.router.route import _pairs
     return _pairs(nets)
 
 

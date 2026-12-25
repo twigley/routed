@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import platform_windows as pw
-from pcbroute.ui import doctor
+from copperway import platform_windows as pw
+from copperway.ui import doctor
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "setup_env.ps1"
 ARC = {"Name": "Intel(R) Arc(TM) 140V GPU (16GB)", "DriverVersion": "32.0.101.9175"}
@@ -85,7 +85,7 @@ def test_script_flags_old_driver():
 
 @pytest.fixture
 def win(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "1")
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "1")
 
 
 def _fake_torch(monkeypatch, dev):
@@ -96,7 +96,7 @@ def _fake_torch(monkeypatch, dev):
     t.cuda = types.SimpleNamespace(is_available=lambda: False, get_device_name=lambda i: "x")
     t.xpu = types.SimpleNamespace(is_available=lambda: dev == "xpu", get_device_name=lambda i: "Intel(R) Arc(TM) 140V GPU (16GB)")
     monkeypatch.setitem(sys.modules, "torch", t)
-    monkeypatch.setattr("pcbroute.device.pick_device", lambda prefer=None: dev)  # fake torch cannot run the Triton probe
+    monkeypatch.setattr("copperway.device.pick_device", lambda prefer=None: dev)  # fake torch cannot run the Triton probe
 
 
 def test_doctor_torch_row_windows_xpu_has_no_level_zero_warning(win, monkeypatch):
@@ -120,8 +120,8 @@ def test_doctor_torch_row_windows_cpu(win, monkeypatch):
 def test_pick_device_order_cuda_before_xpu(monkeypatch):
     import sys
     import types
-    from pcbroute import device
-    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+    from copperway import device
+    monkeypatch.delenv("COPPERWAY_DEVICE", raising=False)
     t = types.ModuleType("torch")
     t.cuda = types.SimpleNamespace(is_available=lambda: True)
     t.xpu = types.SimpleNamespace(is_available=lambda: True)
@@ -137,8 +137,8 @@ def test_pick_device_order_cuda_before_xpu(monkeypatch):
 
 def test_xpu_compat_import_and_needed_independent_of_platform(win, monkeypatch):
     pytest.importorskip("torch")
-    from pcbroute.router import xpu_compat
-    monkeypatch.setenv("PCBROUTE_XPU_SHIM", "0")
+    from copperway.router import xpu_compat
+    monkeypatch.setenv("COPPERWAY_XPU_SHIM", "0")
     xpu_compat._NEEDED.clear()
     assert xpu_compat.needed() is False  # a forced answer: no probe, nothing OS specific
     xpu_compat.install()  # no-op when not needed
@@ -146,6 +146,6 @@ def test_xpu_compat_import_and_needed_independent_of_platform(win, monkeypatch):
 
 def test_doctor_xpu_present_but_cpu_numba_chosen_is_ok(win, monkeypatch):
     _fake_torch(monkeypatch, "xpu")
-    monkeypatch.setattr("pcbroute.device.pick_device", lambda prefer=None: "cpu")
+    monkeypatch.setattr("copperway.device.pick_device", lambda prefer=None: "cpu")
     level, what, fix = doctor._torch()
     assert level == "ok" and "CPU with numba" in what and "Triton" in fix

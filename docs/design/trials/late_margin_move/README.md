@@ -65,7 +65,7 @@ moving is the only way left to use the pockets that the late maps open. The step
 
 ## Design
 
-The code is in `pcbroute/router/late_margin.py`. It is the second step, with these changes:
+The code is in `copperway/router/late_margin.py`. It is the second step, with these changes:
 
 1. **Moving.** A connection that finds no free way takes its least-crossing way (soft search, late maps). The connections that it crosses go back to open and route
    again, each with its own via. All goes back if one of them finds no way. This is the rule of `small_via._with_others`:

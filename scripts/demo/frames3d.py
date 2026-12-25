@@ -7,8 +7,8 @@ import json
 import math
 from pathlib import Path
 
-from pcbroute.io import sexpr
-from pcbroute.place.run import edge_loops
+from copperway.io import sexpr
+from copperway.place.run import edge_loops
 
 ap = argparse.ArgumentParser()
 ap.add_argument("rec", type=Path)
@@ -120,7 +120,7 @@ def write(i, kind, data):
 
 
 # overlays (board mm): airwires while placing, each round's tracks while routing, the final tracks at the end
-from pcbroute.place.placer import local_to_board  # noqa: E402
+from copperway.place.placer import local_to_board  # noqa: E402
 pads = {}
 for r, f in fps.items():
     for pd in f.children("pad"):

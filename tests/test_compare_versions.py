@@ -48,8 +48,8 @@ def test_chance_is_an_exact_permutation_test():
 
 
 def _source(tmp_path, name):
-    (tmp_path / name / "pcbroute" / "router").mkdir(parents=True)
-    (tmp_path / name / "pcbroute" / "router" / "route.py").write_text("")
+    (tmp_path / name / "copperway" / "router").mkdir(parents=True)
+    (tmp_path / name / "copperway" / "router" / "route.py").write_text("")
     return str(tmp_path / name)
 
 
@@ -57,7 +57,7 @@ def test_a_version_is_a_folder_with_a_name_and_router_options(tmp_path):
     folder = _source(tmp_path, "v1")
     assert cv.arm(folder) == ("v1", Path(folder).resolve(), [])
     assert cv.arm(f"plain={folder},-c,none") == ("plain", Path(folder).resolve(), ["-c", "none"])
-    with pytest.raises(SystemExit, match="no pcbroute source"):
+    with pytest.raises(SystemExit, match="no copperway source"):
         cv.arm(str(tmp_path))
 
 

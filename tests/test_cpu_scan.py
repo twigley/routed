@@ -1,9 +1,9 @@
-"""numba CPU scans (pcbroute/router/cpu_scan.py) give the plain relaxation's distances and the plain trace's paths."""
+"""numba CPU scans (copperway/router/cpu_scan.py) give the plain relaxation's distances and the plain trace's paths."""
 import pytest
 import torch
 
 pytest.importorskip("numba")
-from pcbroute.router import cpu_scan, grid  # noqa: E402
+from copperway.router import cpu_scan, grid  # noqa: E402
 
 INF = float("inf")
 
@@ -55,7 +55,7 @@ def test_search_paths_equal_plain(monkeypatch, tie):
     fake_grid = type("G", (), {"device": torch.device("cpu"), "L": L})()
     out = {}
     for flag in ("1", "0"):
-        monkeypatch.setenv("PCBROUTE_CPU_SCAN", flag)
+        monkeypatch.setenv("COPPERWAY_CPU_SCAN", flag)
         out[flag] = grid.search(fake_grid, jobs, C.clone(), CV.clone())
     assert any(p is not None for p in out["1"])
     for p, q in zip(out["1"], out["0"]):
@@ -63,17 +63,17 @@ def test_search_paths_equal_plain(monkeypatch, tie):
 
 
 def test_off_switch_and_dtype(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_CPU_SCAN", "0")
+    monkeypatch.setenv("COPPERWAY_CPU_SCAN", "0")
     assert not cpu_scan.available(torch.zeros(1, 1, 2, 2))
-    monkeypatch.delenv("PCBROUTE_CPU_SCAN")
+    monkeypatch.delenv("COPPERWAY_CPU_SCAN")
     assert not cpu_scan.available(torch.zeros(1, 1, 2, 2, dtype=torch.float64))
 
 
 def test_xpu_without_triton_scans_yields_to_cpu_numba(monkeypatch):
     import torch
-    from pcbroute import device
-    from pcbroute.router import sweep
-    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+    from copperway import device
+    from copperway.router import sweep
+    monkeypatch.delenv("COPPERWAY_DEVICE", raising=False)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch, "xpu", type("X", (), {"is_available": staticmethod(lambda: True)}), raising=False)
     zeros = torch.zeros  # (a torch without XPU support, such as the CUDA build, cannot make a tensor on "xpu")

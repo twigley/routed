@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pcbroute.bench import paired, suite
+from copperway.bench import paired, suite
 
 
 def test_board_and_schematic_score_same_failure(tmp_path):
@@ -61,7 +61,7 @@ def test_resume_keys_include_source_rules_options_and_budget(tmp_path, monkeypat
     run()
     f.write_text("changed")
     run()
-    monkeypatch.setenv("PCBROUTE_PLACE_ALIGN", "1")
+    monkeypatch.setenv("COPPERWAY_PLACE_ALIGN", "1")
     run()
     assert len(calls) == 7 and calls[2]["fab"] == "pcbway"
     assert len(list(out.glob("*/manifest.json"))) == 7
@@ -112,9 +112,9 @@ def test_staged_variants_share_frames_and_isolate_inputs(tmp_path, monkeypatch):
     assert all(not a & b for i, a in enumerate(cands) for b in cands[i + 1:])
     case_cfg = cfg["cases"][0]
     assert Path(case_cfg["input"]).parent != case
-    assert case_cfg["env"]["PCBROUTE_PLACE_REGIONS"] == "1"  # the default, stated for `fixed` and all other arms
+    assert case_cfg["env"]["COPPERWAY_PLACE_REGIONS"] == "1"  # the default, stated for `fixed` and all other arms
     noregions = cfg["variants"].pop()
-    assert noregions == {"name": "noregions", "env": {"PCBROUTE_PLACE_REGIONS": "0"}}
+    assert noregions == {"name": "noregions", "env": {"COPPERWAY_PLACE_REGIONS": "0"}}
     assert case_cfg["variant_args"]["noregions"] == case_cfg["variant_args"]["fixed"]
     for arm in cfg["variants"][3:]:
         assert set(arm["env"].values()) == {"1"} and len(arm["env"]) == 1

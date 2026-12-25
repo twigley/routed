@@ -1,4 +1,4 @@
-"""macOS support, simulated (PCBROUTE_FAKE_MACOS=1, fake paths in tmp, fake `uname`). No GPU, no kicad, no Mac."""
+"""macOS support, simulated (COPPERWAY_FAKE_MACOS=1, fake paths in tmp, fake `uname`). No GPU, no kicad, no Mac."""
 import os
 import re
 import shutil
@@ -9,20 +9,20 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import check_env, launcher, platform_env as pe, platform_macos as pm
-from pcbroute.place import footprints
-from pcbroute.ui import doctor
-from pcbroute.verify import drc_kicad
+from copperway import check_env, launcher, platform_env as pe, platform_macos as pm
+from copperway.place import footprints
+from copperway.ui import doctor
+from copperway.verify import drc_kicad
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
 def mac(monkeypatch, tmp_path):
-    monkeypatch.setenv("PCBROUTE_FAKE_MACOS", "1")
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")
-    monkeypatch.delenv("PCBROUTE_KICAD_CLI", raising=False)
-    monkeypatch.delenv("PCBROUTE_NO_WSL", raising=False)
+    monkeypatch.setenv("COPPERWAY_FAKE_MACOS", "1")
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "0")
+    monkeypatch.delenv("COPPERWAY_KICAD_CLI", raising=False)
+    monkeypatch.delenv("COPPERWAY_NO_WSL", raising=False)
     monkeypatch.setattr(pe.Path, "home", classmethod(lambda c: tmp_path))
     monkeypatch.setattr(pm.Path, "home", classmethod(lambda c: tmp_path))
     monkeypatch.setattr(pe.shutil, "which", lambda n: None)
@@ -34,7 +34,7 @@ def test_detection(mac):
 
 
 def test_not_macos_by_default(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_FAKE_MACOS", raising=False)
+    monkeypatch.delenv("COPPERWAY_FAKE_MACOS", raising=False)
     assert pe.is_macos() == (pe.sys.platform == "darwin")
 
 
@@ -43,7 +43,7 @@ def test_cli_candidates_bundle_and_override(mac, monkeypatch):
     bundle.parent.mkdir(parents=True)
     bundle.write_text("")
     assert pe.kicad_cli_candidates() == [str(bundle)]  # ~/Applications copy
-    monkeypatch.setenv("PCBROUTE_KICAD_CLI", "/my/kicad-cli")
+    monkeypatch.setenv("COPPERWAY_KICAD_CLI", "/my/kicad-cli")
     assert drc_kicad.find_kicad_cli() == "/my/kicad-cli"
     monkeypatch.setattr(pe.shutil, "which", lambda n: "/opt/homebrew/bin/kicad-cli")
     assert pe.kicad_cli_candidates()[:2] == ["/my/kicad-cli", "/opt/homebrew/bin/kicad-cli"]
@@ -78,19 +78,19 @@ def test_install_hint(mac):
 
 
 def test_command_text_and_shortcut(mac):
-    t = pm.command_text("/Users/a b/pcbroute", "/Users/a b/pcbroute/.work/mamba/envs/pcbroute/bin/python")
+    t = pm.command_text("/Users/a b/copperway", "/Users/a b/copperway/.work/mamba/envs/pcbroute/bin/python")
     assert t.startswith("#!/bin/bash\n") and "\r" not in t
-    assert "cd '/Users/a b/pcbroute' && exec '/Users/a b/pcbroute/.work/mamba/envs/pcbroute/bin/python' -m pcbroute.cli ui" in t
+    assert "cd '/Users/a b/copperway' && exec '/Users/a b/copperway/.work/mamba/envs/pcbroute/bin/python' -m copperway.cli ui" in t
     with pytest.raises(ValueError):
         pm.command_text("/x\ny", "/py")
     p = launcher.make_shortcut()
-    assert p == mac / "Desktop" / "pcbroute.command"
+    assert p == mac / "Desktop" / "copperway.command"
     if sys.platform != "win32":  # NTFS has no execute bit
         assert p.stat().st_mode & stat.S_IXUSR
     assert launcher.remove_shortcut() == p and not p.exists()
     assert launcher.remove_shortcut() is None
     d = mac / "elsewhere"
-    assert launcher.make_shortcut(str(d)) == d / "pcbroute.command"
+    assert launcher.make_shortcut(str(d)) == d / "copperway.command"
 
 
 def test_doctor_and_check_env_rows(mac):
@@ -106,7 +106,7 @@ def _fake_uname(tmp_path, s, m):
     u = d / "uname"
     u.write_text(f'#!/bin/sh\ncase "$1" in -s) echo {s};; -m) echo {m};; *) echo {s};; esac\n')
     u.chmod(0o755)
-    return {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work")}
+    return {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "COPPERWAY_WORK": str(tmp_path / "work")}
 
 
 def _setup(env, *args):
@@ -144,7 +144,7 @@ GNU_ONLY = [r"--one-top-level", r"readlink\s+-f", r"\bsed\s+-i", r"\bdate\s+-d",
             r"\breadarray\b", r"\$\{[A-Za-z_]+(,,|\^\^)\}", r"\[\[", r"declare\s+-A", r"grep\s+-[a-zA-Z]*P", r"\bxargs\s+-r"]
 
 
-@pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/pcbroute-ui.sh"])
+@pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/copperway-ui.sh"])
 def test_scripts_portable_to_bash32_and_bsd(script):
     text = (ROOT / script).read_text()
     code = "\n".join(re.sub(r"^\s*#.*", "", ln) for ln in text.splitlines())

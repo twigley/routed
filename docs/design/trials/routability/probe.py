@@ -4,7 +4,7 @@
 
 The script writes no board. OUT.json holds the count of open connections, each open connection with its net, parts
 and pads, and the negotiation history of the router in cells of about 1 mm. It uses the same router and rules as
-`python -m pcbroute.router.route BOARD OUT --no-drc`, with the default device.
+`python -m copperway.router.route BOARD OUT --no-drc`, with the default device.
 
 This is the tool of docs/design/PLACEMENT_ROUTABILITY.md.
 """
@@ -20,8 +20,8 @@ import numpy as np
 
 
 def probe(path: Path, budget: float, iters: int = 2000, device: str | None = None) -> dict:
-    from pcbroute.constraints import rules_file
-    from pcbroute.router import board as bmod, mps_env, route as rmod
+    from copperway.constraints import rules_file
+    from copperway.router import board as bmod, mps_env, route as rmod
     path = Path(path)
     t0 = time.monotonic()
     rules = rules_file.inferred(path)

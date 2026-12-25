@@ -7,10 +7,10 @@ import re
 
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router.board import Apart, _net_pairs
-from pcbroute.router.grid import FREE, Grid, pad_dist
-from pcbroute.router.route import Router
+from copperway.router import board as bmod
+from copperway.router.board import Apart, _net_pairs
+from copperway.router.grid import FREE, Grid, pad_dist
+from copperway.router.route import Router
 
 NETS = ["A1", "A2", "B1", "B2", "C"]
 CODE = {n: i + 1 for i, n in enumerate(NETS)}
@@ -158,7 +158,7 @@ def test_keepaway_of_the_rules_file_leaves_a_fine_pitch_pin_open(tmp_path):
     path = tmp_path / "b.kicad_pcb"
     _board(path, pins)
     (tmp_path / "r.yaml").write_text(yaml.safe_dump({"keepaway": [{"a": "A1", "b": "B*", "min_mm": 1.5}]}))
-    from pcbroute.constraints import rules_file
+    from copperway.constraints import rules_file
     b = bmod.load(path, rules_file=rules_file.load(tmp_path / "r.yaml"))
     assert b.rules.apart == [Apart(frozenset({"A1"}), frozenset({"B1"}), 1.5)] and not b.rules.net_clr
     r = Router(b, 0.1, "cpu")
@@ -174,7 +174,7 @@ def test_no_rule_no_maps(tmp_path):
 
 @pytest.mark.parametrize("radius", [0.0, 0.9, 1.0, 2.5, 5.0, 13.7])
 def test_the_cells_near_a_path_are_the_same_as_by_measuring_each_distance(radius):
-    from pcbroute.router.apart import _discs
+    from copperway.router.apart import _discs
     rng = np.random.default_rng(3)
     shape = L, h, w = 3, 21, 34
     cells = np.stack([rng.integers(0, 2, 9), rng.integers(0, h, 9), rng.integers(0, w, 9)], 1)  # (layer 2 stays empty)

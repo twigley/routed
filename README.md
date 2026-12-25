@@ -1,10 +1,10 @@
-# pcbroute
+# Copperway
 
-pcbroute turns a KiCad schematic and your floorplan into a placed and routed KiCad board. It uses its own GPU router
+Copperway turns a KiCad schematic and your floorplan into a placed and routed KiCad board. It uses its own GPU router
 and checks the result with KiCad's design rule check (DRC). It can also route a board that is already placed.
 
 **Who it is for.** Makers and designers of small and mid-size microcontroller and slow digital boards.
-You place the parts that matter (connectors, edge parts, key chips) and draw the outline in KiCad. pcbroute places
+You place the parts that matter (connectors, edge parts, key chips) and draw the outline in KiCad. Copperway places
 the other parts without moving yours and attempts to route each net. Check the report for connections to finish by hand.
 
 **What it is not for.** RF, fast memory, high-speed serial buses and high-current power stages. Read the
@@ -17,14 +17,14 @@ New to PCB design? Start with the [user guide](docs/USER_GUIDE.md).
 These steps are for Windows 10 or 11. You do not need WSL, git, a GPU or administrator rights.
 
 1. Install [KiCad 10 for Windows](https://www.kicad.org/download/windows/). Keep the folder that the installer suggests.
-2. Download [pcbroute as a ZIP file](https://github.com/twigley/routed/archive/refs/heads/main.zip).
-3. Right-click the ZIP file and select **Extract All**. Open the new folder until you see `Start-pcbroute`.
-4. Double-click `Start-pcbroute`. If Windows shows a warning, read the
+2. Download [Copperway as a ZIP file](https://github.com/twigley/routed/archive/refs/heads/main.zip).
+3. Right-click the ZIP file and select **Extract All**. Open the new folder until you see `Start-copperway`.
+4. Double-click `Start-copperway`. If Windows shows a warning, read the
    [install guide](docs/INSTALL.md#if-windows-shows-a-warning).
 5. Press Enter to start the setup. It downloads about 0.4 GB, once, and uses about 2.6 GB of disk space. It takes
    about 3 to 10 minutes, depending on your internet connection.
 
-Your browser then opens the pcbroute page. A **pcbroute** icon on your Desktop opens it the next time.
+Your browser then opens the Copperway page. A **Copperway** icon on your Desktop opens it the next time.
 
 **Status:** a full install into an empty folder worked on the developer's Windows 11 laptop (2026-12-22). Nobody
 outside the project has installed it on a clean PC yet. If you are the first, the
@@ -36,13 +36,13 @@ Do you use WSL2, Linux or macOS, or do you want to use a GPU? Read the [install 
 
 <!-- RELEASE-NUMBERS: the coordinator updates every number in this section after the run on 135 boards. Keep the dates. -->
 
-pcbroute is a first release. Read this section before you trust a result.
+Copperway is a first release. Read this section before you trust a result.
 
 **What works well now.** Small and mid-size boards with 2 or 4 copper layers and up to about 400 connections, with
-slow digital logic, microcontrollers and power parts that you place yourself or leave to pcbroute.
+slow digital logic, microcontrollers and power parts that you place yourself or leave to Copperway.
 
 - On 2026-12-23, 54 of 78 boards of this kind were fully connected, and 51 of them had no routing error. The median run
-  took about 57 s, on a laptop with an Nvidia RTX 3070 Laptop GPU, with pcbroute in WSL2 (Linux inside Windows). The
+  took about 57 s, on a laptop with an Nvidia RTX 3070 Laptop GPU, with Copperway in WSL2 (Linux inside Windows). The
   Windows start file installs the CPU build by default. It offers the GPU build when it finds an Nvidia card, or you
   start it with `-Gpu`. That Windows build ran clean on one other card (RTX 3070 Ti), but we did not run this benchmark
   with it. The
@@ -81,7 +81,7 @@ slow digital logic, microcontrollers and power parts that you place yourself or 
 | `NOT READY TO ORDER` | The board has an open connection, a routing error, or a track, via or hole below the minimum that your fab can make. Do not order it. Read the message: it names the cause |
 | `NOT CHECKED` | KiCad's DRC did not finish, so nobody checked the board. Open it in KiCad, press B to fill the pours, run *Inspect > Design Rules Checker*, and then decide |
 
-**Check the result before you order.** pcbroute is not a certified tool. A fab check covers track width, via size,
+**Check the result before you order.** Copperway is not a certified tool. A fab check covers track width, via size,
 annular rings, hole spacing, copper gaps, copper to board edge and pad spacing. It does not cover solder mask webs,
 silkscreen, assembly access or electrical function. Open the board in KiCad, run the DRC, look at every power net and
 every connector, and compare the result with the schematic before you send files to a fab. If you are not sure, ask
@@ -91,19 +91,19 @@ a person who builds boards.
 
 1. In KiCad, assign footprints, run *Tools > Update PCB from Schematic*, and draw the board outline on `Edge.Cuts`.
 2. Move your connectors and key chips inside the outline. Leave all other parts in the pile outside it. Save.
-3. On the pcbroute page, press **Choose KiCad file** and select your project. Then press **Route my board**.
+3. On the Copperway page, press **Choose KiCad file** and select your project. Then press **Route my board**.
    The first run needs some extra time to prepare the router.
-4. When the run ends, press **Open board in KiCad**. The result is in a new `pcbroute-out` folder in your project folder.
+4. When the run ends, press **Open board in KiCad**. The result is in a new `copperway-out` folder in your project folder.
    Your input files are not changed.
 
 If you prefer a terminal, use the command line. Open the extracted folder in File Explorer, click the address bar,
 type `powershell` and press Enter. Then run:
 
 ```powershell
-$py = "$env:USERPROFILE\pcbroute\mamba\envs\pcbroute\python.exe"
-& $py -m pcbroute.cli auto "C:\Users\you\Documents\KiCad\board\board.kicad_sch" `
-    --frame "C:\Users\you\Documents\KiCad\board\board.kicad_pcb" -o "$env:USERPROFILE\pcbroute-results\board"
-& $py -m pcbroute.cli report "$env:USERPROFILE\pcbroute-results\board"        # the result in words
+$py = "$env:USERPROFILE\copperway\mamba\envs\pcbroute\python.exe"
+& $py -m copperway.cli auto "C:\Users\you\Documents\KiCad\board\board.kicad_sch" `
+    --frame "C:\Users\you\Documents\KiCad\board\board.kicad_pcb" -o "$env:USERPROFILE\copperway-results\board"
+& $py -m copperway.cli report "$env:USERPROFILE\copperway-results\board"        # the result in words
 ```
 
 To route a board that is already placed, give the `.kicad_pcb` file only. The
@@ -114,7 +114,7 @@ To route a board that is already placed, give the `.kicad_pcb` file only. The
 
 | Option | Meaning |
 |---|---|
-| `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board stay where they are. Parts in the pile are placed by pcbroute |
+| `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board stay where they are. Parts in the pile are placed by Copperway |
 | `--hint` | Allow unlocked parts to move. The frame outline stays fixed |
 | `--allow-outline-growth` | With `auto --frame --hint`, let the placer try larger rectangular boards. Check the fit before ordering |
 | `--budget 30m` | Approximate time budget. Placement, setup and final checks can finish after the deadline |
@@ -124,13 +124,13 @@ To route a board that is already placed, give the `.kicad_pcb` file only. The
 | `--rip-existing` | For a placed board: remove the existing tracks first, except the locked ones |
 | `--only-nets PATTERN`, `--skip-nets PATTERN` | For a placed board: route only these nets, or leave these nets out. The tracks and vias of the other nets stay. See [Route only some nets](docs/USER_GUIDE.md#route-only-some-nets) |
 
-Other commands: `pcbroute place` (placement only), `pcbroute verify` (DRC and fab checks), `pcbroute report`
-(summary of a run). `pcbroute auto` exits with 0 when routing and the selected fab checks pass.
+Other commands: `copperway place` (placement only), `copperway verify` (DRC and fab checks), `copperway report`
+(summary of a run). `copperway auto` exits with 0 when routing and the selected fab checks pass.
 It exits with 2 if either fails or no board was placed, and with 3 if the chosen nets are done but you left nets out. Check `board_clean` for errors elsewhere on the board.
 The [reference](docs/REFERENCE.md) lists the output files, the `report.json` fields
 and a troubleshooting table.
 
-For automated checks, run `pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
+For automated checks, run `copperway verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
 Add `--schematic board.kicad_sch` to check the output against the original schematic.
 This requires clean whole-board KiCad DRC and a passing fab check. See [strict verification](docs/REFERENCE.md#strict-verification).
 
@@ -143,12 +143,12 @@ This requires clean whole-board KiCad DRC and a passing fab check. See [strict v
 
 ## Licence
 
-pcbroute is source-available under the [PolyForm Shield License 1.0.0](LICENSE). It is not open source. This is a
+Copperway is source-available under the [PolyForm Shield License 1.0.0](LICENSE). It is not open source. This is a
 summary. The licence text decides.
 
-- You can use pcbroute free of charge, also at work, to design boards that you sell.
+- You can use Copperway free of charge, also at work, to design boards that you sell.
 - You can change it for your own use.
-- You cannot provide a product or a service that competes with pcbroute. This includes a hosted routing service, a paid
+- You cannot provide a product or a service that competes with Copperway. This includes a hosted routing service, a paid
   copy and a competing fork, also when it is free.
 
 Versions published before this change stay under the GNU General Public License, version 3 or later.

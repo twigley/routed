@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: rp2040_4layer
 purpose: RP2040 microcontroller board. QSPI flash, 12 MHz crystal, USB-C, 3.3 V regulator, all 30 GPIO on two headers.
 layers: 4
 stackup: "1.6 mm: F.Cu, In1 ground plane, In2 +3V3 plane, B.Cu. 0.21 mm prepreg below each outer layer"
-connections: 133        # as pcbroute counts them, after the pours
+connections: 133        # as copperway counts them, after the pours
 shows:
   - a QFN with 0.4 mm pitch, where each pad needs its own short escape
   - ground and power planes on the inner layers, reached through vias

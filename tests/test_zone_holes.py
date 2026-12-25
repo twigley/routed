@@ -2,9 +2,9 @@
 from matplotlib.path import Path as MplPath
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router.grid import BLOCKED, _poly_area
-from pcbroute.router.route import Router
+from copperway.router import board as bmod
+from copperway.router.grid import BLOCKED, _poly_area
+from copperway.router.route import Router
 
 RING = ("(polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))) "
         "(polygon (pts (xy 1 1) (xy 19 1) (xy 19 9) (xy 1 9)))")
@@ -39,8 +39,8 @@ def test_a_pour_with_a_hole_has_no_copper_in_it(tmp_path, ring):  # whichever wa
 
 
 def test_the_plane_score_and_the_bus_rule_leave_the_hole_out(tmp_path):
-    from pcbroute.router import necks
-    from pcbroute.router.route import plane_fill
+    from copperway.router import necks
+    from copperway.router.route import plane_fill
     path = tmp_path / "n.kicad_pcb"
     _board(path, f'(zone (net 1) (net_name "A") (layer "F.Cu") {RING})')
     _, outlines, _ = necks.zone_fills(path, "A")

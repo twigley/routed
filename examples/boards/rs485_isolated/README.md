@@ -23,7 +23,7 @@ Isolated RS-485 interface, half duplex. ADM2587E with its own isolated supply, t
 
 ## Last result
 
-pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
+Copperway at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
 - 52 connections, 0 open, 0 KiCad DRC errors, 65 s.
 - Message: All connections routed, no design-rule errors from the routing.
@@ -35,7 +35,7 @@ The routed board is `routed/rs485_isolated.kicad_pcb`.
 ## Notes on the result
 
 - The project has two custom rules in `rs485_isolated.kicad_dru`: 6 mm clearance and 6 mm creepage between the net
-  classes `Bus` and `Logic`. pcbroute keeps the clearance between these two groups only, so the parts of one side can
+  classes `Bus` and `Logic`. Copperway keeps the clearance between these two groups only, so the parts of one side can
   be close together. It does not use the creepage rule and says so. KiCad's DRC checks both rules on the routed board.
 - We checked that the rule is active in that check: with 6.6 mm in the rule file, KiCad reports errors on the
   same tracks.

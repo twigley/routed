@@ -24,7 +24,7 @@ Driver for two brushed DC motors. Two DRV8871, 6.5 V to 45 V, 2 A each, fuse, TV
 
 ## Last result
 
-pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
+Copperway at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 5m:
 
 - 44 connections, 0 open, 0 KiCad DRC errors, 71 s.
 - Message: NOT READY TO ORDER: below what jlcpcb can make: the input design: plated pad annular ring 0.15 mm, minimum 0.18 (12x).

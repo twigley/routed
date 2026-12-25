@@ -4,13 +4,13 @@ Design note, 13 December 2026. Use the same KiCad installation, device, fabricat
 
 ## Stage the inputs
 
-The [paired generator](../../pcbroute/bench/paired.py) reconstructs the 14 development cases in the [M9 report](../history/M9_REPORT.md) from the local corpus manifest. It copies the projects into a new directory and writes `frames.json` and `paired.yaml`. It does not require sending boards to an agent. The original historical run manifest was unavailable. These are new trials with an explicit JLCPCB profile.
+The [paired generator](../../copperway/bench/paired.py) reconstructs the 14 development cases in the [M9 report](../history/M9_REPORT.md) from the local corpus manifest. It copies the projects into a new directory and writes `frames.json` and `paired.yaml`. It does not require sending boards to an agent. The original historical run manifest was unavailable. These are new trials with an explicit JLCPCB profile.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m pcbroute.bench.paired .work/corpus .work/stage-v5 --budget 300s --timeout 600
-python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 --dry-run
-python -m pcbroute.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 \
+python -m copperway.bench.paired .work/corpus .work/stage-v5 --budget 300s --timeout 600
+python -m copperway.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 --dry-run
+python -m copperway.bench.suite .work/stage-v5/paired.yaml .work/trial-v5 \
     --cases machdyne-werkzeug --variants replay fixed capacity align power --seeds 0
 ```
 
@@ -21,12 +21,12 @@ Omit the filters on the last command to run the full suite. Four seeds (see [See
 | replay | Keep every original part. Remove the old routes and use the same writer and zone policy as the other frames. Seed 0 only. |
 | fixed | Keep mechanical anchors and U/IC parts. Replace the rest using the normal placer. |
 | hint | Let the placer rearrange the replay frame with `--hint`. No outline growth requested. |
-| capacity | Fixed frame with `PCBROUTE_PLACE_CAPACITY=1` |
-| align | Fixed frame with `PCBROUTE_PLACE_ALIGN=1` |
-| power | Fixed frame with `PCBROUTE_PLACE_POWER_ANCHORS=1` |
-| noregions | Fixed frame with `PCBROUTE_PLACE_REGIONS=0`: the placer ignores that cut-outs divide the board (see the [routability note](PLACEMENT_ROUTABILITY.md#on-by-default-2026-12-22)) |
+| capacity | Fixed frame with `COPPERWAY_PLACE_CAPACITY=1` |
+| align | Fixed frame with `COPPERWAY_PLACE_ALIGN=1` |
+| power | Fixed frame with `COPPERWAY_PLACE_POWER_ANCHORS=1` |
+| noregions | Fixed frame with `COPPERWAY_PLACE_REGIONS=0`: the placer ignores that cut-outs divide the board (see the [routability note](PLACEMENT_ROUTABILITY.md#on-by-default-2026-12-22)) |
 
-Each trial sets the other experiment switches to zero. The board regions are not an experiment any more: `fixed` and all other arms set `PCBROUTE_PLACE_REGIONS=1`, and only `noregions` sets 0. In a stage folder made before this change, `fixed` has the value 0 and the arm `regions` has 1. Do not pool the two. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
+Each trial sets the other experiment switches to zero. The board regions are not an experiment any more: `fixed` and all other arms set `COPPERWAY_PLACE_REGIONS=1`, and only `noregions` sets 0. In a stage folder made before this change, `fixed` has the value 0 and the arm `regions` has 1. Do not pool the two. Check that the tested revision implements the selected switches. The board used for footprint lookup comes from the staged project. Inspect the pinned references and keep-outs before interpreting a failure. The pinning rule approximates the user's mechanical intent.
 
 ## Standard sets (2026-12-22)
 
@@ -41,8 +41,8 @@ The [corpus coverage note](CORPUS_COVERAGE.md) proposes new standard sets. The l
 `corpus_table.csv` shows the corpus of each board. Boards of `corpus` are in `.work/corpus`. Boards of `corpus2` are in `~/corpus2/boards` in WSL, outside the repository, with the same layout and a `manifest.json` of the same format. Stage each corpus on its own:
 
 ```bash
-python -m pcbroute.bench.corpus .work/corpus .work/stage-a SLUG [SLUG ...] --budget 5m
-python -m pcbroute.bench.corpus ~/corpus2/boards .work/stage-b SLUG [SLUG ...] --budget 5m
+python -m copperway.bench.corpus .work/corpus .work/stage-a SLUG [SLUG ...] --budget 5m
+python -m copperway.bench.corpus ~/corpus2/boards .work/stage-b SLUG [SLUG ...] --budget 5m
 ```
 
 Report the result of each part and each cell apart. Count boards and owners, not runs: boards of one owner are not independent. The draw is by cell and by seed 20261222; it never used a routing result. Regenerate the lists with `scripts/corpus_sets.py` only when the corpus changes, and keep the old lists.
@@ -105,7 +105,7 @@ The default seeds are 0, 4, 8 and 12. The placer tries seeds s, s+1, s+2 and s+3
 
 Results that used the old seeds 0 to 3 are not independent samples. Seed 1 shares three of four candidates with seed 0, and so on. Such a set has fewer independent samples than its seed count shows. Its paired differences and pass counts are less certain than they look. Do not pool old and new results as if they had the same sample size. The old benchmark notes are not rewritten.
 
-The retry loop of `pcbroute auto` also adds the attempt number to the seed. A run with more than one attempt can therefore reach into the candidates of a neighbouring seed. Check the attempt count in the report before you treat two seeds as separate.
+The retry loop of `copperway auto` also adds the attempt number to the seed. A run with more than one attempt can therefore reach into the candidates of a neighbouring seed. Check the attempt count in the report before you treat two seeds as separate.
 
 ## Score and resume
 
@@ -117,14 +117,14 @@ The retry loop of `pcbroute auto` also adds the attempt number to the seed. A ru
 
 ## Smoke evidence
 
-On the development machine, the PCBench case `0003_kitspace_grove_adaptor` routed from the unrouted KiCad board with pcbroute XPU and from the matching DSN with the existing FreeRouting runner (`pcbroute/bench/freerouting_runner.py`, removed on 2026-12-22, see commit `938b28b`) using FreeRouting 2.1.0 and ten passes. Both had a 60-second router allowance and passed KiCad, optional engine and JLCPCB checks. The same engine measured 15.974 mm and 16.828 mm respectively, with zero vias each. This single case checks interoperability. The timed portions differ, so the results do not establish a speed advantage.
+On the development machine, the PCBench case `0003_kitspace_grove_adaptor` routed from the unrouted KiCad board with Copperway XPU and from the matching DSN with the existing FreeRouting runner (`copperway/bench/freerouting_runner.py`, removed on 2026-12-22, see commit `938b28b`) using FreeRouting 2.1.0 and ten passes. Both had a 60-second router allowance and passed KiCad, optional engine and JLCPCB checks. The same engine measured 15.974 mm and 16.828 mm respectively, with zero vias each. This single case checks interoperability. The timed portions differ, so the results do not establish a speed advantage.
 
 A 90-second designer replay pilot on `machdyne-werkzeug` left seven unconnected items on both internal attempts. KiCad reported zero error-severity violations. The JLCPCB check flagged nine plated pad rings, worst 0.15 mm against 0.18 mm. The CLI took 118.49 seconds plus 26.11 seconds for independent verification during concurrent work. Treat this as evidence of failure handling. The historical run used different conditions.
 
 ## Bounded local routing trial
 
 ```bash
-python -m pcbroute.bench.trial_move placed/board.kicad_pcb --ref R1 --dx 0.25 --dy 0 --budget 10
+python -m copperway.bench.trial_move placed/board.kicad_pcb --ref R1 --dx 0.25 --dy 0 --budget 10
 ```
 
 Use an unrouted placement without tracks or vias. Supply the original `--frame FILE` for a frame-based placement.

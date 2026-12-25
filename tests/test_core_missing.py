@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 import torch
 
-from pcbroute import device, progress
-from pcbroute.router import core
-from pcbroute.router.route import Router
+from copperway import device, progress
+from copperway.router import core
+from copperway.router.route import Router
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def nvidia(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(device, "is_hip", lambda: False)
-    monkeypatch.delenv("PCBROUTE_CORE", raising=False)
+    monkeypatch.delenv("COPPERWAY_CORE", raising=False)
     monkeypatch.setattr(core, "WHY", "the package pcbroute_core is not installed")
 
 
@@ -34,7 +34,7 @@ def test_note_names_the_path_that_runs(nvidia, monkeypatch):
     note = device.core_note("cuda")
     assert "core is missing" in note and "plain path" in note and "longer than on the CPU" in note and "wheels" in note
     assert "not installed" in note and ("C compiler" in note) == (sys.platform != "win32")
-    assert ("Start-pcbroute.cmd -Gpu" in note) == (sys.platform == "win32")
+    assert ("Start-copperway.cmd -Gpu" in note) == (sys.platform == "win32")
     assert device.core_note() == note
     _path(monkeypatch, "Triton scans")  # no core, Triton runs: a mild note, with the measured ratio
     note = device.core_note("cuda")
@@ -43,9 +43,9 @@ def test_note_names_the_path_that_runs(nvidia, monkeypatch):
 
 def test_cuda_loses_to_the_cpu_without_core_and_triton_on_every_system(monkeypatch):
     """Linux and WSL2 too, not only Windows: no C compiler means no Triton. --device cuda is not touched."""
-    from pcbroute.router import cpu_scan, sweep
-    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
-    monkeypatch.delenv("PCBROUTE_CORE", raising=False)
+    from copperway.router import cpu_scan, sweep
+    monkeypatch.delenv("COPPERWAY_DEVICE", raising=False)
+    monkeypatch.delenv("COPPERWAY_CORE", raising=False)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.Tensor, "to", lambda self, *_a, **_k: self)
     monkeypatch.setattr(torch, "zeros", lambda *a, device=None, **k: torch.empty(0))
@@ -57,9 +57,9 @@ def test_cuda_loses_to_the_cpu_without_core_and_triton_on_every_system(monkeypat
         monkeypatch.setattr(sweep, "available", lambda D: False)  # (no Triton, or no compiler)
         assert device.pick_device() == "cpu"
         assert device.pick_device("cuda") == "cuda"  # (asked for)
-        monkeypatch.setenv("PCBROUTE_DEVICE", "cuda")
+        monkeypatch.setenv("COPPERWAY_DEVICE", "cuda")
         assert device.pick_device() == "cuda"
-        monkeypatch.delenv("PCBROUTE_DEVICE")
+        monkeypatch.delenv("COPPERWAY_DEVICE")
         monkeypatch.setattr(sweep, "available", lambda D: True)  # (Triton starts: the card wins, as before)
         assert device.pick_device() == "cuda"
         monkeypatch.setattr(sweep, "available", lambda D: (_ for _ in ()).throw(AssertionError("Triton asked although the core runs")))
@@ -72,8 +72,8 @@ def test_cuda_loses_to_the_cpu_without_core_and_triton_on_every_system(monkeypat
 
 
 def test_amd_on_linux_keeps_the_card_when_triton_starts(monkeypatch):
-    from pcbroute.router import cpu_scan, sweep
-    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+    from copperway.router import cpu_scan, sweep
+    monkeypatch.delenv("COPPERWAY_DEVICE", raising=False)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch, "zeros", lambda *a, device=None, **k: torch.empty(0))
     monkeypatch.setattr(device, "is_hip", lambda: True)
@@ -86,9 +86,9 @@ def test_amd_on_linux_keeps_the_card_when_triton_starts(monkeypatch):
 def test_no_note_when_it_is_not_needed(nvidia, monkeypatch):
     monkeypatch.setattr(core, "load", lambda: None)
     assert device.core_note("cpu") is None  # (another device)
-    monkeypatch.setenv("PCBROUTE_CORE", "0")  # (the user turned it off)
+    monkeypatch.setenv("COPPERWAY_CORE", "0")  # (the user turned it off)
     assert device.core_note("cuda") is None
-    monkeypatch.delenv("PCBROUTE_CORE")
+    monkeypatch.delenv("COPPERWAY_CORE")
     monkeypatch.setattr(device, "is_hip", lambda: True)  # (an AMD card: another back end)
     assert device.core_note("cuda") is None
     monkeypatch.setattr(device, "is_hip", lambda: False)
@@ -124,8 +124,8 @@ def _dry_run(tmp_path, wheel: bool, arch="x86_64", gpu=True, path_only=""):
     (b / "nvidia-smi").write_text("#!/bin/sh\nexit " + ("0" if gpu else "1") + "\n")
     for f in (b / "uname", b / "nvidia-smi"):
         f.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PCBROUTE_")}
-    env.update(PATH=f"{b}:{path_only}" if path_only else f"{b}:{os.environ['PATH']}", PCBROUTE_WORK=str(tmp_path / "work"), PCBROUTE_KFD_NODES=str(tmp_path / "none"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COPPERWAY_")}
+    env.update(PATH=f"{b}:{path_only}" if path_only else f"{b}:{os.environ['PATH']}", COPPERWAY_WORK=str(tmp_path / "work"), COPPERWAY_KFD_NODES=str(tmp_path / "none"))
     if wheel:
         (root / "wheels").mkdir()
         (root / "wheels" / "pcbroute_core-0.1.0-cp312-abi3-manylinux_2_34_x86_64.whl").write_bytes(b"x")

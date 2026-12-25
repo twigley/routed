@@ -5,14 +5,14 @@ the page, read the [user guide](USER_GUIDE.md).
 
 ## Server
 
-Start the server with `pcbroute ui` or `python -m pcbroute.ui [--port 8765] [--no-browser]`. The server serves the page
+Start the server with `copperway ui` or `python -m copperway.ui [--port 8765] [--no-browser]`. The server serves the page
 at `GET /` and a JSON API under `/api`.
 
 - The server listens on 127.0.0.1 only. The Host header must be `localhost`, `127.0.0.1` or `::1`.
 - The server replaces `__TOKEN__` in the served HTML with a random token for each run. Every `/api` request must send
   this token in the header `X-Token`. The one exception is `GET /api/image`, so that `<img src>` works.
 - If the port is busy, the server tries the next 20 ports.
-- The server runs one job at a time. A job is `python -m pcbroute.cli auto ...` in its own process group.
+- The server runs one job at a time. A job is `python -m copperway.cli auto ...` in its own process group.
 
 ## Calls
 
@@ -25,7 +25,7 @@ at `GET /` and a JSON API under `/api`.
 | `POST /api/stop` | `{ok:true}`. The first call asks the job to end its search and to keep its result. A second call ends the job at once. |
 | `GET /api/image` | A PNG of the top view (`kicad-cli pcb render`) when it exists. Otherwise HTTP 404. |
 | `POST /api/open` `{what: folder/board}` | `{ok}`. Opens the output folder or the board in the file manager or the default app. |
-| `POST /api/pick` `{kind: file/folder, start}` | `{ok, path}`. `path` is null when the user cancels. The call opens a native file dialog on the machine that runs pcbroute. |
+| `POST /api/pick` `{kind: file/folder, start}` | `{ok, path}`. `path` is null when the user cancels. The call opens a native file dialog on the machine that runs Copperway. |
 
 ## Details
 
@@ -33,14 +33,14 @@ at `GET /` and a JSON API under `/api`.
   - a folder
   - a `.kicad_sch` file (its `<name>.kicad_pcb` sibling becomes `--frame`)
   - a `.kicad_pcb` file (route only)
-- A schematic without a board file is placed on an outline that pcbroute sizes by itself (2 layers). To control the
+- A schematic without a board file is placed on an outline that Copperway sizes by itself (2 layers). To control the
   outline, draw your own in KiCad.
-- The default output folder is `<project>/pcbroute-out/<name>-<YYYYmmdd-HHMMSS>`. The server refuses an explicit `out`
+- The default output folder is `<project>/copperway-out/<name>-<YYYYmmdd-HHMMSS>`. The server refuses an explicit `out`
   that already has files or lies inside `.git`.
 - `phase` while a job runs is `reading` (board jobs at the start), `placing` (schematic jobs at the start), `routing`,
   `resolving`, `finishing` or `checking`. A schematic job can return to `placing` for another attempt.
 - `stopping` is true from the first `/api/stop` until the job ends. The server makes the file that it named in the
-  environment variable `PCBROUTE_STOP_FILE` of the job. The job looks for it five times a second.
+  environment variable `COPPERWAY_STOP_FILE` of the job. The job looks for it five times a second.
 - `state` is `stopped` if the user stopped the job. `result` is then the routed board so far, or null if there was none. A
   job that ended before it saw the stop is `done`.
 - `progress` is the last progress event of the job, or null before the first event and when no job runs:
@@ -52,8 +52,8 @@ at `GET /` and a JSON API under `/api`.
 
 ### Progress events
 
-The server starts the job with the environment variable `PCBROUTE_PROGRESS=json`. The job then writes each event to
-stdout (to stderr with `--json`) as one line: `@pcbroute-progress ` and a JSON object. The server reads these lines and
+The server starts the job with the environment variable `COPPERWAY_PROGRESS=json`. The job then writes each event to
+stdout (to stderr with `--json`) as one line: `@copperway-progress ` and a JSON object. The server reads these lines and
 keeps them out of `log`. Other programs can use the same variable. There are at most about two events in a second.
 - `result` has these fields: `{verdict, tone, headline, unrouted, drv, vias, size_mm, seconds, board, board_win, report,
   open_connections, open_hidden, stopped}`. `stopped` is a sentence for the user, or null for a run that ended by itself.

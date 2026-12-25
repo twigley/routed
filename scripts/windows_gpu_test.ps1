@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-  Tests pcbroute with an Nvidia card on native Windows: a new install in its own folder, then scripts\gpu_test.py.
+  Tests copperway with an Nvidia card on native Windows: a new install in its own folder, then scripts\gpu_test.py.
 .DESCRIPTION
   One command, in the folder of the ZIP file:
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_gpu_test.ps1
   It needs KiCad 10, an Nvidia driver 595 or newer, 10 GB of free disk space and 2.4 GB of download. It needs no administrator
   rights and changes no Windows settings. The results are in gpu-test-results. ASCII only: Windows PowerShell 5.1.
 .PARAMETER Folder
-  Where to install. Default: %USERPROFILE%\pcbroute-gpu-test. Delete it after the test.
+  Where to install. Default: %USERPROFILE%\copperway-gpu-test. Delete it after the test.
 .PARAMETER Quick
   Two small boards only.
 .PARAMETER Reference
   tracks.json from the WSL2 test of the same PC.
 #>
 [CmdletBinding()]
-param([string]$Folder = (Join-Path $env:USERPROFILE 'pcbroute-gpu-test'), [switch]$Quick, [string]$Reference = '')
+param([string]$Folder = (Join-Path $env:USERPROFILE 'copperway-gpu-test'), [switch]$Quick, [string]$Reference = '')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Results = Join-Path $Root 'gpu-test-results'
@@ -23,7 +23,7 @@ $smi = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue
 if (-not $smi) { Write-Host 'PROBLEM: nvidia-smi was not found. Install the Nvidia driver from https://www.nvidia.com/drivers, then start again.'; exit 1 }
 & $smi.Source '--query-gpu=name,driver_version' '--format=csv,noheader'
 
-$env:PCBROUTE_WORK = $Folder
+$env:COPPERWAY_WORK = $Folder
 $Py = Join-Path $Folder 'mamba\envs\pcbroute\python.exe'
 $t = Get-Date
 $log = Join-Path $Results 'windows-setup.txt'

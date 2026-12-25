@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from scipy.special import jv
 
-from pcbroute.constraints import impedance as zi
-from pcbroute.constraints import ipc2221
+from copperway.constraints import impedance as zi
+from copperway.constraints import ipc2221
 
 
 def test_ipc2221_known_point():

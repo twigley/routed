@@ -1,6 +1,6 @@
 ## Notes on the result
 
-All connections are routed and KiCad's DRC finds no error. pcbroute still ends with `RULES NOT MET` and exit code 2,
+All connections are routed and KiCad's DRC finds no error. Copperway still ends with `RULES NOT MET` and exit code 2,
 because the USB pair misses rules of the rules file. A person must look at the pair:
 
 - The pair from R1 and R2 to U1 meets its pair rule: coupled on 80 % of its length, lengths 0.04 mm apart.

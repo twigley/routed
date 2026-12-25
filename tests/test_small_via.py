@@ -12,9 +12,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from pcbroute.router import board as bmod
-from pcbroute.router import route, small_via
-from pcbroute.router.route import Router
+from copperway.router import board as bmod
+from copperway.router import route, small_via
+from copperway.router.route import Router
 
 MINS = {"min_via_diameter": 0.4, "min_through_hole_diameter": 0.2, "min_via_annular_width": 0.1, "min_hole_clearance": 0.2,
         "min_hole_to_hole": 0.25, "min_copper_edge_clearance": 0.3, "min_track_width": 0.15}
@@ -439,7 +439,7 @@ def test_a_pad_of_a_plane_net_gets_the_smaller_via(tmp_path, anywhere):
 
 
 def test_a_repair_that_is_taken_back_gives_the_smaller_via_its_size_back(tmp_path):
-    from pcbroute.router import rejoin
+    from copperway.router import rejoin
     r, _ = _run(_board(tmp_path, _walled(0.46)))
     segs, vias = r.items()
     was = dict(r.b.rules.via_at)

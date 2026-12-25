@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute.router.board import load
-from pcbroute.verify import drc_kicad
+from copperway.router.board import load
+from copperway.verify import drc_kicad
 
 
 def _pcb(tmp_path):

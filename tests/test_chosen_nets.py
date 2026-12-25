@@ -1,4 +1,4 @@
-"""Route only chosen nets (--only-nets, --skip-nets; pcbroute/router/chosen.py): which nets they are, that the copper of
+"""Route only chosen nets (--only-nets, --skip-nets; copperway/router/chosen.py): which nets they are, that the copper of
 the other nets stays as it is, and that the result keeps "the chosen nets" and "the whole board" apart."""
 import json
 import re
@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.io import sexpr
-from pcbroute.router import board as bmod
-from pcbroute.router import chosen, route
-from pcbroute.router.route import Router
+from copperway import cli
+from copperway.io import sexpr
+from copperway.router import board as bmod
+from copperway.router import chosen, route
+from copperway.router.route import Router
 from tests.test_keep_tracks import DETOUR, FIX, _add, _pair_board, _spans
 
 NETS = ["/usb/D+", "/usb/D-", "CLK_N", "CLK_P", "Net-(U1-A{slash}B)", "SDA", "VBUS"]
@@ -135,7 +135,7 @@ def test_two_runs_connect_the_board(tmp_path):
 def test_an_unknown_name_stops_before_anything_is_written(tmp_path, capsys):
     rc, rep, _ = _route(_three(tmp_path), tmp_path / "out", "--only-nets", "Q*")
     assert rc == 1 and not rep and not (tmp_path / "out").exists()
-    assert 'pcbroute: --only-nets "Q*": no net with two or more pads matches.' in capsys.readouterr().err
+    assert 'copperway: --only-nets "Q*": no net with two or more pads matches.' in capsys.readouterr().err
 
 
 def test_no_pass_touches_a_plane_that_is_left_out(tmp_path):
@@ -170,8 +170,8 @@ def _rep(mine=0, others=0, routing_errors=0, checked=True, **more):
 @pytest.mark.parametrize("rep, ok, words, status", [
     (_rep(0, 1), True, ["All connections of the chosen nets routed", "NOT READY TO ORDER: 1 connection(s) are open in nets that were left out"],
      "CHOSEN NETS CONNECTED; WHOLE BOARD NOT CONNECTED (1 open in nets left out)"),
-    (_rep(0, 0), True, ["the whole board connected, but this run did not route the 1 net(s)", "pcbroute verify --strict"],
-     "CHOSEN NETS CONNECTED; WHOLE BOARD CONNECTED (1 net(s) left out: run pcbroute verify)"),
+    (_rep(0, 0), True, ["the whole board connected, but this run did not route the 1 net(s)", "copperway verify --strict"],
+     "CHOSEN NETS CONNECTED; WHOLE BOARD CONNECTED (1 net(s) left out: run copperway verify)"),
     (_rep(2, 1), False, ["2 connection(s) of the chosen nets are missing", "1 connection(s) are open in nets"],
      "CHOSEN NETS INCOMPLETE; WHOLE BOARD NOT CONNECTED (1 open in nets left out)"),
     (_rep(2, 0), False, ["2 connection(s) of the chosen nets are missing"], "CHOSEN NETS INCOMPLETE; WHOLE BOARD NOT CONNECTED"),
@@ -264,7 +264,7 @@ def test_a_schematic_is_refused(tmp_path, stub, capsys):
 
 def test_critical_nets_by_hand_then_the_rest_on_a_real_board(tmp_path):
     """The designer's tracks of two nets of the ecc83 board stay. Run 1 routes some of the other nets, run 2 the rest."""
-    from pcbroute.verify import drc_kicad
+    from copperway.verify import drc_kicad
     if not drc_kicad.find_kicad_cli():
         pytest.skip("kicad-cli not found")
     hand = {"Net-(P1-PM)", "Net-(U1A-G)"}

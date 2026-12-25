@@ -2,7 +2,7 @@
 
     python scripts/core_ab.py OLD.whl NEW.whl [--repeats 6] [--board BOARD.kicad_pcb ...] [--out FOLDER]
 
-Run it with the Python of pcbroute, on a PC that does nothing else. Nothing is installed: each wheel is unpacked into FOLDER.
+Run it with the Python of copperway, on a PC that does nothing else. Nothing is installed: each wheel is unpacked into FOLDER.
 The wheels run in turn (old new, new old, old new ...), each time in a new process. A run that has a result is not repeated.
 It takes about 15 to 40 minutes.
 
@@ -37,12 +37,12 @@ BOARDS = (*(ROOT / "tests" / "fixtures" / p for p in ("pic_programmer/pic_progra
 
 
 def child(small: bool) -> dict:
-    """The kernel times (ms) and a hash of each result, with the wheel in PCBROUTE_CORE_SITE."""
+    """The kernel times (ms) and a hash of each result, with the wheel in COPPERWAY_CORE_SITE."""
     import torch
-    site = os.environ["PCBROUTE_CORE_SITE"]
+    site = os.environ["COPPERWAY_CORE_SITE"]
     sys.path.insert(0, site)
     import amd_session as ses
-    from pcbroute.router import core, grid
+    from copperway.router import core, grid
     pc = core.load()
     if pc is None or not Path(pc.__file__).resolve().is_relative_to(Path(site).resolve()):
         raise SystemExit(f"the core of this wheel does not start: {core.WHY or pc}")
@@ -132,7 +132,7 @@ def main(argv=None) -> int:
     def run(name, step, cmd):
         res = sites[name] / f"{step}.json"
         if not res.exists():
-            env = {**os.environ, "PCBROUTE_CORE_SITE": str(sites[name] / "site"), "PCBROUTE_CORE": "1"}
+            env = {**os.environ, "COPPERWAY_CORE_SITE": str(sites[name] / "site"), "COPPERWAY_CORE": "1"}
             tmp = res.with_suffix(".tmp")
             with res.with_suffix(".log").open("w", encoding="utf-8") as f:
                 code = subprocess.run([sys.executable, "-W", "ignore", *map(str, cmd(tmp))], env=env, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT).returncode

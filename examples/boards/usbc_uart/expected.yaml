@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: usbc_uart
 purpose: USB-C to 3.3 V UART adapter. CH340C, ESD protection on the data pair, polyfuse, 3.3 V regulator.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 55        # as pcbroute counts them, after the pours
+connections: 55        # as copperway counts them, after the pours
 shows:
   - a USB 2.0 differential pair that passes through the pads of an ESD part
   - a USB-C connector with 0.5 mm pad pitch and two pads for each data line

@@ -1,9 +1,9 @@
 """A copper layer with a user name ("PWR.Cu" for In2.Cu): KiCad's reports use the user name, the router the canonical one."""
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router.grid import Grid
-from pcbroute.router.route import thermal_spokes
+from copperway.router import board as bmod
+from copperway.router.grid import Grid
+from copperway.router.route import thermal_spokes
 from tests.test_router import _board
 
 
@@ -36,7 +36,7 @@ def test_a_kept_via_below_the_board_minimums_is_written_at_the_minimums(tmp_path
     import json
     import re
 
-    from pcbroute.router.route import write
+    from copperway.router.route import write
     p = _board(tmp_path)
     zone = '(zone (net 2) (net_name "B") (layer "B.Cu") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))'
     via = lambda x, d: f'(via (at {x} 2) (size {d}) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))'  # noqa: E731
@@ -56,7 +56,7 @@ def test_dangling_kept_vias_are_taken_out_after_the_drc():
     """opentendo-motherboard, twistedfields-driver-module: kept vias that KiCad reports as dangling (one layer only)."""
     from types import SimpleNamespace
 
-    from pcbroute.router.route import loose_kept_vias
+    from copperway.router.route import loose_kept_vias
     via = lambda x, y: {"description": "Via [/GND] on F.Cu - B.Cu", "pos": {"x": x, "y": y}}  # noqa: E731
     kept = [(1.0, 1.0, 0.8, 0.4, "A", False), (2.0, 2.0, 0.8, 0.4, "A", True), (3.0, 3.0, 0.8, 0.4, "A", False),
             (4.0, 4.0, 0.8, 0.4, "A", True), (5.0, 5.0, 0.8, 0.4, "A", False)]

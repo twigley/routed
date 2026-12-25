@@ -23,7 +23,7 @@ existed after that. This note compares the current commit with the last commit b
 - **Order.** One run at a time. Each board runs on both commits before the next board starts. The commit that goes
   first alternates from board to board, so that a slow drift of the machine affects both.
 - **Quiet machine.** No other work ran on the machine during the timed runs, and we did not connect to it.
-- **Verification.** `pcbroute verify --strict --fab jlcpcb` ran after all timed runs. The verifier of the new commit
+- **Verification.** `copperway verify --strict --fab jlcpcb` ran after all timed runs. The verifier of the new commit
   checked the boards of both commits.
 - **Failures.** A run without a report counts as a failure. It stays in the total.
 

@@ -58,7 +58,7 @@ during the negotiation. Neither study read that source in full. Its evidence is 
 - **Have it?** Only after legalisation (`_improve`, `route.py:2240`). Before that, each connection runs pad to pad on a fixed tree (`_mst`, `:119`), and `_costs` gives no discount on the net's own tracks.
 - **This contradicts our notes.** `DENSE_BOARDS.md` expects little because only nets with three or more pads gain. From `corpus_table.csv` I calculate that such nets hold at least 49 to 71 % of the connections on eight dense development boards. That includes ground and supply nets, so the useful share is lower.
 - **Fit:** good. Footprints are merged per net (`_net_foot`, `:838`), so shared cells really free space.
-- **Cheap test:** first count open connections by pads per net, without plane nets. If nets with three or more pads hold under a third, stop. Otherwise make the net's own track cells cost 0.2 in the PyTorch path (`PCBROUTE_CORE=0` in both arms), with fixed rounds and three orders.
+- **Cheap test:** first count open connections by pads per net, without plane nets. If nets with three or more pads hold under a third, stop. Otherwise make the net's own track cells cost 0.2 in the PyTorch path (`COPPERWAY_CORE=0` in both arms), with fixed rounds and three orders.
 
 ### C. Give each ball its own via place (struggles 1 and 2)
 

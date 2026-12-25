@@ -1,22 +1,22 @@
 # Reference
 
-Updated 2026-12-21. Run `pcbroute <command> --help` for every option.
+Updated 2026-12-21. Run `copperway <command> --help` for every option.
 
 ## Commands
 
 ```bash
-pcbroute auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and your floorplan (the usual case)
-pcbroute auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
-pcbroute auto board.kicad_pcb -o out/ [--keep-tracks all|locked] # placed board: route only
-pcbroute auto board.kicad_pcb --skip-nets "USB_*" -o out/       # placed board: leave some nets out
-pcbroute place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
-pcbroute import board.PcbDoc -o out/                            # board of another tool -> out/import/board.kicad_pcb
-pcbroute verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [-c rules.yaml] [--critical-nets nets.json]
-pcbroute report out/                                            # the result in words
-pcbroute ui                                                     # local web page
+copperway auto board.kicad_sch --frame board.kicad_pcb -o out/   # schematic and your floorplan (the usual case)
+copperway auto board.kicad_sch --layers 4 --both-sides -o out/   # schematic only: outline sized by the tool
+copperway auto board.kicad_pcb -o out/ [--keep-tracks all|locked] # placed board: route only
+copperway auto board.kicad_pcb --skip-nets "USB_*" -o out/       # placed board: leave some nets out
+copperway place board.kicad_sch --frame board.kicad_pcb -o placed/   # placement only
+copperway import board.PcbDoc -o out/                            # board of another tool -> out/import/board.kicad_pcb
+copperway verify out/best/board.kicad_pcb [--strict] [--schematic board.kicad_sch] [--fab jlcpcb|pcbway|none] [-c rules.yaml] [--critical-nets nets.json]
+copperway report out/                                            # the result in words
+copperway ui                                                     # local web page
 ```
 
-`pcbroute auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
+`copperway auto` takes a schematic (`.kicad_sch`: place, then route) or a placed board (`.kicad_pcb`: route only).
 `auto` routes with the GPU router. It is the only router. It takes a rules file (`-c rules.yaml`) and a guides file
 (`--guides guides.yaml`). See
 [Give rules that KiCad does not hold](USER_GUIDE.md#give-rules-that-kicad-does-not-hold-rules-file). It reads
@@ -27,13 +27,13 @@ gets the IPC-2221B clearance for it, where that is more than its KiCad net class
 rule and lists it in `rule_audit.rules_file`. `-c none` turns this off.
 `auto` also takes a board of another tool (Altium, Eagle, PADS, Allegro, EasyEDA, gEDA). They import it with
 `kicad-cli pcb import` into `<output>/import/` and print warnings about missing rules, outline or nets. The import needs
-KiCad 10 or newer and stops with a message when `kicad-cli` is too old or missing. `pcbroute import` does only the import
+KiCad 10 or newer and stops with a message when `kicad-cli` is too old or missing. `copperway import` does only the import
 and the check. The rules that KiCad writes (`.kicad_pro`, `.kicad_dru`) are copied next to the imported board. If it
-writes none, pcbroute uses its defaults and says so. See [Start from a board of another tool](USER_GUIDE.md#start-from-a-board-of-another-tool).
+writes none, Copperway uses its defaults and says so. See [Start from a board of another tool](USER_GUIDE.md#start-from-a-board-of-another-tool).
 
 | Option | Meaning |
 |---|---|
-| `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board are pinned. Parts in KiCad's pile outside the outline are placed by pcbroute |
+| `--frame F.kicad_pcb` | The board with your outline and placed parts. Parts on the board are pinned. Parts in KiCad's pile outside the outline are placed by Copperway |
 | `--hint` | With `--frame`, allow unlocked parts to move. Lock parts with strict mechanical requirements in KiCad. The outline stays fixed by default |
 | `--allow-outline-growth` | Requires schematic `auto` with `--frame --hint`. Try 10% and 20% enlargement on free sides of eligible rectangular frames. Review `outline_delta_mm` |
 | `--fp-board` | Use this board as a footprint source for schematic placement before consulting libraries |
@@ -51,13 +51,13 @@ The time budget is approximate: the writes and the final checks can finish after
 after the routing share one limit: as long as the budget, but at least 2 minutes. If less than that is left, a check
 that the result needs still gets 1.5 times as long as the first check took. The progress line says `waiting for KiCad`
 and shows the time that is left. If the first check does not finish, the board is written and the result is
-`NOT CHECKED`. If a later check does not finish, pcbroute keeps the last board that KiCad checked.
+`NOT CHECKED`. If a later check does not finish, Copperway keeps the last board that KiCad checked.
 If time runs out between attempts, `auto` keeps the best completed route.
 
 **Stop a run.** Ctrl+C during `auto` or `revise` brings the end of the time budget forward. The negotiation ends after the
 current batch of searches, the router has at most 30 seconds more to settle and tidy, and the run then writes and checks
 the board as at the end of the budget. No new placement attempt starts. The web page does the same through a file: the run
-looks for the file named in the environment variable `PCBROUTE_STOP_FILE`, so this works on Windows and on Linux. `pcbroute
+looks for the file named in the environment variable `COPPERWAY_STOP_FILE`, so this works on Windows and on Linux. `Copperway
 place`, `import` and `verify` have no such stop: Ctrl+C ends them.
 
 | When the stop comes | Result | Exit code |
@@ -75,7 +75,7 @@ placer stops the detailed moves (`refine`, `tidy`) and starts no repeat legalisa
 the parts that no pass could place stay in the `unplaced` list. The first legalisation pass can still
 use the reserve, because it gives the legal layout. It has a hard limit too: at most 15 seconds before the end of the
 budget, the placement stops with an error if not all parts have a legal spot. A call of `kicad-cli` gets the time that
-is left, but at least 20 seconds. `pcbroute place` has no budget, so it has no limit. Inspect `placement_s`,
+is left, but at least 20 seconds. `copperway place` has no budget, so it has no limit. Inspect `placement_s`,
 `route_wall_s`, `budget_expired` and the unplaced list on each relevant attempt.
 
 For schematic input, `place` and `auto` check the written placement with KiCad before routing.
@@ -112,7 +112,7 @@ It takes the rules file from `-c`, or from the `report.json` beside the board. `
 
 ## Strict verification
 
-For automated checks, run `pcbroute verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
+For automated checks, run `copperway verify out/best/board.kicad_pcb --strict --fab jlcpcb`.
 The default profile is JLCPCB. The JSON field `ok` follows the command exit code.
 
 | Exit | Meaning with `--strict` |
@@ -122,7 +122,7 @@ The default profile is JLCPCB. The JSON field `ok` follows the command exit code
 | 2 | A check failed or you disabled the fab check with `--fab none`. |
 
 `checks.kicad_cli` and `checks.fab` show the status of each check. `copper` gives the track segments, vias and track
-length from pcbroute's own board reader, and KiCad DRC gives the errors and open connections. Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
+length from Copperway's own board reader, and KiCad DRC gives the errors and open connections. Cost and layout advice do not block a pass. Check the scope in `practice.fab_coverage`.
 The limits cover only the selected fabrication profile. They cannot establish product compliance.
 
 Strict verification stages a writable copy with the board's project and custom rules. KiCad refills zones
@@ -151,14 +151,14 @@ reference layer targets, supplier assumptions, and advisory mask and assembly ch
 
 ## KiCad's check and your libraries
 
-`kicad-cli` loads all libraries of your global library tables at each start. For its own checks, pcbroute starts it with
+`kicad-cli` loads all libraries of your global library tables at each start. For its own checks, Copperway starts it with
 a temporary settings folder that has empty tables. The check then takes about half the time. Your KiCad settings do not
 change. The project's own library table, design rules, severities and text variables still count, and so does your
 `kicad_advanced` file.
 
 - These checks do not compare footprints with their libraries (`lib_footprint_issues`, `lib_footprint_mismatch`).
-  `pcbroute verify` does, with your own settings. So does every check of a project that makes one of the two an error.
-- If KiCad crashes or writes no complete report with this folder, pcbroute repeats the check with your own settings.
+  `copperway verify` does, with your own settings. So does every check of a project that makes one of the two an error.
+- If KiCad crashes or writes no complete report with this folder, Copperway repeats the check with your own settings.
 - The export of the netlist, the import of boards and the search for footprints always use your own settings.
 
 ## Placement diagnostics
@@ -174,7 +174,7 @@ area reserved for a part) can reach the cut-out. The pads and holes keep their c
 before. The [placement and routability note](design/PLACEMENT_ROUTABILITY.md#on-by-default-2026-12-22) gives the
 measurements.
 
-When this rule acts, `pcbroute place` and `pcbroute auto` print a sentence, and `placement.json` (for `auto`, also the
+When this rule acts, `copperway place` and `copperway auto` print a sentence, and `placement.json` (for `auto`, also the
 attempt in `report.json`) has the field `regions`:
 
 | Field | Meaning |
@@ -185,8 +185,8 @@ attempt in `report.json`) has the field `regions`:
 | `note` | The same in one or two sentences |
 
 The rule reads the areas from the parts that are fixed in the frame, for example connectors. It does not act when no
-frame is given, when pcbroute cannot read the board edge as closed lines, or when the connections of the fixed parts already pass
-the gap. To turn it off, set `PCBROUTE_PLACE_REGIONS=0`.
+frame is given, when Copperway cannot read the board edge as closed lines, or when the connections of the fixed parts already pass
+the gap. To turn it off, set `COPPERWAY_PLACE_REGIONS=0`.
 
 ### Openings in the solder mask
 
@@ -195,7 +195,7 @@ second net to it. KiCad reports that as `solder_mask_bridge`. An opening over pa
 It also keeps two pads of different parts apart when the mask expansion and the minimum web of the project need more
 room than the copper clearance. This part is off when the project does not make `solder_mask_bridge` an error.
 A filled rectangle or polygon that is drawn on the board keeps whole parts away. To use the older, simpler rule, set
-`PCBROUTE_PLACE_MASK=0`. See the [measurements](design/PLACEMENT_ROUTABILITY.md#solder-mask-openings-2026-12-22).
+`COPPERWAY_PLACE_MASK=0`. See the [measurements](design/PLACEMENT_ROUTABILITY.md#solder-mask-openings-2026-12-22).
 
 ### Compare two placements
 
@@ -203,7 +203,7 @@ To compare two placements of one design before you route them, print their measu
 trees, crossings, track demand):
 
 ```bash
-python -m pcbroute.place.routability designer.kicad_pcb placed.kicad_pcb
+python -m copperway.place.routability designer.kicad_pcb placed.kicad_pcb
 ```
 
 A net that has a pour on one of the boards is left out on all of them. The measures describe the placement. They
@@ -212,11 +212,11 @@ do not predict the result of the router.
 Placement copies the schematic project's `.kicad_dru` file. Reconcile different frame rules or affected
 frame net names on a copy before you place parts. Use a fresh output directory.
 
-Set `PCBROUTE_PIN_ACCESS=1` for a schematic run to record `pin_access` in each placement log.
+Set `COPPERWAY_PIN_ACCESS=1` for a schematic run to record `pin_access` in each placement log.
 This adds a CPU routing grid to the placement time and memory cost. To check an existing placement, run
 
 ```bash
-python -m pcbroute.place.pin_access placed/board.kicad_pcb --fab jlcpcb --routed out/best/board.kicad_pcb
+python -m copperway.place.pin_access placed/board.kicad_pcb --fab jlcpcb --routed out/best/board.kicad_pcb
 ```
 
 Use the same fab profile as the router. The standalone probe defaults to `none`. The optional routed board
@@ -231,7 +231,7 @@ The GPU router checks the board in a fresh folder before it publishes the result
 If an old rule file would apply to the new board, the command stops and asks for another folder.
 
 On WSL and Windows, `auto` writes `out/report.json` as a regular file that Windows can open.
-A successful rerun replaces an older pcbroute link with this file.
+A successful rerun replaces an older Copperway link with this file.
 On native Linux, `auto` normally links the report to `best/summary.json`.
 
 The router exchanges the complete `best` folder in one step when the filesystem supports it.
@@ -241,12 +241,12 @@ These steps are separate. If the process stops abruptly, check for a `.publish-*
 Compare `report.json` with `best/summary.json` before using a result from an interrupted run.
 Choose a fresh folder if `best` contains subfolders or links.
 
-For `pcbroute auto <sch> --frame <pcb> -o out`:
+For `copperway auto <sch> --frame <pcb> -o out`:
 
 ```
 out/best/<name>.kicad_pcb     the routed board, KiCad 10 format (also .kicad_pro, .kicad_dru if you have one)
 out/best/report.json          the router's report for that board (open_connections, quality, skipped_rules, geometry, DRC)
-out/report.json               summary over all placement attempts (the file `pcbroute report` reads)
+out/report.json               summary over all placement attempts (the file `copperway report` reads)
 out/framed_s1/placed/         the placed board of that attempt, placement.json, netlist
 out/framed_s1/best/           the routed board of that attempt
 out/framed_s1.6/...           a second attempt (more spacing), only if the first was not clean
@@ -285,7 +285,7 @@ Top of `out/report.json` (the best attempt; also repeated under `best` and in `a
 | `kept_copper` | GPU router: the existing copper that it kept. See [Kept copper](#kept-copper) |
 | `chosen_nets` | Only with `--only-nets` or `--skip-nets`: see [Chosen nets](#chosen-nets). The fields above stay about the whole board |
 
-`pcbroute report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
+`copperway report` prints one of these results: `BOARD CLEAN`, `ROUTER CLEAN (board DRC has errors)`,
 `ROUTER CLEAN (board DRC not run)`, `CONNECTED, router DRC errors`, `INCOMPLETE`,
 `CONNECTED, NOT CHECKED (KiCad's DRC did not finish)`, `RULES NOT MET (no KiCad error, but rules of your rules file are
 not met)`. A run that left nets out has its own words: see [Chosen nets](#chosen-nets). With unmet rules, `CONNECTED, router DRC errors` and `INCOMPLETE` end with `, RULES NOT MET`.
@@ -295,7 +295,7 @@ not met)`. A run that left nets out has its own words: see [Chosen nets](#chosen
 `open_connections` is in `out/report.json` and in `out/best/report.json`. It has one row for each item in KiCad's list
 of unconnected items, sorted by net, so its length equals `unrouted`. An empty list means that KiCad found none.
 KiCad lists at most 499 items. If `kicad_cli.unconnected_capped` is `true`, more connections are open than the list shows.
-The router's own count of connections that it did not settle is `unrouted` in the report of `pcbroute.router.route`.
+The router's own count of connections that it did not settle is `unrouted` in the report of `copperway.router.route`.
 The field is missing or `null` if KiCad did not check the board.
 
 ```json
@@ -308,7 +308,7 @@ The field is missing or `null` if KiCad did not check the board.
 |---|---|
 | `net` | The net that is not complete |
 | `ends` | The two pieces of copper that are not joined |
-| `kind` | `pad`, `track`, `via`, `pour` or `other` (text that pcbroute does not recognise) |
+| `kind` | `pad`, `track`, `via`, `pour` or `other` (text that Copperway does not recognise) |
 | `part`, `pad` | The part reference and the pad number. `null` if the end is not a pad |
 | `layer` | The layer name that KiCad gives. A via can name two layers. `null` for a through-hole pad, which is on every copper layer |
 | `x`, `y` | The position in mm, in the coordinates of the board file |
@@ -318,8 +318,8 @@ The field is missing or `null` if KiCad did not check the board.
 `match` says how well KiCad's row fits the router's connection: `ends` (the same two pieces of copper), `one end`, or
 `net` (only the net is the same).
 
-`pcbroute report` and the web page show the first 20 rows in plain words and the number of hidden rows.
-`pcbroute report` also prints a `why:` line with the count of each reason.
+`copperway report` and the web page show the first 20 rows in plain words and the number of hidden rows.
+`copperway report` also prints a `why:` line with the count of each reason.
 
 ### Reasons for open connections
 
@@ -480,7 +480,7 @@ the step never moves the copper of the other nets.
 While a connection that can get a smaller via is open, the steps before leave up to 5 % of the budget (at most 15 seconds) for it. A complete
 board does not run it.
 The run prints one line with the number, size and nets of these vias. To switch the step off, set the environment variable
-`PCBROUTE_SMALL_VIA=0`.
+`COPPERWAY_SMALL_VIA=0`.
 
 ### Kept copper
 
@@ -497,7 +497,7 @@ The GPU router can keep the tracks, arcs and vias that a placed board already ha
 - A locked tuning pattern keeps its tracks, and a kept track keeps its tuning pattern.
 - If one net of a differential pair has kept tracks, the other net follows them on its own side, at the pair's gap
   and width, as far as they go. Then it joins its pads as usual. The pair's length tuning counts the kept tracks.
-- `--rip-existing` and the router module (`python -m pcbroute.router.route`) keep only the locked items. The
+- `--rip-existing` and the router module (`python -m copperway.router.route`) keep only the locked items. The
   benchmark uses `--rip-existing`, so the designer's unlocked routing does not count as ours.
 - KiCad errors that the input board already had on kept copper do not count as routing errors. The fab check
   reports a problem on kept copper as "the input design", not as "our routing".
@@ -524,12 +524,12 @@ the board's settings ask for. With `--no-drc`, add them in KiCad with **Edit** >
 - All tracks, arcs and vias of the other nets are [kept copper](#kept-copper), whatever `--keep-tracks` says.
   `--keep-tracks locked` and `--rip-existing` replace only the unlocked copper of the nets that you named. The half of a
   pair that the router added keeps its copper.
-- `python -m pcbroute.router.route` has the same options. With them, it keeps all tracks by default.
+- `python -m copperway.router.route` has the same options. With them, it keeps all tracks by default.
 - No pass of the router adds copper to the other nets: no via to their planes, no repair of their pours, no wider tracks. The
   outlines of their pours stay. KiCad fills all pours of the output again.
 - KiCad saves the output board. A board of an older KiCad version then gets the newer file format, so the text of a kept item can
   change. The router compares each kept item with the input (`kept_copper.changed`).
-- `pcbroute revise` keeps the choice of the run. It stops if the guides file names a net that the run left out.
+- `copperway revise` keeps the choice of the run. It stops if the guides file names a net that the run left out.
 - A schematic input does not take these options.
 
 `chosen_nets` in `out/report.json` and `out/best/report.json`:
@@ -554,13 +554,13 @@ patterns cover every net, the run is a normal run with normal results.
 | `CHOSEN NETS CONNECTED` | All connections of the chosen nets are made. `, router DRC errors`, `, RULES NOT MET` or `, NOT CHECKED (KiCad's DRC did not finish)` can follow |
 | `CHOSEN NETS INCOMPLETE` | Some connections of the chosen nets are open |
 | `; WHOLE BOARD NOT CONNECTED (5 open in nets left out)` | KiCad finds 5 open connections in the other nets |
-| `; WHOLE BOARD CONNECTED (2 net(s) left out: run pcbroute verify)` | KiCad finds no open connection. Run `pcbroute verify --strict` for the verdict on the whole board |
+| `; WHOLE BOARD CONNECTED (2 net(s) left out: run copperway verify)` | KiCad finds no open connection. Run `copperway verify --strict` for the verdict on the whole board |
 | `; WHOLE BOARD NOT CHECKED` | KiCad did not check the board |
 
 `open_connections` lists the chosen nets first.
 
-The GPU path does not fill `practice` (the placement-distance checks). Run `pcbroute verify` on the result to get
-them. `pcbroute verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).
+The GPU path does not fill `practice` (the placement-distance checks). Run `copperway verify` on the result to get
+them. `copperway verify` reports `must` (the fab cannot build it), `cost` (extra charge) and `should` (layout advice).
 
 ## The legacy router (removed)
 
@@ -571,21 +571,21 @@ version that has the legacy router. See [what was ported and what was dropped](d
 
 Without `-c`, the router takes only the voltage clearances from net names (see [Commands](#commands)). For the other
 guesses it uses the board's rules, its own supply widths and its own pair names. To use all of the guesses, run
-`pcbroute infer-constraints`, check the file, and give it with `-c`.
+`copperway infer-constraints`, check the file, and give it with `-c`.
 
 ## Troubleshooting
 
 | What you see | Cause and fix |
 |---|---|
-| `kicad-cli (KiCad 10) not found` | Install KiCad 10 on Windows in the default folder, or set `PCBROUTE_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
+| `kicad-cli (KiCad 10) not found` | Install KiCad 10 on Windows in the default folder, or set `COPPERWAY_KICAD_CLI="/mnt/c/Program Files/KiCad/10.0/bin/kicad-cli.exe"` |
 | `no Edge.Cuts outline` | The frame has no closed outline on `Edge.Cuts`. Draw one and save. Lines, arcs, circles, rectangles, polygons and Bezier curves count, on the board and in footprints. Text on that layer does not count |
 | `NOT PLACED: [...]`, `unplaced` in the report, or `nothing placed` | Those parts did not fit inside the outline. Enlarge the outline, move big parts out of the way, or use `--hint` |
-| Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by pcbroute. Move parts in or out of the outline and save |
-| `pcbroute auto: rules.yaml: ...` or `pcbroute: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a guides key that the router does not use. The line names the key. Correct the file |
+| Parts did not move, or moved | A part on the board stays exactly where you put it. A part in the pile outside the outline is placed by Copperway. Move parts in or out of the outline and save |
+| `copperway auto: rules.yaml: ...` or `copperway: guides.yaml: ...` | The rules file or the guides file has a problem: an unknown key, a wrong value, a pattern that matches no net, or a guides key that the router does not use. The line names the key. Correct the file |
 | `no_footprint` lists parts in `placement.json` | Those symbols have no footprint and are not placed. Assign footprints in KiCad first. With `--frame`, a symbol with an empty footprint field is accepted when the frame holds a placed part with the same reference: that part stays fixed. `frame_kept` in `placement.json` lists these parts |
-| `warning: the step '...' failed (...)` | A tidy-up step after the search raised an error, often `OutOfMemoryError` on a card with little memory. The router undid that step and went on: the board is written and checked. `step_failures` in the report names the step. Run again with `PCBROUTE_DEVICE=cpu` to run every step, or report the error if it is not a memory error |
-| `warning: the graphics memory is full, also with a smaller batch` | The search ended early. The connections that were legal stay, the others are open. Use a card with more memory, or run with `PCBROUTE_DEVICE=cpu` |
-| `This board needs more memory than the device ... has` | The maps of the board do not fit in the memory of the card at the start. Run with `PCBROUTE_DEVICE=cpu` (`--device cpu` in `python -m pcbroute.router.route`), or use a larger `--pitch` for a coarser grid |
+| `warning: the step '...' failed (...)` | A tidy-up step after the search raised an error, often `OutOfMemoryError` on a card with little memory. The router undid that step and went on: the board is written and checked. `step_failures` in the report names the step. Run again with `COPPERWAY_DEVICE=cpu` to run every step, or report the error if it is not a memory error |
+| `warning: the graphics memory is full, also with a smaller batch` | The search ended early. The connections that were legal stay, the others are open. Use a card with more memory, or run with `COPPERWAY_DEVICE=cpu` |
+| `This board needs more memory than the device ... has` | The maps of the board do not fit in the memory of the card at the start. Run with `COPPERWAY_DEVICE=cpu` (`--device cpu` in `python -m copperway.router.route`), or use a larger `--pitch` for a coarser grid |
 | No GPU, slow | The router uses the CPU. `check-env` shows which device torch sees. See [GPU support](INSTALL.md#gpu-support) |
 | `UserWarning: Can't initialize Level Zero Sysman` on Intel | Harmless. Ignore it, or run `python -W ignore` |
 | `The netlist that kicad-cli made of ... is not complete` | KiCad left out the parts that the message names, twice. It does this with no error when it cannot read a sheet file. Open the schematic in KiCad, make sure that each sheet opens, and try again |
@@ -593,4 +593,4 @@ guesses it uses the board's rules, its own supply widths and its own pair names.
 | `NOT CHECKED: KiCad's design rule check did not finish` | The routed board is written. Open it in KiCad, press B to fill the pours, and run the Design Rules Checker. Do not order the board before that |
 | `kicad-cli did not finish the ... in 120 s` | `kicad-cli` stopped responding two times. Stop other `kicad-cli` processes, then try again |
 | `Placement stopped at the end of the time budget` | Give more time with `--budget`, or make the board larger. If the message says that pieces of the board edge are not a closed line, run the design rule check of KiCad and correct a malformed outline |
-| WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. pcbroute converts paths for `kicad-cli.exe` itself |
+| WSL paths | Windows `C:\a b\x.kicad_sch` is `"/mnt/c/a b/x.kicad_sch"`. Copperway converts paths for `kicad-cli.exe` itself |

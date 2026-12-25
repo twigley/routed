@@ -18,7 +18,7 @@ Status: design note, 2026-12-12. All four sections are implemented in the workin
   With the fallback, two KiCad 10.0.6 routes into one C: folder returned 0. PowerShell read the second input name
   and confirmed the regular report matched `best/summary.json`. A conflicting third input left all output files unchanged.
   Separate C: checks restored the prior result after an interrupted rename and a simulated locked report.
-- The first isolated run missed the local KiCad 9 engine. With `PCBROUTE_ENGINE_DIR` set to the existing build,
+- The first isolated run missed the local KiCad 9 engine. With `COPPERWAY_ENGINE_DIR` set to the existing build,
   all 31 tests in the six engine-related modules passed, including the 15 skipped earlier.
 - All 19 CUDA tests passed on an NVIDIA GeForce RTX 3070 Laptop GPU with CUDA 13.2, Triton and the Rust core.
 
@@ -33,7 +33,7 @@ Write a failing test for each case before changing the code.
 
 ## 1. Make the fab result count for every auto run
 
-In [cli.py](../../pcbroute/cli.py), use one success check for board and schematic runs.
+In [cli.py](../../copperway/cli.py), use one success check for board and schematic runs.
 Keep the routing result separate from the fab result. Use the same check for the final exit code and for stopping retries.
 
 | Result of a completed `auto` run | Exit code |
@@ -52,7 +52,7 @@ Keep that error visible in the report. Preserve the existing `verify` exit codes
 
 ## 2. Keep rules from previous runs out of the result
 
-Check [route.py](../../pcbroute/router/route.py) before the first KiCad design rule check (DRC).
+Check [route.py](../../copperway/router/route.py) before the first KiCad design rule check (DRC).
 Also check how `_auto_schematic` copies the best attempt. Both paths can merge files into existing folders.
 
 1. Reproduce the risk with two inputs named `board.kicad_pcb` in separate folders.
@@ -75,7 +75,7 @@ The first skips placement with 60 seconds or less. The second raises a smaller r
    Distinguish an expired budget from parts that did not fit. Never claim an unchecked board passed DRC.
 4. In `_cmd_report`, handle a null best attempt before reading its fields.
    Show the reason when available. Support older reports without a reason and board reports without a `best` key.
-   Update the [UI summary](../../pcbroute/ui/__main__.py) to make the same distinction.
+   Update the [UI summary](../../copperway/ui/__main__.py) to make the same distinction.
 
 Use a fake clock in the tests. Cover 10, 60 and 90 seconds, a new output folder,
 expiry during placement, all attempts unplaced and expiry after one completed route.

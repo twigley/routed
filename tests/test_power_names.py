@@ -1,7 +1,7 @@
 """Supply / ground net-name test shared by the router (track width) and the quality report."""
 import pytest
 
-from pcbroute.router.quality import _power
+from copperway.router.quality import _power
 
 SUPPLY = ["GND", "AGND", "VSS", "GNDA", "VCC", "VDD", "VCC_IO", "VDDA", "VBUS", "+5V", "+3V3", "+3.3V", "+1V8", "+12V",
           "-5V", "+VBATT", "PWR3V3", "PWR1V1", "PWR5V0", "PWR1V8", "3V3", "1V8", "5V", "12V", "3.3V", "5V_SYS",
@@ -27,7 +27,7 @@ def test_signal(prefix, name):
 
 
 def test_is_power_review_cases():
-    from pcbroute.constraints.infer import is_power
+    from copperway.constraints.infer import is_power
     for n in ["+VBATT", "+HV", "+5V", "VIN", "3V3", "PWR3V3", "USB_VBUS"]:
         assert is_power(n), n
     for n in ["+IN", "+OUT", "3V3_SW", "5V_SW", "VINP", "VIN_N", "IRQ_3V3", "TX_3V3", "SPI_3V3"]:  # signals / switch nodes

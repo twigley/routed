@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 import yaml
 
-from pcbroute.bench.paired import SWITCHES
-from pcbroute.io import sexpr
-from pcbroute.place import netlist, placer, run
+from copperway.bench.paired import SWITCHES
+from copperway.io import sexpr
+from copperway.place import netlist, placer, run
 
 
 def screen(case):

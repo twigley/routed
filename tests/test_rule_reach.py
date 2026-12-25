@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from pcbroute.router import board as bmod
-from pcbroute.router.grid import BLOCKED, Grid
-from pcbroute.router.route import Router
+from copperway.router import board as bmod
+from copperway.router.grid import BLOCKED, Grid
+from copperway.router.route import Router
 
 
 def _pad(ref, x, y, net, code, w=0.45, h=1.3, kind="smd", layers='"B.Cu"', drill=""):

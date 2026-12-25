@@ -3,8 +3,8 @@
 Status: current, 2026-12-09. numba scans are in the default setup scripts. They were measured on Linux/WSL2 x86_64
 (section 4), on a real Apple-silicon Mac (section 4b) and on native Windows (section 4c).
 
-The Triton scans (`pcbroute/router/sweep.py`) cut the relaxation from about 11,000 rounds to 70 to 232 on CUDA and
-Intel XPU. The CPU had only the plain shifted-tensor path. `pcbroute/router/cpu_scan.py` (with
+The Triton scans (`copperway/router/sweep.py`) cut the relaxation from about 11,000 rounds to 70 to 232 on CUDA and
+Intel XPU. The CPU had only the plain shifted-tensor path. `copperway/router/cpu_scan.py` (with
 `_cpu_scan_kernels.py`) is a numba port of the same kernels. numba is optional. Without it nothing changes.
 
 ## 1. What the Triton kernels do
@@ -70,9 +70,9 @@ One assumption remains: Triton rounds the python-float constants (sqrt2, TIE) in
 - `cpu_scan.py` has the same four functions as `sweep.py` (`available`, `via`, `relax`, `trace`). They work on
   zero-copy `.numpy()` views of CPU tensors. `trace` uses `.view(-1)`, which raises an error instead of copying a
   non-contiguous D. numba is imported on the first `available(D)`. At that point the code prints one line:
-  `cpu scans: numba <version>, <n> threads`. `PCBROUTE_CPU_SCAN=0` turns the scans off.
+  `cpu scans: numba <version>, <n> threads`. `COPPERWAY_CPU_SCAN=0` turns the scans off.
 - `grid.py` uses `S = cpu_scan if D.device.type == "cpu" else sweep` in place of the three direct `sweep.` calls.
-  CUDA and XPU (Triton, Rust core, graphs) are not changed. `import pcbroute` does not import numba (checked).
+  CUDA and XPU (Triton, Rust core, graphs) are not changed. `import copperway` does not import numba (checked).
 - Threads: `NUMBA_NUM_THREADS` (default: all cores). The threading layer is the default choice of numba (tbb, omp,
   workqueue).
 
@@ -95,10 +95,10 @@ Verdict: **exact**.
 
 Test setup: Linux/WSL2 x86_64, 8 cores (nproc = 8), numba 0.68.1, llvmlite 0.50.0, torch 2.15.0+xpu, machine otherwise
 idle. The table shows the router `seconds` from the JSON of
-`python -m pcbroute.router.route <board> <out> --device cpu --budget 300`. numba used 8 threads and a warm cache. Each
+`python -m copperway.router.route <board> <out> --device cpu --budget 300`. numba used 8 threads and a warm cache. Each
 value is the best of two runs, unless noted.
 
-| board | plain CPU (`PCBROUTE_CPU_SCAN=0`) | numba, cold cache | numba warm | rounds plain / numba | Intel XPU + Triton |
+| board | plain CPU (`COPPERWAY_CPU_SCAN=0`) | numba, cold cache | numba warm | rounds plain / numba | Intel XPU + Triton |
 |---|---|---|---|---|---|
 | si (8 conn.) | 116.2 / 119.6 s | 11.8 s | 1.3 / 1.4 s | 11,537 / 70 | 5.5 / 3.5 s |
 | ecc83 (20 conn.) | 31.3 / 32.8 s | (compile was in si's cold run) | 2.4 / 1.8 s | 11,639 / 232 | 8.5 / 3.7 s |
@@ -135,7 +135,7 @@ To reproduce the results:
 2. Run `python scripts/cpu_scan_bench.py`. It runs `si` and `ecc83`, plain against numba, cold then warm. It checks
    that the routes are identical and prints a JSON summary. `--board X` adds boards.
 3. For single runs, use
-   `PCBROUTE_CPU_SCAN=0|1 NUMBA_NUM_THREADS=n python -m pcbroute.router.route <board> <outdir> --device cpu --budget 300`.
+   `COPPERWAY_CPU_SCAN=0|1 NUMBA_NUM_THREADS=n python -m copperway.router.route <board> <outdir> --device cpu --budget 300`.
 4. Run the tests with `pytest tests/test_cpu_scan.py`.
 
 ## 4b. Measured on a real Mac
@@ -166,11 +166,11 @@ Test: `python scripts\cpu_scan_bench.py` on 2026-12-09 (8 cores, numba 0.68.1).
   (32,183 rounds) and left 48 of 125 connections unrouted. The CPU with numba routes the same board completely in
   35.6 s (1,409 rounds, 0 unrouted, 0 DRC errors, WSL2, 8 cores).
 
-So the default device is no longer "xpu whenever present". `pcbroute/device.py::pick_device` takes an Intel GPU only if
+So the default device is no longer "xpu whenever present". `copperway/device.py::pick_device` takes an Intel GPU only if
 its Triton scans work (`sweep.available`) or the CPU has no numba scans. Otherwise it takes the CPU. CUDA is not
 changed.
 
-Windows also sets `MKL_THREADING_LAYER=SEQUENTIAL` (`pcbroute/__init__.py`). The numpy of conda and PyTorch each load
+Windows also sets `MKL_THREADING_LAYER=SEQUENTIAL` (`copperway/__init__.py`). The numpy of conda and PyTorch each load
 their own `libiomp5md.dll`. This made `check-env` stop with `OMP: Error #15`.
 
 ## 5. Packaging

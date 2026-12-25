@@ -33,10 +33,10 @@ class Router:
         self.by_device, self.calls = by_device, []
 
     def __call__(self, cmd, **kw):
-        if "pcbroute.router.route" not in cmd:
+        if "copperway.router.route" not in cmd:
             return REAL_RUN(cmd, **kw)
         self.calls.append((cmd, kw))
-        i = cmd.index("pcbroute.router.route")
+        i = cmd.index("copperway.router.route")
         board, out = Path(cmd[i + 1]), Path(cmd[i + 2])
         code, rep = self.by_device[cmd[cmd.index("--device") + 1]]
         text = ""
@@ -158,13 +158,13 @@ def test_cpu_scan_bench_takes_exit_2_as_a_complete_route(monkeypatch, capsys):
     monkeypatch.setattr(subprocess, "run", r)
     assert _run_script(monkeypatch, "cpu_scan_bench.py", "--repeat", "1") == 0
     assert '"all_identical": true' in capsys.readouterr().out
-    assert [kw["env"]["PCBROUTE_CPU_SCAN"] for _, kw in r.calls] == ["0", "1", "0", "1"]
+    assert [kw["env"]["COPPERWAY_CPU_SCAN"] for _, kw in r.calls] == ["0", "1", "0", "1"]
 
 
 def test_amd_session_takes_exit_2_as_a_complete_route_and_ignores_an_old_report(monkeypatch, tmp_path):
     import types
     import amd_session
-    from pcbroute.router import route
+    from copperway.router import route
     out, code = tmp_path / "out", 2
 
     def fake_main(args):

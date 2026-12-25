@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: adc_frontend
 purpose: Two analogue inputs with filter and buffer, a 12-bit SPI converter (MCP3204), a 2.5 V reference, a filtered analogue supply.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 47        # as pcbroute counts them, after the pours
+connections: 47        # as copperway counts them, after the pours
 shows:
   - analogue and digital signals on one board with one ground pour
   - a keep-away between the SPI clock and the analogue nets (rules file)

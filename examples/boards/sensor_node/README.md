@@ -23,7 +23,7 @@ Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, 
 
 ## Last result
 
-pcbroute at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 3m:
+Copperway at commit `da2d1db`, on the CPU of a laptop with 4 threads, budget 3m:
 
 - 50 connections, 0 open, 0 KiCad DRC errors, 36 s.
 - Message: All connections routed, no design-rule errors from the routing.

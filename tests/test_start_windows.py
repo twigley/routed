@@ -1,4 +1,4 @@
-"""Start-pcbroute.cmd and scripts/start_windows.ps1: the first start, the checks before a download, the second start.
+"""Start-copperway.cmd and scripts/start_windows.ps1: the first start, the checks before a download, the second start.
 
 Nothing is downloaded or installed. The flow tests run the real Windows PowerShell 5.1 in a temp folder, with a stand-in
 for setup_env.ps1, for kicad-cli and for the environment's python.exe. They skip where there is no Windows PowerShell."""
@@ -27,10 +27,10 @@ public class P { public static int Main(string[] a) {
 """
 FAKE_SETUP = r"""
 param([switch]$DryRun, [switch]$ReplaceTorch, [string]$TorchIndex = '')
-Add-Content (Join-Path $PSScriptRoot 'setup-calls.txt') "dry=$DryRun replace=$ReplaceTorch torch=$TorchIndex work=$env:PCBROUTE_WORK"
+Add-Content (Join-Path $PSScriptRoot 'setup-calls.txt') "dry=$DryRun replace=$ReplaceTorch torch=$TorchIndex work=$env:COPPERWAY_WORK"
 if ($DryRun) { exit 0 }
 if (Test-Path (Join-Path $PSScriptRoot 'fail.txt')) { throw 'download failed' }
-$e = Join-Path $env:PCBROUTE_WORK 'mamba\envs\pcbroute'
+$e = Join-Path $env:COPPERWAY_WORK 'mamba\envs\pcbroute'
 New-Item -ItemType Directory -Force $e | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'fake_python.exe') (Join-Path $e 'python.exe') -Force
 Remove-Item (Join-Path $e 'broken.txt') -ErrorAction SilentlyContinue
@@ -48,9 +48,9 @@ def fake_python(tmp_path_factory):
 
 class Pc:
     def __init__(self, tmp, fake_python):
-        self.root = tmp / "my pcbroute"  # a space, as in a real user's folder
+        self.root = tmp / "my copperway"  # a space, as in a real user's folder
         (self.root / "scripts").mkdir(parents=True)
-        shutil.copy(ROOT / "Start-pcbroute.cmd", self.root)
+        shutil.copy(ROOT / "Start-copperway.cmd", self.root)
         shutil.copy(ROOT / "pyproject.toml", self.root)
         (self.root / "wheels").mkdir()
         self.wheel = self.root / "wheels" / "pcbroute_core-0.1.0-cp312-abi3-win_amd64.whl"
@@ -63,19 +63,19 @@ class Pc:
         self.desk = tmp / "desk"
         self.desk.mkdir()
         self.home.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if k.upper() not in ("PCBROUTE_WORK", "PCBROUTE_KICAD_CLI", "ONEDRIVE")}
+        self.env = {k: v for k, v in os.environ.items() if k.upper() not in ("COPPERWAY_WORK", "COPPERWAY_KICAD_CLI", "ONEDRIVE")}
         self.env.update(USERPROFILE=str(self.home), ProgramFiles=str(tmp / "pf"), ProgramW6432=str(tmp / "pf"),
                         LOCALAPPDATA=str(tmp / "lad"))
         self.env["ProgramFiles(x86)"] = str(tmp / "pf86")
         self.env["PATH"] = os.path.join(os.environ["SystemRoot"], "System32")
         self.kicad(tmp, "10.0.6")
-        self.envdir = self.home / "pcbroute" / "mamba" / "envs" / "pcbroute"
-        self.done = self.home / "pcbroute" / "setup-complete.txt"
+        self.envdir = self.home / "copperway" / "mamba" / "envs" / "pcbroute"
+        self.done = self.home / "copperway" / "setup-complete.txt"
 
     def kicad(self, tmp, version):
         exe = tmp / "kicad-cli.cmd"
         exe.write_text(f"@echo {version}\n")
-        self.env["PCBROUTE_KICAD_CLI"] = str(exe)
+        self.env["COPPERWAY_KICAD_CLI"] = str(exe)
 
     def nvidia(self, driver):  # a stand-in for the tool of the Nvidia driver
         d = self.home.parent / "nv"
@@ -84,7 +84,7 @@ class Pc:
         self.env["PATH"] += os.pathsep + str(d)
 
     def start(self, *args, typed=""):
-        r = subprocess.run(["cmd.exe", "/c", str(self.root / "Start-pcbroute.cmd"), "-ShortcutFolder", str(self.desk), *args],
+        r = subprocess.run(["cmd.exe", "/c", str(self.root / "Start-copperway.cmd"), "-ShortcutFolder", str(self.desk), *args],
                            capture_output=True, text=True, env=self.env, input=typed, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
@@ -102,11 +102,11 @@ def pc(tmp_path, fake_python):
 
 
 def test_start_files_are_ascii_and_change_no_policy():
-    for f in ("Start-pcbroute.cmd", "scripts/start_windows.ps1"):
+    for f in ("Start-copperway.cmd", "scripts/start_windows.ps1"):
         s = (ROOT / f).read_bytes()
         assert s.isascii()
         assert b"Set-ExecutionPolicy" not in s and b"RunAs" not in s and b"Invoke-Expression" not in s
-    cmd = (ROOT / "Start-pcbroute.cmd").read_text()
+    cmd = (ROOT / "Start-copperway.cmd").read_text()
     assert "-ExecutionPolicy Bypass" in cmd and "goto" not in cmd  # labels break in a .cmd with LF line ends
 
 
@@ -122,30 +122,30 @@ def test_first_start_then_second_start(pc):
     code, out = pc.start("-Yes")
     assert code == 0, out
     assert "KiCad 10.0.6" in out and "about 0.4 GB" in out
-    assert len(pc.setups()) == 1 and "replace=False torch=cpu" in pc.setups()[0] and str(pc.home / "pcbroute") in pc.setups()[0]
+    assert len(pc.setups()) == 1 and "replace=False torch=cpu" in pc.setups()[0] and str(pc.home / "copperway") in pc.setups()[0]
     calls = pc.calls()
-    assert any("pcbroute.ui.doctor" in c for c in calls)
-    assert any("--make-shortcut --dest " + str(pc.desk) in c for c in calls) and calls[-1] == "-m pcbroute.cli ui"
+    assert any("copperway.ui.doctor" in c for c in calls)
+    assert any("--make-shortcut --dest " + str(pc.desk) in c for c in calls) and calls[-1] == "-m copperway.cli ui"
     code, out = pc.start()  # the second start: no setup, no question, no second icon
     assert code == 0 and len(pc.setups()) == 1 and "Press Enter" not in out
-    assert sum("--make-shortcut" in c for c in pc.calls()) == 1 and pc.calls()[-1] == "-m pcbroute.cli ui"
+    assert sum("--make-shortcut" in c for c in pc.calls()) == 1 and pc.calls()[-1] == "-m copperway.cli ui"
 
 
 @needs_ps
 def test_stops_before_download_without_kicad_10(pc, tmp_path):
     pc.kicad(tmp_path, "9.0.2")
     code, out = pc.start("-Yes")
-    assert code == 1 and "KiCad 9.0.2 was found, but pcbroute needs KiCad 10" in out and "kicad.org/download/windows" in out
-    del pc.env["PCBROUTE_KICAD_CLI"]
+    assert code == 1 and "KiCad 9.0.2 was found, but Copperway needs KiCad 10" in out and "kicad.org/download/windows" in out
+    del pc.env["COPPERWAY_KICAD_CLI"]
     code, out = pc.start("-Yes")
     assert code == 1 and "KiCad 10 was not found" in out and "CategoryInfo" not in out  # no PowerShell stack trace
-    assert not pc.setups() and not (pc.home / "pcbroute").exists()
+    assert not pc.setups() and not (pc.home / "copperway").exists()
 
 
 @needs_ps
 def test_stops_before_download_on_a_full_disk(pc):
     code, out = pc.start("-Yes", "-FreeGB", "2")
-    assert code == 1 and "Only 2.0 GB is free" in out and "PCBROUTE_WORK" in out and not pc.setups()
+    assert code == 1 and "Only 2.0 GB is free" in out and "COPPERWAY_WORK" in out and not pc.setups()
     code, out = pc.start("-Yes", "-FreeGB", "5", "-Gpu")
     assert code == 1 and "needs 10 GB" in out and not pc.setups()
 
@@ -158,7 +158,7 @@ def test_failed_setup_says_what_to_do_and_resumes(pc):
     assert code == 1 and "The setup did not finish" in out and "keeps the finished steps" in out and not pc.done.exists()
     flag.unlink()
     code, out = pc.start("-Yes", "-NoStart")
-    assert code == 0 and "pcbroute is ready" in out and pc.done.exists() and len(pc.setups()) == 2
+    assert code == 0 and "Copperway is ready" in out and pc.done.exists() and len(pc.setups()) == 2
 
 
 @needs_ps
@@ -223,7 +223,7 @@ def test_no_gpu_offer_with_an_old_driver_or_without_the_core(pc):
 
 @needs_ps
 def test_real_setup_dry_run_for_an_nvidia_card(tmp_path):
-    env = {**os.environ, "PCBROUTE_WORK": str(tmp_path / "w")}
+    env = {**os.environ, "COPPERWAY_WORK": str(tmp_path / "w")}
     whl = tmp_path / "pcbroute_core-0.1.0-cp312-abi3-win_amd64.whl"
     whl.write_bytes(b"x")
     card = '[{"Name":"NVIDIA GeForce RTX 3070 Ti Laptop GPU","DriverVersion":"32.0.15.9621"}]'.replace('"', '\\"')
@@ -240,20 +240,20 @@ def test_check_only_and_dry_run_change_nothing(pc):
     code, out = pc.start("-CheckOnly")
     assert code == 0 and "Checks passed" in out and not pc.setups()
     code, out = pc.start("-DryRun")
-    assert code == 0 and pc.setups()[0].startswith("dry=True") and not (pc.home / "pcbroute").exists()
+    assert code == 0 and pc.setups()[0].startswith("dry=True") and not (pc.home / "copperway").exists()
 
 
 @needs_ps
 def test_start_file_alone_says_extract_the_zip(tmp_path):
-    shutil.copy(ROOT / "Start-pcbroute.cmd", tmp_path)
-    r = subprocess.run(["cmd.exe", "/c", str(tmp_path / "Start-pcbroute.cmd")], capture_output=True, text=True,
+    shutil.copy(ROOT / "Start-copperway.cmd", tmp_path)
+    r = subprocess.run(["cmd.exe", "/c", str(tmp_path / "Start-copperway.cmd")], capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, timeout=60)
     assert r.returncode == 1 and "Extract" in r.stdout
 
 
 @needs_ps
 def test_real_setup_dry_run_uses_the_cpu_build_and_a_zip(tmp_path):
-    env = {**os.environ, "PCBROUTE_WORK": str(tmp_path / "w")}
+    env = {**os.environ, "COPPERWAY_WORK": str(tmp_path / "w")}
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "setup_env.ps1"),
                         "-DryRun", "-TorchIndex", "cpu"], capture_output=True, text=True, env=env, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -271,5 +271,5 @@ def test_half_made_environment_is_made_again(tmp_path):
     (w / "mm").mkdir()
     shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "where.exe", w / "mm" / "micromamba.exe")  # exits non-zero
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "setup_env.ps1"),
-                        "-TorchIndex", "cpu"], capture_output=True, text=True, env={**os.environ, "PCBROUTE_WORK": str(w)}, timeout=120)
+                        "-TorchIndex", "cpu"], capture_output=True, text=True, env={**os.environ, "COPPERWAY_WORK": str(w)}, timeout=120)
     assert r.returncode == 1 and "stopped halfway" in r.stdout and not e.exists() and (w / "env-creating.txt").exists()

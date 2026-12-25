@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Tests pcbroute on an AMD graphics card on native Windows. Test-AMD.cmd starts it.
+  Tests copperway on an AMD graphics card on native Windows. Test-AMD.cmd starts it.
 .DESCRIPTION
   It checks the card, the driver and Windows before any download. It installs everything into the folder .work next to the
   scripts folder, then runs scripts\amd_session.py. It needs no administrator rights and changes no Windows settings.
@@ -63,7 +63,7 @@ else {
     $facts = [pscustomobject]@{ Cards = $cards; Build = [Environment]::OSVersion.Version.Build; FreeGB = $free }
 }
 
-Say 'Test of pcbroute on an AMD graphics card'
+Say 'Test of copperway on an AMD graphics card'
 Say ''
 Say 'Checking this PC. Nothing is downloaded yet.'
 if (-not [Environment]::Is64BitOperatingSystem) { Stop-Plain 'This is 32-bit Windows. The test needs 64-bit Windows 11.' @() }
@@ -99,10 +99,10 @@ if ($facts.FreeGB -ge 0) { Good ("{0:n0} GB of free disk space ({1} GB needed)" 
 $long = 0
 try { $long = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction Stop).LongPathsEnabled } catch { }
 if (-not $have -and $long -ne 1 -and ($Work.Length + 2 + 217) -gt 259) {
-    Stop-Plain "The folder name is too long for Windows: $Root" @('Move the folder to a short place, for example C:\pcbroute-amd, and start it there.')
+    Stop-Plain "The folder name is too long for Windows: $Root" @('Move the folder to a short place, for example C:\copperway-amd, and start it there.')
 }
 if ($env:OneDrive -and $Root.StartsWith($env:OneDrive, [StringComparison]::OrdinalIgnoreCase)) {
-    Stop-Plain 'This folder is in OneDrive, which would upload several GB.' @('Move the folder to a place outside OneDrive, for example C:\pcbroute-amd, and start it there.')
+    Stop-Plain 'This folder is in OneDrive, which would upload several GB.' @('Move the folder to a place outside OneDrive, for example C:\copperway-amd, and start it there.')
 }
 $wheel = @(Get-ChildItem (Join-Path $Root 'wheels'), $Root -Filter 'pcbroute_core-*win_amd64.whl' -File -ErrorAction SilentlyContinue)
 if ($wheel.Count -eq 0) { Stop-Plain 'The file wheels\pcbroute_core-...-win_amd64.whl is missing.' @('Download the ZIP file of the AMD test again, and extract all of it.') }
@@ -130,7 +130,7 @@ Say 'Nothing is uploaded. To remove everything later, delete this folder.'
 if (-not $Yes) { [void](Read-Host 'Press Enter to start, or close this window to cancel') }
 
 # --- set-up, all of it inside this folder ----------------------------------------------------------------------------
-$env:PCBROUTE_WORK = $Work
+$env:COPPERWAY_WORK = $Work
 $env:NUMBA_CACHE_DIR = Join-Path $Work 'numba-cache'
 $env:AMD_COMGR_CACHE_DIR = Join-Path $Work 'comgr-cache'
 $env:PIP_NO_CACHE_DIR = '1'

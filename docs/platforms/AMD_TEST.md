@@ -1,6 +1,6 @@
-# Test pcbroute on your AMD graphics card
+# Test Copperway on your AMD graphics card
 
-Thank you for your help. pcbroute places and routes circuit boards for KiCad on the graphics card. It has run
+Thank you for your help. Copperway places and routes circuit boards for KiCad on the graphics card. It has run
 on one AMD card so far, a Radeon RX 6700 XT on Linux. This test shows if it works on yours, if the results are right, and how fast it is. You need no KiCad knowledge.
 
 The test runs on Windows 11 or on Linux. Use the system that you have. On Windows you double-click one file.
@@ -24,7 +24,7 @@ not stop.
 You need no administrator rights, no Python and no KiCad. With KiCad 10 installed, the test also runs its design rule check.
 
 1. Open <https://github.com/twigley/routed/tree/amd-test>. Select **Code**, then **Download ZIP**.
-2. Right-click the ZIP file and select **Extract All**. Use a short folder outside OneDrive, for example `C:\pcbroute-amd`.
+2. Right-click the ZIP file and select **Extract All**. Use a short folder outside OneDrive, for example `C:\copperway-amd`.
 3. Save your work and close other programs.
 4. Double-click **Test-AMD** in the extracted folder. Windows can warn about a file from the internet: select **More info**, then
    **Run anyway**.
@@ -68,8 +68,8 @@ You need no KiCad and no knowledge of circuit boards. With KiCad 10 installed, t
 1. Save your work.
 2. Open a terminal and run these lines. You need git (`sudo apt install git`), or download the ZIP file of the branch.
 
-       git clone -b amd-test --depth 1 https://github.com/twigley/routed.git pcbroute-amd-test
-       cd pcbroute-amd-test
+       git clone -b amd-test --depth 1 https://github.com/twigley/routed.git copperway-amd-test
+       cd copperway-amd-test
        bash scripts/amd_run.sh short
 
 3. Wait for the line that starts with `VERDICT`. It comes about two minutes after the set-up, and says if your card can do the test.
@@ -103,13 +103,13 @@ name of your computer and the serial numbers of the card from it. You can open t
 
 For the RX 6700 XT and the other cards that are tried, everything is in one folder:
 
-    rm -rf pcbroute-amd-test
+    rm -rf copperway-amd-test
 
 With Docker:
 
-    docker rm -f pcbroute-amd
+    docker rm -f copperway-amd
     docker rmi rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0
-    cd .. && sudo rm -rf pcbroute-amd-test
+    cd .. && sudo rm -rf copperway-amd-test
 
 `sudo` is necessary there because the container writes some files as root. Check the folder name before you press Enter.
 

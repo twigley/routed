@@ -4,8 +4,8 @@ import json
 import pytest
 import torch
 
-from pcbroute.router import core, sweep
-from pcbroute.router.grid import TIE
+from copperway.router import core, sweep
+from copperway.router.grid import TIE
 
 pc = core.load() if torch.cuda.is_available() else None
 pytestmark = pytest.mark.skipif(pc is None or sweep.triton is None or not sweep.available(torch.zeros(1, device="cuda") if torch.cuda.is_available()
@@ -66,8 +66,8 @@ def test_rust_costs_match_torch(monkeypatch, tmp_path, hard, classes):
     # a real board a few rounds in (occupancy, history, footprints, wide power nets): every batch's cost maps equal
     from pathlib import Path
 
-    from pcbroute.router import board as bmod
-    from pcbroute.router.route import Router
+    from copperway.router import board as bmod
+    from copperway.router.route import Router
     src = Path(__file__).parent / "fixtures" / "pic_programmer" / "pic_programmer.kicad_pcb"
     if classes:  # a user class: a required track width, a larger clearance and a larger via
         pro = json.loads(src.with_suffix(".kicad_pro").read_text())
@@ -86,8 +86,8 @@ def test_rust_costs_match_torch(monkeypatch, tmp_path, hard, classes):
         assert any(r.must[j["net"]] for j in jobs) and any(r.vgrow)
     for n in range(0, len(jobs), 7):
         batch = jobs[n:n + 7]
-        monkeypatch.setenv("PCBROUTE_CORE", "0")
+        monkeypatch.setenv("COPPERWAY_CORE", "0")
         Ca, CVa = r._costs(batch, 3.7, hard)
-        monkeypatch.setenv("PCBROUTE_CORE", "1")
+        monkeypatch.setenv("COPPERWAY_CORE", "1")
         Cb, CVb = r._costs(batch, 3.7, hard)
         assert torch.equal(Ca, Cb) and torch.equal(CVa, CVb)

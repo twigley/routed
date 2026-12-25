@@ -5,9 +5,9 @@ import time
 
 import pytest
 
-from pcbroute.router.route import PAIR_BAND, Router  # (first: it loads torch in the right order)
-from pcbroute.router import board as bmod
-from pcbroute.verify import si_rules
+from copperway.router.route import PAIR_BAND, Router  # (first: it loads torch in the right order)
+from copperway.router import board as bmod
+from copperway.verify import si_rules
 
 
 def _pad(ref, pads):
@@ -32,7 +32,7 @@ def _board(tmp_path, parts, width=0.2, size=(24, 12)):
 
 def test_series_resistors_end_a_pair_at_the_same_place(tmp_path):
     """The branch to a second connector pad does not count: the resistors R1 and R2 stand for one part."""
-    from pcbroute.router.quality import pair_lengths
+    from copperway.router.quality import pair_lengths
     b = _board(tmp_path, [_pad("J1", [(1, 2, 4, 0.6, 0.6, 1, "USB_P"), (2, 2, 6, 0.6, 0.6, 2, "USB_N")]),
                           _pad("R1", [(1, 12, 4, 0.6, 0.6, 1, "USB_P")]), _pad("R2", [(1, 12, 6, 0.6, 0.6, 2, "USB_N")])])
     t = lambda x1, y1, x2, y2, n: (x1, y1, x2, y2, 0.2, 0, n)  # noqa: E731

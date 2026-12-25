@@ -1,7 +1,7 @@
 """The AMD test for native Windows, without an AMD card: the checks of Test-AMD.cmd before any download, the privacy of the
 results, and the HIP core of the real Windows wheel on a pretend amdhip64_7.dll (tests/fake_hip/mock_hip.cpp, built by cl).
 
-With PCBROUTE_TEST_AMD_PY (the python.exe of an environment with AMD's torch 2.15.0+rocm10.2.0) AMD's real hipRTC compiles
+With COPPERWAY_TEST_AMD_PY (the python.exe of an environment with AMD's torch 2.15.0+rocm10.2.0) AMD's real hipRTC compiles
 the kernels, and AMD's real runtime must say that there is no device."""
 import json
 import os
@@ -18,8 +18,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import amd_session as A  # noqa: E402
 
 PS = shutil.which("powershell.exe") if sys.platform == "win32" else None
-CL = os.environ.get("PCBROUTE_VCVARS", "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Auxiliary/Build/vcvars64.bat")
-AMD_PY = os.environ.get("PCBROUTE_TEST_AMD_PY")
+CL = os.environ.get("COPPERWAY_VCVARS", "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Auxiliary/Build/vcvars64.bat")
+AMD_PY = os.environ.get("COPPERWAY_TEST_AMD_PY")
 needs_ps = pytest.mark.skipif(not PS, reason="needs native Windows PowerShell")
 needs_cl = pytest.mark.skipif(sys.platform != "win32" or not Path(CL).exists(), reason="needs Windows and Microsoft's cl")
 
@@ -90,7 +90,7 @@ def test_a_card_comes_before_processor_graphics_and_the_warning_before_the_start
 @needs_ps
 def test_the_real_setup_names_amds_index(tmp_path):
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "setup_env.ps1"), "-DryRun", "-Amd", "gfx1101"],
-                       capture_output=True, text=True, env={**os.environ, "PCBROUTE_WORK": str(tmp_path / "w")}, timeout=120)
+                       capture_output=True, text=True, env={**os.environ, "COPPERWAY_WORK": str(tmp_path / "w")}, timeout=120)
     assert r.returncode == 0 and "torch[device-gfx1101]==2.15.0+rocm10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/" in r.stdout
     assert "GPU search core" in r.stdout and "cu132" not in r.stdout, r.stdout + r.stderr
 
@@ -113,7 +113,7 @@ def test_windows_names_are_removed(text):
 
 def test_a_copy_without_git_has_the_same_name_as_the_checkout(tmp_path, monkeypatch):
     here = A.files_id()
-    for f in [*(ROOT / "pcbroute").rglob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "scripts").glob("*.ps1")]:
+    for f in [*(ROOT / "copperway").rglob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "scripts").glob("*.ps1")]:
         dst = tmp_path / f.relative_to(ROOT)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(f.read_bytes().replace(b"\r", b""))  # (GitHub gives LF line ends)
@@ -140,7 +140,7 @@ def test_the_results_are_a_zip_without_the_core(tmp_path):
 def test_amd_without_triton_needs_no_triton(monkeypatch):
     import torch
 
-    from pcbroute.router import sweep
+    from copperway.router import sweep
     monkeypatch.setattr(torch.version, "hip", "10.2.0")
     monkeypatch.setattr(sweep, "triton", None)
     monkeypatch.setattr(sweep, "_OPTS", None)
@@ -174,10 +174,10 @@ def mock(tmp_path_factory):
 
 
 def _env(mock, site, **more):
-    env = {**os.environ, "PCBROUTE_FAKE_HIP": "1", "PCBROUTE_CORE_SITE": str(site), "PCBROUTE_HIP_CORE": "1",
+    env = {**os.environ, "COPPERWAY_FAKE_HIP": "1", "COPPERWAY_CORE_SITE": str(site), "COPPERWAY_HIP_CORE": "1",
            "PYTHONPATH": os.pathsep.join([str(ROOT / "tests" / "fake_hip"), str(site), str(ROOT)]), **more}
     if mock:
-        env["PCBROUTE_FAKE_HIP_LIBS"] = str(mock)
+        env["COPPERWAY_FAKE_HIP_LIBS"] = str(mock)
     env.pop("OMP_NUM_THREADS", None)
     return env
 
@@ -186,7 +186,7 @@ LOAD = """
 import json, warnings
 with warnings.catch_warnings(record=True) as w:
     warnings.simplefilter("always")
-    from pcbroute.router import core
+    from copperway.router import core
     pc = core.load()
 print(json.dumps([pc is not None, [str(x.message) for x in w if "HIP core" in str(x.message)]]))
 """
@@ -241,9 +241,9 @@ def test_the_whole_session_on_a_pretend_card(mock, site, tmp_path):
     """The steps of a friend's PC, without the slow ones. The real session unpacks the wheel from the folder wheels itself."""
     pytest.importorskip("numba")
     steps = ["gpu", "versions", "ops", "route-si-3rounds-cpu-1", "core-install", "core-compile", "route-si-3rounds-hip-1", "route-si-3rounds-hip-2"]
-    env = _env(mock, site, PCBROUTE_FAKE_DEVICE="routes", PCBROUTE_FAKE_NO_TRITON="1")
+    env = _env(mock, site, COPPERWAY_FAKE_DEVICE="routes", COPPERWAY_FAKE_NO_TRITON="1")
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "tests" / "fake_hip"), str(ROOT)])
-    del env["PCBROUTE_CORE_SITE"], env["PCBROUTE_HIP_CORE"]
+    del env["COPPERWAY_CORE_SITE"], env["COPPERWAY_HIP_CORE"]
     r = subprocess.run([sys.executable, "-W", "ignore", str(ROOT / "scripts" / "amd_session.py"), "short", "--results", str(tmp_path), "--steps", *steps],
                        env=env, capture_output=True, text=True, cwd=ROOT)
     row = {p.parent.name: json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.glob("*/*/result.json")}
@@ -267,7 +267,7 @@ def test_without_a_card_it_stops_after_the_facts(tmp_path):
     assert next(tmp_path.glob("amd-*.zip"))
 
 
-@pytest.mark.skipif(sys.platform != "win32" or not AMD_PY, reason="needs PCBROUTE_TEST_AMD_PY")
+@pytest.mark.skipif(sys.platform != "win32" or not AMD_PY, reason="needs COPPERWAY_TEST_AMD_PY")
 def test_amds_real_libraries_on_windows(site):
     code = f"""
 import sys; sys.path.insert(0, {str(site)!r})

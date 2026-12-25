@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 import torch
 
-from pcbroute import check_env, device
-from pcbroute.router import core, sweep
-from pcbroute.ui import doctor
+from copperway import check_env, device
+from copperway.router import core, sweep
+from copperway.ui import doctor
 
 ROOT = Path(__file__).resolve().parents[1]
 REAL_HIP = bool(torch.version.hip)
@@ -32,7 +32,7 @@ def _gpu(monkeypatch, hip, cuda, name, arch=None, triton=True):
     monkeypatch.setattr(torch, "zeros", lambda *_, **k: None)  # (no tensor can live on the pretend GPU)
     monkeypatch.setattr(sweep, "available", lambda D: triton)
     monkeypatch.setattr(core, "_CORE", False)
-    monkeypatch.delenv("PCBROUTE_DEVICE", raising=False)
+    monkeypatch.delenv("COPPERWAY_DEVICE", raising=False)
 
 
 @pytest.fixture
@@ -68,7 +68,7 @@ def test_the_hip_core_is_opt_in_and_falls_back_with_one_warning(amd, monkeypatch
     monkeypatch.setattr(torch.cuda, "init", lambda: None)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
     monkeypatch.setattr(core, "_self_test", lambda *_: None)
-    monkeypatch.setenv("PCBROUTE_HIP_CORE", "1")
+    monkeypatch.setenv("COPPERWAY_HIP_CORE", "1")
     assert core.load() is m and seen == [("gfx942", 0)]
     monkeypatch.setattr(core, "_CORE", False)
     monkeypatch.setattr(core, "_self_test", lambda *_: (_ for _ in ()).throw(RuntimeError("wrong result")))
@@ -82,7 +82,7 @@ def test_the_hip_switch_does_nothing_on_nvidia(nvidia, monkeypatch):
     m = _core(monkeypatch)
     m.init_hip = lambda *_: pytest.fail("HIP was started on Nvidia")
     monkeypatch.setattr(core, "_load_nvrtc", lambda d: None)
-    monkeypatch.setenv("PCBROUTE_HIP_CORE", "1")
+    monkeypatch.setenv("COPPERWAY_HIP_CORE", "1")
     assert core.load() is m
 
 
@@ -96,15 +96,15 @@ def test_nvidia_still_loads_the_core(nvidia, monkeypatch):
 
 @no_amd
 def test_graph_capture_is_off_on_amd_only(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_GRAPHS", raising=False)
+    monkeypatch.delenv("COPPERWAY_GRAPHS", raising=False)
     monkeypatch.setattr(torch.version, "hip", None)
     assert device.graphs_default()
     monkeypatch.setattr(torch.version, "hip", "10.2.0")
     assert not device.graphs_default()
-    monkeypatch.setenv("PCBROUTE_GRAPHS", "1")
+    monkeypatch.setenv("COPPERWAY_GRAPHS", "1")
     assert device.graphs_default()
     monkeypatch.setattr(torch.version, "hip", None)
-    monkeypatch.setenv("PCBROUTE_GRAPHS", "0")
+    monkeypatch.setenv("COPPERWAY_GRAPHS", "0")
     assert not device.graphs_default()
 
 
@@ -196,10 +196,10 @@ def _setup_env(tmp_path, *versions, nvidia=False, image=False, session=()):
         (b / name).write_text(f"#!/bin/sh\n{body}\n")
         (b / name).chmod(0o755)
     # (without the settings of a test session around it: on the first real AMD card they changed what these tests saw)
-    clean = {k: v for k, v in os.environ.items() if not k.startswith("PCBROUTE_") or k in session}
-    env = {**clean, "PATH": f"{b}:{os.environ['PATH']}", "PCBROUTE_WORK": str(tmp_path / "work"),
-           "PCBROUTE_KFD_NODES": str(_kfd(tmp_path, *versions) if versions else tmp_path / "none")}
-    env.pop("PCBROUTE_PYTHON", None)
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("COPPERWAY_") or k in session}
+    env = {**clean, "PATH": f"{b}:{os.environ['PATH']}", "COPPERWAY_WORK": str(tmp_path / "work"),
+           "COPPERWAY_KFD_NODES": str(_kfd(tmp_path, *versions) if versions else tmp_path / "none")}
+    env.pop("COPPERWAY_PYTHON", None)
     r = subprocess.run(["bash", str(ROOT / "scripts/setup_env.sh"), "--dry-run"], capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
     return r.stdout
@@ -219,8 +219,8 @@ def test_setup_takes_an_unlisted_card_only_for_the_test(tmp_path, monkeypatch, v
     (tmp_path / "b").mkdir()
     out = _setup_env(tmp_path / "a", version)
     assert "whl/xpu" in out and f"{gfx} is not on AMD's list" in out  # a normal install does not change
-    monkeypatch.setenv("PCBROUTE_AMD_TRY", "1")
-    out = _setup_env(tmp_path / "b", 100306, version, session=("PCBROUTE_AMD_TRY",))  # with the graphics of a Ryzen before it
+    monkeypatch.setenv("COPPERWAY_AMD_TRY", "1")
+    out = _setup_env(tmp_path / "b", 100306, version, session=("COPPERWAY_AMD_TRY",))  # with the graphics of a Ryzen before it
     assert f"torch[device-{gfx}]==2.15.0+rocm10.2.0" in out and "gfx1036" not in out
     assert out.index("install -q numba") < out.index("--no-deps triton==3.8.0")  # last: another pip step would bring 3.9 back
 
@@ -245,7 +245,7 @@ def test_setup_of_other_machines_is_unchanged(tmp_path, versions, nvidia, want):
     assert want in out and "rocm" not in out.replace("no ROCm", "").lower().split("==> pytorch")[1].split("==>")[0]
 
 
-@pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/amd_run.sh", "pcbroute/bench/pod_run.sh"])
+@pytest.mark.parametrize("script", ["scripts/setup_env.sh", "scripts/amd_run.sh", "copperway/bench/pod_run.sh"])
 def test_shell_scripts_parse(script):
     assert subprocess.run([shutil.which("bash") or "bash", "-n", script], cwd=ROOT).returncode == 0  # a bare "bash" on Windows is the WSL launcher
 
@@ -256,7 +256,7 @@ def test_shell_scripts_parse(script):
 def test_the_session_script_on_a_pretend_amd_machine(tmp_path):
     """The checks that need no routing, with a mocked HIP torch: a typing error must not cost rented hours."""
     pytest.importorskip("numba")
-    env = {**os.environ, "PCBROUTE_FAKE_HIP": "1", "PYTHONPATH": os.pathsep.join([str(ROOT / "tests" / "fake_hip"), str(ROOT)])}
+    env = {**os.environ, "COPPERWAY_FAKE_HIP": "1", "PYTHONPATH": os.pathsep.join([str(ROOT / "tests" / "fake_hip"), str(ROOT)])}
     cmd = [sys.executable, str(ROOT / "scripts" / "amd_session.py"), "short", "--results", str(tmp_path), "--steps", "gpu", "kernels", "graphs"]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     row = {p.parent.name: json.loads(p.read_text()) for p in tmp_path.glob("*/*/result.json")}

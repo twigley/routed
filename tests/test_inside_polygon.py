@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from matplotlib.path import Path
 
-from pcbroute.router.grid import inside_polygon
+from copperway.router.grid import inside_polygon
 
 
 @pytest.mark.parametrize("seed", range(40))

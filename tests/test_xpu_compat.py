@@ -6,7 +6,7 @@ pytestmark = pytest.mark.skipif(not (hasattr(torch, "xpu") and torch.xpu.is_avai
 
 def test_shim_ops_match_cpu_on_xpu():
     # stock XPU (torch 2.15+xpu, Lunar Lake, WSL2): nonzero, bool masks, unique, repeat_interleave(tensor) are wrong
-    from pcbroute.router import xpu_compat
+    from copperway.router import xpu_compat
     xpu_compat.install()
     g = torch.Generator().manual_seed(0)
     m = torch.rand(5000, generator=g) < 0.4

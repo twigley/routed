@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from pcbroute.router import route
+from copperway.router import route
 
 board, out = Path(sys.argv[1]), Path(sys.argv[2])
 budget = sys.argv[3] if len(sys.argv) > 3 else "300"

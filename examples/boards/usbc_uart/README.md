@@ -23,7 +23,7 @@ USB-C to 3.3 V UART adapter. CH340C, ESD protection on the data pair, polyfuse, 
 
 ## Last result
 
-pcbroute at commit `f466a19`, on the CPU of a laptop with 3 threads, budget 5m:
+Copperway at commit `f466a19`, on the CPU of a laptop with 3 threads, budget 5m:
 
 - 55 connections, 0 open, 0 KiCad DRC errors, 77 s.
 - Message: RULES NOT MET: all connections are routed, but 1 of your own rules (rules file) are not met: pair /USB_D+ and /USB_D-: the two tracks run at the 0.2 mm gap on 31% of their length, at least 80% is needed. KiCad's design rule check does not look at these rules. It found no error from the routing.

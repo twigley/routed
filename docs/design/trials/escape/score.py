@@ -20,10 +20,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 from copper import Copper  # noqa: E402  (sets the import path)
 from parts import hard_parts  # noqa: E402
 
-from pcbroute.io import sexpr  # noqa: E402
-from pcbroute.router import board as bmod  # noqa: E402
-from pcbroute.router.escape import _seg_segs  # noqa: E402
-from pcbroute.router.grid import pad_dist  # noqa: E402
+from copperway.io import sexpr  # noqa: E402
+from copperway.router import board as bmod  # noqa: E402
+from copperway.router.escape import _seg_segs  # noqa: E402
+from copperway.router.grid import pad_dist  # noqa: E402
 
 
 class Join:

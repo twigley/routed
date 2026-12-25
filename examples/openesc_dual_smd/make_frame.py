@@ -7,8 +7,8 @@ import re
 import sys
 from pathlib import Path
 
-from pcbroute.io import sexpr
-from pcbroute.place import footprints, placer
+from copperway.io import sexpr
+from copperway.place import footprints, placer
 
 
 def main(src: Path, dst: Path, pin: str = r"Q[12]0[123]|R[12]50|P\d+") -> None:

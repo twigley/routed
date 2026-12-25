@@ -1,7 +1,7 @@
 # Demo animation
-Status: current (developer tool for the demo animation; MP4 output via ffmpeg, the realistic version through KiCad's 3D renderer). Not needed to use pcbroute.
+Status: current (developer tool for the demo animation; MP4 output via ffmpeg, the realistic version through KiCad's 3D renderer). Not needed to use Copperway.
 
-Floorplan (designer-placed parts) -> pcbroute placement -> routing rounds -> finished board.
+Floorplan (designer-placed parts) -> Copperway placement -> routing rounds -> finished board.
 
 ```bash
 P=.work/mamba/envs/pcbroute/bin/python

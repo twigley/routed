@@ -1,9 +1,9 @@
-# What this board is for and what a good result looks like. pcbroute does not read this file.
+# What this board is for and what a good result looks like. copperway does not read this file.
 board: sensor_node
 purpose: Battery sensor node. ATtiny1614, BME280 climate sensor on I2C, 3.3 V regulator, two headers.
 layers: 2
 stackup: 1.6 mm FR4, 35 um copper
-connections: 50        # as pcbroute counts them, after the pours
+connections: 50        # as copperway counts them, after the pours
 shows:
   - a small board that routes completely in about one minute
   - a wider net class for the supply nets

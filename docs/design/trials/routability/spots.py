@@ -2,7 +2,7 @@
 
     python docs/design/trials/routability/spots.py STAGE SLUG [PLACED.kicad_pcb ...]
 
-STAGE is a folder from `python -m pcbroute.bench.paired`. For the designer's board and each PLACED board, the script
+STAGE is a folder from `python -m copperway.bench.paired`. For the designer's board and each PLACED board, the script
 prints the distance from each decoupling capacitor to the nearest IC pin of its supply net, and from each such pin to
 its nearest capacitor. Then it counts the free parts whose spot on the designer's board is too near the board edge or
 a cut-out, for several margins round the courtyard.
@@ -27,7 +27,7 @@ class _Stop(Exception):
 
 def placer_input(stage: Path, slug: str) -> dict:
     """The arguments that place_schematic gives to placer.place() for the `fixed` arm of a staged board."""
-    from pcbroute.place import placer, run
+    from copperway.place import placer, run
     case = next(c for c in yaml.safe_load((stage / "paired.yaml").read_text())["cases"] if c["name"] == slug)
     args, got, real = case["args"], {}, placer.place
 
@@ -50,8 +50,8 @@ def placer_input(stage: Path, slug: str) -> dict:
 
 def set_poses(items, path: Path) -> list:
     """Move the items to their poses on a board, and return those that the board has."""
-    from pcbroute.io import sexpr
-    from pcbroute.place import run
+    from copperway.io import sexpr
+    from copperway.place import run
     poses = run.poses(sexpr.parse(path.read_text(encoding="utf-8")))
     found = [it for it in items if it.ref in poses]
     for it in found:
@@ -77,7 +77,7 @@ def capacitor_distances(pr) -> tuple[list[float], list[float]]:
 
 def main(stage: Path, slug: str, placed: list[Path]) -> None:
     warnings.filterwarnings("ignore")
-    from pcbroute.place import placer
+    from copperway.place import placer
     got = placer_input(stage, slug)
     items, shape = got["items"], got["kw"].get("shape")
     pr = placer.Problem(items, got["nl"], got["roles"], got["outline"], got["both"], shape)

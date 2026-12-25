@@ -13,8 +13,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib import animation  # noqa: E402
 from matplotlib.collections import LineCollection, PolyCollection  # noqa: E402
 
-from pcbroute.io import sexpr  # noqa: E402
-from pcbroute.place.placer import local_to_board  # noqa: E402
+from copperway.io import sexpr  # noqa: E402
+from copperway.place.placer import local_to_board  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("rec", type=Path)
@@ -98,7 +98,7 @@ vias = ax.scatter([], [], s=7, c="#d0d0d0", zorder=4)
 from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 fig.legend(handles=[Patch(facecolor=FIXED + "55", edgecolor=FIXED, label="placed by you (connectors, ICs, LEDs, logos)"),
-                    Patch(facecolor=OURS + "99", edgecolor=OURS, label="placed by pcbroute"),
+                    Patch(facecolor=OURS + "99", edgecolor=OURS, label="placed by copperway"),
                     Line2D([], [], color="#8ab4f8", lw=1, label="connections still to wire (airwires)"),
                     Line2D([], [], color=CU[0], lw=2, label="copper, top layer"),
                     Line2D([], [], color=CU[1], lw=2, label="copper, bottom layer")],

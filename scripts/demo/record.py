@@ -7,10 +7,10 @@ import os
 import time
 from pathlib import Path
 
-from pcbroute.bench.corpus import make_frame
-from pcbroute.place import placer
-from pcbroute.place.run import place_schematic, edge_loops, poses
-from pcbroute.io import sexpr
+from copperway.bench.corpus import make_frame
+from copperway.place import placer
+from copperway.place.run import place_schematic, edge_loops, poses
+from copperway.io import sexpr
 
 ap = argparse.ArgumentParser()
 ap.add_argument("slug")
@@ -57,7 +57,7 @@ def one(items, nl, roles, *args, **kw):
 
 
 placer.place = one
-import pcbroute.place.run as run  # noqa: E402
+import copperway.place.run as run  # noqa: E402
 run.placer.place = one
 
 d = a.out / a.slug
@@ -73,7 +73,7 @@ final = {r: [p[0], p[1], p[2], p[3]] for r, p in poses(root).items()}
 print("placement frames", len(frames), "parts", len(parts), "board", placed, flush=True)
 
 # ---- routing ----
-from pcbroute.router import route  # noqa: E402
+from copperway.router import route  # noqa: E402
 rounds = []
 
 

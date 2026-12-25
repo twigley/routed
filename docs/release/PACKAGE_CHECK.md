@@ -15,7 +15,7 @@ not a legal review.
 | E-mail addresses | None in the files. The git history holds one GitHub "noreply" address as the author. It is in the commit data, not in the files |
 | Names | The licensor name and the GitHub name appear in `LICENSE`, `README.md`, `docs/INSTALL.md` and two design notes (links to the repository). This is intended. `docs/design/LEGACY_AND_RULES.md` says that the history has two author names |
 | Addresses of the home network | None (no private IP addresses, no host names) |
-| Keys, passwords, tokens | None. `.github/workflows/pod-image.yml` uses `secrets.GITHUB_TOKEN`, which GitHub gives each run. `docker/pod/Dockerfile` and `pcbroute/bench/pod_run.sh` mention ssh in general terms |
+| Keys, passwords, tokens | None. `.github/workflows/pod-image.yml` uses `secrets.GITHUB_TOKEN`, which GitHub gives each run. `docker/pod/Dockerfile` and `copperway/bench/pod_run.sh` mention ssh in general terms |
 | Machine names | The nickname of the GPU test box ("RAZER", with its GPU and memory) appears in 4 design notes: `BENCHMARK_2026-12-21.md`, `CONFIRM_2026-12-21.md`, `CORPUS_COVERAGE.md`, `DENSE_BOARD_SPEED.md`. It is harmless. Replace it with "the GPU test laptop" if you prefer |
 | Private notes | `CLAUDE.md` (notes for AI agents) and `docs/history/` (reports of earlier work) are in the repository. They hold no secrets. They are internal, so the owner decides whether they ship. To leave them out, add `export-ignore` lines to `.gitattributes` |
 | Large files | The largest file is 2.0 MB (`tests/fixtures/multichannel/multichannel_mixer-unrouted.kicad_pcb`). The working tree is 24 MB. No binary other than three PNG screenshots in `docs/images/` |
@@ -29,8 +29,8 @@ These boards are in `tests/fixtures/` and ship in the ZIP file.
 | Board | Folder | Used by | Licence |
 |---|---|---|---|
 | KiCad demo ecc83 (KiCad 9 file) | `tests/fixtures/ecc83/` | Tests, benchmark | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
-| KiCad demo ecc83, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Tests, `pcbroute check-env` | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
-| KiCad demo pic_programmer | `tests/fixtures/pic_programmer/` | Tests, `pcbroute check-env` | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
+| KiCad demo ecc83, saved by KiCad 10 | `tests/fixtures/ecc83_k10/` | Tests, `copperway check-env` | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
+| KiCad demo pic_programmer | `tests/fixtures/pic_programmer/` | Tests, `copperway check-env` | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
 | KiCad demo multichannel (unrouted) | `tests/fixtures/multichannel/` | Tests | CC BY-SA 4.0, by KiCad's `LICENSE.README` (corrected 2026-12-22). Notice in `THIRD_PARTY.md` |
 
 KiCad's `LICENSE.README` puts all files of its `demos` folder under CC BY-SA 4.0 (read on 2026-12-22). The board files are

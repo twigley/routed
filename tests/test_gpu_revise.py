@@ -1,12 +1,12 @@
-"""`pcbroute revise` of a GPU run, and the strip of the guided nets (pcbroute/router/reroute.py). On CPU, no engine."""
+"""`copperway revise` of a GPU run, and the strip of the guided nets (copperway/router/reroute.py). On CPU, no engine."""
 import json
 from pathlib import Path
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.router import guides as gmod
-from pcbroute.router import reroute
+from copperway import cli
+from copperway.router import guides as gmod
+from copperway.router import reroute
 from tests.test_via_neck import bus_board
 
 PATCH = {"version": 1, "notes": "A first", "nets": {"A": {"order": 1, "via_regions": [{"center": [12, 4], "radius": 1}]}}}

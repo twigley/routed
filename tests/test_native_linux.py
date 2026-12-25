@@ -1,14 +1,14 @@
-"""Native Linux support, simulated: PCBROUTE_NO_WSL=1 / monkeypatched detection. No GPU, no kicad."""
+"""Native Linux support, simulated: COPPERWAY_NO_WSL=1 / monkeypatched detection. No GPU, no kicad."""
 import re
 import shlex
 import sys
 
 import pytest
 
-from pcbroute import check_env, launcher, platform_env as pe
-from pcbroute.place import footprints
-from pcbroute.ui import doctor, projects, to_wsl_path
-from pcbroute.verify import drc_kicad
+from copperway import check_env, launcher, platform_env as pe
+from copperway.place import footprints
+from copperway.ui import doctor, projects, to_wsl_path
+from copperway.verify import drc_kicad
 
 
 needs_posix = pytest.mark.skipif(
@@ -17,9 +17,9 @@ needs_posix = pytest.mark.skipif(
 
 @pytest.fixture
 def native(monkeypatch, tmp_path):
-    monkeypatch.setenv("PCBROUTE_NO_WSL", "1")
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as Linux
-    monkeypatch.delenv("PCBROUTE_KICAD_CLI", raising=False)
+    monkeypatch.setenv("COPPERWAY_NO_WSL", "1")
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "0")  # a Windows host must act as Linux
+    monkeypatch.delenv("COPPERWAY_KICAD_CLI", raising=False)
     monkeypatch.setattr(pe.Path, "home", classmethod(lambda c: tmp_path))
     return tmp_path
 
@@ -30,8 +30,8 @@ def test_detection(native):
 
 
 def test_wsl_detected(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
-    monkeypatch.delenv("PCBROUTE_NO_WSL", raising=False)
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
+    monkeypatch.delenv("COPPERWAY_NO_WSL", raising=False)
     monkeypatch.setattr(pe.platform, "release", lambda: "6.1.0-microsoft-standard-WSL2")
     assert pe.is_wsl()
 
@@ -40,7 +40,7 @@ def test_cli_candidates_order_and_override(native, monkeypatch):
     monkeypatch.setattr(pe.shutil, "which", lambda n: "/opt/x/kicad-cli")
     assert pe.kicad_cli_candidates()[0] == "/opt/x/kicad-cli"
     assert not any("/mnt/c" in c for c in pe.kicad_cli_candidates())
-    monkeypatch.setenv("PCBROUTE_KICAD_CLI", "/my/kicad-cli")
+    monkeypatch.setenv("COPPERWAY_KICAD_CLI", "/my/kicad-cli")
     assert pe.kicad_cli_candidates()[:2] == ["/my/kicad-cli", "/opt/x/kicad-cli"]
     assert drc_kicad.find_kicad_cli() == "/my/kicad-cli"
 
@@ -53,9 +53,9 @@ def test_cli_missing(native, monkeypatch):
 
 
 def test_wsl_windows_install_sorted(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
-    monkeypatch.delenv("PCBROUTE_NO_WSL", raising=False)
-    monkeypatch.delenv("PCBROUTE_KICAD_CLI", raising=False)
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
+    monkeypatch.delenv("COPPERWAY_NO_WSL", raising=False)
+    monkeypatch.delenv("COPPERWAY_KICAD_CLI", raising=False)
     monkeypatch.setattr(pe, "is_wsl", lambda: True)
     monkeypatch.setattr(pe.shutil, "which", lambda n: None)
     monkeypatch.setattr(pe.glob, "glob", lambda p: ["/mnt/c/Program Files/KiCad/9.0/bin/kicad-cli.exe",
@@ -92,7 +92,7 @@ def test_kicad_dirs_native(native):
 
 
 def test_user_fp_lib_table_found(native, monkeypatch):
-    monkeypatch.delenv("PCBROUTE_FP_LIB_TABLE", raising=False)
+    monkeypatch.delenv("COPPERWAY_FP_LIB_TABLE", raising=False)
     t = native / ".config/kicad/10.0/fp-lib-table"
     t.parent.mkdir(parents=True)
     t.write_text("(fp_lib_table)")
@@ -135,7 +135,7 @@ def test_open_path_native_ignores_windows_path(native, monkeypatch):
 
 
 def test_open_wsl_uses_windows_tools(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
+    monkeypatch.setenv("COPPERWAY_FAKE_WINDOWS", "0")  # a Windows host must act as WSL2
     rec = _Rec()
     monkeypatch.setattr(pe, "is_wsl", lambda: True)
     monkeypatch.setattr(pe.subprocess, "Popen", rec)
@@ -146,14 +146,14 @@ def test_open_wsl_uses_windows_tools(monkeypatch):
 
 @pytest.mark.parametrize("py", ["/home/u/env/bin/python", "/home/u/my env/bin/python", '/h/a"b$c`d\\e%f/python'])
 def test_desktop_text_quoting(py):
-    t = launcher.desktop_text("/home/u/pcbroute", py)
+    t = launcher.desktop_text("/home/u/copperway", py)
     kv = dict(l.split("=", 1) for l in t.splitlines() if "=" in l)
-    assert kv["Name"] == "pcbroute" and kv["Terminal"] == "true" and t.startswith("[Desktop Entry]")
+    assert kv["Name"] == "copperway" and kv["Terminal"] == "true" and t.startswith("[Desktop Entry]")
     # undo the string escaping, then the quoting: the first word must be the python path (with %% -> %)
     exec_line = kv["Exec"].replace("\\\\", "\\")
     words = shlex.split(exec_line.replace("%%", "%"))
     words[0] = re.sub(r'\\([$`"\\])', r"\1", words[0].replace("\\\\", "\x00")).replace("\x00", "\\")  # spec: \$ \` too
-    assert words == [py, "-m", "pcbroute.cli", "ui"]
+    assert words == [py, "-m", "copperway.cli", "ui"]
 
 
 def test_desktop_rejects_newline():
@@ -164,7 +164,7 @@ def test_desktop_rejects_newline():
 @pytest.mark.skipif(sys.platform == "win32", reason="on real Windows this would write to the real Desktop")
 def test_shortcut_write_remove(native):
     p = launcher.make_shortcut()
-    assert p == native / ".local/share/applications/pcbroute.desktop" and "Exec=" in p.read_text()
+    assert p == native / ".local/share/applications/copperway.desktop" and "Exec=" in p.read_text()
     assert launcher.remove_shortcut() == p and not p.exists()
     assert launcher.remove_shortcut() is None
 
@@ -177,7 +177,7 @@ def test_check_env_platform_native(native):
 
 def test_kicad_hint_native(native):
     h = pe.kicad_install_hint()
-    assert "ppa:kicad/kicad-10.0-releases" in h and "PCBROUTE_KICAD_CLI" in h
+    assert "ppa:kicad/kicad-10.0-releases" in h and "COPPERWAY_KICAD_CLI" in h
 
 
 @needs_posix

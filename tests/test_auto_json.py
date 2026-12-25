@@ -10,7 +10,7 @@ RUN = """
 import json
 import sys
 from pathlib import Path
-from pcbroute import cli
+from copperway import cli
 
 case = sys.argv[1]
 

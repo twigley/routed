@@ -1,9 +1,9 @@
 """A teardrop is a small zone with a teardrop attribute: no pour, and it goes with the tracks that it joins."""
 import json
 
-from pcbroute.io import sexpr, teardrop
-from pcbroute.router import board as bmod
-from pcbroute.router.route import write, teardrop_notice
+from copperway.io import sexpr, teardrop
+from copperway.router import board as bmod
+from copperway.router.route import write, teardrop_notice
 from tests.test_router import _board
 
 POUR = ('(zone (net 1) (net_name "A") (layer "B.Cu") (uuid "pour") (hatch edge 0.5) (connect_pads (clearance 0.2)) '

@@ -4,7 +4,7 @@ import pytest
 
 import torch
 
-from pcbroute.router.necks import ViaNecks
+from copperway.router.necks import ViaNecks
 
 Via = namedtuple("Via", "x_mm y_mm diameter_mm net_name")
 BOARD = """(kicad_pcb (version 20241229)
@@ -35,9 +35,9 @@ def test_two_vias_across_violate_own_net_and_off_bus_ignored(necks):
 import json  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from pcbroute.constraints import rules_file as rf  # noqa: E402
-from pcbroute.router import board as bmod  # noqa: E402
-from pcbroute.router.necks import V  # noqa: E402
+from copperway.constraints import rules_file as rf  # noqa: E402
+from copperway.router import board as bmod  # noqa: E402
+from copperway.router.necks import V  # noqa: E402
 
 
 @pytest.mark.parametrize("across", ["y", "x"])
@@ -88,7 +88,7 @@ RULE = {"net": "LS", "min_mm": 6.5, "across": "y"}  # one via (antipad 1.0 mm) l
 def test_the_gpu_router_keeps_two_vias_out_of_one_bus_column(tmp_path, rule):
     """Without the rule the two vias stand in one column of the bus (the test bites); with it, the router routes one
     connection again, and no via breaks the rule. Both connections are routed."""
-    from pcbroute.router.route import Router
+    from copperway.router.route import Router
     p = bus_board(tmp_path)
     b = bmod.load(p, "jlcpcb", rules_file={"via_necks": [RULE]} if rule else None, rules_name="r.yaml")
     r = Router(b, 0.05, "cpu")
@@ -105,8 +105,8 @@ def test_the_gpu_router_keeps_two_vias_out_of_one_bus_column(tmp_path, rule):
 
 def test_a_via_where_one_alone_breaks_the_rule_is_banned(tmp_path):
     """min 7.2 mm: even one via in the bus leaves too little. The bus net's own vias are free; another net's are not."""
-    from pcbroute.router.grid import INF
-    from pcbroute.router.route import Router
+    from copperway.router.grid import INF
+    from copperway.router.route import Router
     p = bus_board(tmp_path)
     b = bmod.load(p, "jlcpcb", rules_file={"via_necks": [{**RULE, "min_mm": 7.2}]}, rules_name="r.yaml")
     r = Router(b, 0.05, "cpu")
@@ -151,7 +151,7 @@ def test_a_via_neck_without_a_pour_stops_and_an_unfilled_pour_warns(tmp_path):
 
 def test_route_main_checks_the_routed_board(tmp_path):
     """The whole router command with -c: the report's rules file checks hold via_necks, and it passes."""
-    from pcbroute.router import route
+    from copperway.router import route
     p = bus_board(tmp_path)
     (tmp_path / "r.yaml").write_text("via_necks:\n  - {net: LS, min_mm: 6.5, across: y}\n")
     rc = route.main([str(p), str(tmp_path / "out"), "--no-drc", "--budget", "60", "--plain", "--device", "cpu",

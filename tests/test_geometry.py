@@ -1,6 +1,6 @@
 import pytest
 
-from pcbroute.verify.geometry import corners, geometry, merge
+from copperway.verify.geometry import corners, geometry, merge
 
 
 def test_right_angle_is_not_acute():

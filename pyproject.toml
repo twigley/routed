@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pcbroute"
+name = "copperway"
 version = "0.0.1"
 description = "Placer and GPU router for KiCad boards"
 requires-python = ">=3.12"
@@ -18,10 +18,10 @@ dev = ["pytest"]
 fast = ["numba"]
 
 [project.scripts]
-pcbroute = "pcbroute.cli:main"
+copperway = "copperway.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["pcbroute*"]
+include = ["copperway*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

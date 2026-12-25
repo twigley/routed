@@ -1,7 +1,7 @@
 """The Rust core with CUDA on native Windows, without an Nvidia card.
 
 The first tests need nothing. The others run the real wheel on a pretend Nvidia driver (tests/fake_hip/mock_hip.cpp, built by
-Microsoft's cl), with the real NVRTC of a CUDA build of PyTorch. They need PCBROUTE_TEST_CUDA_PY, the python.exe of an
+Microsoft's cl), with the real NVRTC of a CUDA build of PyTorch. They need COPPERWAY_TEST_CUDA_PY, the python.exe of an
 environment that scripts/setup_env.ps1 -TorchIndex cu132 made, and a wheel of these sources in wheels/ or the root folder.
 What only a card can prove: the speed, and that the real driver takes the kernels (docs/platforms/NATIVE_WINDOWS.md)."""
 import json
@@ -16,12 +16,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import amd_session  # noqa: E402
-from pcbroute.router import core, sweep  # noqa: E402
+from copperway.router import core, sweep  # noqa: E402
 
-PY = os.environ.get("PCBROUTE_TEST_CUDA_PY")
+PY = os.environ.get("COPPERWAY_TEST_CUDA_PY")
 CL = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Auxiliary/Build/vcvars64.bat"
-CL = os.environ.get("PCBROUTE_VCVARS", CL)
-card = pytest.mark.skipif(sys.platform != "win32" or not PY or not Path(CL).exists(), reason="needs PCBROUTE_TEST_CUDA_PY and cl")
+CL = os.environ.get("COPPERWAY_VCVARS", CL)
+card = pytest.mark.skipif(sys.platform != "win32" or not PY or not Path(CL).exists(), reason="needs COPPERWAY_TEST_CUDA_PY and cl")
 
 
 # ------------------------------------------------------------ finding the libraries
@@ -83,19 +83,19 @@ def test_the_core_gives_the_scans_where_triton_is_missing(monkeypatch):
     assert not sweep.available(gpu) and not sweep.available(cpu)
     monkeypatch.setattr(core, "_CORE", object())
     assert sweep.available(gpu) and not sweep.available(cpu)
-    monkeypatch.setenv("PCBROUTE_CORE", "0")
+    monkeypatch.setenv("COPPERWAY_CORE", "0")
     assert not sweep.available(gpu)
 
 
-@pytest.mark.parametrize("why,words", [("cuModuleLoadData: CUDA_ERROR_UNSUPPORTED_PTX_VERSION", ("595 or newer", "start pcbroute again")),
-                                       (None, ("not installed", "folder wheels", "Start-pcbroute.cmd -Gpu"))])
+@pytest.mark.parametrize("why,words", [("cuModuleLoadData: CUDA_ERROR_UNSUPPORTED_PTX_VERSION", ("595 or newer", "start copperway again")),
+                                       (None, ("not installed", "folder wheels", "Start-copperway.cmd -Gpu"))])
 def test_the_doctor_says_why_the_fast_path_is_off(monkeypatch, why, words):
     import types
 
     import torch
 
-    from pcbroute import device
-    from pcbroute.ui import doctor
+    from copperway import device
+    from copperway.ui import doctor
     monkeypatch.setattr(doctor, "is_windows", lambda: True)
     monkeypatch.setattr(torch.version, "hip", None)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
@@ -140,9 +140,9 @@ def site(tmp_path_factory):
 
 def _py(site, driver, *code, **more):
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(site), str(ROOT / "tests" / "fake_hip"), str(ROOT)]),
-           "PCBROUTE_CORE_SITE": str(site), **more}
+           "COPPERWAY_CORE_SITE": str(site), **more}
     if driver:
-        env["PCBROUTE_FAKE_CUDA"] = str(driver)
+        env["COPPERWAY_FAKE_CUDA"] = str(driver)
     env.pop("OMP_NUM_THREADS", None)
     return subprocess.run([PY, "-W", "ignore", *(["-c", *code] if len(code) == 1 else code)], env=env, capture_output=True, text=True, cwd=ROOT)
 
@@ -151,7 +151,7 @@ LOAD = """
 import json, warnings
 with warnings.catch_warnings(record=True) as w:
     warnings.simplefilter("always")
-    from pcbroute.router import core
+    from copperway.router import core
     pc = core.load()
 print(json.dumps([pc is not None, [str(x.message) for x in w if "pcbroute_core" in str(x.message)]]))
 """
@@ -179,7 +179,7 @@ def test_it_starts_or_says_why_not(site, driver):
 def test_ptx_of_the_real_nvrtc(site):
     r = _py(site, None, """
 import os, torch
-from pcbroute.router import core
+from copperway.router import core
 import ctypes, glob
 for n in ("nvrtc-builtins64_*.dll", "nvrtc64_*_0.dll"):
     for f in glob.glob(os.path.join(os.path.dirname(torch.__file__), "lib", n)): ctypes.WinDLL(f)
@@ -205,7 +205,7 @@ def test_a_board_gets_the_same_tracks_as_on_the_cpu(site, driver, tmp_path):
     for dev, drv in (("cuda", driver), ("cpu", None)):
         f = tmp_path / f"{dev}.json"
         r = _py(site, drv, "scripts/amd_session.py", "--child", "route", str(f), "--device", dev, "--board", str(ROOT / "tests/fixtures/si/si.kicad_pcb"),
-                "--out", str(tmp_path / dev), "--iters", "3", "--budget", "900", PCBROUTE_FAKE_DEVICE="1" if drv else "")
+                "--out", str(tmp_path / dev), "--iters", "3", "--budget", "900", COPPERWAY_FAKE_DEVICE="1" if drv else "")
         out[dev] = json.loads(f.read_text())
         assert out[dev]["ok"], r.stdout + r.stderr
     assert out["cuda"]["path"] == "Rust core" and out["cuda"]["tracks"] == out["cpu"]["tracks"]

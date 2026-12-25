@@ -4,10 +4,10 @@ import math
 
 import numpy as np
 
-from pcbroute.router import board as bmod
-from pcbroute.router.route import Router
-from pcbroute.verify import si_rules
-from pcbroute.verify.si_rules import Track
+from copperway.router import board as bmod
+from copperway.router.route import Router
+from copperway.verify import si_rules
+from copperway.verify.si_rules import Track
 
 WIDE = 2.0
 

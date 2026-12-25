@@ -11,9 +11,9 @@ import random
 
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import footprints, function, placer
-from pcbroute.place.netlist import Netlist
+from copperway.io import sexpr
+from copperway.place import footprints, function, placer
+from copperway.place.netlist import Netlist
 
 
 def part(ref, w, h, *, off=(0.0, 0.0), tht=False, **pose):
@@ -96,8 +96,8 @@ def test_shape_test_asks_only_the_loops_near_a_box_and_gives_the_same_answer():
     the board (the test before the change), the answers must be the same, also for a thin slot through a box."""
     import numpy as np
 
-    from pcbroute.place import function, placer
-    from pcbroute.place.netlist import Netlist
+    from copperway.place import function, placer
+    from copperway.place.netlist import Netlist
     square = lambda x, y, w, h: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]  # noqa: E731
     shape = [square(0, 0, 60, 40), square(10, 10, 4, 4), square(30, 5, 0.3, 30), square(45, 20, 6, 3)]
     pr = placer.Problem([], Netlist({}, {}), function.Roles(), (0, 0, 60, 40), shape=shape)

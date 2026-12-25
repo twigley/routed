@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from pcbroute.io import sexpr
-from pcbroute.place import experiments, footprints, function, placer, run
-from pcbroute.place.netlist import Netlist, Part
+from copperway.io import sexpr
+from copperway.place import experiments, footprints, function, placer, run
+from copperway.place.netlist import Netlist, Part
 
 
 def _problem(net="SIG", obstacles=None):
@@ -19,9 +19,9 @@ def test_capacity_consumes_only_obstructed_layers(monkeypatch):
     p = _problem(obstacles=[(False, [(0, 0), (10, 0), (10, 10), (0, 10)])])
     available = experiments.capacity(p, (10, 10), 1, 2, 0.4)
     assert np.all(available == 0.5)
-    monkeypatch.delenv("PCBROUTE_PLACE_CAPACITY", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_CAPACITY", raising=False)
     base = p.congestion(2, 0.4)[0]
-    monkeypatch.setenv("PCBROUTE_PLACE_CAPACITY", "1")
+    monkeypatch.setenv("COPPERWAY_PLACE_CAPACITY", "1")
     assert np.allclose(p.congestion(2, 0.4)[0], 2 * base)
     assert base.max() > 0
 
@@ -29,10 +29,10 @@ def test_capacity_consumes_only_obstructed_layers(monkeypatch):
 @pytest.mark.parametrize("feature,net", [("ALIGN", "SIG"), ("POWER_ANCHORS", "VCC")])
 def test_independent_moves_respect_fixed_and_deadline(monkeypatch, feature, net):
     for k in ("ALIGN", "POWER_ANCHORS"):
-        monkeypatch.delenv("PCBROUTE_PLACE_" + k, raising=False)
+        monkeypatch.delenv("COPPERWAY_PLACE_" + k, raising=False)
     p = _problem(net)
     assert experiments.refine(p, 0, None) == 0
-    monkeypatch.setenv("PCBROUTE_PLACE_" + feature, "1")
+    monkeypatch.setenv("COPPERWAY_PLACE_" + feature, "1")
     assert experiments.refine(p, 0, 0) == 0
     assert experiments.refine(p, 0, None) == 1
     assert p.pin_xy(0, "1") == (3, 3)
@@ -43,7 +43,7 @@ def test_independent_moves_respect_fixed_and_deadline(monkeypatch, feature, net)
 
 
 def test_alignment_does_not_cross_keepout(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_PLACE_ALIGN", "1")
+    monkeypatch.setenv("COPPERWAY_PLACE_ALIGN", "1")
     p = _problem(obstacles=[(None, [(6, 2), (8, 2), (8, 2.8), (6, 2.8)])])
     assert experiments.refine(p, 0, None) == 0
 
@@ -74,9 +74,9 @@ def _island(refs, gap=0.4, box=1.0, shape=None, nets=None):
 
 
 def test_regions_are_found_only_behind_necks_too_narrow_for_two_tracks(monkeypatch):
-    monkeypatch.setenv("PCBROUTE_PLACE_REGIONS", "0")
+    monkeypatch.setenv("COPPERWAY_PLACE_REGIONS", "0")
     assert experiments.regions(_island(["R1"])[1](), 0.4, 6) is None
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS")  # on by default
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS")  # on by default
     assert experiments.regions(_island(["R1"], gap=1.1)[1](), 0.4, 6) is None  # room for two 0.2 mm tracks
     assert experiments.regions(_island(["R1"], gap=0.9)[1](), 0.4, 6).count == 2  # one track only
     found = experiments.regions(_island(["R1", "R2"])[1](), 0.4, 6)
@@ -85,7 +85,7 @@ def test_regions_are_found_only_behind_necks_too_narrow_for_two_tracks(monkeypat
 
 
 def test_a_part_goes_into_the_region_of_its_nets(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     items, make = _island(["R1", "R2"])
     assert make().legalize() == [] and all(it.x < 12 for it in items if it.ref != "J1")  # today: the nearest spot
     items, make = _island(["R1", "R2"])
@@ -99,7 +99,7 @@ def test_a_part_goes_into_the_region_of_its_nets(monkeypatch):
 
 
 def test_only_a_small_region_lets_the_courtyard_reach_the_edge(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     items, make = _island(["R1"])
     p = make(regions=experiments.regions(make(), 0.4, 6))
     r1, r9 = items[1], items[2]
@@ -111,7 +111,7 @@ def test_only_a_small_region_lets_the_courtyard_reach_the_edge(monkeypatch):
 
 
 def test_a_part_that_does_not_fit_its_region_is_placed_outside_and_named(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     refs = [f"R{k}" for k in range(1, 9)] + [f"C{k}" for k in range(1, 21)]
     items, make = _island(refs)
     p = make()
@@ -127,7 +127,7 @@ def test_a_part_that_does_not_fit_its_region_is_placed_outside_and_named(monkeyp
 
 
 def test_the_search_box_of_a_region_leaves_out_no_legal_spot(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     items, make = _island(["R1"])
     found = experiments.regions(make(), 0.4, 6)
     p, r1 = make(regions=found), items[1]
@@ -139,7 +139,7 @@ def test_the_search_box_of_a_region_leaves_out_no_legal_spot(monkeypatch):
 
 
 def test_an_edge_that_does_not_close_gives_no_regions(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     outline, slot = _slotted(0.4)
     assert experiments.regions(_island(["R1"], shape=[outline, slot])[1](), 0.4, 6).count == 2
     assert experiments.regions(_island(["R1"], shape=[outline, slot[:-1]])[1](), 0.4, 6) is None
@@ -147,7 +147,7 @@ def test_an_edge_that_does_not_close_gives_no_regions(monkeypatch):
 
 
 def test_a_net_of_the_fixed_parts_through_the_neck_joins_the_regions(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     nets = {"Y": [("J1", "1"), ("J2", "1")]}
     assert experiments.regions(_island(["R1"], nets=nets)[1](), 0.4, 6) is None
     make = _island(["R1"], nets=nets)[1]
@@ -157,7 +157,7 @@ def test_a_net_of_the_fixed_parts_through_the_neck_joins_the_regions(monkeypatch
 
 
 def test_a_part_between_two_regions_can_go_anywhere(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     items, make = _island(["R1"], nets={"X": [("R9", "1"), ("J1", "1")], "Y": [("R9", "2"), ("J2", "1")]})
     found = experiments.regions(make(), 0.4, 6)
     p, r9 = make(regions=found), items[2]
@@ -168,7 +168,7 @@ def test_a_part_between_two_regions_can_go_anywhere(monkeypatch):
 
 
 def test_the_main_region_is_the_one_with_the_fixed_parts(monkeypatch):
-    monkeypatch.delenv("PCBROUTE_PLACE_REGIONS", raising=False)
+    monkeypatch.delenv("COPPERWAY_PLACE_REGIONS", raising=False)
     items, make = _island(["R1"])  # right of the slot: 7.4 mm of the 20 mm
     found = experiments.regions(make(), 0.4, 6)
     assert found.main == found.at(2, 2)

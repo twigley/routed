@@ -1,11 +1,11 @@
-"""Open connections: from KiCad's unconnected items to report.json, `pcbroute report` and the web page."""
+"""Open connections: from KiCad's unconnected items to report.json, `copperway report` and the web page."""
 import json
 
 import pytest
 
-from pcbroute import cli
-from pcbroute.ui import __main__ as ui
-from pcbroute.verify.opens import SHOWN, open_connections
+from copperway import cli
+from copperway.ui import __main__ as ui
+from copperway.verify.opens import SHOWN, open_connections
 
 
 def _items(*texts):
@@ -31,7 +31,7 @@ def test_each_kind_of_end(text, net, want):
 
 
 def _auto(tmp_path, monkeypatch, ext, n):
-    """`pcbroute auto` with the router replaced by a report of n open connections."""
+    """`copperway auto` with the router replaced by a report of n open connections."""
     rows = open_connections([_items(f"PTH pad {k + 1} [N{k:02}] of J1", f"Pad 1 [N{k:02}] of R{k} on F.Cu") for k in range(n)])
 
     def place(args, folder, *a, **k):
@@ -49,7 +49,7 @@ def _auto(tmp_path, monkeypatch, ext, n):
             "unconnected": n, "errors": 0, "routing_errors": 0}, "open_connections": rows}))
 
     monkeypatch.setattr(cli, "_place", place)
-    monkeypatch.setattr("pcbroute.router.route.main", route)
+    monkeypatch.setattr("copperway.router.route.main", route)
     src, out = tmp_path / f"b.kicad_{ext}", tmp_path / "out"
     src.write_text("(kicad_pcb)")
     assert cli.main(["auto", str(src), "-o", str(out)]) == (2 if n else 0)

@@ -1,11 +1,11 @@
-"""Make the input that both tools get, from a corpus project. Runs with pcbroute's Python in ours.sh.
+"""Make the input that both tools get, from a corpus project. Runs with copperway's Python in ours.sh.
     prep.py BOARD.kicad_pcb OUT_DIR SLUG ORDER
 Removes tracks, arcs, vias, teardrops, tuning patterns and groups. Keeps the placement, the outline and the pours. KiCad 10.0.9
 fills the pours again and saves the board. ORDER 0 keeps the order of the footprints in the file, ORDER n shuffles it."""
 import os, random, shutil, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path.home() / "krt_test/pcbroute"))
-from pcbroute.io import sexpr
+sys.path.insert(0, str(Path.home() / "krt_test/copperway"))
+from copperway.io import sexpr
 src, out, slug, order = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 out.mkdir(parents=True, exist_ok=True)
 def rebuild(text, drop, order=0):

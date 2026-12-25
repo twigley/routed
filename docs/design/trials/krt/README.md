@@ -7,7 +7,7 @@ conclusions. Results go into a separate section or file later. Do not change the
 
 - **KRT** is [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) (MIT licence), commit
   `d16e4e5d8f86fb740b46997ff8afe8e6cf770cec`. Its Rust core is built from source.
-- **pcbroute** is commit `4b9da303` of the branch `integrate-2026-12-21`, with the Rust core.
+- **Copperway** is commit `4b9da303` of the branch `integrate-2026-12-21`, with the Rust core.
 - The machine is a laptop with an RTX 3070 Ti (8 GB), an i7-12800HX and 13 GB of memory for WSL2 (Ubuntu 26.04).
 - KiCad is 10.0.9 for Linux, from the official container image, unpacked into a folder. Both tools and the judge use it.
 
@@ -65,22 +65,22 @@ This rule gives small and medium boards (189 to 360 connections) without ball gr
 |---|---|---|
 | `krt-default` | `autoroute.py IN OUT` | The way that its README recommends for a whole board without an agent. It starts at the standard fab sizes, can go down to the fab minimum, and writes the lowered rules into the project. It may move some parts (capacitors near a fan-out, fine-pitch parts onto the grid). |
 | `krt-project` | `autoroute.py IN OUT --board-rules --keep-placement` | Its own options for "route to the board's own rules" and "move no part". This is the same task as ours. |
-| `pcbroute` | `pcbroute auto IN -o OUT --budget T` | The command that our guide recommends, with its default settings. |
+| `copperway` | `copperway auto IN -o OUT --budget T` | The command that our guide recommends, with its default settings. |
 
 No option is tuned for a board. KRT's other recommended way uses an AI agent and is not part of this test. KRT says that a
 missing KiCad is not a supported mode, so the seal contains KiCad with its Python module.
 
 ## Time
 
-The time limit is equal for both tools: **1800 seconds** (the default budget of `pcbroute auto`), and 300 seconds as a second
-reading. pcbroute runs once for each limit. Its budget covers the search, and its set-up and checks can go past it. So for each board the
-limit of KRT is the real time of pcbroute where that is longer.
+The time limit is equal for both tools: **1800 seconds** (the default budget of `copperway auto`), and 300 seconds as a second
+reading. Copperway runs once for each limit. Its budget covers the search, and its set-up and checks can go past it. So for each board the
+limit of KRT is the real time of Copperway where that is longer.
 
 KRT has no time option. The queue takes the board that its chain held at the limit: the last finished and kept step.
 KRT's other steps are then not counted. For the first order, KRT may go on up to 3 hours. That result has its own column, and it
 only shows what more time gives.
 
-The loads differ. pcbroute uses the GPU and runs alone. KRT uses the processor and runs three boards at once on 24 threads, so its
+The loads differ. Copperway uses the GPU and runs alone. KRT uses the processor and runs three boards at once on 24 threads, so its
 times are a little longer than alone. If KRT dies early, the queue runs it once more, alone, with 11 GB.
 
 ## The judge
@@ -107,15 +107,15 @@ A board is **finished** if it has no open connection and no routing error at the
 the routing errors at the original rules. For each board, an arm wins if both of its orders have fewer faults than both orders of
 the other arm. Otherwise the board is a draw.
 
-The main comparison is `krt-project` against `pcbroute` at 1800 seconds.
+The main comparison is `krt-project` against `copperway` at 1800 seconds.
 
 | Result | Conclusion |
 |---|---|
-| One tool wins at least 5 more boards than the other, and finishes at least as many | That tool is clearly better on this set. If it is KRT, we say so in our documents. We then study which of its steps gives the gain. We do not tune pcbroute on these boards and run again to turn the result round. |
+| One tool wins at least 5 more boards than the other, and finishes at least as many | That tool is clearly better on this set. If it is KRT, we say so in our documents. We then study which of its steps gives the gain. We do not tune Copperway on these boards and run again to turn the result round. |
 | The difference is 2 to 4 boards | A sign, not a proof. Name the boards and the type of board. |
 | The difference is 0 or 1 | No difference shown. |
 | The two groups disagree | Report both, and trust the fresh group more for small boards. It says nothing about ball grid arrays. |
-| `krt-default` finishes boards that no arm finishes at the project's rules | Lower rules give the gain, not the search. An option for lower rules is then worth a study for pcbroute. This is not a win of the algorithm. |
+| `krt-default` finishes boards that no arm finishes at the project's rules | Lower rules give the gain, not the search. An option for lower rules is then worth a study for Copperway. This is not a win of the algorithm. |
 | KRT gets much better between 1800 seconds and 3 hours | KRT needs more time. It does not change the main result. |
 | KRT fails on boards for a technical reason of the seal | Leave those boards out for both tools, and list them. |
 
@@ -125,7 +125,7 @@ No claim about the best tool in general follows from 14 boards.
 ## Limits of this test
 
 - We tried the whole chain on one small board of our own, `usbc_uart`, before we fixed this text. It is not counted. There,
-  pcbroute finished the board, `krt-project` left 1 connection open, and `krt-default` was complete with errors at the project's rules.
+  Copperway finished the board, `krt-project` left 1 connection open, and `krt-default` was complete with errors at the project's rules.
 - We chose the boards from our own collection, and we wrote the judge. Both are in this folder for others to check.
 - Two orders show only a large difference for a dense board.
 - KRT's strength may be the use with an agent or in the KiCad window. We test neither.
@@ -133,5 +133,5 @@ No claim about the best tool in general follows from 14 boards.
 
 ## Files
 
-`runq.py` is the queue and can start again after a stop. `summary.py` prints the tables so far. `stop.sh` stops it. `ours.sh` starts pcbroute without the network and without the Windows
+`runq.py` is the queue and can start again after a stop. `summary.py` prints the tables so far. `stop.sh` stops it. `ours.sh` starts Copperway without the network and without the Windows
 drive. `kicad-cli` starts KiCad from its folder. `build_krt.sh` is the build in the seal. All use the folder `~/krt_test`.

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pcbroute import cli, router
-from pcbroute.ui.__main__ import compute_result
+from copperway import cli, router
+from copperway.ui.__main__ import compute_result
 
 
 @pytest.fixture(autouse=True)

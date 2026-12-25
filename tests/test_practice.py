@@ -1,4 +1,4 @@
-from pcbroute.verify import practice
+from copperway.verify import practice
 
 
 def _fp(ref, value, fpid, x, y, pads, rot=0):
@@ -39,8 +39,8 @@ def test_practice_flags_an_ic_pin_without_a_close_cap(tmp_path):
 
 
 def test_corpus_frame_keeps_mechanics_and_inner_planes(tmp_path):
-    from pcbroute.bench import corpus
-    from pcbroute.io import sexpr
+    from copperway.bench import corpus
+    from copperway.io import sexpr
     j1 = _fp("J1", "USB_C", "Connector_USB:USB_C_Receptacle", 2, 2, [("1", 0, 0, "VBUS")])
     u1 = IC.replace('(layer "F.Cu")', '(layer "B.Cu")', 1)
     zone = lambda lay, extra="": f'(zone (net 1) (net_name "GND") (layer "{lay}") {extra} (polygon (pts (xy 0 0) (xy 9 0) (xy 9 9))))'  # noqa: E731
@@ -59,8 +59,8 @@ def test_corpus_frame_keeps_mechanics_and_inner_planes(tmp_path):
 
 
 def test_corpus_frame_pins_overhanging_parts_and_drops_their_labels(tmp_path):
-    from pcbroute.bench import corpus
-    from pcbroute.io import sexpr
+    from copperway.bench import corpus
+    from copperway.io import sexpr
     crt = lambda x0, y0, x1, y1: f'(fp_rect (start {x0} {y0}) (end {x1} {y1}) (layer "F.CrtYd"))'  # noqa: E731
     fader = _fp("A1", "fader", "misc:Fader", 10, 18, []).replace("(property", crt(-8, -3, 8, 3) + " (property", 1)
     u1 = IC.replace("(property", crt(-3, -5, 3, 5) + " (property", 1)

@@ -30,15 +30,15 @@ def judged(r, board, slug, inp):
     except Exception as e: r["error"] = f"judge: {type(e).__name__}: {e}"[:600]
     save(r)
 def ours(slug, order, budget):
-    i = f"{slug}/o{order}/pcbroute-{budget}"
+    i = f"{slug}/o{order}/copperway-{budget}"
     if i in done or stop(): return
     out = K / "out" / RES.name / i; shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True); inp = K / "in/boards" / f"{slug}-o{order}"
     t = time.time()
     with (out / "log.txt").open("w") as f:
-        try: code = subprocess.run(["bash", str(K / "kit/ours.sh"), str(K / "pcbroute/.work/mamba/envs/pcbroute/bin/python"), "-m", "pcbroute.cli", "auto", str(inp / f"{slug}.kicad_pcb"), "-o", str(out / "r"), "--budget", f"{budget}s"],
+        try: code = subprocess.run(["bash", str(K / "kit/ours.sh"), str(K / "copperway/.work/mamba/envs/pcbroute/bin/python"), "-m", "copperway.cli", "auto", str(inp / f"{slug}.kicad_pcb"), "-o", str(out / "r"), "--budget", f"{budget}s"],
                                    stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=2 * budget + 1800).returncode
         except subprocess.TimeoutExpired: code = "timeout"
-    judged(dict(id=i, slug=slug, order=order, arm="pcbroute", limit=budget, seconds=round(time.time() - t, 1), code=code), out / "r/best" / f"{slug}.kicad_pcb", slug, inp)
+    judged(dict(id=i, slug=slug, order=order, arm="copperway", limit=budget, seconds=round(time.time() - t, 1), code=code), out / "r/best" / f"{slug}.kicad_pcb", slug, inp)
 def at(events, T, final, end):
     """The board that KRT's chain held at the time T: its shipped board, or the board of the last finished and kept step."""
     if end <= T and final.exists(): return final, "shipped"
@@ -52,8 +52,8 @@ def krt(slug, order, arm, mem=MEM, again=False):
     i = f"{slug}/o{order}/{arm}"
     if (i in done and not again) or stop(): return
     out = K / "out" / RES.name / i; shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True); inp = K / "in/boards" / f"{slug}-o{order}"
-    # the same wall time that pcbroute really took, where its set-up and checks went over its budget
-    lim = {b: max(b, done.get(f"{slug}/o{order}/pcbroute-{b}", {}).get("seconds") or 0) for b in (SHORT, LONG)}
+    # the same wall time that copperway really took, where its set-up and checks went over its budget
+    lim = {b: max(b, done.get(f"{slug}/o{order}/copperway-{b}", {}).get("seconds") or 0) for b in (SHORT, LONG)}
     wall = KRT_MAX if order == 0 else int(lim[LONG]) + 5
     env = dict(os.environ, MEM=mem, LIMIT=str(wall + 60), TASKS="200", INPUT=str(inp)); t = time.time()
     with (out.parent / f"{arm}.log").open("w") as f:

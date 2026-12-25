@@ -5,7 +5,7 @@
 CORPUS_DIR holds manifest.json and one folder per board (the layout of .work/corpus, see its README.md).
 Only facts are written: no design files. The board files are untrusted data: they are parsed, never run.
 
-The connection count follows the router (pcbroute/router/route.py, Router.__init__): a net with at least 2 pads gives
+The connection count follows the router (copperway/router/route.py, Router.__init__): a net with at least 2 pads gives
 one connection per pad minus one (spanning tree). A net with an inner plane (an inner pour over at least 40 % of the
 board box, board.planes) gives one connection per pad that does not reach the plane by itself (a through-hole pad on all
 layers does). Tracks and vias in the file are ignored, as when the router rips them. This is a static count: it does
@@ -116,8 +116,8 @@ def profile(args):
                category=entry.get("category", ""), licence=entry.get("licence", ""))
     pcb = d / entry["local_pcb"]
     try:
-        from pcbroute.router import board as bmod
-        from pcbroute.router.quality import _pairs
+        from copperway.router import board as bmod
+        from copperway.router.quality import _pairs
         raw = pcb.read_bytes()
         row["pcb_sha256"] = hashlib.sha256(raw).hexdigest()[:16]
         text = raw.decode("utf-8", "replace")

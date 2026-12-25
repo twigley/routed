@@ -1,4 +1,4 @@
-# pcbroute independent review · 12 December 2026
+# Copperway independent review · 12 December 2026
 
 Reviewed [2c2592c](https://github.com/twigley/routed/tree/2c2592cfb5fbc095e1c93232ea04872242e57214) from a clean Git archive. The installed WSL environment and KiCad 10.0.6 were reused. Local source edits, fixture changes and prior output folders were excluded. This is a software and workflow review. No customer process, applicable standard edition or electrical test plan was supplied.
 
@@ -49,13 +49,13 @@ These use writable temporary copies. Two additional attempts on read-only ECC83 
 
 - The [M9 v5 trial](../history/M9_REPORT.md#v5-baseline-2026-12-06-user-floorplan-stand-in-14-tier-1-boards-x-4-seeds-with-replay) got 11 connected results in 56 runs. All successes came from three of 14 boards. Two succeeded at every seed. Designer replay connected six of 14, with two whole-board clean. Four seeds measure variability within a board. They do not supply 56 independent boards.
 - The [M10 record](../history/M10_REPORT.md) lists ten fully routed clean boards in the earlier 25-board held-out evaluation. A later development set reached 32 connected boards out of 43. Different boards, revisions and endpoints prevent interpreting that difference as a gain. Neither is a current strict pass rate.
-- The kernel benchmarks (`pcbroute/bench/RESULTS.md`, removed on 2026-12-22, see commit `938b28b`) cover older isolated operations. They do not establish a whole-route GPU speedup. No current paired CPU, CUDA or FreeRouting timing was measured here. The existing PCBWorld harness (`pcbroute/bench/pcbworld_bench.py`, removed on 2026-12-22, see commit `938b28b`) uses the executor path. Its scores cannot be assigned to the default GPU path.
+- The kernel benchmarks (`copperway/bench/RESULTS.md`, removed on 2026-12-22, see commit `938b28b`) cover older isolated operations. They do not establish a whole-route GPU speedup. No current paired CPU, CUDA or FreeRouting timing was measured here. The existing PCBWorld harness (`copperway/bench/pcbworld_bench.py`, removed on 2026-12-22, see commit `938b28b`) uses the executor path. Its scores cannot be assigned to the default GPU path.
 
 ## Priority findings and tests
 
 ### P0 · Supplier profile can miss two published limits
 
-**High confidence.** [standards.py](../../pcbroute/constraints/standards.py#L54) adjusts JLCPCB track width and spacing by copper thickness. The plated component hole table takes layer count alone. [fab.py](../../pcbroute/verify/fab.py) also applies generic copper clearance to different-net SMD pad pairs. Two isolated geometry probes reproduced the discrepancy. They exercised the fab checker directly, without claiming a full KiCad pass for synthetic fragments.
+**High confidence.** [standards.py](../../copperway/constraints/standards.py#L54) adjusts JLCPCB track width and spacing by copper thickness. The plated component hole table takes layer count alone. [fab.py](../../copperway/verify/fab.py) also applies generic copper clearance to different-net SMD pad pairs. Two isolated geometry probes reproduced the discrepancy. They exercised the fab checker directly, without claiming a full KiCad pass for synthetic fragments.
 
 | Probe | Profile and control | Published condition |
 |---|---|---|
@@ -68,37 +68,37 @@ The earlier review identified missing solder-mask data in the built-in profiles.
 
 ### P0 · Make mechanical changes explicit
 
-**High confidence from source.** [CLI attempts](../../pcbroute/cli.py#L182) append 10% and 20% growth candidates under `--hint`. [grow_frame](../../pcbroute/place/run.py#L90) can extend eligible rectangular outlines and associated zones. The next attempt can run after a routing failure as well as a placement failure. The [user guide](https://github.com/twigley/routed/blob/2c2592cfb5fbc095e1c93232ea04872242e57214/docs/USER_GUIDE.md#L130) describes part movement. A designer may reasonably expect the case outline to stay fixed. None of the measured successes needed growth.
+**High confidence from source.** [CLI attempts](../../copperway/cli.py#L182) append 10% and 20% growth candidates under `--hint`. [grow_frame](../../copperway/place/run.py#L90) can extend eligible rectangular outlines and associated zones. The next attempt can run after a routing failure as well as a placement failure. The [user guide](https://github.com/twigley/routed/blob/2c2592cfb5fbc095e1c93232ea04872242e57214/docs/USER_GUIDE.md#L130) describes part movement. A designer may reasonably expect the case outline to stay fixed. None of the measured successes needed growth.
 
 Give outline changes their own opt-in flag. Reject unapproved differences in the final Edge.Cuts geometry, including internal cutouts. Show dimension deltas before selection. Test an incomplete first route where a larger board could win, a locked connector and a board with a slot.
 
 ### P1 · Fix evidence collection before tuning
 
-**Reproduced.** [suite.py](../../pcbroute/bench/suite.py#L46) reads board `clean_pass` and schematic `best.clean`. [The CLI](../../pcbroute/cli.py#L324) treats routing and fab status separately. On a copy of the ECC83 summary I injected a failed fab result while retaining clean routing. The board scorer returned `clean=True`. A separate mixed error and success group raised `KeyError('clean')`. Resume keys omit the revision, inputs, flags and budget. The harness can reuse a stale result across experiments.
+**Reproduced.** [suite.py](../../copperway/bench/suite.py#L46) reads board `clean_pass` and schematic `best.clean`. [The CLI](../../copperway/cli.py#L324) treats routing and fab status separately. On a copy of the ECC83 summary I injected a failed fab result while retaining clean routing. The board scorer returned `clean=True`. A separate mixed error and success group raised `KeyError('clean')`. Resume keys omit the revision, inputs, flags and budget. The harness can reuse a stale result across experiments.
 
 Record process exit, setup failure, timeout, unplaced count, KiCad connectivity, routing DRC, board DRC, selected fab, strict result and wall time independently. Key resume data by a manifest hash. Make missing results explicit failures in the main denominator. Test identical evidence through both report shapes, one missing output and a changed budget. The [PCBWorld preprint](https://arxiv.org/html/2607.05915v1) separates single-run and best-of-five protocols. Publish both where relevant and charge the full retry budget.
 
 ### P1 · Correct the meaning of enforced rules
 
-**Reproduced in the GPU parser.** A global 0.9 mm clearance with `severity ignore` raised the search clearance to 0.9 mm and was labelled enforced. Two unconditional minima of 0.6 then 0.3 mm yielded 0.6 mm. [KiCad 10](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html) evaluates matches in reverse order and retains override semantics for ignored rules. [The GPU reader](../../pcbroute/router/board.py#L307) combines minima conservatively. This can remove valid channels. Conditions missed entirely can also admit invalid routes.
+**Reproduced in the GPU parser.** A global 0.9 mm clearance with `severity ignore` raised the search clearance to 0.9 mm and was labelled enforced. Two unconditional minima of 0.6 then 0.3 mm yielded 0.6 mm. [KiCad 10](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html) evaluates matches in reverse order and retains override semantics for ignored rules. [The GPU reader](../../copperway/router/board.py#L307) combines minima conservatively. This can remove valid channels. Conditions missed entirely can also admit invalid routes.
 
 Represent the search approximation separately from the KiCad requirement. Preserve severity, order, matched items and unresolved scope. Test a pair of reversed priorities, ignored overrides, pad exceptions and a layer filter against actual KiCad DRC on copied fixtures. Until equivalent, label these cases approximate.
 
 ### P1 · Preserve verification context and return useful failures
 
-- [DRC invocation](../../pcbroute/verify/drc_kicad.py) creates its temporary folder beside the input. All three read-only control directories blocked baseline DRC. [Frame upgrade](../../pcbroute/place/run.py#L18) copies permissions and does not check the upgrade return code. Stage writable copies with all companion rules, validate the upgraded format, and preserve source hashes. Require valid JSON and an actionable diagnostic after any setup error.
+- [DRC invocation](../../copperway/verify/drc_kicad.py) creates its temporary folder beside the input. All three read-only control directories blocked baseline DRC. [Frame upgrade](../../copperway/place/run.py#L18) copies permissions and does not check the upgrade return code. Stage writable copies with all companion rules, validate the upgraded format, and preserve source hashes. Require valid JSON and an actionable diagnostic after any setup error.
 - The strict path checks the supplied board. It does not independently establish correspondence with the intended schematic. Zone refill depends on the environment. [KiCad CLI](https://docs.kicad.org/10.0/en/cli/cli.html) exposes parity and refill independently. Record whether they ran. When a schematic is supplied, compare against the correct project on a copy. Use the same refilled snapshot for DRC, fab and reference checks. Test a stale fill and a deliberately mismatched netlist.
-- [Schematic attempts](../../pcbroute/cli.py#L208) can spend the whole budget before routing. Report both timeout and unplaced parts. [Router timing](../../pcbroute/router/route.py) records `total_s` before final DRC and quality checks. Add full wall time plus separate placement, setup, search, repair, verification and publication times. Reserve a minimum routing window, then compare completion and elapsed time at 30, 90 and 300 seconds.
+- [Schematic attempts](../../copperway/cli.py#L208) can spend the whole budget before routing. Report both timeout and unplaced parts. [Router timing](../../copperway/router/route.py) records `total_s` before final DRC and quality checks. Add full wall time plus separate placement, setup, search, repair, verification and publication times. Reserve a minimum routing window, then compare completion and elapsed time at 30, 90 and 300 seconds.
 
 ### P1 experiment · Optimise for usable routing capacity
 
-[The placer](../../pcbroute/place/placer.py#L831) spreads signal demand over bounding boxes. It omits blocked pad area from capacity and assumes supply nets use pours. [Pin access](../../pcbroute/place/pin_access.py) checks local exits independently. A legal exit can still compete for the same channel or via site as another pin.
+[The placer](../../copperway/place/placer.py#L831) spreads signal demand over bounding boxes. It omits blocked pad area from capacity and assumes supply nets use pours. [Pin access](../../copperway/place/pin_access.py) checks local exits independently. A legal exit can still compete for the same channel or via site as another pin.
 
 Test a capacity map using actual blocked grid cells, escape demand and plane reservations per layer. Compare a small legal move or rotation of an unfixed neighbour against the unchanged layout using a bounded trial route. Keep the option disabled until it wins on unseen boards. [Cypress](https://github.com/NVlabs/Cypress) offers a placement baseline. [Modern Automatic PCB Placement With Complex Constraints](https://scholars.lib.ntu.edu.tw/entities/publication/0793e75a-6b1c-4ab8-b794-2451abb8ae9c) suggests testing pad alignment and power-flow anchors independently. Its reported gains cannot be transferred to this corpus.
 
 ### P2 · Make electrical limitations specific
 
-[Quality scoring](../../pcbroute/router/quality.py#L121) credits any other-net adjacent pour. [The named reference check](../../pcbroute/verify/critical.py) is stronger, but centreline samples cannot establish connected return copper or a path through a layer transition. On the incomplete StickHub result, eight inferred pairs had mean coupling of 24.9% and a worst mismatch of 12.88 mm. This is a diagnostic on partial routes, with no confirmed USB class or applicable skew limit.
+[Quality scoring](../../copperway/router/quality.py#L121) credits any other-net adjacent pour. [The named reference check](../../copperway/verify/critical.py) is stronger, but centreline samples cannot establish connected return copper or a path through a layer transition. On the incomplete StickHub result, eight inferred pairs had mean coupling of 24.9% and a worst mismatch of 12.88 mm. This is a diagnostic on partial routes, with no confirmed USB class or applicable skew limit.
 
 Use explicit signal identity, reference net, layer pair, impedance target and allowed skew. Mark incomplete pairs ineligible for quality scoring. Test a slit, disconnected same-net islands and a reference transition. [TI SLLA414A, sections 3.4–3.5](https://www.ti.com/lit/an/slla414a/slla414a.pdf) explains the electrical motivation. A performance claim still needs appropriate analysis or measurement.
 
@@ -117,9 +117,9 @@ Use a clean archive of the commit above and ensure Python imports that archive. 
 
 ```bash
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-python -m pcbroute.cli auto BOARD.kicad_pcb --rip-existing --router gpu --fab jlcpcb --budget 30s --json -o run-board
-python -m pcbroute.cli auto BOARD.kicad_sch --frame BOARD.kicad_pcb --hint --seed 0 --router gpu --fab jlcpcb --budget 30s --json -o run-hint
-python -m pcbroute.cli verify run-board/best/BOARD.kicad_pcb --strict
+python -m copperway.cli auto BOARD.kicad_pcb --rip-existing --router gpu --fab jlcpcb --budget 30s --json -o run-board
+python -m copperway.cli auto BOARD.kicad_sch --frame BOARD.kicad_pcb --hint --seed 0 --router gpu --fab jlcpcb --budget 30s --json -o run-hint
+python -m copperway.cli verify run-board/best/BOARD.kicad_pcb --strict
 ```
 
 For the ECC83 retries use 90s and compare with a second run omitting `--hint`. Use the fixed-board SHA-256 values below to distinguish demo revisions.
