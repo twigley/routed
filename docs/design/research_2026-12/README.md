@@ -1,6 +1,6 @@
 # Research of December 2026: where the router struggles
 
-Status: design note (living list), started 2026-12-24. For developers. One idea failed its trial. The others are not tested.
+Status: design note (living list), started 2026-12-24. For developers. Some ideas have a trial: the tables name it. The others are not tested.
 
 Four studies looked at the weak areas of the router. Each read our code and stored results, and then the literature and the manuals
 of other tools. They were written by AI agents. We checked only the points in [What we checked](#what-we-checked).
@@ -75,7 +75,7 @@ This order is a proposal over all nine reports. "First test" is the cheapest one
 |---|---|---|---|
 | 1 | Allow vias in pads during the negotiation | This page | Failed: 5 % fewer open connections, the rule asked for 10 % ([trial](../trials/early_pad_via/README.md)) |
 | 2 | Do not read old teardrops as pours | [Power](POWER_AND_POURS.md) | Done on the branch `old-teardrops`. A smaller fault than we thought, see below |
-| 3 | Smaller margin at round pads | [Ball grids](BALL_GRID_ESCAPE.md), [open source](OPEN_SOURCE_ROUTERS.md) | Count of `no_way`, CPU |
+| 3 | Smaller margin at round pads | [Ball grids](BALL_GRID_ESCAPE.md), [open source](OPEN_SOURCE_ROUTERS.md) | Failed: `no_way` falls from 98 to 72 on seven boards, but 6 % more open connections on 15 boards after routing ([trial](../trials/pad_margin/README.md)) |
 | 4 | One correct measure for pairs, and one for length with vias | [Pairs](DIFFERENTIAL_PAIRS.md) | The designers' own boards |
 
 **2. Questions that saved boards can answer, without a GPU**
@@ -84,9 +84,9 @@ This order is a proposal over all nine reports. "First test" is the cheapest one
 |---|---|---|---|
 | 5 | How often does another net take the last free via place of a pad? | Reserved via places | [Papers](ACADEMIC_PAPERS.md) |
 | 6 | How many open connections belong to nets with three or more pads? | Sharing a net's own copper in the negotiation | [Papers](ACADEMIC_PAPERS.md) |
-| 7 | How many `no_way` pads open with a finer cell and the real rules? | A finer grid around an open connection | [Open source](OPEN_SOURCE_ROUTERS.md) |
+| 7 | How many `no_way` pads open with a finer cell and the real rules? | A finer grid around an open connection | [Open source](OPEN_SOURCE_ROUTERS.md). Answer: 12 % at half the cell, too few ([trial](../trials/pad_margin/README.md)) |
 | 8 | How many connections must go to clear all conflicts, against how many we rip? | Ripping the fewest connections | [Commercial](COMMERCIAL_TOOLS.md), [papers](ACADEMIC_PAPERS.md) |
-| 9 | How many `no_way` connections open with round room for wide tracks? | Round room for wide tracks | [Power](POWER_AND_POURS.md) |
+| 9 | How many `no_way` connections open with round room for wide tracks? | Round room for wide tracks | [Power](POWER_AND_POURS.md). Answer: 1 with a disc, 4 with an exact map ([trial](../trials/pad_margin/README.md)) |
 
 **3. Larger work, one at a time**
 

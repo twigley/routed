@@ -1,0 +1,157 @@
+diff --git a/pcbroute/router/grid.py b/pcbroute/router/grid.py
+index a377a9a..c9afa6c 100644
+--- a/pcbroute/router/grid.py
++++ b/pcbroute/router/grid.py
+@@ -35,6 +35,8 @@ FREE, BLOCKED = -1, -2
+ STATS = {"relax_iters": 0, "batches": 0, "cells": 0}  # search() totals, for profiling
+ INF = float("inf")
+ VIA_PAD_GAP = 0.1  # mm of ring-to-SMD-pad-edge our vias keep: with no mask dam, solder runs down the hole
++SLACK = 0.01  # mm, the fixed part of margin(): shapes that we do not read exactly
++ROUND_SLACK = 0.001  # the same beside a round pad (pad_slack)
+ OUTER_POUR_COST = 1.5  # a track cell on the one outer layer with a large ground pour
+ GROUND = re.compile(r"GND|VSS", re.I)
+ PLANE_COST = 2.0  # a track cell on an inner-plane layer costs this much (corpus: pico-ice runs 1/3 of its tracks on one)
+@@ -195,10 +197,16 @@ def far_mm(far: tuple, kind: str = "track") -> dict[str, float]:
+     return out
+ 
+ 
+-def margin(pitch: float, R: float) -> float:
+-    """A segment between two legal cell centres (no corner cutting) comes at most pitch^2 / (8 R) closer to an
+-    obstacle than its ends; cell legality uses exact distances, so that bound + 0.01 mm is the margin."""
+-    return 0.01 + pitch * pitch / (4 * max(R, pitch))
++def margin(pitch: float, R: float, slack: float = SLACK) -> float:
++    """A segment between two legal cell centres comes at most about pitch^2 / (4 R) closer to an obstacle than its ends (a
++    diagonal step). Cell legality uses exact distances, so that bound + `slack` is the margin."""
++    return slack + pitch * pitch / (4 * max(R, pitch))
++
++
++def pad_slack(p: Pad) -> float:
++    """The fixed part of the margin around the copper of pad p. A round pad is a circle for KiCad too, so its distance is
++    exact, and only the rounding of the written coordinates is left (docs/design/trials/pad_margin/)."""
++    return ROUND_SLACK if not p.prims and p.w == p.h and p.rr >= p.w / 2 else SLACK
+ 
+ 
+ class Grid:
+@@ -318,20 +326,21 @@ class Grid:
+         ot = np.full((L, H, W), FREE, np.int32)
+         on = np.full((L, H, W), FREE, np.int32)  # narrow tracks
+         ov = np.full((L, H, W), FREE, np.int32)
+-        marg = lambda R: margin(pitch, R)  # noqa: E731
++        marg = lambda R, slack=SLACK: margin(pitch, R, slack)  # noqa: E731
+         half = marg(cl + r.track / 2)
+         for p in board.pads:
++            slack = pad_slack(p)
+             k = self.net_id.get(p.net, BLOCKED)
+             li = [board.copper.index(l) for l in p.layers]
+             c = max(cp, r.clr_pad(p.net)) if p.drill else max(cs, r.clr_smd(p.net))
+             c = max(c, (far_p if p.drill else far_s)(p.net, 0.0) if p.layers else 0.0)  # (a bare hole is no copper)
+             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
+-            wide = half
++            wide = marg(cl + r.track / 2, slack)
+             if own := r.own(p, firm):  # a pad's or footprint's own clearance replaces all of these (mounting holes: often 1-2 mm)
+                 cv = c = own
+-                wide = max(half, marg(c + r.track / 2))  # (nearer than cl: a little more margin)
+-            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + half  # copper clearance or hole clearance
+-            Rt, Rn = c + r.track / 2 + wide, c + r.neck / 2 + marg(c + r.neck / 2)
++                wide = max(wide, marg(c + r.track / 2, slack))  # (nearer than cl: a little more margin)
++            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + marg(cl + r.track / 2, slack)  # copper clearance or hole clearance
++            Rt, Rn = c + r.track / 2 + wide, c + r.neck / 2 + marg(c + r.neck / 2, slack)
+             for R, owner in ((Rt, ot), (Rv, ov), (Rn, on)):
+                 sl, d = self._sdf(p, R)
+                 if sl is None:
+diff --git a/tests/test_pad_margin.py b/tests/test_pad_margin.py
+new file mode 100644
+index 0000000..983faed
+--- /dev/null
++++ b/tests/test_pad_margin.py
+@@ -0,0 +1,90 @@
++"""The margin beside pads: 1 um at round pads, 10 um at other shapes (docs/design/trials/pad_margin/)."""
++import json
++import math
++
++import numpy as np
++import pytest
++
++from pcbroute.router import board as bmod
++from pcbroute.router.grid import BLOCKED, Grid, pad_dist
++
++CLEARANCE, TRACK, CELL = 0.127, 0.1, 0.03992  # as on cynthion, with balls of 0.4 mm
++
++
++def _grid(tmp_path, shape, first=0.0, turn=0):
++    """Eight pads in a row, 0.8 mm apart, each on its own net; the same nets once more far away. `first` moves the pads
++    against the cells, which start 1 mm beside the first pad: the far pad is the first."""
++    pads, nets = [], []
++    for i in range(8):
++        for ref, x, y in (("A", 3 + first + 0.8 * i, 5), ("B", 0.8 * i, 0)):
++            pads.append(f'(footprint "R" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}{i}" (at 0 0) (layer "F.SilkS")) '
++                        f'(pad "1" smd {shape} (at 0 0 {turn}) (size 0.4 0.4) (layers "F.Cu") (net {i + 1} "n{i}")))')
++        nets.append(f'(net {i + 1} "n{i}")')
++    path = tmp_path / "b.kicad_pcb"
++    path.write_text('(kicad_pcb (version 20240108) (generator "pcbnew") (general (thickness 1.6)) (paper "A4") (layers (0 "F.Cu" signal) '
++                    f'(31 "B.Cu" signal) (44 "Edge.Cuts" user)) (net 0 "") {" ".join(nets + pads)})', encoding="utf-8")
++    path.with_suffix(".kicad_pro").write_text(json.dumps({
++        "board": {"design_settings": {"rules": {"min_clearance": 0.1, "min_track_width": 0.1}}}, "meta": {"filename": path.name, "version": 3},
++        "net_settings": {"meta": {"version": 3}, "classes": [{"name": "Default", "clearance": CLEARANCE, "track_width": TRACK,
++                                                              "via_diameter": 0.45, "via_drill": 0.2}]}}), encoding="utf-8")
++    b = bmod.load(path)
++    assert (b.rules.clearance, b.rules.track, b.rules.neck) == (CLEARANCE, TRACK, TRACK)
++    return Grid(b, CELL)
++
++
++def _gap(g, p) -> float:
++    """The smallest clearance to pad p of a step between two cells that are free for other nets, as the router writes it."""
++    own = g.owner_n[0, 0].numpy()
++    ok = (own != BLOCKED) & (own != g.net_id[p.net])
++    best = 9.0
++    for i, j in np.argwhere(ok):
++        x, y = g.xy(i, j)
++        if math.hypot(x - p.x, y - p.y) > 0.6:
++            continue
++        for di, dj in ((0, 1), (1, 0), (1, 1), (1, -1)):
++            if ok[i + di, j + dj]:
++                (a, c), (e, f) = [[round(v, 4) for v in g.xy(*at)] for at in ((i, j), (i + di, j + dj))]
++                t = np.linspace(0, 1, 41)
++                best = min(best, float(pad_dist(p, a + t * (e - a), c + t * (f - c)).min()))
++    return best - TRACK / 2
++
++
++@pytest.mark.parametrize("first", [0.0, 0.007, 0.013, 0.021, 0.034])
++def test_a_step_beside_a_round_pad_keeps_the_clearance(tmp_path, first):
++    g = _grid(tmp_path, "circle", first)
++    gaps = [_gap(g, p) - CLEARANCE for p in g.board.pads if p.ref.startswith("A")]
++    assert min(gaps) >= 0.0005 and min(gaps) < 0.01  # (the margin was 0.01 mm before)
++
++
++def test_other_shapes_keep_the_larger_margin(tmp_path):
++    g = _grid(tmp_path, "rect", turn=30)
++    assert min(_gap(g, p) - CLEARANCE for p in g.board.pads if p.ref.startswith("A")) >= 0.0099
++
++
++def _open_gaps(g) -> int:
++    """How many of the seven gaps between the pads A let a track through."""
++    own, row = g.owner_n[0, 0].numpy(), sorted((p for p in g.board.pads if p.ref.startswith("A")), key=lambda p: p.x)
++    n = 0
++    for p, q in zip(row, row[1:]):
++        (i, a), (_, c) = g.cell(p.x, p.y), g.cell(q.x, q.y)
++        n += bool((own[i - 8:i + 9, a:c] == -1).all(0).any())
++    return n
++
++
++def test_the_smaller_margin_opens_gaps_between_balls(tmp_path, monkeypatch):
++    from pcbroute.router import grid
++    now = _open_gaps(_grid(tmp_path, "circle"))
++    monkeypatch.setattr(grid, "ROUND_SLACK", grid.SLACK)
++    assert now > _open_gaps(_grid(tmp_path, "circle"))
++
++
++def test_the_smaller_vias_follow(tmp_path):
++    """small_via.py draws its maps with Grid._raster, so its vias come as near to a round pad."""
++    from pcbroute.router.small_via import SmallVias
++    g, d, h = _grid(tmp_path, "circle"), 0.4, 0.2
++    free = SmallVias._maps(g, 0, d, h)[2]  # (the loosest of its three maps: other pads are the only limit)
++    need = max(CLEARANCE + d / 2, g.board.rules.hole_clearance + h / 2)
++    x, y = g.x0 + np.arange(g.W)[None] * g.pitch, g.y0 + np.arange(g.H)[:, None] * g.pitch
++    gaps = [float(np.where((free != BLOCKED) & (free != g.net_id[p.net]), pad_dist(p, x, y), 9).min()) - need
++            for p in g.board.pads if p.ref.startswith("A")]
++    assert 0.0005 <= min(gaps) < 0.01
