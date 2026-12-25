@@ -1,0 +1,12 @@
+{"board": "luxdmx", "free_share": 0.737, "free_near_pad": 0.077, "designer_track_near_pad": 0.294}
+{"board": "hw-pdnode-600-pro", "free_share": 0.857, "free_near_pad": 0.11, "designer_track_near_pad": 0.2}
+{"board": "ebaz4205", "free_share": 0.795, "free_near_pad": 0.215, "designer_track_near_pad": 0.361}
+{"board": "cynthion", "free_share": 0.72, "free_near_pad": 0.483, "designer_track_near_pad": 0.585}
+{"board": "zynq-som-pinguz", "free_share": 0.647, "free_near_pad": 0.526, "designer_track_near_pad": 0.56}
+{"board": "glasgow-revc3", "free_share": 0.657, "free_near_pad": 0.355, "designer_track_near_pad": 0.487}
+{"board": "ottercast-audio-v2", "free_share": 0.7, "free_near_pad": 0.358, "designer_track_near_pad": 0.714}
+{"board": "olimex-gatemate-a1-evb", "free_share": 0.802, "free_near_pad": 0.193, "designer_track_near_pad": 0.317}
+{"board": "pocketmage-v36-keyboard", "free_share": 0.651, "free_near_pad": 0.263, "designer_track_near_pad": 0.256}
+{"board": "moteus-r5", "free_share": 0.514, "free_near_pad": 0.58, "designer_track_near_pad": 0.755}
+{"board": "machdyne-sechzig-mx2", "free_share": 0.739, "free_near_pad": 0.272, "designer_track_near_pad": 0.351}
+{"board": "twistedfields-rp2040-base", "free_share": 0.819, "free_near_pad": 0.151, "designer_track_near_pad": 0.455}

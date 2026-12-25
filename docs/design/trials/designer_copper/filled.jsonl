@@ -1,0 +1,246 @@
+{"board": "glasgow-revc3", "run": "cpu-1", "connection": 0, "net": "/PKTEND", "why": "congestion", "pad": "U1.39", "via": false, "nets": {"/A1": ["track", "via"]}}
+{"board": "glasgow-revc3", "run": "cpu-1", "connection": 5, "net": "/D5", "why": "congestion", "pad": "U1.23", "via": false, "nets": {"/D4": ["track"]}}
+{"board": "glasgow-revc3", "run": "cpu-1", "connection": 6, "net": "GND", "why": "congestion", "pad": "U29.2", "via": true, "nets": {"+3V3": ["track", "via"], "/IO_Banks/DB7": ["track"]}}
+{"board": "glasgow-revc3", "run": "cpu-1", "connection": 27, "net": "/IO_Banks/Z6_N", "why": "congestion", "pad": "U30.F2", "via": false, "nets": {"/IO_Banks/Z3_P": ["track"], "/IO_Banks/Z5_P": ["via"]}}
+{"board": "glasgow-revc3", "run": "cpu-1", "connection": 35, "net": "/IO_Banks/QB4", "why": "ripped", "pad": "U30.E10", "via": false, "nets": {}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 0, "net": "/Gate Driver/DRV8323_MOSI", "why": "congestion", "pad": "U3.2", "via": false, "nets": {"/Gate Driver/MOTOR_ENABLE": ["via"], "/Gate Driver/MOTOR1": ["via"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 1, "net": "/Current Sense/FCUR3", "why": "congestion", "pad": "U3.18", "via": false, "nets": {"/aux1/AS5047_CS": ["track"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 2, "net": "/Gate Driver/GHA", "why": "congestion", "pad": "R10.1", "via": false, "nets": {"GND": ["via"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 6, "net": "/Gate Driver/GLA", "why": "ripped", "pad": "R9.1", "via": false, "nets": {"GND": ["track", "via"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 10, "net": "/Gate Driver/MOTOR2", "why": "congestion", "pad": "U5.34", "via": true, "nets": {"/Gate Driver/DRV8323_CS": ["track"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 12, "net": "/Current Sense/FCUR2", "why": "congestion", "pad": "C49.1", "via": false, "nets": {"GND": ["via"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 13, "net": "/Gate Driver/MOTOR_HIZ", "why": "congestion", "pad": "U3.4", "via": true, "nets": {"/aux2/AUX2_B": ["track", "via"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 14, "net": "/aux1/AUX1_A", "why": "ripped", "pad": "R34.1", "via": false, "nets": {"GND": ["via"]}}
+{"board": "moteus-r5", "run": "cpu-1", "connection": 16, "net": "/Gate Driver/DRV8323_SCLK", "why": "congestion", "pad": "U5.29", "via": false, "nets": {"/Gate Driver/DRV8323_MISO": ["track"], "/Gate Driver/MOTOR3": ["via"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 0, "net": "/DRAM_DQ6", "why": "ripped", "pad": "U2.C16", "via": true, "nets": {"/DRAM_A0": ["track"], "/DRAM_CK_N": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 2, "net": "/DRAM_DQ15", "why": "congestion", "pad": "U2.B11", "via": false, "nets": {"GND": ["track"], "/DRAM_BA2": ["via"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 3, "net": "GND", "why": "ripped", "pad": "U1.M9", "via": true, "nets": {"/DRAM_BA1": ["track", "via"], "/DRAM_VDD": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 4, "net": "/DS2_N", "why": "ripped", "pad": "U2.T3", "via": false, "nets": {"/DS2_P": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 5, "net": "/DRAM_DQ8", "why": "congestion", "pad": "U2.A9", "via": false, "nets": {"GND": ["track", "via"], "/DRAM_UDQS_N": ["via"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 6, "net": "/DRAM_DQ13", "why": "congestion", "pad": "U2.A12", "via": false, "nets": {"/DRAM_DQ0": ["track"], "/DRAM_LDM": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 7, "net": "/DRAM_DQ2", "why": "ripped", "pad": "U2.B14", "via": false, "nets": {"/DRAM_DQ1": ["track", "via"], "/DRAM_LDQS_N": ["via"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 9, "net": "/DRAM_A5", "why": "ripped", "pad": "U2.F15", "via": false, "nets": {"/DRAM_BA0": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 10, "net": "/DRAM_UDM", "why": "congestion", "pad": "U1.D3", "via": false, "nets": {"/DRAM_DQ0": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 11, "net": "/DRAM_RAS#", "why": "congestion", "pad": "U2.D14", "via": true, "nets": {"/DRAM_A7": ["track"], "/VCCBRAM": ["track"], "/DRAM_DQ3": ["track"], "/DRAM_CAS#": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 12, "net": "/DRAM_A1", "why": "congestion", "pad": "U2.D15", "via": true, "nets": {"/DRAM_CK_N": ["track"], "/DRAM_A12": ["track"]}}
+{"board": "machdyne-sechzig-mx2", "run": "cpu-1", "connection": 13, "net": "/DRAM_DQ9", "why": "congestion", "pad": "U2.B10", "via": false, "nets": {"/DRAM_UDQS_N": ["track"]}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 1, "net": "+3V3", "why": "congestion", "pad": "U19.33"}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 3, "net": "/GPIO23", "why": "congestion", "pad": "U15.35", "via": false, "nets": {}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 4, "net": "M2C_SENSE", "why": "congestion", "pad": "U15.39", "via": false, "nets": {"M2A_SENSE": ["track"]}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 5, "net": "/QSPI_SCLK_2", "why": "ripped", "pad": "U13.6", "via": false, "nets": {"/QSPI_SD0_2": ["track"]}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 6, "net": "/GPIO24", "why": "congestion", "pad": "U15.36", "via": false, "nets": {}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 7, "net": "Net-(U19-XOUT)", "why": "congestion", "pad": "U19.21", "via": false, "nets": {"Net-(U19-XIN)": ["track"]}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 8, "net": "/GPIO23_2", "why": "congestion", "pad": "U19.35", "via": false, "nets": {}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 9, "net": "/AUX3_SCK", "why": "congestion", "pad": "U19.34", "via": false, "nets": {}}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 10, "net": "+3V3", "why": "congestion", "pad": "U19.33"}
+{"board": "twistedfields-rp2040-base", "run": "cpu-1", "connection": 11, "net": "/SWCLK_2", "why": "congestion", "pad": "U19.24", "via": false, "nets": {"/SWD_2": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 3, "net": "+3.3V_RTC", "why": "congestion", "pad": "U1.N6", "via": true, "nets": {"+1V1": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 10, "net": "Net-(R49-Pad1)", "why": "congestion", "pad": "R49.1", "via": false, "nets": {}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 11, "net": "Net-(C94-Pad1)", "why": "congestion", "pad": "U1.P4", "via": false, "nets": {"Net-(C93-Pad1)": ["track"], "Net-(C97-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 12, "net": "WL_SDIO_D1", "why": "congestion", "pad": "U1.N16", "via": true, "nets": {"BT_WAKE_AP": ["track"], "UART1_TX": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 13, "net": "IPS", "why": "congestion", "pad": "U3.40", "via": false, "nets": {"+1V2": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 14, "net": "USB_VBUSDET", "why": "ripped", "pad": "U1.A5", "via": true, "nets": {"GND": ["track", "via"], "BT_UART_TX": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 15, "net": "+3.3V_RTC", "why": "congestion", "pad": "U1.N6", "via": true, "nets": {"+1V1": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 16, "net": "USB_ID", "why": "congestion", "pad": "R39.2", "via": false, "nets": {"BT_PCM_DOUT": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 17, "net": "MIPI_SDA", "why": "congestion", "pad": "R50.1", "via": false, "nets": {}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 21, "net": "GND", "why": "congestion", "pad": "R82.2", "via": true, "nets": {"SDC0_D3": ["track"], "MIC_DET": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 22, "net": "WL_SDIO_D3", "why": "congestion", "pad": "U1.R16", "via": true, "nets": {"UART1_TX": ["track", "via"], "WL_SDIO_D2": ["track"], "GND": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 24, "net": "WL_SDIO_CMD", "why": "congestion", "pad": "U1.N15", "via": false, "nets": {"UART1_TX": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 25, "net": "Net-(C57-Pad1)", "why": "ripped", "pad": "U6.23", "via": false, "nets": {"Net-(C56-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 27, "net": "Net-(R83-Pad1)", "why": "congestion", "pad": "U1.F5", "via": false, "nets": {"GND": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 28, "net": "GND", "why": "congestion", "pad": "U1.N4", "via": false, "nets": {"+3V3": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 32, "net": "UART1_RX", "why": "congestion", "pad": "U1.M14", "via": false, "nets": {}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 33, "net": "SDC0_DET#", "why": "congestion", "pad": "U1.M1", "via": true, "nets": {"SDC0_CMD": ["track", "via"], "AP_CK32KO": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 36, "net": "SDC0_D1", "why": "congestion", "pad": "U1.R1", "via": true, "nets": {"GPIO_RST": ["track"], "SDC0_D0": ["track", "via"], "SDC0_CLK": ["track"], "USB_D_N": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 37, "net": "Net-(R89-Pad2)", "why": "congestion", "pad": "R89.2", "via": false, "nets": {"BT_PCM_SYNC": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 38, "net": "WL_SDIO_CLK", "why": "congestion", "pad": "U1.P16", "via": true, "nets": {"BT_WAKE_AP": ["track"], "UART1_TX": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "cpu-1", "connection": 39, "net": "GND", "why": "congestion", "pad": "C66.2", "via": false, "nets": {"+3V3": ["track", "via"], "+3.0VA": ["track"]}}
+{"board": "pocketmage-v36-keyboard", "run": "cpu-1", "connection": 8, "net": "Net-(RN4-R1.1)", "why": "congestion", "pad": "U9.9", "via": false, "nets": {"BMS_INT": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 1, "net": "WL_SDIO_D0", "why": "congestion", "pad": "U1.P15", "via": false, "nets": {"BT_WAKE_AP": ["via"], "WL_SDIO_CMD": ["via"], "BT_PCM_CLK": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 9, "net": "SDC0_CLK", "why": "congestion", "pad": "U1.P2", "via": true, "nets": {"+3.3V_RTC": ["track"], "USB_D_N": ["via"], "USB_D_P": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 11, "net": "+1V1", "why": "congestion", "pad": "U1.N5", "via": false, "nets": {}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 13, "net": "+1V1", "why": "congestion", "pad": "U1.N5", "via": false, "nets": {}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 16, "net": "AP_CK32KO", "why": "congestion", "pad": "U1.P3", "via": false, "nets": {"SDC0_CMD": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 18, "net": "Net-(C57-Pad1)", "why": "ripped", "pad": "U6.23", "via": false, "nets": {"Net-(C56-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 21, "net": "SDC0_D3", "why": "congestion", "pad": "U1.N3", "via": true, "nets": {"+3.3V_RTC": ["track"], "Net-(C94-Pad1)": ["via"], "SDC0_CMD": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 23, "net": "UART1_RX", "why": "congestion", "pad": "U1.M14", "via": false, "nets": {}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 25, "net": "SDC0_D1", "why": "congestion", "pad": "U1.R1", "via": true, "nets": {"+3V3": ["track", "via"], "+3.3V_RTC": ["track"], "USB_D_N": ["track"], "USB_D_P": ["track"], "SDC0_D0": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 26, "net": "Net-(R89-Pad2)", "why": "congestion", "pad": "U1.P6", "via": false, "nets": {"+3V3": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 27, "net": "WL_SDIO_D2", "why": "congestion", "pad": "U1.R15", "via": true, "nets": {"USB_ID": ["via"], "BT_PCM_CLK": ["track"], "BT_PCM_DOUT": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-1", "connection": 29, "net": "Net-(R48-Pad1)", "why": "congestion", "pad": "R48.1", "via": false, "nets": {"Net-(R49-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 2, "net": "WL_SDIO_CMD", "why": "congestion", "pad": "U1.N15", "via": false, "nets": {"UART1_TX": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 4, "net": "Net-(C94-Pad1)", "why": "congestion", "pad": "U1.P4", "via": false, "nets": {"Net-(C93-Pad1)": ["track"], "Net-(C97-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 6, "net": "BT_UART_RX", "why": "congestion", "pad": "U7.43", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 9, "net": "Net-(R89-Pad2)", "why": "congestion", "pad": "U1.P6", "via": false, "nets": {"+3V3": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 13, "net": "WL_SDIO_D0", "why": "congestion", "pad": "U1.P15", "via": false, "nets": {"UART1_RX": ["via"], "BT_PCM_CLK": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 19, "net": "Net-(C57-Pad1)", "why": "congestion", "pad": "U6.23", "via": false, "nets": {"Net-(C56-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 20, "net": "BT_WAKE_AP", "why": "congestion", "pad": "U1.N14", "via": true, "nets": {"MIPI_SDA": ["track"], "BT_PCM_CLK": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 22, "net": "GND", "why": "congestion", "pad": "U1.N4", "via": false, "nets": {"+3V3": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 23, "net": "SDC0_D1", "why": "congestion", "pad": "U1.R1", "via": true, "nets": {"+3V3": ["track"], "SDC0_D0": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 26, "net": "MIPI_SCK", "why": "congestion", "pad": "U6.28", "via": false, "nets": {"MIPI_SDA": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 28, "net": "Net-(C102-Pad2)", "why": "congestion", "pad": "C102.2", "via": true, "nets": {"Net-(C103-Pad2)": ["track"], "MIPI_SDA": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-2", "connection": 29, "net": "MIPI_SCK", "why": "congestion", "pad": "U1.G16", "via": true, "nets": {"+1V1": ["track", "via"], "WL_SDIO_D2": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 1, "net": "GND", "why": "congestion", "pad": "U1.T16", "via": false, "nets": {"BT_PCM_DOUT": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 2, "net": "+3.3V_RTC", "why": "congestion", "pad": "C98.1", "via": false, "nets": {"GND": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 4, "net": "WL_WAKE_AP", "why": "congestion", "pad": "U7.13", "via": true, "nets": {"GPIO_LED1": ["track"], "BT_PCM_SYNC": ["track"], "BT_PCM_CLK": ["track"], "WL_SDIO_D1": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 11, "net": "Net-(R89-Pad2)", "why": "congestion", "pad": "U1.P6", "via": false, "nets": {"GND": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 12, "net": "Net-(C57-Pad1)", "why": "congestion", "pad": "U6.23", "via": false, "nets": {"Net-(C56-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 13, "net": "+1V1", "why": "congestion", "pad": "U1.N5", "via": false, "nets": {"+3.3V_RTC": ["via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 18, "net": "WL_SDIO_D2", "why": "congestion", "pad": "U1.R15", "via": true, "nets": {"Net-(R81-Pad1)": ["track"], "BT_PCM_CLK": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 19, "net": "Net-(R49-Pad1)", "why": "congestion", "pad": "R49.1", "via": false, "nets": {"+3V3": ["track", "via"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 20, "net": "Net-(C15-Pad1)", "why": "congestion", "pad": "U3.39", "via": false, "nets": {"IPS": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 21, "net": "BT_UART_RX", "why": "congestion", "pad": "U7.43", "via": true, "nets": {"BT_UART_RTS": ["track"], "BT_UART_TX": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 22, "net": "Net-(C94-Pad1)", "why": "congestion", "pad": "U1.P4", "via": false, "nets": {"Net-(C93-Pad1)": ["track"], "Net-(C97-Pad1)": ["track"]}}
+{"board": "ottercast-audio-v2", "run": "gpu-3", "connection": 25, "net": "+1V1", "why": "congestion", "pad": "U1.N5", "via": false, "nets": {"+3.3V_RTC": ["via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 1, "net": "+VCCO_33", "why": "ripped", "pad": "U2.AB13", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 2, "net": "+1V35", "why": "ripped", "pad": "U2.F5", "via": true, "nets": {"QSPI_D1{slash}BM1": ["track"], "+1V0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 3, "net": "ZYNQ_TDO", "why": "ripped", "pad": "U2.G14", "via": true, "nets": {"SDIO_D2": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 4, "net": "IO_L7_P_13", "why": "congestion", "pad": "U2.AA12", "via": false, "nets": {"IO_L8_P_13": ["track", "via"], "IO_L7_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 5, "net": "GND", "why": "congestion", "pad": "U2.F20", "via": true, "nets": {"IO_L17_P_35": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 6, "net": "/Zynq_B502_DDR/DDR_DQ12", "why": "congestion", "pad": "U2.R1", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DQ9": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 8, "net": "/Zynq_B502_DDR/DDR_A5", "why": "ripped", "pad": "U2.K5", "via": false, "nets": {"/Zynq_B502_DDR/DDR_A8": ["track", "via"], "+1V35": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 10, "net": "+1V35", "why": "congestion", "pad": "U2.K7", "via": true, "nets": {"+1V0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 11, "net": "/Zynq_B502_DDR/DDR_DQ14", "why": "congestion", "pad": "U2.T1", "via": true, "nets": {"/Zynq_B502_DDR/DDR_~{RAS}": ["track"], "/Zynq_B502_DDR/DDR_~{WE}": ["track"], "/Zynq_B502_DDR/DDR_DQ15": ["track"], "/Zynq_B502_DDR/DDR_DQ9": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 13, "net": "/Zynq_B502_DDR/DDR_BA1", "why": "ripped", "pad": "R69.1", "via": false, "nets": {"GND": ["track", "via"], "/Zynq_B502_DDR/DDR_A6": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 14, "net": "ETH_PHY_MDC", "why": "ripped", "pad": "U3.13", "via": false, "nets": {"ETH_PHY_RST": ["track"], "+1V8": ["via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 16, "net": "ETH_PHY_RXD2", "why": "ripped", "pad": "U3.23", "via": true, "nets": {"ETH_PHY_RXD1": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 17, "net": "ETH_PHY_TXCTL", "why": "congestion", "pad": "U3.19", "via": true, "nets": {"SDIO_CLK": ["track"], "ETH_PHY_TXD0": ["track"], "IO_0_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 19, "net": "/Ethernet PHY/1V0_ETH", "why": "congestion", "pad": "U3.8"}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 20, "net": "IO_L4_P_13", "why": "congestion", "pad": "U2.V12", "via": true, "nets": {"IO_25_33": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 21, "net": "/Zynq_B502_DDR/DDR_DQS0_P", "why": "congestion", "pad": "U1.F3", "via": false, "nets": {"/Zynq_B502_DDR/DDR_DQ0": ["via"], "/Zynq_B502_DDR/DDR_DQS0_N": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 22, "net": "IO_L22_P_13", "why": "ripped", "pad": "U2.U6", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 23, "net": "ETH_PHY_MDI0_P", "why": "ripped", "pad": "U3.1", "via": false, "nets": {"/Ethernet PHY/1V0_ETH": ["track"], "ETH_PHY_MDI0_N": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 24, "net": "ETH_PHY_MDI1_P", "why": "ripped", "pad": "U3.4", "via": false, "nets": {"ETH_PHY_MDI1_N": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 25, "net": "GND", "why": "congestion", "pad": "U2.P4", "via": true, "nets": {"/Zynq_B502_DDR/DDR_~{RAS}": ["track"], "/Zynq_B502_DDR/DDR_ODT": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 26, "net": "ZYNQ_PS_MIO0", "why": "congestion", "pad": "U2.G6", "via": true, "nets": {"ZYNQ_PS_MIO10": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 27, "net": "IO_L6_N_VREF_13", "why": "congestion", "pad": "U2.U9", "via": true, "nets": {"IO_L2_P_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 28, "net": "IO_L22_P_33", "why": "ripped", "pad": "U2.Y14", "via": true, "nets": {"+VCCO_33": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 29, "net": "USB_ULPI_STP", "why": "congestion", "pad": "U2.A11", "via": false, "nets": {"+1V8": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 31, "net": "/Ethernet PHY/1V0_ETH", "why": "congestion", "pad": "C5.1", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 32, "net": "IO_L1_P_35", "why": "ripped", "pad": "U2.F16", "via": true, "nets": {"IO_L6_VREF_N_35": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 33, "net": "IO_L15_N_33", "why": "ripped", "pad": "U2.U16", "via": true, "nets": {"+VCCO_33": ["track"], "GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 35, "net": "+1V35", "why": "congestion", "pad": "U2.M3", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DQS1_P": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 36, "net": "+VCCO_33", "why": "ripped", "pad": "U2.AB13", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 37, "net": "/Zynq_B502_DDR/DDR_A2", "why": "congestion", "pad": "U2.K4", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 39, "net": "/Zynq_B502_DDR/DDR_DQ4", "why": "congestion", "pad": "U1.H3", "via": false, "nets": {"/Zynq_B502_DDR/DDR_~{CAS}_T": ["track"], "/Zynq_B502_DDR/DDR_~{RAS}_T": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 40, "net": "ETH_PHY_RXD2", "why": "congestion", "pad": "U3.23", "via": true, "nets": {"ETH_PHY_RXD1": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 41, "net": "IO_L5_P_33", "why": "congestion", "pad": "U2.U20", "via": true, "nets": {"IO_L17_P_34": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 42, "net": "/Zynq_B502_DDR/DDR_DM1", "why": "congestion", "pad": "U1.D3", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 43, "net": "IO_L21_P_13", "why": "ripped", "pad": "U2.V5", "via": true, "nets": {"IO_L24_N_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 44, "net": "+1V35", "why": "congestion", "pad": "U2.K7", "via": true, "nets": {"+1V0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 45, "net": "/Zynq_B502_DDR/DDR_A11", "why": "congestion", "pad": "U2.G5", "via": true, "nets": {"/Zynq_B502_DDR/DDR_A6": ["track"], "+1V0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 46, "net": "IO_L9_DQS_P_13", "why": "ripped", "pad": "U2.AB10", "via": false, "nets": {"IO_L11_SRCC_P_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 47, "net": "/Zynq_B502_DDR/DDR_DQ8", "why": "congestion", "pad": "U1.D7", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DM0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 49, "net": "+1V35", "why": "congestion", "pad": "U2.M3", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DQS1_P": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 50, "net": "/Zynq B500-B501/PS_MIO_VREF_501", "why": "congestion", "pad": "C94.1", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 52, "net": "/Zynq_B502_DDR/DDR_DQ10", "why": "congestion", "pad": "U2.T2", "via": true, "nets": {"/Zynq_B502_DDR/DDR_~{RAS}": ["track"], "/Zynq_B502_DDR/DDR_~{WE}": ["track"], "+1V35": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 53, "net": "IO_L12_MRCC_P_13", "why": "congestion", "pad": "U2.Y9", "via": true, "nets": {"+VCCO_13": ["track", "via"], "IO_L12_MRCC_N_13": ["track"], "IO_L3_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 54, "net": "/Zynq_B502_DDR/DDR_A1", "why": "congestion", "pad": "U2.M5", "via": true, "nets": {"/Zynq_B502_DDR/DDR_A0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 55, "net": "USB_ULPI_DATA3", "why": "ripped", "pad": "U2.F14", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 56, "net": "STM32_SDA", "why": "ripped", "pad": "U2.E6", "via": true, "nets": {"USB_ULPI_DATA1": ["track"], "ETH_PHY_TXC": ["track", "via"], "eMMC_CLK": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 57, "net": "IO_L19_VREF_N_33", "why": "congestion", "pad": "U2.U15", "via": true, "nets": {"IO_L20_P_33": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 58, "net": "/Zynq_B502_DDR/DDR_~{CS}", "why": "congestion", "pad": "R51.1", "via": false, "nets": {"/Zynq_B502_DDR/DDR_CK_P": ["track"], "/Zynq_B502_DDR/DDR_DQ6": ["via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 59, "net": "USB_ULPI_NXT", "why": "ripped", "pad": "U2.F9", "via": true, "nets": {"ZYNQ_TCK": ["track"], "ETH_PHY_TXD0": ["track", "via"], "+1V8": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 60, "net": "IO_L23_N_13", "why": "congestion", "pad": "U2.W7", "via": true, "nets": {"IO_L13_MRCC_P_13": ["track", "via"], "IO_L6_P_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-1", "connection": 61, "net": "IO_L1P_13", "why": "congestion", "pad": "U2.V10", "via": true, "nets": {"IO_L3_P_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 1, "net": "SDIO_D2", "why": "congestion", "pad": "U2.E13", "via": true, "nets": {"USB_ULPI_DATA6": ["track"], "USB_ULPI_DATA3": ["track"], "IO_L6_P_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 2, "net": "STM32_SDA", "why": "ripped", "pad": "U2.E6", "via": true, "nets": {"ZYNQ_PS_MIO7{slash}VM0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 3, "net": "+1V35", "why": "congestion", "pad": "C102.1", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 4, "net": "+VCCO_13", "why": "congestion", "pad": "U2.T5", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 7, "net": "IO_L21_DQS_N_35", "why": "congestion", "pad": "U2.E20", "via": true, "nets": {"IO_L21_DQS_P_35": ["track"], "IO_L20_N_35": ["track"], "IO_L5_P_35": ["track"], "IO_L3P_PUDC_34": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 8, "net": "/Zynq_B502_DDR/DDR_A14", "why": "ripped", "pad": "U2.G4", "via": false, "nets": {"+1V35": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 9, "net": "IO_L18_N_34", "why": "ripped", "pad": "U2.P21", "via": true, "nets": {"IO_L17_P_34": ["track"], "IO_L20_N_34": ["track"], "IO_L24_N_34": ["track"], "IO_L14_SRCC_P_34": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 11, "net": "IO_L13_MRCC_N_13", "why": "ripped", "pad": "U2.Y5", "via": true, "nets": {"ZYNQ_PL_PROGB": ["track"], "IO_25_13": ["track"], "GND": ["track"], "IO_L6_P_13": ["track"], "IO_L19_P_13": ["track"], "IO_L24_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 15, "net": "/Zynq_B502_DDR/DDR_BA2", "why": "congestion", "pad": "U2.M6", "via": true, "nets": {"+0V675_REF": ["track"], "+1V35": ["track"], "/Zynq B500-B501/PS_MIO_VREF_501": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 16, "net": "/Zynq_B502_DDR/DDR_BA0", "why": "congestion", "pad": "U2.L7", "via": true, "nets": {"+0V675_REF": ["track"], "+3V3": ["track"], "+1V8": ["track"], "+1V35": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 17, "net": "/Zynq_B502_DDR/DDR_DQS1_N", "why": "ripped", "pad": "U1.B7", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DM0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 18, "net": "/Zynq_B502_DDR/DDR_DQS1_P", "why": "ripped", "pad": "U1.C7", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DM0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 19, "net": "+1V35", "why": "ripped", "pad": "U2.M3", "via": true, "nets": {"+0V675_REF": ["track"], "/Zynq_B502_DDR/DDR_A0": ["track"], "/Zynq_B502_DDR/DDR_DQ9": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 24, "net": "IO_L7_P_34", "why": "ripped", "pad": "U2.J18", "via": true, "nets": {"IO_L9_DQS_P_34": ["track"], "IO_L12_MRCC_P_34": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 25, "net": "IO_L6_N_VREF_13", "why": "congestion", "pad": "U2.U9", "via": true, "nets": {"IO_L2_P_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 26, "net": "GND", "why": "ripped", "pad": "U2.E17", "via": true, "nets": {"IO_L6_VREF_N_35": ["track"], "IO_L5_N_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 27, "net": "GND", "why": "congestion", "pad": "U2.P8", "via": true, "nets": {"+1V0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 28, "net": "GND", "why": "congestion", "pad": "U2.V6", "via": true, "nets": {"ZYNQ_PL_PROGB": ["track"], "IO_25_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 31, "net": "IO_L22_P_35", "why": "ripped", "pad": "U2.G20", "via": true, "nets": {"IO_L22_N_35": ["track", "via"], "IO_L5_P_35": ["track"], "IO_L20_P_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 32, "net": "/Zynq_B502_DDR/DDR_DQ10", "why": "congestion", "pad": "U1.C8", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DQ7": ["track"], "+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 33, "net": "GND", "why": "congestion", "pad": "U2.R9", "via": true, "nets": {"+1V0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 34, "net": "/Zynq_B502_DDR/DDR_~{CS}", "why": "congestion", "pad": "U2.P6", "via": true, "nets": {"/Zynq_B502_DDR/DDR_CK_N": ["track"], "/Zynq B500-B501/PS_MIO_VREF_501": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 35, "net": "USB_ULPI_DATA0", "why": "ripped", "pad": "U2.C7", "via": false, "nets": {"+3V3": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 37, "net": "IO_L14_SRCC_P_35", "why": "ripped", "pad": "U2.D20", "via": true, "nets": {"IO_L5_P_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 39, "net": "+1V8", "why": "congestion", "pad": "U2.R10", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 41, "net": "IO_L1P_13", "why": "congestion", "pad": "U2.V10", "via": true, "nets": {"+VCCO_13": ["track"], "IO_L4_P_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 42, "net": "IO_L12_MRCC_N_13", "why": "ripped", "pad": "U2.Y8", "via": true, "nets": {"+VCCO_13": ["track"], "IO_L2_N_13": ["track"], "IO_L1_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 43, "net": "IO_L5_N_13", "why": "congestion", "pad": "U2.U11", "via": true, "nets": {"+VCCO_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 45, "net": "/Zynq_B502_DDR/DDR_A7", "why": "congestion", "pad": "U2.J6", "via": true, "nets": {"/Zynq_B502_DDR/DDR_A8": ["track", "via"], "/Zynq B500-B501/PS_MIO_VREF_501": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 46, "net": "USB_ULPI_DATA7", "why": "ripped", "pad": "U2.C13", "via": false, "nets": {"USB_ULPI_DATA6": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 47, "net": "ZYNQ_TCK", "why": "congestion", "pad": "U2.G11", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 48, "net": "IO_L3_P_13", "why": "congestion", "pad": "U2.W11", "via": true, "nets": {"IO_L5P_13": ["track"], "IO_L3_N_13": ["track", "via"], "IO_L19_P_33": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 49, "net": "ZYNQ_TMS", "why": "ripped", "pad": "U2.G12", "via": true, "nets": {"ZYNQ_TDI": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 50, "net": "/Zynq_B502_DDR/DDR_DQ6", "why": "ripped", "pad": "U2.W1", "via": false, "nets": {"/Zynq_B502_DDR/DDR_CK_E": ["track"], "+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 51, "net": "ETH_PHY_RXD1", "why": "ripped", "pad": "U2.B7", "via": true, "nets": {"USB_ULPI_DATA1": ["track", "via"], "ETH_PHY_TXC": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 52, "net": "/Zynq_B502_DDR/DDR_~{CAS}", "why": "congestion", "pad": "U2.P3", "via": true, "nets": {"/Zynq_B502_DDR/DDR_CK_P": ["track"], "/Zynq_B502_DDR/DDR_ODT": ["track"], "GND": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 54, "net": "IO_L14_SRCC_N_35", "why": "ripped", "pad": "U2.C20", "via": true, "nets": {"+VCCO_35": ["track"], "IO_L5_P_35": ["track"], "IO_L12_MRCC_P_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 56, "net": "/Zynq_B502_DDR/DDR_DQ12", "why": "congestion", "pad": "U1.A7", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DM0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 57, "net": "/Zynq_B502_DDR/DDR_BA1", "why": "congestion", "pad": "U2.L6", "via": true, "nets": {"+0V675_REF": ["track"], "+1V35": ["track"], "/Zynq B500-B501/PS_MIO_VREF_501": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 58, "net": "IO_L11_SRCC_N_13", "why": "ripped", "pad": "U2.AA8", "via": false, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 59, "net": "ZYNQ_PL_DONE", "why": "congestion", "pad": "U2.T12", "via": true, "nets": {"IO_L5P_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 61, "net": "USB_ULPI_DIR", "why": "congestion", "pad": "U2.E8", "via": true, "nets": {"SDIO_D0": ["track", "via"], "eMMC_CLK": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 62, "net": "eMMC_D2", "why": "congestion", "pad": "U2.D13", "via": true, "nets": {"ZYNQ_TDI": ["track"], "ETH_PHY_RXD0": ["track"], "ETH_PHY_RXD2": ["track"], "eMMC_D0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 63, "net": "/Zynq_B502_DDR/DDR_A13", "why": "congestion", "pad": "U2.F4", "via": false, "nets": {"/Zynq_B502_DDR/DDR_~{RST}": ["track"], "+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 64, "net": "ETH_PHY_TXD0", "why": "congestion", "pad": "U3.18", "via": true, "nets": {"SDIO_CLK": ["track"], "ETH_PHY_TXD1": ["track", "via"], "IO_L1_P_35": ["track"], "/Ethernet PHY/1V0_ETH": ["via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 65, "net": "IO_L9_DQS_N_13", "why": "congestion", "pad": "U2.AB9", "via": false, "nets": {"IO_L11_SRCC_P_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 66, "net": "ZYNQ_PS_MIO10", "why": "congestion", "pad": "U2.G7", "via": true, "nets": {"ZYNQ_PS_MIO0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 68, "net": "/Zynq_B502_DDR/DDR_A6", "why": "ripped", "pad": "U2.J7", "via": true, "nets": {"+1V8": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-2", "connection": 69, "net": "GND", "why": "ripped", "pad": "U2.F20", "via": true, "nets": {"IO_L5_P_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 0, "net": "/Zynq_B502_DDR/DDR_DQ5", "why": "congestion", "pad": "U2.AA3", "via": false, "nets": {"IO_L24_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 1, "net": "IO_L8_P_34", "why": "ripped", "pad": "U2.J21", "via": false, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 2, "net": "/Zynq_B502_DDR/DDR_~{CAS}", "why": "congestion", "pad": "U2.P3", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DQS1_N": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 4, "net": "+1V0", "why": "congestion", "pad": "U2.N8", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 6, "net": "ETH_PHY_TXCTL", "why": "congestion", "pad": "U3.19", "via": true, "nets": {"ETH_PHY_TXD0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 7, "net": "IO_L19_P_13", "why": "ripped", "pad": "U2.R6", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 8, "net": "IO_L5_N_13", "why": "congestion", "pad": "U2.U11", "via": true, "nets": {"IO_L6_P_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 9, "net": "ETH_PHY_TXC", "why": "ripped", "pad": "U3.20", "via": false, "nets": {"ETH_PHY_TXD0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 11, "net": "IO_L20_P_35", "why": "ripped", "pad": "U2.G19", "via": true, "nets": {"IO_L20_N_35": ["track", "via"], "IO_L7_P_34": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 13, "net": "/Zynq_B502_DDR/DDR_~{RAS}", "why": "congestion", "pad": "U2.R5", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 15, "net": "eMMC_CLK", "why": "ripped", "pad": "U2.D11", "via": true, "nets": {"USB_ULPI_DATA3": ["track"], "ETH_PHY_TXD2": ["track"], "ETH_PHY_TXD0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 16, "net": "/Zynq_B502_DDR/DDR_CK_N", "why": "ripped", "pad": "U2.N5", "via": true, "nets": {"/Zynq_B502_DDR/DDR_ODT": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 17, "net": "/Zynq B500-B501/PS_MIO_VREF_501", "why": "congestion", "pad": "C94.1", "via": true, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 18, "net": "IO_L1_P_35", "why": "ripped", "pad": "U2.F16", "via": true, "nets": {"IO_L6_VREF_N_35": ["track"], "+VCCO_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 20, "net": "IO_L23_P_13", "why": "ripped", "pad": "U2.V7", "via": true, "nets": {"+VCCO_13": ["track"], "IO_L24_P_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 21, "net": "IO_L4_P_13", "why": "congestion", "pad": "U2.V12", "via": true, "nets": {"IO_L20_P_33": ["track", "via"], "IO_L20_N_33": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 23, "net": "/Zynq_B502_DDR/DDR_BA0", "why": "congestion", "pad": "U2.L7", "via": true, "nets": {"GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 24, "net": "ETH_PHY_MDI2_P", "why": "congestion", "pad": "U3.6", "via": false, "nets": {"IO_L1_N_35": ["via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 25, "net": "+1V35", "why": "congestion", "pad": "U2.M3", "via": true, "nets": {"+0V675_REF": ["track"], "/Zynq_B502_DDR/DDR_ODT": ["track"], "/Zynq_B502_DDR/DDR_DQ9": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 26, "net": "IO_L2_N_13", "why": "ripped", "pad": "U2.W8", "via": true, "nets": {"IO_L23_N_13": ["track", "via"], "IO_L2_P_13": ["track"], "IO_L6_N_VREF_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 27, "net": "IO_L9_DQS_P_33", "why": "ripped", "pad": "U14.9", "via": false, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 28, "net": "/Zynq_B502_DDR/DDR_DQ15", "why": "congestion", "pad": "U1.A3", "via": true, "nets": {"/Zynq_B502_DDR/DDR_CK_P": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 29, "net": "/Zynq_B502_DDR/DDR_DQ4", "why": "congestion", "pad": "U1.H3", "via": false, "nets": {"/Zynq_B502_DDR/DDR_~{CAS}_T": ["track", "via"], "/Zynq_B502_DDR/DDR_~{RAS}_T": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 30, "net": "/Zynq_B502_DDR/DDR_A12", "why": "ripped", "pad": "U2.H4", "via": true, "nets": {"eMMC_D0": ["track"], "+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 32, "net": "/Zynq_B502_DDR/DDR_BA2", "why": "ripped", "pad": "U2.M6", "via": true, "nets": {"+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 33, "net": "+1V35", "why": "ripped", "pad": "U2.M3", "via": true, "nets": {"+0V675_REF": ["track"], "/Zynq_B502_DDR/DDR_ODT": ["track"], "/Zynq_B502_DDR/DDR_DQ9": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 34, "net": "IO_L3_P_13", "why": "congestion", "pad": "U2.W11", "via": true, "nets": {"+VCCO_13": ["track"], "IO_L10_N_13": ["track", "via"], "IO_L1_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 35, "net": "/Zynq_B502_DDR/DDR_DQ2", "why": "ripped", "pad": "U1.F2", "via": false, "nets": {"+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 37, "net": "IO_L19_N_VREF_35", "why": "ripped", "pad": "U2.H20", "via": true, "nets": {"+VCCO_35": ["track"], "IO_L22_N_35": ["track"], "IO_L12_MRCC_P_34": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 38, "net": "GND", "why": "ripped", "pad": "U2.E17", "via": true, "nets": {"IO_0_35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 40, "net": "IO_L23_P_33", "why": "ripped", "pad": "U2.Y13", "via": false, "nets": {"IO_L22_N_33": ["via"], "IO_L23_N_33": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 41, "net": "IO_L4_N_13", "why": "congestion", "pad": "U2.W12", "via": true, "nets": {"IO_L20_N_33": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 43, "net": "+1V8", "why": "ripped", "pad": "U2.D9", "via": true, "nets": {"SDIO_D0": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 44, "net": "eMMC_D1", "why": "ripped", "pad": "U2.C14", "via": true, "nets": {"SDIO_CLK": ["track"], "ETH_PHY_RXD2": ["track"], "eMMC_D2": ["track"], "GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 45, "net": "GND", "why": "ripped", "pad": "U2.C11", "via": true, "nets": {"ETH_PHY_RXD0": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 46, "net": "ETH_PHY_RXD3", "why": "congestion", "pad": "U3.22", "via": true, "nets": {"ZYNQ_TMS": ["track"], "ZYNQ_TDO": ["track"], "IO_L4_N_35": ["track"], "ETH_PHY_RXD0": ["track", "via"], "ETH_PHY_RXD1": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 47, "net": "ETH_PHY_MDIO", "why": "ripped", "pad": "R14.2", "via": false, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 48, "net": "/Zynq_B502_DDR/DDR_A6", "why": "ripped", "pad": "U2.J7", "via": true, "nets": {"/Zynq_B502_DDR/DDR_A7": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 49, "net": "/Zynq_B502_DDR/DDR_A9", "why": "congestion", "pad": "U2.H5", "via": false, "nets": {"/Zynq_B502_DDR/DDR_A11": ["track", "via"], "GND": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 50, "net": "USB_ULPI_DATA0", "why": "ripped", "pad": "U2.C7", "via": false, "nets": {}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 53, "net": "/Zynq_B502_DDR/DDR_A4", "why": "congestion", "pad": "U2.K6", "via": true, "nets": {"/Zynq_B502_DDR/DDR_A5": ["track"], "/Zynq_B502_DDR/DDR_BA1": ["track"], "+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 55, "net": "IO_L22_P_33", "why": "ripped", "pad": "U2.Y14", "via": true, "nets": {"IO_L21_DQS_P_33": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 56, "net": "ZYNQ_PS_MIO8\\VM1", "why": "ripped", "pad": "U2.E5", "via": true, "nets": {"QSPI_D2{slash}BM2": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 58, "net": "IO_L5P_13", "why": "congestion", "pad": "U2.U12", "via": true, "nets": {"IO_L20_N_33": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 59, "net": "ETH_PHY_MDC", "why": "congestion", "pad": "U3.13", "via": false, "nets": {"ETH_PHY_RST": ["track"], "+1V8": ["via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 60, "net": "+1V35", "why": "ripped", "pad": "U2.F5", "via": true, "nets": {"/Zynq_B502_DDR/DDR_BA1": ["track"], "QSPI_D1{slash}BM1": ["track"], "GND": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 61, "net": "USB_ULPI_DATA6", "why": "congestion", "pad": "U5.9", "via": false, "nets": {"USB_ULPI_DATA7": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 62, "net": "/Zynq_B502_DDR/DDR_DQ8", "why": "congestion", "pad": "U2.R3", "via": true, "nets": {"/Zynq_B502_DDR/DDR_~{CS}": ["track"], "/Zynq_B502_DDR/DDR_~{WE}": ["track"], "+1V35": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 63, "net": "+VCCO_34", "why": "ripped", "pad": "U2.L20", "via": true, "nets": {"IO_L20_P_34": ["track"], "IO_L5_N_34": ["track"], "IO_L12_MRCC_N_34": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 65, "net": "/Zynq_B502_DDR/DDR_DQ3", "why": "ripped", "pad": "U2.Y3", "via": false, "nets": {"IO_L24_N_13": ["track"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 66, "net": "GND", "why": "ripped", "pad": "U2.AA5", "via": true, "nets": {"IO_25_13": ["track"], "IO_L18_N_13": ["track", "via"]}}
+{"board": "zynq-som-pinguz", "run": "gpu-3", "connection": 67, "net": "/Zynq_B502_DDR/DDR_DQ10", "why": "congestion", "pad": "U1.C8", "via": true, "nets": {"/Zynq_B502_DDR/DDR_DM0": ["track"]}}
