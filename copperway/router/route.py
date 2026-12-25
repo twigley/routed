@@ -136,6 +136,8 @@ FOLLOW_CAP = 2.0
 ROOM_BELOW = 0.9  # a pair less coupled than this after following tries again with room for both (_couple_with_room)
 PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cost x this
 PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
+OWN_COST = float(os.environ.get("COPPERWAY_OWN_COST", "1"))  # a cell with a track of another connection of the same net costs x this
+# during the negotiation (_share_own; 1: no change). A trial: docs/design/trials/share_net_copper
 GUIDE_COST = 4.0  # guides: a guided net's track cell off its corridors, or via outside its via regions, costs x this
 
 
@@ -338,6 +340,7 @@ class Router:
         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
         self._side = None  # (connection id, (h, w) mask: the band side it may use, during _follow with side)
         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
+        self.sharing, self._nc = False, {}  # (_share_own is on; net -> (its paths, their cells, owner index): _net_cells)
         # only nets wider than plain ones shape the search; the user's plain width is applied afterwards, where it fits
         self.seek = [e if r.net_width.get(n) or m or _power(n) else 0 for e, n, m in zip(self.extra, b.nets, self.must)]
         # a wide track's footprint reaches (w - track) farther than a normal one's
@@ -1107,8 +1110,44 @@ class Router:
             near = self._same_net_holes(j)
             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
                 CV[b, near[:, 0], near[:, 1]] = INF
+        self._share_own(jobs, C, CV)
         self._ban_vias(jobs, CV)
         return C, CV
+
+    def _share_own(self, jobs, C, CV) -> None:
+        """Nets with three or more pads: a track cell or a via of another connection of the same net costs x OWN_COST, so that a
+        connection runs along its net's copper and the net takes less room. Each path still goes from pad to pad: a shared cell is
+        in the paths of both connections, so ripping one leaves the other whole. A cell where the copper conflicts with another
+        net keeps its price: else two connections hold each other there. Pairs and plane nets do not share: a pair keeps its two
+        tracks side by side, and each pad of a plane net keeps its own via."""
+        if not self.sharing:
+            return
+        g, cells, vias = self.g, [], []
+        for b, j in enumerate(jobs):
+            k = j["net"]
+            if k in self.partner or k in g.plane_mask or len(self.by_net.get(k, ())) < 2:
+                continue
+            i0, i1, j0, j1 = j["win"]
+            me = next((n for n, o in enumerate(self.by_net[k]) if o is j), -1)
+            for (P, own), out in ((self._net_cells(k), cells), (self._net_vias(k), vias)):
+                P = P[(own != me) & (P[:, 1] >= i0) & (P[:, 1] < i1) & (P[:, 2] >= j0) & (P[:, 2] < j1)]
+                out.append(np.column_stack([np.full(len(P), b), P, P[:, 1] - i0, P[:, 2] - j0]))
+        if not cells:
+            return
+        # (the same cell twice is harmless: both writes have the same value)
+        b, l, i, c, wi, wc = torch.as_tensor(np.concatenate(cells), device=self.dev).long().T
+        f = torch.where(self.occ_t[(l * g.H + i) * g.W + c] < 2, OWN_COST, 1.0)  # (1: only our own footprint)
+        C[b, l, wi, wc] = C[b, l, wi, wc] * f
+        b, l, i, c, wi, wc = torch.as_tensor(np.concatenate(vias), device=self.dev).long().T
+        CV[b, wi, wc] = CV[b, wi, wc] * torch.where(self.occ_v[i * g.W + c] < 2, OWN_COST, 1.0)
+
+    def _net_cells(self, k):
+        """Every path cell of net k's connections and the index of the connection each belongs to (as _net_vias)."""
+        jobs, c = self.by_net.get(k, []), self._nc.get(k)
+        if c is None or len(c[0]) != len(jobs) or any(a is not o["path"] for a, o in zip(c[0], jobs)):
+            ps = [o["path"] if o["path"] is not None else np.zeros((0, 3), int) for o in jobs]
+            c = self._nc[k] = ([o["path"] for o in jobs], np.concatenate(ps), np.repeat(np.arange(len(jobs)), [len(p) for p in ps]))
+        return c[1], c[2]
 
     def _set_ban(self, extra) -> None:
         """The via-neck bans for every net class's via, with the kept vias and `extra` ((x, y, diameter, net)) counted."""
@@ -1212,6 +1251,7 @@ class Router:
             near = self._same_net_holes(j)
             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
                 CV[b, near[:, 0], near[:, 1]] = INF
+        self._share_own(jobs, C, CV)
         self._ban_vias(jobs, CV)
         return C, CV
 
@@ -1754,6 +1794,7 @@ class Router:
         self.locked = set()
         legal_s = budget_s - small_via.reserve(self, budget_s)  # legalisation ends then: the smaller vias come last
         self._pairs_first(t0, budget_s)
+        self.sharing = OWN_COST < 1  # (until the tracks are straight: then _improve joins the net's own copper)
         rounds, kept, misses = [], None, 0
         todo = [j for j in self.jobs if id(j) not in self.locked and id(j) not in self.pre]  # (guides: routed already)
         # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
@@ -1881,6 +1922,7 @@ class Router:
             gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
             try:
                 did["straightened"] = tidy("straightening the tracks", lambda: self._straighten(t0, work_s))
+                self.sharing = False
                 did["coupled"] = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, work_s))
                 # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
                 # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
@@ -1918,6 +1960,7 @@ class Router:
             t1 = time.monotonic()
             try:
                 self._put_back(legal)
+                self.sharing = OWN_COST < 1
                 spare = self._spare_time(end, pres, say)
                 better = spare["open_after"] < left and not stop.requested()
                 if better:
@@ -1930,6 +1973,7 @@ class Router:
             except Exception as e:  # noqa: BLE001: these tries are an extra: the finished board stays
                 spare, better = {}, False
                 self._back_to(finished, "using the time left", f"{type(e).__name__}: {e}")
+            self.sharing = False
             spare.update(used=better, seconds=round(time.monotonic() - t1, 1))
 
         def smaller_vias() -> int:

@@ -83,7 +83,7 @@ This order is a proposal over all nine reports. "First test" is the cheapest one
 | # | Question | Decides about | Report |
 |---|---|---|---|
 | 5 | How often does another net take the last free via place of a pad? Answer: 25 %, above the limit of 20 %, but 15 % without one board ([count](../trials/saved_board_counts/README.md#question-b)) | Reserved via places | [Papers](ACADEMIC_PAPERS.md) |
-| 6 | How many open connections belong to nets with three or more pads? Answer: 56 %, and 45 % of those that other nets block. The limit was one third ([count](../trials/saved_board_counts/README.md#question-a)) | Sharing a net's own copper in the negotiation | [Papers](ACADEMIC_PAPERS.md) |
+| 6 | How many open connections belong to nets with three or more pads? Answer: 56 %, and 45 % of those that other nets block. The limit was one third ([count](../trials/saved_board_counts/README.md#question-a)) | Sharing a net's own copper in the negotiation ([built, off, trial proposed](../trials/share_net_copper/README.md)) | [Papers](ACADEMIC_PAPERS.md) |
 | 7 | How many `no_way` pads open with a finer cell and the real rules? | A finer grid around an open connection | [Open source](OPEN_SOURCE_ROUTERS.md). Answer: 12 % at half the cell, too few ([trial](../trials/pad_margin/README.md)) |
 | 8 | How many connections must go to clear all conflicts, against how many we rip? | Ripping the fewest connections | [Commercial](COMMERCIAL_TOOLS.md), [papers](ACADEMIC_PAPERS.md) |
 | 9 | How many `no_way` connections open with round room for wide tracks? | Round room for wide tracks | [Power](POWER_AND_POURS.md). Answer: 1 with a disc, 4 with an exact map ([trial](../trials/pad_margin/README.md)) |

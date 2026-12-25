@@ -74,6 +74,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Late pad margin trial](design/trials/late_pad_margin/README.md) | The smaller pad margin only at the end, for connections that are still open: too small a gain, not added | design note (2026-12-25) |
 | [Late margin with moves trial](design/trials/late_margin_move/README.md) | Why the late margin step gained so little, and a version that may move other connections: too small a gain, not added | design note (2026-12-25) |
 | [Two counts on saved boards](design/trials/saved_board_counts/README.md) | How many open connections are on nets with three or more pads, and how often a via of another net takes the last via place of a pad | design note (2026-12-25) |
+| [Shared net copper trial](design/trials/share_net_copper/README.md) | Connections prefer the tracks of their own net in the negotiation: off by default, no gain in the first CPU runs, trial proposed | design note (2026-12-25) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |

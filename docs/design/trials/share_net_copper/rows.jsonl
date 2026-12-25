@@ -1,0 +1,256 @@
+{"board": "esp32-c3-iot-sensor-board", "cost": 1, "result": 0, "open": 0, "router": 0, "errors": 0, "by_type": {}, "rounds": 6, "length": 344.3, "vias": 68, "rejoined": 0, "silent": [], "failures": [], "seconds": 20.4, "costs_s": 3.9, "search_s": 8.0}
+{"board": "esp32-c3-iot-sensor-board", "cost": 0.2, "result": 0, "open": 0, "router": 0, "errors": 0, "by_type": {}, "rounds": 6, "length": 346.1, "vias": 67, "rejoined": 0, "silent": [], "failures": [], "seconds": 13.9, "costs_s": 2.9, "search_s": 5.7}
+{"board": "otter-iron", "cost": 1, "result": 2, "open": 0, "router": 0, "errors": 0, "by_type": {}, "rounds": 457, "length": 717.0, "vias": 89, "rejoined": 1, "silent": [], "failures": [], "seconds": 261.7, "costs_s": 20.9, "search_s": 203.6}
+{"board": "otter-iron", "cost": 0.2, "result": 2, "open": 0, "router": 0, "errors": 0, "by_type": {}, "rounds": 589, "length": 703.9, "vias": 90, "rejoined": 0, "silent": [], "failures": [], "seconds": 180.0, "costs_s": 14.7, "search_s": 127.7}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "connections": 254, "nets": 52, "connections_of_these_nets": 220}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 0, "conflicted": 208, "failed": 0, "path_cells": 60188, "track_cells": 60153, "room": 782290}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 1, "conflicted": 195, "failed": 0, "path_cells": 61399, "track_cells": 61299, "room": 814630}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 2, "conflicted": 187, "failed": 0, "path_cells": 61365, "track_cells": 61270, "room": 817559}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 3, "conflicted": 187, "failed": 0, "path_cells": 62278, "track_cells": 62169, "room": 827965}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 4, "conflicted": 173, "failed": 0, "path_cells": 62782, "track_cells": 62672, "room": 837941}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 5, "conflicted": 162, "failed": 0, "path_cells": 63647, "track_cells": 63469, "room": 857602}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 6, "conflicted": 148, "failed": 0, "path_cells": 65022, "track_cells": 64782, "room": 888186}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 7, "conflicted": 137, "failed": 0, "path_cells": 66360, "track_cells": 66021, "room": 907638}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 8, "conflicted": 103, "failed": 0, "path_cells": 66829, "track_cells": 66540, "room": 931731}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 9, "conflicted": 82, "failed": 0, "path_cells": 67997, "track_cells": 67398, "room": 946701}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 10, "conflicted": 71, "failed": 0, "path_cells": 68934, "track_cells": 68209, "room": 958919}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 11, "conflicted": 62, "failed": 0, "path_cells": 69114, "track_cells": 68381, "room": 964997}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 12, "conflicted": 63, "failed": 0, "path_cells": 70654, "track_cells": 69692, "room": 986360}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 13, "conflicted": 63, "failed": 0, "path_cells": 71429, "track_cells": 70429, "room": 998005}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 14, "conflicted": 59, "failed": 0, "path_cells": 71058, "track_cells": 70087, "room": 994724}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 15, "conflicted": 52, "failed": 0, "path_cells": 70963, "track_cells": 69995, "room": 996208}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 16, "conflicted": 50, "failed": 0, "path_cells": 71165, "track_cells": 70142, "room": 999631}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 17, "conflicted": 51, "failed": 0, "path_cells": 71559, "track_cells": 70441, "room": 1002975}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 18, "conflicted": 48, "failed": 0, "path_cells": 71672, "track_cells": 70554, "room": 1004902}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 19, "conflicted": 45, "failed": 0, "path_cells": 71842, "track_cells": 70658, "room": 1004789}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 20, "conflicted": 44, "failed": 0, "path_cells": 71811, "track_cells": 70645, "room": 1003631}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 21, "conflicted": 45, "failed": 0, "path_cells": 71949, "track_cells": 70791, "room": 1005578}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 22, "conflicted": 45, "failed": 0, "path_cells": 71871, "track_cells": 70716, "room": 1004641}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 23, "conflicted": 45, "failed": 0, "path_cells": 71970, "track_cells": 70799, "room": 1006327}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 24, "conflicted": 42, "failed": 0, "path_cells": 71950, "track_cells": 70772, "room": 1005781}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 25, "conflicted": 44, "failed": 0, "path_cells": 72046, "track_cells": 70884, "room": 1007260}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 26, "conflicted": 44, "failed": 0, "path_cells": 71939, "track_cells": 70728, "room": 1005991}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 27, "conflicted": 42, "failed": 0, "path_cells": 71912, "track_cells": 70749, "room": 1006675}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 28, "conflicted": 40, "failed": 0, "path_cells": 71890, "track_cells": 70639, "room": 1005970}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 29, "conflicted": 40, "failed": 0, "path_cells": 71858, "track_cells": 70678, "room": 1005491}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 30, "conflicted": 41, "failed": 0, "path_cells": 71994, "track_cells": 70739, "room": 1007297}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 31, "conflicted": 42, "failed": 0, "path_cells": 71646, "track_cells": 70439, "room": 1004010}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 32, "conflicted": 37, "failed": 0, "path_cells": 71624, "track_cells": 70397, "room": 1003045}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 33, "conflicted": 38, "failed": 0, "path_cells": 71616, "track_cells": 70434, "room": 1004020}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 34, "conflicted": 46, "failed": 0, "path_cells": 72373, "track_cells": 71134, "room": 1014130}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 35, "conflicted": 41, "failed": 0, "path_cells": 71791, "track_cells": 70544, "room": 1005332}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 36, "conflicted": 38, "failed": 0, "path_cells": 71595, "track_cells": 70479, "room": 1004894}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 37, "conflicted": 34, "failed": 0, "path_cells": 71569, "track_cells": 70349, "room": 1004367}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 38, "conflicted": 35, "failed": 0, "path_cells": 71543, "track_cells": 70383, "room": 1004033}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 39, "conflicted": 34, "failed": 0, "path_cells": 71518, "track_cells": 70351, "room": 1003598}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 40, "conflicted": 33, "failed": 0, "path_cells": 71638, "track_cells": 70443, "room": 1004570}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 41, "conflicted": 31, "failed": 0, "path_cells": 71591, "track_cells": 70428, "room": 1004770}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 42, "conflicted": 34, "failed": 0, "path_cells": 71518, "track_cells": 70386, "room": 1004879}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 43, "conflicted": 32, "failed": 0, "path_cells": 71413, "track_cells": 70271, "room": 1002259}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 44, "conflicted": 33, "failed": 0, "path_cells": 71493, "track_cells": 70314, "room": 1003801}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 45, "conflicted": 29, "failed": 0, "path_cells": 71411, "track_cells": 70295, "room": 1003593}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 46, "conflicted": 30, "failed": 0, "path_cells": 71559, "track_cells": 70346, "room": 1003914}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 47, "conflicted": 29, "failed": 0, "path_cells": 71689, "track_cells": 70486, "room": 1005650}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 48, "conflicted": 30, "failed": 0, "path_cells": 71561, "track_cells": 70386, "room": 1004578}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 49, "conflicted": 27, "failed": 0, "path_cells": 71633, "track_cells": 70402, "room": 1004379}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 50, "conflicted": 25, "failed": 0, "path_cells": 71541, "track_cells": 70342, "room": 1002863}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 51, "conflicted": 26, "failed": 0, "path_cells": 71533, "track_cells": 70321, "room": 1002812}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 52, "conflicted": 27, "failed": 0, "path_cells": 71583, "track_cells": 70417, "room": 1004874}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 53, "conflicted": 31, "failed": 0, "path_cells": 71393, "track_cells": 70212, "room": 1001697}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 54, "conflicted": 31, "failed": 0, "path_cells": 71617, "track_cells": 70398, "room": 1004657}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 55, "conflicted": 31, "failed": 0, "path_cells": 71661, "track_cells": 70429, "room": 1005388}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 56, "conflicted": 28, "failed": 0, "path_cells": 71637, "track_cells": 70443, "room": 1005815}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 57, "conflicted": 28, "failed": 0, "path_cells": 71574, "track_cells": 70383, "room": 1005063}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 58, "conflicted": 28, "failed": 0, "path_cells": 71606, "track_cells": 70408, "room": 1005707}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 59, "conflicted": 27, "failed": 0, "path_cells": 71736, "track_cells": 70539, "room": 1009320}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 60, "conflicted": 25, "failed": 0, "path_cells": 71486, "track_cells": 70341, "room": 1006146}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 61, "conflicted": 24, "failed": 0, "path_cells": 71603, "track_cells": 70440, "room": 1007635}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 62, "conflicted": 22, "failed": 0, "path_cells": 71290, "track_cells": 70173, "room": 1004232}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 63, "conflicted": 22, "failed": 0, "path_cells": 71429, "track_cells": 70255, "room": 1005054}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 64, "conflicted": 22, "failed": 0, "path_cells": 71466, "track_cells": 70285, "room": 1005793}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 65, "conflicted": 22, "failed": 0, "path_cells": 71472, "track_cells": 70315, "room": 1005761}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 66, "conflicted": 23, "failed": 0, "path_cells": 71514, "track_cells": 70378, "room": 1007226}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 67, "conflicted": 22, "failed": 0, "path_cells": 71368, "track_cells": 70263, "room": 1005285}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 68, "conflicted": 21, "failed": 0, "path_cells": 71438, "track_cells": 70300, "room": 1006297}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 69, "conflicted": 20, "failed": 0, "path_cells": 71322, "track_cells": 70222, "room": 1005434}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 70, "conflicted": 18, "failed": 0, "path_cells": 71548, "track_cells": 70386, "room": 1007099}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 71, "conflicted": 18, "failed": 0, "path_cells": 71521, "track_cells": 70359, "room": 1006828}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 72, "conflicted": 18, "failed": 0, "path_cells": 71331, "track_cells": 70221, "room": 1004907}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 73, "conflicted": 19, "failed": 0, "path_cells": 71498, "track_cells": 70328, "room": 1005951}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 74, "conflicted": 19, "failed": 0, "path_cells": 71468, "track_cells": 70261, "room": 1004995}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 75, "conflicted": 19, "failed": 0, "path_cells": 71423, "track_cells": 70255, "room": 1004823}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 76, "conflicted": 19, "failed": 0, "path_cells": 71479, "track_cells": 70297, "room": 1005646}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 77, "conflicted": 19, "failed": 0, "path_cells": 71456, "track_cells": 70274, "room": 1005280}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 78, "conflicted": 20, "failed": 0, "path_cells": 71416, "track_cells": 70261, "room": 1005272}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 79, "conflicted": 19, "failed": 0, "path_cells": 71379, "track_cells": 70225, "room": 1004901}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 80, "conflicted": 19, "failed": 0, "path_cells": 71437, "track_cells": 70256, "room": 1005383}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 81, "conflicted": 19, "failed": 0, "path_cells": 71421, "track_cells": 70266, "room": 1005499}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 82, "conflicted": 20, "failed": 0, "path_cells": 71372, "track_cells": 70252, "room": 1005347}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 83, "conflicted": 21, "failed": 0, "path_cells": 71450, "track_cells": 70289, "room": 1006426}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 84, "conflicted": 23, "failed": 0, "path_cells": 71392, "track_cells": 70226, "room": 1005003}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 85, "conflicted": 19, "failed": 0, "path_cells": 71560, "track_cells": 70367, "room": 1006962}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 86, "conflicted": 16, "failed": 0, "path_cells": 71326, "track_cells": 70211, "room": 1005262}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 87, "conflicted": 15, "failed": 0, "path_cells": 71480, "track_cells": 70351, "room": 1007088}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 88, "conflicted": 16, "failed": 0, "path_cells": 71472, "track_cells": 70343, "room": 1007382}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 89, "conflicted": 16, "failed": 0, "path_cells": 71486, "track_cells": 70330, "room": 1006897}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 90, "conflicted": 16, "failed": 0, "path_cells": 71396, "track_cells": 70257, "room": 1005831}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 91, "conflicted": 15, "failed": 0, "path_cells": 71436, "track_cells": 70292, "room": 1005920}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 92, "conflicted": 12, "failed": 0, "path_cells": 71448, "track_cells": 70325, "room": 1006579}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 93, "conflicted": 12, "failed": 0, "path_cells": 71416, "track_cells": 70273, "room": 1006056}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 94, "conflicted": 12, "failed": 0, "path_cells": 71429, "track_cells": 70279, "room": 1005971}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 95, "conflicted": 13, "failed": 0, "path_cells": 71507, "track_cells": 70367, "room": 1007191}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 96, "conflicted": 13, "failed": 0, "path_cells": 71410, "track_cells": 70270, "room": 1006023}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 97, "conflicted": 17, "failed": 0, "path_cells": 71619, "track_cells": 70479, "room": 1008649}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 98, "conflicted": 15, "failed": 0, "path_cells": 71622, "track_cells": 70382, "room": 1007295}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 99, "conflicted": 15, "failed": 0, "path_cells": 71635, "track_cells": 70426, "room": 1007921}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 100, "conflicted": 15, "failed": 0, "path_cells": 71593, "track_cells": 70356, "room": 1007249}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 101, "conflicted": 14, "failed": 0, "path_cells": 71602, "track_cells": 70365, "room": 1008001}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 102, "conflicted": 14, "failed": 0, "path_cells": 71638, "track_cells": 70371, "room": 1007786}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 103, "conflicted": 15, "failed": 0, "path_cells": 71590, "track_cells": 70382, "room": 1006963}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 104, "conflicted": 13, "failed": 0, "path_cells": 71533, "track_cells": 70388, "room": 1006866}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 105, "conflicted": 13, "failed": 0, "path_cells": 71548, "track_cells": 70403, "room": 1007292}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 106, "conflicted": 13, "failed": 0, "path_cells": 71531, "track_cells": 70406, "room": 1007237}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 107, "conflicted": 14, "failed": 0, "path_cells": 71589, "track_cells": 70387, "room": 1007018}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 108, "conflicted": 13, "failed": 0, "path_cells": 71503, "track_cells": 70358, "room": 1006513}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 109, "conflicted": 13, "failed": 0, "path_cells": 71530, "track_cells": 70358, "room": 1006796}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 110, "conflicted": 13, "failed": 0, "path_cells": 71554, "track_cells": 70382, "room": 1007065}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 111, "conflicted": 13, "failed": 0, "path_cells": 71506, "track_cells": 70292, "room": 1006016}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 112, "conflicted": 13, "failed": 0, "path_cells": 71539, "track_cells": 70330, "room": 1006488}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 113, "conflicted": 11, "failed": 0, "path_cells": 71482, "track_cells": 70329, "room": 1007029}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 114, "conflicted": 12, "failed": 0, "path_cells": 71477, "track_cells": 70332, "room": 1007284}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 115, "conflicted": 11, "failed": 0, "path_cells": 71479, "track_cells": 70313, "room": 1006837}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "round": 116, "conflicted": 11, "failed": 0, "path_cells": 71450, "track_cells": 70305, "room": 1006880}
+{"board": "fcd-0003-1s-xplorer64", "cost": 1, "result": 2, "open": 3, "router": 3, "errors": 0, "by_type": {}, "rounds": 117, "length": 7099.7, "vias": 434, "rejoined": 0, "silent": [], "failures": [], "seconds": 2298.6, "costs_s": 86.0, "search_s": 2062.0}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "connections": 254, "nets": 52, "connections_of_these_nets": 220}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 0, "conflicted": 209, "failed": 0, "path_cells": 60700, "track_cells": 59567, "room": 776252}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 1, "conflicted": 190, "failed": 0, "path_cells": 61853, "track_cells": 60926, "room": 808730}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 2, "conflicted": 185, "failed": 0, "path_cells": 62248, "track_cells": 61231, "room": 814743}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 3, "conflicted": 186, "failed": 0, "path_cells": 62992, "track_cells": 61823, "room": 826533}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 4, "conflicted": 178, "failed": 0, "path_cells": 63743, "track_cells": 62438, "room": 841353}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 5, "conflicted": 157, "failed": 0, "path_cells": 65832, "track_cells": 63628, "room": 856280}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 6, "conflicted": 141, "failed": 0, "path_cells": 67356, "track_cells": 64946, "room": 883590}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 7, "conflicted": 122, "failed": 0, "path_cells": 67363, "track_cells": 64726, "room": 885265}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 8, "conflicted": 105, "failed": 0, "path_cells": 69362, "track_cells": 66395, "room": 915630}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 9, "conflicted": 89, "failed": 0, "path_cells": 69683, "track_cells": 66729, "room": 925566}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 10, "conflicted": 78, "failed": 0, "path_cells": 70262, "track_cells": 67473, "room": 939085}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 11, "conflicted": 67, "failed": 0, "path_cells": 71844, "track_cells": 68255, "room": 957467}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 12, "conflicted": 60, "failed": 0, "path_cells": 73002, "track_cells": 69319, "room": 976616}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 13, "conflicted": 54, "failed": 0, "path_cells": 73365, "track_cells": 69633, "room": 986136}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 14, "conflicted": 54, "failed": 0, "path_cells": 73155, "track_cells": 69421, "room": 983713}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 15, "conflicted": 52, "failed": 0, "path_cells": 73251, "track_cells": 69597, "room": 986932}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 16, "conflicted": 49, "failed": 0, "path_cells": 73203, "track_cells": 69556, "room": 987159}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 17, "conflicted": 50, "failed": 0, "path_cells": 73137, "track_cells": 69471, "room": 985951}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 18, "conflicted": 49, "failed": 0, "path_cells": 73332, "track_cells": 69561, "room": 986423}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 19, "conflicted": 50, "failed": 0, "path_cells": 73450, "track_cells": 69716, "room": 988270}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 20, "conflicted": 50, "failed": 0, "path_cells": 73345, "track_cells": 69561, "room": 986727}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 21, "conflicted": 49, "failed": 0, "path_cells": 73448, "track_cells": 69704, "room": 988931}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 22, "conflicted": 49, "failed": 0, "path_cells": 73588, "track_cells": 69728, "room": 989380}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 23, "conflicted": 48, "failed": 0, "path_cells": 73695, "track_cells": 69837, "room": 991439}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 24, "conflicted": 47, "failed": 0, "path_cells": 73604, "track_cells": 69837, "room": 991799}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 25, "conflicted": 47, "failed": 0, "path_cells": 73351, "track_cells": 69613, "room": 990232}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 26, "conflicted": 45, "failed": 0, "path_cells": 73668, "track_cells": 69911, "room": 994428}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 27, "conflicted": 46, "failed": 0, "path_cells": 73829, "track_cells": 69961, "room": 993785}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 28, "conflicted": 46, "failed": 0, "path_cells": 73703, "track_cells": 69919, "room": 994777}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 29, "conflicted": 43, "failed": 0, "path_cells": 73666, "track_cells": 69926, "room": 995033}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 30, "conflicted": 41, "failed": 0, "path_cells": 73724, "track_cells": 69933, "room": 994958}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 31, "conflicted": 41, "failed": 0, "path_cells": 73712, "track_cells": 69915, "room": 994589}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 32, "conflicted": 40, "failed": 0, "path_cells": 73754, "track_cells": 69958, "room": 995176}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 33, "conflicted": 39, "failed": 0, "path_cells": 73727, "track_cells": 69906, "room": 994356}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 34, "conflicted": 38, "failed": 0, "path_cells": 73850, "track_cells": 70059, "room": 996856}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 35, "conflicted": 38, "failed": 0, "path_cells": 73906, "track_cells": 70095, "room": 996815}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 36, "conflicted": 35, "failed": 0, "path_cells": 73909, "track_cells": 70057, "room": 996675}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 37, "conflicted": 37, "failed": 0, "path_cells": 74475, "track_cells": 70536, "room": 1004608}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 38, "conflicted": 36, "failed": 0, "path_cells": 74613, "track_cells": 70586, "room": 1005497}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 39, "conflicted": 36, "failed": 0, "path_cells": 74641, "track_cells": 70573, "room": 1004512}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 40, "conflicted": 36, "failed": 0, "path_cells": 74814, "track_cells": 70733, "room": 1007237}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 41, "conflicted": 32, "failed": 0, "path_cells": 74825, "track_cells": 70736, "room": 1008054}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 42, "conflicted": 32, "failed": 0, "path_cells": 74930, "track_cells": 70811, "room": 1008548}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 43, "conflicted": 33, "failed": 0, "path_cells": 74823, "track_cells": 70664, "room": 1006513}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 44, "conflicted": 32, "failed": 0, "path_cells": 74790, "track_cells": 70643, "room": 1006033}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 45, "conflicted": 34, "failed": 0, "path_cells": 74728, "track_cells": 70570, "room": 1005470}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 46, "conflicted": 32, "failed": 0, "path_cells": 74895, "track_cells": 70795, "room": 1007962}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 47, "conflicted": 31, "failed": 0, "path_cells": 75079, "track_cells": 70785, "room": 1007946}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 48, "conflicted": 31, "failed": 0, "path_cells": 75016, "track_cells": 70754, "room": 1007853}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 49, "conflicted": 32, "failed": 0, "path_cells": 75121, "track_cells": 70867, "room": 1009290}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 50, "conflicted": 31, "failed": 0, "path_cells": 75125, "track_cells": 70895, "room": 1009215}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 51, "conflicted": 30, "failed": 0, "path_cells": 75183, "track_cells": 70857, "room": 1008796}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 52, "conflicted": 32, "failed": 0, "path_cells": 74934, "track_cells": 70682, "room": 1006929}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 53, "conflicted": 30, "failed": 0, "path_cells": 75167, "track_cells": 70868, "room": 1009487}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 54, "conflicted": 31, "failed": 0, "path_cells": 75176, "track_cells": 70912, "room": 1009902}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 55, "conflicted": 32, "failed": 0, "path_cells": 75175, "track_cells": 70936, "room": 1010240}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 56, "conflicted": 32, "failed": 0, "path_cells": 75122, "track_cells": 70852, "room": 1009845}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 57, "conflicted": 32, "failed": 0, "path_cells": 75327, "track_cells": 71024, "room": 1011907}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 58, "conflicted": 34, "failed": 0, "path_cells": 75339, "track_cells": 71053, "room": 1012095}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 59, "conflicted": 33, "failed": 0, "path_cells": 75050, "track_cells": 70866, "room": 1010823}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 60, "conflicted": 33, "failed": 0, "path_cells": 75066, "track_cells": 70844, "room": 1010473}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 61, "conflicted": 33, "failed": 0, "path_cells": 75025, "track_cells": 70852, "room": 1010769}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 62, "conflicted": 30, "failed": 0, "path_cells": 74983, "track_cells": 70813, "room": 1011021}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 63, "conflicted": 32, "failed": 0, "path_cells": 74942, "track_cells": 70752, "room": 1010110}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 64, "conflicted": 30, "failed": 0, "path_cells": 74954, "track_cells": 70808, "room": 1010654}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 65, "conflicted": 32, "failed": 0, "path_cells": 74861, "track_cells": 70667, "room": 1008363}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 66, "conflicted": 31, "failed": 0, "path_cells": 74930, "track_cells": 70719, "room": 1009126}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 67, "conflicted": 29, "failed": 0, "path_cells": 74951, "track_cells": 70751, "room": 1010203}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 68, "conflicted": 30, "failed": 0, "path_cells": 74821, "track_cells": 70649, "room": 1009190}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 69, "conflicted": 30, "failed": 0, "path_cells": 74787, "track_cells": 70607, "room": 1009133}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 70, "conflicted": 31, "failed": 0, "path_cells": 74826, "track_cells": 70641, "room": 1009032}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 71, "conflicted": 29, "failed": 0, "path_cells": 74807, "track_cells": 70626, "room": 1009524}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 72, "conflicted": 29, "failed": 0, "path_cells": 74809, "track_cells": 70638, "room": 1008972}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 73, "conflicted": 29, "failed": 0, "path_cells": 74895, "track_cells": 70724, "room": 1009999}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 74, "conflicted": 29, "failed": 0, "path_cells": 74834, "track_cells": 70675, "room": 1009200}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 75, "conflicted": 29, "failed": 0, "path_cells": 74863, "track_cells": 70697, "room": 1009083}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 76, "conflicted": 31, "failed": 0, "path_cells": 74857, "track_cells": 70695, "room": 1009910}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 77, "conflicted": 31, "failed": 0, "path_cells": 74920, "track_cells": 70758, "room": 1010462}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 78, "conflicted": 33, "failed": 0, "path_cells": 74887, "track_cells": 70705, "room": 1009275}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 79, "conflicted": 31, "failed": 0, "path_cells": 74937, "track_cells": 70748, "room": 1009430}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 80, "conflicted": 30, "failed": 0, "path_cells": 74911, "track_cells": 70777, "room": 1010248}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 81, "conflicted": 31, "failed": 0, "path_cells": 74866, "track_cells": 70669, "room": 1008422}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 82, "conflicted": 29, "failed": 0, "path_cells": 74849, "track_cells": 70767, "room": 1009449}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 83, "conflicted": 30, "failed": 0, "path_cells": 74952, "track_cells": 70778, "room": 1010065}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 84, "conflicted": 30, "failed": 0, "path_cells": 74883, "track_cells": 70737, "room": 1009371}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 85, "conflicted": 30, "failed": 0, "path_cells": 74920, "track_cells": 70778, "room": 1009240}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 86, "conflicted": 31, "failed": 0, "path_cells": 75033, "track_cells": 70871, "room": 1010294}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 87, "conflicted": 31, "failed": 0, "path_cells": 74996, "track_cells": 70803, "room": 1009374}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 88, "conflicted": 30, "failed": 0, "path_cells": 75063, "track_cells": 70867, "room": 1010566}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 89, "conflicted": 30, "failed": 0, "path_cells": 75059, "track_cells": 70882, "room": 1011175}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 90, "conflicted": 30, "failed": 0, "path_cells": 74956, "track_cells": 70786, "room": 1009790}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 91, "conflicted": 31, "failed": 0, "path_cells": 74914, "track_cells": 70759, "room": 1009061}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 92, "conflicted": 30, "failed": 0, "path_cells": 74989, "track_cells": 70803, "room": 1009574}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 93, "conflicted": 30, "failed": 0, "path_cells": 75064, "track_cells": 70856, "room": 1010353}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 94, "conflicted": 30, "failed": 0, "path_cells": 74987, "track_cells": 70779, "room": 1009457}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 95, "conflicted": 30, "failed": 0, "path_cells": 74871, "track_cells": 70705, "room": 1008844}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 96, "conflicted": 29, "failed": 0, "path_cells": 74947, "track_cells": 70794, "room": 1010026}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 97, "conflicted": 29, "failed": 0, "path_cells": 74907, "track_cells": 70740, "room": 1008921}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 98, "conflicted": 29, "failed": 0, "path_cells": 74978, "track_cells": 70805, "room": 1009780}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 99, "conflicted": 28, "failed": 0, "path_cells": 74928, "track_cells": 70750, "room": 1009761}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "round": 100, "conflicted": 29, "failed": 0, "path_cells": 74960, "track_cells": 70771, "room": 1009727}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "result": 2, "open": 8, "router": 8, "errors": 0, "by_type": {}, "rounds": 101, "length": 7789.2, "vias": 474, "rejoined": 0, "silent": [], "failures": [], "seconds": 2258.9, "costs_s": 77.6, "search_s": 2019.9}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 0, "conflicted": 209, "failed": 0, "path_cells": 60700, "track_cells": 59567, "room": 776252}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 1, "conflicted": 189, "failed": 0, "path_cells": 62573, "track_cells": 60668, "room": 805277}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 2, "conflicted": 184, "failed": 0, "path_cells": 63185, "track_cells": 61104, "room": 810880}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 3, "conflicted": 179, "failed": 0, "path_cells": 63718, "track_cells": 61606, "room": 819672}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 4, "conflicted": 180, "failed": 0, "path_cells": 64824, "track_cells": 62960, "room": 843506}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 5, "conflicted": 166, "failed": 0, "path_cells": 66629, "track_cells": 64260, "room": 865577}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 6, "conflicted": 153, "failed": 0, "path_cells": 68215, "track_cells": 65360, "room": 889029}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 7, "conflicted": 143, "failed": 0, "path_cells": 69575, "track_cells": 66363, "room": 914358}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 8, "conflicted": 112, "failed": 0, "path_cells": 70789, "track_cells": 67345, "room": 941469}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 9, "conflicted": 87, "failed": 0, "path_cells": 71504, "track_cells": 67795, "room": 951679}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 10, "conflicted": 82, "failed": 0, "path_cells": 71609, "track_cells": 68034, "room": 957175}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 11, "conflicted": 78, "failed": 0, "path_cells": 71919, "track_cells": 68250, "room": 962039}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 12, "conflicted": 75, "failed": 0, "path_cells": 71763, "track_cells": 68046, "room": 961286}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 13, "conflicted": 74, "failed": 0, "path_cells": 71790, "track_cells": 68078, "room": 961395}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 14, "conflicted": 72, "failed": 0, "path_cells": 72095, "track_cells": 68377, "room": 964830}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 15, "conflicted": 71, "failed": 0, "path_cells": 72384, "track_cells": 68607, "room": 968205}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 16, "conflicted": 69, "failed": 0, "path_cells": 72536, "track_cells": 68749, "room": 970600}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 17, "conflicted": 66, "failed": 0, "path_cells": 72524, "track_cells": 68691, "room": 970047}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 18, "conflicted": 66, "failed": 0, "path_cells": 72451, "track_cells": 68859, "room": 972834}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 19, "conflicted": 67, "failed": 0, "path_cells": 72620, "track_cells": 69043, "room": 976074}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 20, "conflicted": 64, "failed": 0, "path_cells": 73435, "track_cells": 69960, "room": 992729}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 21, "conflicted": 66, "failed": 0, "path_cells": 73399, "track_cells": 69892, "room": 992259}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 22, "conflicted": 64, "failed": 0, "path_cells": 73602, "track_cells": 70060, "room": 995897}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 23, "conflicted": 63, "failed": 0, "path_cells": 73466, "track_cells": 69955, "room": 995021}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 24, "conflicted": 61, "failed": 0, "path_cells": 73462, "track_cells": 69928, "room": 994593}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 25, "conflicted": 55, "failed": 0, "path_cells": 73459, "track_cells": 69941, "room": 995369}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 26, "conflicted": 54, "failed": 0, "path_cells": 73394, "track_cells": 69931, "room": 994776}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 27, "conflicted": 56, "failed": 0, "path_cells": 73469, "track_cells": 69967, "room": 994895}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 28, "conflicted": 49, "failed": 0, "path_cells": 73388, "track_cells": 69931, "room": 996286}
+{"board": "fcd-0003-1s-xplorer64", "cost": 0.2, "also_in_conflicts": true, "round": 29, "conflicted": 48, "failed": 0, "path_cells": 73194, "track_cells": 69787, "room": 995223}
