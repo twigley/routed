@@ -1,5 +1,8 @@
 # Known gaps (living list)
 
+**Since 2026-12-25, we track open work, ideas and bugs as [GitHub issues](https://github.com/twigley/routed/issues).** Do not add new items here. This
+page stays as the history of the older items. If an issue and this page differ, the issue is right.
+
 Status: living list, brought up to date on 2026-12-22 with the [project assessment](../ASSESSMENT.md) and the
 [legacy router and rules note](LEGACY_AND_RULES.md#update-2026-12-22-the-legacy-router-is-removed). The GPU router is the
 only router. The legacy router (the PCBWorld engine, the KiCad PNS workers) and the Claude and AI steps are removed.
@@ -113,8 +116,8 @@ as history.
 - **Dense boards stay incomplete** — open (2026-12-22). More threads do not help. More search time helps some boards
   only: `cm4-baseboard` went from 23 open connections to 3 with 3600 s, `pocketmage` from 39 to 38. See
   [dense boards](DENSE_BOARD_SPEED.md) and the [assessment](../ASSESSMENT.md#2-dense-and-large-boards).
-- **No record of why a connection fails** — open (2026-12-22). `tried`, `last_reason` and `category` of the old
-  `failures.json` are not kept by the GPU router.
+- **No record of why a connection fails** — done (2026-12-23). The report gives a reason and a place for each open connection
+  ([open reasons](OPEN_REASONS.md)).
 - **Length tuning counts no vias** — open (2026-12-23). The router makes the tracks of a length group equal, but KiCad and the
   check of the rules file count each via with its length (1.6 mm). On `fpga_bga_6layer` the tracks of the ten LVDS nets
   agree within 0.4 mm, and the check still finds 6.7 mm, because three of them have 2 or 4 vias. Since 2026-12-24 the pair tuning and
