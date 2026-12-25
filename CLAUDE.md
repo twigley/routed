@@ -45,7 +45,8 @@ do not commit them.
 - When a GPU is idle, start the next issue in **Ready** without a question, if the run is free.
 - Some test computers belong to other people. Use such a computer only when the user says that it is free, and stop when
   the user asks. An idle GPU there is not a reason to start.
-- Before a run that costs money, give the highest cost and ask.
+- Before a run that costs money, give the highest cost and ask. One exception: the full test suite on Modal
+  (about $0.20 for each run) needs no question, up to $1 a day.
 - Give each background run a time limit for each case, and a log that shows progress.
 
 ## Machines and accounts
