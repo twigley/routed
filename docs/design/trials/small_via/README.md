@@ -1,7 +1,6 @@
 # A smaller via for connections that are still open after the search
 
-Status: trial, prepared on 2026-12-23, moved to a newer base on 2026-12-24, not yet run on the graphics card. The rule below is fixed before
-the first run.
+Status: passed, and in the router (2026-12-25). For developers.
 
 **The idea.** At the end of a run, after all other tries, an open connection may try again with a smaller via, within the limits of the project and of the fab
 ([Smaller vias](../../../REFERENCE.md#smaller-vias)). It came from the
@@ -93,3 +92,20 @@ Use this only for a tool that does not write the rows of `modal_trial.py`.
    ```
 
 `read` stops at a run that is not in the list, or that has a result already, and then adds nothing. You can repeat a run only if it gave no result.
+
+## Result: passed
+
+90 runs on NVIDIA A10 cards. The open connections of the 11 boards that decide fell from 225 to 207 (all orders together). No board got worse, no
+finished board became unfinished, and the 9 other boards had the same stages. So the rule says: keep the step.
+
+| Board | Open, old | Open, new | Connections joined by the step | Smaller vias |
+|---|---|---|---|---|
+| `glasgow-revc3` | 35, 37, 35 | 34, 37, 33 | 1, 2, 1 | 1, 4, 1 |
+| `twistedfields-rp2040-base` | 18, 7, 20 | 12, 9, 9 | 2, 1, 11 | 1, 0, 4 |
+| `ottercast-audio-v2` (extra) | 41, 33, 33 | 31, 30, 30 | 6, 6, 3 | 13, 10, 8 |
+
+**Read the total with care.** The gain comes from few boards. 15 of the 18 connections are on `twistedfields-rp2040-base`, where the old results
+go from 7 to 20, so part of that is chance. The other 9 boards that decide did not change.
+
+- The smaller vias were 0.6 mm or 0.45 mm with a hole of 0.2 mm. The report found no extra price for them at the default fab.
+- One run of `twistedfields-rp2040-base` has a new routing error: a track with a loose end.

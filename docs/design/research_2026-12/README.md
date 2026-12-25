@@ -105,7 +105,7 @@ This order is a proposal over all nine reports. "First test" is the cheapest one
 | 15 | Name the pads that no track can reach, before routing | [Commercial](COMMERCIAL_TOOLS.md) |
 | 16 | Suggest a part move for a board that is almost complete, and prove it by routing | [Articles](ARTICLES_AND_FORUMS.md) |
 
-A trial of smaller vias is ready on its own branch (`small-via`) and waits for its run on the GPU. The numbers of `ebaz4205` support it.
+A smaller via for connections that are still open passed its [trial](../trials/small_via/README.md) on 2026-12-25.
 
 ## What we checked
 
