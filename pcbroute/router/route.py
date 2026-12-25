@@ -392,7 +392,8 @@ class Router:
         return {"track": _disk(e(r.track + ct), dev),                # other tracks near our tracks
                 "neck": _disk(e(r.neck / 2 + r.track / 2 + ct), dev),  # ... near our narrow tracks
                 "track_via": tv, "via_track": vt,                   # tracks near our vias, and back
-                "via_via": _disk(e(max(max(vd / 2 + cvv, hole) + dmin / 2, (vh + hmin) / 2 + r.hole_to_hole)), dev)}
+                # vias near vias: copper, each hole to the other's copper (not the same for two sizes), and the holes
+                "via_via": _disk(e(max(max(vd / 2 + cvv, hole) + dmin / 2, low + vd / 2, (vh + hmin) / 2 + r.hole_to_hole)), dev)}
 
     @staticmethod
     def _offsets_of(kernel: dict) -> dict:

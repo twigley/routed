@@ -500,3 +500,31 @@ def test_the_table_reads_the_rows_of_the_script_for_rented_gpus(tmp_path):
     boards = re.search(r"--boards (\S+)", (Path(__file__).parents[1] / "docs/design/trials/small_via/README.md").read_text(encoding="utf-8"))[1]
     given = {(b.split(":")[0], o) for b in boards.split(",") for o in range(1, int((b.split(":") + [3])[1]) + 1)}
     assert given == {(r["board"], r["order"]) for r in runs}
+
+
+# --- two sizes side by side
+@pytest.mark.parametrize("clearance", [0.1, 0.2])
+def test_a_normal_and_a_smaller_via_keep_every_distance(tmp_path, clearance):
+    """Each hole keeps the hole clearance to the other via's copper, whichever of the two is there first."""
+    p = _board(tmp_path, _pad("A1", 4, 4, "A") + _pad("A2", 10, 4, "A"), mins={**MINS, "min_hole_clearance": 0.25},
+               cls={"clearance": clearance})
+    r = Router(bmod.load(p, "jlcpcb"), 0.05, "cpu")
+    rules, big, small = r.b.rules, (0.6, 0.3), (0.45, 0.2)
+    assert rules.via("A") == big
+    r._make_kernels(small)
+    least = max(clearance + (big[0] + small[0]) / 2, rules.hole_clearance + max(big[1] + small[0], small[1] + big[0]) / 2,
+                rules.hole_to_hole + (big[1] + small[1]) / 2)
+
+    def free(kernel, grow):  # the nearest centre that the footprint, grown by `grow` cells, leaves free, in mm
+        n = kernel.shape[-1] // 2
+        out = [math.hypot(i, k) for i in range(2 * n + 9) for k in range(2 * n + 9)
+               if not (i <= n + grow and k <= n + grow and _covered(kernel, n, i, k, grow))]
+        return min(out) * r.g.pitch
+    assert free(r.kern[0]["via_via"], 0) >= least - 1e-9  # the normal via is there, the smaller one comes
+    assert free(r._kernel(r.g.classes[0], *small)["via_via"], r._via_grow(*big)) >= least - 1e-9  # and the other way
+
+
+def _covered(kernel, n: int, i: int, k: int, grow: int) -> bool:
+    K = kernel.reshape(2 * n + 1, 2 * n + 1)
+    return any(0 <= i + a + n <= 2 * n and 0 <= k + b + n <= 2 * n and bool(K[i + a + n, k + b + n])
+               for a in range(-grow, grow + 1) for b in range(-grow, grow + 1))
