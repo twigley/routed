@@ -3,13 +3,16 @@
     modal run scripts/modal_trial.py --old OLD --new NEW --corpus CORPUS --out OUT --boards a,b --orders 3 --max-usd 5
 
 OLD, NEW: folders with the source of each version, with the compiled core in `site` (see docs/design/BENCHMARK_PROTOCOL.md).
-CORPUS: folders with the boards and a manifest.json, separated by commas. OUT gets rows.jsonl, and a report and a log for each run.
-The same command starts again where it stopped.
+CORPUS: folders with the boards and a manifest.json, separated by commas. OUT gets rows.jsonl, and a report, a log and the routed board for each run.
+The same command starts again where it stopped. With `modal run --detach`, the jobs also go on if this computer sleeps or loses its
+network: the same command then collects their results (OUT/calls.json has their names).
 
 One job is one board with one order of the connections. It runs both versions on the same machine, one after the other, and the
 version that starts changes with the order. The sources and the board go to your Modal account.
 The first job runs alone. If it gives no result, nothing else starts.
+The limit on the cost holds for one start of the command, not for the ones before it.
 Without --go, the command only prints the runs and the highest cost."""
+import gzip
 import io
 import json
 import os
@@ -72,7 +75,8 @@ def job(sources: dict, board: bytes, pcb: str, slug: str, order: int, budget: in
                 code, log = "timeout", (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else e.stdout or ""
             f = dst / "report.json"
             out.append(dict(row=dict(board=slug, arm=arm, order=order, code=code, wall=round(time.time() - t, 1), host=host[:2]),
-                            log=log, report=f.read_text() if f.exists() else None))
+                            log=log, report=f.read_text() if f.exists() else None,
+                            pcb=next((gzip.compress(b.read_bytes()) for b in dst.glob("*.kicad_pcb")), None)))
     return {"seconds": round(time.time() - t0, 1), "runs": out}
 
 
@@ -121,6 +125,12 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
         if not (Path(p) / "site").exists():
             raise SystemExit(f"{p}: no `site` folder with the compiled core")
     spent, running, good, failed = 0.0, {}, False, 0
+    calls = dst / "calls.json"  # the jobs that were started and have no result here yet
+    note = lambda: calls.write_text(json.dumps([[c.object_id, *w] for c, w in running.items()]))  # noqa: E731
+    for name, slug, order in json.loads(calls.read_text()) if calls.exists() else ():
+        if (slug, order) in todo:
+            todo.remove((slug, order))
+            running[modal.FunctionCall.from_id(name)] = slug, order
     while todo or running:
         while todo and len(running) < (parallel if good else 1) and spent + most(len(running) + 1) <= max_usd:
             slug, order = todo.pop(0)
@@ -129,6 +139,7 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
             data = pack(folder, [f.relative_to(folder).as_posix() for f in beside.iterdir()
                                  if f.is_file() and f.stem == Path(pcb).stem or f.name in ("fp-lib-table", "sym-lib-table")])
             running[job.spawn(sources, data, pcb, slug, order, budget, LONGEST_S)] = slug, order
+            note()
         if not running:
             print(f"Stopped: the next job could pass the limit of {max_usd:.2f} USD. Spent about {spent:.2f}. Not run: {len(todo)} jobs")
             return
@@ -139,8 +150,12 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
                 continue
             except Exception as e:  # noqa: BLE001: one failed job must not end the others
                 spent += most(1)
+                if isinstance(e, (OSError, modal.exception.ConnectionError)):
+                    print(f"No connection: {type(e).__name__}. Start the same command again: it collects the jobs that still run", flush=True)
+                    return
                 print(f"{slug} {order}: the job failed: {type(e).__name__}: {str(e)[:200]}", flush=True)
                 del running[call]
+                note()
                 failed += 1
                 if not good or failed >= 3:
                     print(f"Stopped after {failed} failed job(s). Spent about {spent:.2f} USD. Running jobs end by themselves or with the app")
@@ -154,6 +169,8 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
                 o.mkdir(exist_ok=True)
                 (o / f"{x['row']['arm']}-{order}.log").write_text(x["log"], encoding="utf-8")
                 row["stages"] = stages(x["log"])
+                if x.get("pcb"):
+                    (o / f"{x['row']['arm']}-{order}.kicad_pcb").write_bytes(gzip.decompress(x["pcb"]))
                 if x["report"]:
                     (o / f"{x['row']['arm']}-{order}.json").write_text(x["report"], encoding="utf-8")
                     row.update(row_of(json.loads(x["report"])))
@@ -165,6 +182,7 @@ def main(old: str, new: str, corpus: str, out: str, boards: str, orders: int = 3
                     todo.clear()
                 print(time.strftime("%H:%M:%S"), slug, row["arm"], order, "open", row.get("open"), "errors", row.get("errors"), row["wall"],
                       row.get("error", ""), f"| about {spent:.2f} USD", flush=True)
+            note()  # (after the rows: a stop before this line only collects the same result again)
     if not good:
         print("The first job gave no report: see its log. Nothing else started")
         return
