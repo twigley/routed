@@ -59,6 +59,7 @@ from . import guides as guides_mod
 from . import grid as gridmod
 from . import small_via
 from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search, widen
+from .trim import trim
 from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
 POWER_WIDTH = 2.0  # x the track width for supply / ground nets the board gives no wider netclass
@@ -2758,7 +2759,8 @@ class Router:
     # --- geometry
     def items(self, nets=None) -> tuple[list, list]:
         """(segments [(x1, y1, x2, y2, layer, net, width)], vias [(x, y, net)]) from the paths: cell steps, merged
-        while direction and width stay the same; a step touching a neck cell is narrow. nets: only these net ids."""
+        while direction and width stay the same; a step touching a neck cell is narrow. nets: only these net ids. The whole board
+        (nets None) comes without loose track ends (trim.py)."""
         g, r, segs, vias = self.g, self.b.rules, set(), set()
         r.via_at = self.small.at(self) if self.small is not None else {}
         for j in self.jobs:
@@ -2800,7 +2802,12 @@ class Router:
             segs, some = merge_vias(segs, sorted(v for v in vias if of(v) == size), size[1] + r.hole_to_hole, size[0], r.neck)
             kept += some
         vias = sorted(kept)
-        return drop_doubles(split_at_tees(segs)), vias
+        segs = drop_doubles(split_at_tees(segs))
+        if nets is None:  # (a part of the board serves only to measure lengths)
+            # what rejoin.py added can end on copper that only the written board has: those ends stay
+            hold = [g.xy(*j["path"][e][1:]) for j in self.jobs if j.get("rejoin") and j["path"] is not None for e in (0, -1)]
+            segs = split_at_tees(trim(self.b, segs, vias, hold))  # (a shortened track can end on the middle of another)
+        return segs, vias
 
 
 def _octile_clear(old: np.ndarray, lv: np.ndarray, i0: int, j0: int, keep=(False, False)):
