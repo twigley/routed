@@ -1,0 +1,45 @@
+GS      {'pf_mult': 1.3, 'hf': 0.2}                      succ=0.75 depth=204 routes=645 wl=1262 vias=90.0 t=1.1s
+GS      {'pf_mult': 1.3, 'hf': 0.4}                      succ=0.92 depth=200 routes=642 wl=1264 vias=89.5 t=0.5s
+GS      {'pf_mult': 1.3, 'hf': 1.0}                      succ=1.00 depth=200 routes=584 wl=1304 vias=92.5 t=0.5s
+GS      {'pf_mult': 1.6, 'hf': 0.2}                      succ=0.83 depth=147 routes=510 wl=1313 vias=95.6 t=0.4s
+GS      {'pf_mult': 1.6, 'hf': 0.4}                      succ=1.00 depth=147 routes=486 wl=1321 vias=98.0 t=0.4s
+GS      {'pf_mult': 1.6, 'hf': 1.0}                      succ=1.00 depth=156 routes=460 wl=1368 vias=104.0 t=0.4s
+GS      {'pf_mult': 2.0, 'hf': 0.2}                      succ=0.83 depth=101 routes=383 wl=1314 vias=97.6 t=0.3s
+GS      {'pf_mult': 2.0, 'hf': 0.4}                      succ=0.92 depth=113 routes=374 wl=1330 vias=100.7 t=0.3s
+GS      {'pf_mult': 2.0, 'hf': 1.0}                      succ=1.00 depth=116 routes=362 wl=1370 vias=105.0 t=0.3s
+J-all   {'pf_mult': 1.05, 'hf': 0.1}                     succ=0.00 depth=nan routes=nan wl=nan vias=nan t=16.8s
+J-all   {'pf_mult': 1.05, 'hf': 0.3}                     succ=0.33 depth=270 routes=24255 wl=1215 vias=83.0 t=20.3s
+J-all   {'pf_mult': 1.15, 'hf': 0.1}                     succ=0.08 depth=375 routes=33750 wl=1223 vias=74.0 t=17.6s
+J-all   {'pf_mult': 1.15, 'hf': 0.3}                     succ=0.33 depth=282 routes=25380 wl=1269 vias=90.0 t=22.8s
+J-all   {'pf_mult': 1.3, 'hf': 0.1}                      succ=0.00 depth=nan routes=nan wl=nan vias=nan t=20.0s
+J-all   {'pf_mult': 1.3, 'hf': 0.3}                      succ=0.25 depth=211 routes=18990 wl=1262 vias=92.0 t=21.1s
+J-conf  {'pf_mult': 1.05, 'hf': 0.1}                     succ=0.25 depth=281 routes=5390 wl=1264 vias=91.3 t=9.5s
+J-conf  {'pf_mult': 1.05, 'hf': 0.3}                     succ=0.17 depth=208 routes=3373 wl=1264 vias=89.0 t=7.9s
+J-conf  {'pf_mult': 1.15, 'hf': 0.1}                     succ=0.00 depth=nan routes=nan wl=nan vias=nan t=12.4s
+J-conf  {'pf_mult': 1.15, 'hf': 0.3}                     succ=0.42 depth=192 routes=3118 wl=1280 vias=101.6 t=9.1s
+J-conf  {'pf_mult': 1.3, 'hf': 0.1}                      succ=0.17 depth=332 routes=5350 wl=1185 vias=92.0 t=11.2s
+J-conf  {'pf_mult': 1.3, 'hf': 0.3}                      succ=0.25 depth=268 routes=4488 wl=1295 vias=111.3 t=8.4s
+J-half  {'pf_mult': 1.05, 'hf': 0.1}                     succ=1.00 depth=92 routes=1316 wl=1293 vias=93.2 t=1.1s
+J-half  {'pf_mult': 1.05, 'hf': 0.3}                     succ=1.00 depth=64 routes=1062 wl=1287 vias=88.8 t=1.0s
+J-half  {'pf_mult': 1.15, 'hf': 0.1}                     succ=1.00 depth=37 routes=695 wl=1334 vias=101.7 t=0.5s
+J-half  {'pf_mult': 1.15, 'hf': 0.3}                     succ=1.00 depth=38 routes=610 wl=1323 vias=101.0 t=0.5s
+J-half  {'pf_mult': 1.3, 'hf': 0.1}                      succ=1.00 depth=46 routes=556 wl=1417 vias=118.3 t=0.6s
+J-half  {'pf_mult': 1.3, 'hf': 0.3}                      succ=1.00 depth=35 routes=519 wl=1428 vias=121.7 t=0.6s
+MIS     {'pf_mult': 1.05, 'hf': 0.1}                     succ=1.00 depth=86 routes=1035 wl=1305 vias=96.3 t=0.8s
+MIS     {'pf_mult': 1.05, 'hf': 0.3}                     succ=1.00 depth=73 routes=985 wl=1326 vias=102.0 t=0.9s
+MIS     {'pf_mult': 1.15, 'hf': 0.1}                     succ=1.00 depth=64 routes=582 wl=1375 vias=120.0 t=0.7s
+MIS     {'pf_mult': 1.15, 'hf': 0.3}                     succ=1.00 depth=41 routes=539 wl=1397 vias=118.3 t=0.5s
+MIS     {'pf_mult': 1.3, 'hf': 0.1}                      succ=1.00 depth=75 routes=488 wl=1456 vias=131.2 t=0.6s
+MIS     {'pf_mult': 1.3, 'hf': 0.3}                      succ=1.00 depth=43 routes=449 wl=1465 vias=136.3 t=0.5s
+DAMP    {'pf_mult': 1.05, 'hf': 0.1, 'gamma': 0.3}       succ=1.00 depth=118 routes=6930 wl=1331 vias=107.3 t=4.7s
+DAMP    {'pf_mult': 1.05, 'hf': 0.1, 'gamma': 0.6}       succ=1.00 depth=96 routes=5373 wl=1305 vias=107.5 t=4.3s
+DAMP    {'pf_mult': 1.05, 'hf': 0.3, 'gamma': 0.3}       succ=1.00 depth=84 routes=5410 wl=1305 vias=98.5 t=3.7s
+DAMP    {'pf_mult': 1.05, 'hf': 0.3, 'gamma': 0.6}       succ=1.00 depth=73 routes=4067 wl=1278 vias=92.0 t=3.2s
+DAMP    {'pf_mult': 1.15, 'hf': 0.1, 'gamma': 0.3}       succ=0.92 depth=51 routes=3397 wl=1342 vias=116.9 t=5.1s
+DAMP    {'pf_mult': 1.15, 'hf': 0.1, 'gamma': 0.6}       succ=1.00 depth=52 routes=3039 wl=1342 vias=115.5 t=3.0s
+DAMP    {'pf_mult': 1.15, 'hf': 0.3, 'gamma': 0.3}       succ=1.00 depth=70 routes=4220 wl=1357 vias=118.7 t=3.7s
+DAMP    {'pf_mult': 1.15, 'hf': 0.3, 'gamma': 0.6}       succ=1.00 depth=40 routes=2516 wl=1339 vias=109.3 t=2.4s
+DAMP    {'pf_mult': 1.3, 'hf': 0.1, 'gamma': 0.3}        succ=0.83 depth=152 routes=7040 wl=1379 vias=135.6 t=7.8s
+DAMP    {'pf_mult': 1.3, 'hf': 0.1, 'gamma': 0.6}        succ=1.00 depth=62 routes=3528 wl=1385 vias=126.3 t=4.7s
+DAMP    {'pf_mult': 1.3, 'hf': 0.3, 'gamma': 0.3}        succ=1.00 depth=45 routes=2660 wl=1388 vias=130.3 t=2.8s
+DAMP    {'pf_mult': 1.3, 'hf': 0.3, 'gamma': 0.6}        succ=1.00 depth=42 routes=2482 wl=1357 vias=121.0 t=2.0s

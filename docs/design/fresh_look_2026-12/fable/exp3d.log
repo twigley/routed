@@ -1,0 +1,14 @@
+seed 1: grid 124 -> wires relaxed 99 -> parts too 76 (-23.5%) ww=0.891 wp=0.891 pp=1.60 cross=0
+seed 2: grid 138 -> wires relaxed 105 -> parts too 87 (-17.1%) ww=0.836 wp=0.891 pp=1.60 cross=0
+seed 7: grid 110 -> wires relaxed 85 -> parts too 69 (-19.7%) ww=0.891 wp=0.891 pp=1.60 cross=0
+seed 8: grid 216 -> wires relaxed 164 -> parts too 141 (-14.1%) ww=0.790 wp=0.864 pp=1.59 cross=0
+seed 11: grid 150 -> wires relaxed 113 -> parts too 93 (-17.4%) ww=0.871 wp=0.891 pp=1.60 cross=0
+seed 12: grid 174 -> wires relaxed 133 -> parts too 105 (-20.8%) ww=0.891 wp=0.891 pp=1.59 cross=0
+seed 15: grid 158 -> wires relaxed 124 -> parts too 93 (-24.5%) ww=0.790 wp=0.891 pp=1.59 cross=0
+seed 16: grid 138 -> wires relaxed 110 -> parts too 86 (-21.4%) ww=0.891 wp=0.891 pp=1.60 cross=0
+seed 17: grid 148 -> wires relaxed 117 -> parts too 102 (-12.4%) ww=0.790 wp=0.890 pp=1.60 cross=0
+seed 20: grid 92 -> wires relaxed 73 -> parts too 56 (-23.5%) ww=0.891 wp=0.891 pp=1.60 cross=0
+
+10 of 24 boards route on one layer
+mean length: grid 144.8, wires relaxed 112.3 (-22.5%), parts too 90.9 (-19.1% more)
+worst ww=0.790 wp=0.864 pp=1.59 crossings=0

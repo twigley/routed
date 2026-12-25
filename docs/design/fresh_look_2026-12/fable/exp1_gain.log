@@ -1,0 +1,14 @@
+--- 90 nets on 40x40x2, 30 instances
+half  succ=1.00 depth=35 routes=1166 wl=1343 vias=104.1 t=7.4s
+rand  succ=1.00 depth=42 routes=1306 wl=1388 vias=120.0 t=8.6s
+gain  succ=1.00 depth=30 routes=1204 wl=1320 vias=100.3 t=6.4s
+--- 100 nets on 40x40x2, 30 instances
+half  succ=1.00 depth=52 routes=1474 wl=1578 vias=136.6 t=15.5s
+rand  succ=1.00 depth=66 routes=1723 wl=1614 vias=156.6 t=24.3s
+gain  succ=0.97 depth=61 routes=1620 wl=1550 vias=130.9 t=13.8s
+--- 110 nets on 40x40x2, 30 instances
+half  succ=0.93 depth=113 routes=2319 wl=1771 vias=170.1 t=54.6s
+rand  succ=0.90 depth=173 routes=2976 wl=1821 vias=190.4 t=45.6s
+gain  succ=0.70 depth=71 routes=1922 wl=1674 vias=147.7 t=27.7s
+--- 90 nets on 40x40x2, 30 instances
+loss  succ=0.03 depth=84 routes=1840 wl=1418 vias=172.0 t=84.1s

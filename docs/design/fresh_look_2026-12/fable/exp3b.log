@@ -1,0 +1,23 @@
+seed 1: parts=21 nets=24 presa=True straight0=191.1
+  grid routes      len=  340.0                 min ww=1.00 wp=1.00 cross=0
+  wires relaxed    len=  264.7 (-22.2%)  min ww=0.79 wp=0.89 cross=0 [3s]
+  parts moved too  len=  165.0 (-51.5%, -37.7% vs relaxed)  straight=118.3 min ww=0.79 wp=0.87 pp=1.59 cross=0 mean part move=3.4 [7s]
+seed 2: parts=21 nets=25 presa=True straight0=179.8
+  grid routes      len=  314.0                 min ww=1.00 wp=1.00 cross=0
+  wires relaxed    len=  253.8 (-19.2%)  min ww=0.89 wp=0.89 cross=0 [2s]
+  parts moved too  len=  156.9 (-50.0%, -38.2% vs relaxed)  straight=117.7 min ww=0.79 wp=0.89 pp=1.59 cross=0 mean part move=3.8 [8s]
+seed 3: grid router failed on one layer (overuse 1)
+seed 4: grid router failed on one layer (overuse 7)
+seed 5: parts=21 nets=26 presa=True straight0=265.8
+  grid routes      len=  454.0                 min ww=1.00 wp=1.00 cross=0
+  wires relaxed    len=  353.4 (-22.2%)  min ww=0.79 wp=0.88 cross=0 [4s]
+  parts moved too  len=  212.2 (-53.3%, -39.9% vs relaxed)  straight=167.7 min ww=0.79 wp=0.86 pp=1.58 cross=0 mean part move=3.9 [12s]
+seed 6: grid router failed on one layer (overuse 1)
+seed 7: parts=20 nets=25 presa=True straight0=198.4
+  grid routes      len=  282.0                 min ww=1.00 wp=1.00 cross=0
+  wires relaxed    len=  224.1 (-20.5%)  min ww=0.89 wp=0.89 cross=0 [2s]
+  parts moved too  len=  107.9 (-61.7%, -51.9% vs relaxed)  straight=101.2 min ww=0.83 wp=0.88 pp=1.58 cross=0 mean part move=4.1 [8s]
+seed 8: grid router failed on one layer (overuse 1)
+
+4 boards: mean len grid=347.5 relaxed=274.0 co-relaxed=160.5; straight before=208.8 after=126.2
+worst clearances after co-relax: ww=0.787 wp=0.858 pp=1.580, crossings=0

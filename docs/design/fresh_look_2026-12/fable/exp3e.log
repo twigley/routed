@@ -1,0 +1,8 @@
+seed 3: half pitch routes. fixed parts: ww=0.000 wp=0.105 cross=1 fail | movable parts: ww=0.000 wp=0.666 pp=1.57 cross=1 mean move=3.00 max move=5.70 fail
+seed 4: fails at full and at half pitch (most likely the nets must cross)
+seed 5: half pitch routes. fixed parts: ww=0.534 wp=0.685 cross=0 fail | movable parts: ww=0.542 wp=0.692 pp=1.51 cross=0 mean move=1.21 max move=3.60 fail
+seed 6: half pitch routes. fixed parts: ww=0.494 wp=0.721 cross=0 fail | movable parts: ww=0.515 wp=0.716 pp=1.59 cross=0 mean move=1.07 max move=2.38 fail
+seed 9: half pitch routes. fixed parts: ww=0.553 wp=0.695 cross=0 fail | movable parts: ww=0.579 wp=0.699 pp=1.59 cross=0 mean move=1.97 max move=5.84 fail
+seed 10: half pitch routes. fixed parts: ww=0.000 wp=0.668 cross=1 fail | movable parts: ww=0.000 wp=0.685 pp=1.59 cross=1 mean move=3.86 max move=10.91 fail
+seed 13: half pitch routes. fixed parts: ww=0.510 wp=0.663 cross=0 fail | movable parts: ww=0.530 wp=0.690 pp=1.58 cross=0 mean move=1.89 max move=3.32 fail
+seed 14: half pitch routes. fixed parts: ww=0.000 wp=0.609 cross=3 fail | movable parts: ww=0.000 wp=0.704 pp=1.59 cross=3 mean move=1.45 max move=3.75 fail

@@ -1,0 +1,16 @@
+seed 5: min ww=0.534; tight spots:
+     (0.66, 'between 2 pads', 'same part', 2.0, 'capacity', 1)
+     (0.67, 'between 2 pads', 'two parts', 2.24, 'capacity', 1)
+seed 6: min ww=0.494; tight spots:
+     (0.49, 'between 2 pads', 'same part', 2.0, 'capacity', 1)
+     (0.51, 'between 2 pads', 'two parts', 2.0, 'capacity', 1)
+seed 9: min ww=0.553; tight spots:
+     (0.58, 'between 2 pads', 'same part', 2.0, 'capacity', 1)
+     (0.6, 'between 2 pads', 'two parts', 2.0, 'capacity', 1)
+seed 13: min ww=0.510; tight spots:
+     (0.52, 'between 2 pads', 'same part', 2.0, 'capacity', 1)
+     (0.57, 'between 2 pads', 'same part', 2.0, 'capacity', 1)
+     (0.59, 'between 2 pads', 'two parts', 2.0, 'capacity', 1)
+     (0.61, 'between 2 pads', 'same part', 2.0, 'capacity', 1)
+     (0.63, 'between 2 pads', 'two parts', 2.0, 'capacity', 1)
+     (0.63, 'between 2 pads', 'same part', 2.0, 'capacity', 1)

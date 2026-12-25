@@ -1,0 +1,54 @@
+netlist 0: 76 nets, 72 placements, routed 11/72  [89s]
+   hpwl    rank corr. with difficulty +0.71   with final cost -0.07   with vias -0.19
+   cross   rank corr. with difficulty +0.85   with final cost +0.58   with vias +0.50
+   rudy    rank corr. with difficulty +0.68   with final cost +0.04   with vias +0.15
+   probe0  rank corr. with difficulty +0.63   with final cost -0.01   with vias -0.24
+   probe3  rank corr. with difficulty +0.84   with final cost +0.67   with vias +0.62
+   best 5 by hpwl   : routed 3/5, mean difficulty 43.8, mean cost 2197
+   best 5 by cross  : routed 4/5, mean difficulty 29.0, mean cost 1950
+   best 5 by rudy   : routed 4/5, mean difficulty 30.2, mean cost 2029
+   best 5 by probe0 : routed 2/5, mean difficulty 49.0, mean cost 2039
+   best 5 by probe3 : routed 3/5, mean difficulty 39.2, mean cost 1951
+   true best 5       : routed 5/5, mean difficulty 20.4, mean cost 1983
+netlist 1: 76 nets, 72 placements, routed 18/72  [158s]
+   hpwl    rank corr. with difficulty +0.74   with final cost +0.83   with vias +0.64
+   cross   rank corr. with difficulty +0.91   with final cost +0.83   with vias +0.80
+   rudy    rank corr. with difficulty +0.75   with final cost +0.29   with vias +0.28
+   probe0  rank corr. with difficulty +0.70   with final cost +0.84   with vias +0.64
+   probe3  rank corr. with difficulty +0.92   with final cost +0.80   with vias +0.84
+   best 5 by hpwl   : routed 5/5, mean difficulty 23.6, mean cost 1525
+   best 5 by cross  : routed 5/5, mean difficulty 18.0, mean cost 1466
+   best 5 by rudy   : routed 5/5, mean difficulty 21.8, mean cost 1589
+   best 5 by probe0 : routed 4/5, mean difficulty 28.6, mean cost 1556
+   best 5 by probe3 : routed 5/5, mean difficulty 18.0, mean cost 1466
+   true best 5       : routed 5/5, mean difficulty 10.8, mean cost 1527
+netlist 2: 76 nets, 72 placements, routed 14/72  [153s]
+   hpwl    rank corr. with difficulty +0.70   with final cost +0.69   with vias +0.53
+   cross   rank corr. with difficulty +0.86   with final cost +0.43   with vias +0.73
+   rudy    rank corr. with difficulty +0.75   with final cost +0.18   with vias +0.42
+   probe0  rank corr. with difficulty +0.58   with final cost +0.77   with vias +0.62
+   probe3  rank corr. with difficulty +0.88   with final cost +0.40   with vias +0.65
+   best 5 by hpwl   : routed 2/5, mean difficulty 50.8, mean cost 1875
+   best 5 by cross  : routed 4/5, mean difficulty 36.8, mean cost 1883
+   best 5 by rudy   : routed 5/5, mean difficulty 38.2, mean cost 1954
+   best 5 by probe0 : routed 2/5, mean difficulty 51.0, mean cost 1874
+   best 5 by probe3 : routed 4/5, mean difficulty 39.6, mean cost 2041
+   true best 5       : routed 5/5, mean difficulty 30.2, mean cost 1975
+netlist 3: 76 nets, 72 placements, routed 4/72  [171s]
+   hpwl    rank corr. with difficulty +0.65   with final cost +nan   with vias +nan
+   cross   rank corr. with difficulty +0.82   with final cost +nan   with vias +nan
+   rudy    rank corr. with difficulty +0.71   with final cost +nan   with vias +nan
+   probe0  rank corr. with difficulty +0.44   with final cost +nan   with vias +nan
+   probe3  rank corr. with difficulty +0.78   with final cost +nan   with vias +nan
+   best 5 by hpwl   : routed 1/5, mean difficulty 59.4, mean cost 2266
+   best 5 by cross  : routed 2/5, mean difficulty 53.0, mean cost 2214
+   best 5 by rudy   : routed 0/5, mean difficulty 66.8, mean cost 2428
+   best 5 by probe0 : routed 1/5, mean difficulty 59.4, mean cost 2266
+   best 5 by probe3 : routed 1/5, mean difficulty 56.2, mean cost 2263
+   true best 5       : routed 4/5, mean difficulty 47.4, mean cost 2290
+
+Only placements from long annealing runs (moves >= 8000):
+   netlist 0: n=36 routed 11; rank corr. with difficulty: hpwl +0.58, cross +0.81, rudy +0.81, probe0 +0.39, probe3 +0.81
+   netlist 1: n=36 routed 16; rank corr. with difficulty: hpwl +0.55, cross +0.85, rudy +0.79, probe0 +0.49, probe3 +0.92
+   netlist 2: n=36 routed 12; rank corr. with difficulty: hpwl +0.62, cross +0.82, rudy +0.84, probe0 +0.41, probe3 +0.87
+   netlist 3: n=36 routed 3; rank corr. with difficulty: hpwl +0.63, cross +0.86, rudy +0.84, probe0 +0.42, probe3 +0.85

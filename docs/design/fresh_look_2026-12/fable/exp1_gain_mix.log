@@ -1,0 +1,6 @@
+--- 90 nets on 40x40x2, 30 instances
+mix   succ=1.00 depth=34 routes=1124 wl=1326 vias=99.7 t=5.9s
+--- 100 nets on 40x40x2, 30 instances
+mix   succ=1.00 depth=50 routes=1532 wl=1557 vias=132.8 t=9.8s
+--- 110 nets on 40x40x2, 30 instances
+mix   succ=1.00 depth=130 routes=2504 wl=1773 vias=167.7 t=21.2s
