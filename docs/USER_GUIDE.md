@@ -491,6 +491,10 @@ sets the clearance, as in KiCad. Keep the matching `.kicad_pro` beside the schem
 - **`netclass_wider` and `narrower_than_designer` in `quality`.** They show which nets were routed at which width,
   compared with their net class or with the board you gave. Check power nets by eye. A thin track on a supply is a
   risk.
+- **`note: ... via(s) are smaller than their net class asks`.** With the normal size, the search had left
+  these connections open. The vias keep the minimums of
+  your project and of the fab. If you do not want them, raise the minimum via size in *Board Setup > Design Rules > Constraints* and
+  run again. See [Smaller vias](REFERENCE.md#smaller-vias).
 - **`must`, `cost` and `should` from `pcbroute verify`.**
   - `must`: your fab cannot build the board (tracks or vias below its minimum).
   - `cost`: the fab can build it for an extra charge (small vias).

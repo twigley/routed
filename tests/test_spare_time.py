@@ -7,6 +7,7 @@ import torch
 
 from pcbroute.router import board as bmod
 from pcbroute.router import route as rmod
+from pcbroute.router import small_via
 from pcbroute.router.route import Router
 
 from test_open_reasons import _board, _crossing, _keep
@@ -158,6 +159,7 @@ def test_a_try_that_goes_wrong_keeps_the_finished_board(tmp_path, monkeypatch, h
         return widen(self)
     monkeypatch.setattr(Router, "_spare_time", spare)
     monkeypatch.setattr(Router, "_widen", after)
+    monkeypatch.setattr(small_via, "ON", False)  # (the step after this one can connect B too)
     r, rep = _run(path)
     assert tried and rep["unrouted"] == 1 and not rep["spare_time"]["used"]
     _sound(r)

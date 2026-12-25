@@ -57,6 +57,7 @@ from . import copper_rules
 from . import core as _core
 from . import guides as guides_mod
 from . import grid as gridmod
+from . import small_via
 from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search, widen
 from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
 
@@ -200,6 +201,7 @@ def _box_max(t: torch.Tensor, e: int, pad: bool = True) -> torch.Tensor:
 
 class Router:
     apart: Apart | None = None  # clearances between two groups of nets, for the routed copper (apart.py)
+    small: small_via.SmallVias | None = None  # smaller vias, once an open connection needed one
 
     @staticmethod
     def _say_core_missing(device) -> None:
@@ -292,22 +294,9 @@ class Router:
             self.by_net.setdefault(j["net"], []).append(j)
         p = g.pitch
         e = lambda R: (R + 0.01 + p * p / (4 * R)) / p  # noqa: E731  same margin as the pad raster (grid.py)
-        self.kern = []  # footprint kernels per netclass clearance (grid.classes): where others may not put a centre
-        dmin, hmin = min(d for d, _ in g.vias), min(h for _, h in g.vias)  # (other nets' vias: the smallest;
-        self.via_small = (dmin, hmin)  #  _others grows them for a net whose own is larger)
-        for cl, (vd, vh) in zip(g.classes, g.vias):
-            ct, cv, cvv = max(cl, r.pair("track", "track")), max(cl, r.pair("track", "via")), max(cl, r.pair("via", "via"))
-            hole, low = vh / 2 + r.hole_clearance, hmin / 2 + r.hole_clearance  # hole clearance, if larger than copper's
-            tv = _disk(e(max(vd / 2 + cv, hole) + r.track / 2), dev)
-            vt = _disk(e(max(dmin / 2 + cv, low) + r.track / 2), dev)
-            self.kern.append({"track": _disk(e(r.track + ct), dev),                # other tracks near our tracks
-                              "neck": _disk(e(r.neck / 2 + r.track / 2 + ct), dev),  # ... near our narrow tracks
-                              "track_via": tv, "via_track": vt,                   # tracks near our vias, and back
-                              "via_via": _disk(e(max(max(vd / 2 + cvv, hole) + dmin / 2,
-                                                             (vh + hmin) / 2 + r.hole_to_hole)), dev)})
+        self._e = e
+        self._make_kernels((min(d for d, _ in g.vias), min(h for _, h in g.vias)))
         self.k_pad = max(int(k["via_via"].shape[-1]) for k in self.kern)
-        self.koff = [{name: _offsets(K) for name, K in k.items()} for k in self.kern]
-        self._e, self._wkern = e, {}
         # a wider netclass width where one is set; supply / ground nets with none: twice the track width, at least
         # 0.5 mm, at most 1 mm (no currents are known; the corpus designers run supplies 0.5-2 mm)
         plain = max(r.track_wanted, r.track)
@@ -360,8 +349,6 @@ class Router:
         base = min((c for c, low in zip(g.classes, self.low) if not low), default=g.classes[0])
         self.grow = [math.ceil((c - (g.classes[0] if low else base)) / p - 1e-9) for c, low in zip(g.classes, self.low)]
         self.up = [math.ceil((base - c) / p - 1e-9) if low else 0 for c, low in zip(g.classes, self.low)]
-        # cells to grow others' vias by, per class: how much larger its via is than the smallest
-        self.vgrow = [math.ceil(max(d - dmin, h - hmin) / 2 / p - 1e-9) for d, h in g.vias]
         def holes(drill):  # same-net vias: closer than this breaks hole-to-hole
             hole = (drill + r.hole_to_hole + 0.01) / p
             n = int(math.ceil(hole))
@@ -387,6 +374,49 @@ class Router:
             gt, gv = guides_mod.masks(guides, g, b.pads, b.nets, b.copper)
             self.g_track = {k: torch.as_tensor(m, device=dev) for k, m in gt.items()}
             self.g_via = {k: torch.as_tensor(m, device=dev) for k, m in gv.items()}
+
+    def _make_kernels(self, least: tuple[float, float]) -> None:
+        """Footprint kernels per netclass clearance (grid.classes): where others may not put a centre. least: the smallest
+        via (diameter, drill) of another net. _others grows a footprint for a net whose own via is larger."""
+        self.via_small, self._wkern = least, {}
+        self.kern = [self._kernel(cl, vd, vh) for cl, (vd, vh) in zip(self.g.classes, self.g.vias)]
+        self.koff = [self._offsets_of(k) for k in self.kern]
+        self.vgrow = [self._via_grow(d, h) for d, h in self.g.vias]  # cells to grow others' vias by, per class
+
+    def _kernel(self, cl: float, vd: float, vh: float) -> dict:
+        r, e, dev, (dmin, hmin) = self.b.rules, self._e, self.dev, self.via_small
+        ct, cv, cvv = max(cl, r.pair("track", "track")), max(cl, r.pair("track", "via")), max(cl, r.pair("via", "via"))
+        hole, low = vh / 2 + r.hole_clearance, hmin / 2 + r.hole_clearance  # hole clearance, if larger than copper's
+        tv = _disk(e(max(vd / 2 + cv, hole) + r.track / 2), dev)
+        vt = _disk(e(max(dmin / 2 + cv, low) + r.track / 2), dev)
+        return {"track": _disk(e(r.track + ct), dev),                # other tracks near our tracks
+                "neck": _disk(e(r.neck / 2 + r.track / 2 + ct), dev),  # ... near our narrow tracks
+                "track_via": tv, "via_track": vt,                   # tracks near our vias, and back
+                "via_via": _disk(e(max(max(vd / 2 + cvv, hole) + dmin / 2, (vh + hmin) / 2 + r.hole_to_hole)), dev)}
+
+    @staticmethod
+    def _offsets_of(kernel: dict) -> dict:
+        return {name: _offsets(K) for name, K in kernel.items()}
+
+    def _via_grow(self, d: float, h: float) -> int:
+        """How many cells larger a via (diameter, drill) is than the smallest one."""
+        return math.ceil(max(d - self.via_small[0], h - self.via_small[1]) / 2 / self.g.pitch - 1e-9)
+
+    def _small(self, j) -> bool:
+        return self.small is not None and small_via.is_small(j)
+
+    def _offs(self, j) -> dict:
+        """The footprint offsets (koff) of connection j, with the size of its vias."""
+        ci = int(self.g.net_cls[j["net"]])
+        return self.small.koff[ci] if self._small(j) else self.koff[ci]
+
+    def _via_size(self, j) -> tuple[float, float]:
+        """(diameter, drill) of connection j's vias."""
+        return self.small.sizes[int(self.g.net_cls[j["net"]])] if self._small(j) else self.b.rules.via(self.b.nets[j["net"]])
+
+    def _via_cells(self, j) -> int:
+        ci = int(self.g.net_cls[j["net"]])
+        return self.small.vgrow[ci] if self._small(j) else self.vgrow[ci]
 
     def _terminal_cells(self, x: float, y: float, layers, net: str) -> np.ndarray:
         """The cells where a new track may join kept copper at (x, y): within a cell and a half of the point, on its
@@ -452,7 +482,7 @@ class Router:
         while True:  # nowhere clear of the pads: a via near or in a pad rather than an unconnected one
             ov = g.owner_vs[level][ci, i0:i1, j0:j1]
             cand = free & ((ov == FREE) | (ov == k))
-            if level == 2 or cand.any():
+            if level in (2, 5) or cand.any():  # (3 to 5: the same steps with the smaller via, small_via.py)
                 break
             level += 1
         for bus, per in self.neck_ban:  # (a fan-out's via is its last cell: no via cost decides it)
@@ -642,7 +672,7 @@ class Router:
             lv = self._levels_t(pk, P, Pt, j.get("wide"))
             mark(wide, Pt[lv == 2], self._wide_kernels(int(g.net_cls[pk]), self.width[pk])[0])
             mark(rest, Pt[lv < 2], O["track"])
-            mark(rest, torch.as_tensor(self._vias(j), device=self.dev).reshape(-1, 3), O["track_via"], every=True)
+            mark(rest, torch.as_tensor(self._vias(j), device=self.dev).reshape(-1, 3), self._offs(j)["track_via"], every=True)
         return wide * (rest == 0)
 
     def _pair_pads(self, k: int) -> torch.Tensor:
@@ -679,9 +709,10 @@ class Router:
             out.append(flat)
         return tuple(out)
 
-    def _others(self, k: int, win) -> tuple[torch.Tensor, torch.Tensor]:
+    def _others(self, k: int, win, own_grow: int | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         """How many other nets' footprints cover each window cell, for net k: (tracks (L, h, w), vias (h, w)). Its own
-        footprint is taken out; theirs are grown where k's netclass clearance is larger than they assume."""
+        footprint is taken out; theirs are grown where k's netclass clearance is larger than they assume, and for its via
+        (own_grow: _via_cells of a connection, None: the class's)."""
         g, (i0, i1, j0, j1) = self.g, win
         occ_t, occ_v = self._occ(k)
         t = occ_t.view(g.L, g.H, g.W)[:, i0:i1, j0:j1].clone()
@@ -696,7 +727,7 @@ class Router:
         d = self.grow[g.net_cls[k]]
         if d > 0:
             t = _box_max(t, d)
-        if dv := d + self.vgrow[g.net_cls[k]]:
+        if dv := d + (self.vgrow[g.net_cls[k]] if own_grow is None else own_grow):
             v = _box_max(v[None], dv)[0]
         partner = self.gap.get(k, (None,))[0]
         if partner is not None:  # its pair's class gap: the partner keeps farther than another net
@@ -874,7 +905,7 @@ class Router:
         if c is not None and c[0] is j["path"]:
             return c[1]
         g, k, P = self.g, j["net"], j["path"]
-        O, HW = self.koff[g.net_cls[k]], g.H * g.W
+        O, HW = self._offs(j), g.H * g.W
         Pt = torch.as_tensor(P, device=self.dev)
         lv = self._levels_t(k, P, Pt, j.get("wide"))
         Vt = torch.as_tensor(self._vias(j), device=self.dev).reshape(-1, 3)
@@ -915,7 +946,7 @@ class Router:
         host syncs per connection. Fills each connection's cache."""
         g = self.g
         todo = [j for j in jobs if j["path"] is not None and not (j.get("_foot") is not None and j["_foot"][0] is j["path"])
-                and not self.must[j["net"]]]  # (required widths: _job_foot knows their levels)
+                and not self.must[j["net"]] and not self._small(j)]  # (_job_foot knows required widths and smaller vias)
         if len(todo) < 2:
             return
         HW, NT = g.H * g.W, g.L * g.H * g.W
@@ -1022,7 +1053,7 @@ class Router:
             ci = g.net_cls[k]
             ot, on = g.owner_t[ci, :, i0:i1, j0:j1], g.owner_n[ci, :, i0:i1, j0:j1]
             ov = g.owner_vs[j.get("via_level", 0)][ci, i0:i1, j0:j1]
-            others_t, others_v = self._others(k, j["win"])
+            others_t, others_v = self._others(k, j["win"], self._via_cells(j))
             full = (ot == FREE) | (ot == k)
             ok_t = (on == FREE) | (on == k)  # a superset of full: the narrow track fits wherever the full one does
             ok_v = (ov == FREE) | (ov == k)
@@ -1106,7 +1137,7 @@ class Router:
         g, out = self.g, []
         for j in self.jobs:
             k = j["net"]
-            d = g.vias[g.net_cls[k]][0]
+            d = self._via_size(j)[0]
             for _, i, c in self._vias(j):
                 out.append((*g.xy(int(i), int(c)), d, self.b.nets[k], j))
         return out
@@ -1377,7 +1408,7 @@ class Router:
         rows = torch.cat([jt % HW // g.W, jv // g.W, pt % HW // g.W, pv // g.W])
         cols = torch.cat([jt % g.W, jv % g.W, pt % g.W, pv % g.W])
         i0, i1, j0, j1 = (int(x) for x in torch.stack([rows.min(), rows.max() + 1, cols.min(), cols.max() + 1]).tolist())
-        d = self.vgrow[g.net_cls[j["net"]]]  # (a via larger than the footprints assume: see all_conflicts)
+        d = self._via_cells(j)  # (a via larger than the footprints assume: see all_conflicts)
         i0, i1, j0, j1 = i0 - d, i1 + d, j0 - d, j1 + d
         h, w = i1 - i0, j1 - j0  # everything of j's lies in this box: masks over it, not the board
 
@@ -1481,7 +1512,7 @@ class Router:
         # footprints assume the other via is the smallest: a larger one is checked with its extra radius (vgrow)
         vbad = bad[:0]
         if len(Vc):
-            grow = np.repeat([self.vgrow[g.net_cls[j["net"]]] for j in live], [len(v) for v in V])
+            grow = np.repeat([self._via_cells(j) for j in live], [len(v) for v in V])
             taken = (self.occ_v.view(g.H, g.W) >= 2).float()
             at = torch.as_tensor(Vc[:, 1] * g.W + Vc[:, 2], device=self.dev)
             vbad = np.zeros(len(Vc), bool)
@@ -1720,6 +1751,7 @@ class Router:
                 progress.tried(min(tried, len(self.jobs)), len(self.jobs))
             self.on_batch = on_batch
         self.locked = set()
+        legal_s = budget_s - small_via.reserve(self, budget_s)  # legalisation ends then: the smaller vias come last
         self._pairs_first(t0, budget_s)
         rounds, kept, misses = [], None, 0
         todo = [j for j in self.jobs if id(j) not in self.locked and id(j) not in self.pre]  # (guides: routed already)
@@ -1789,12 +1821,12 @@ class Router:
             self._refresh({j["net"] for j in bad})
             # negotiation ended before its time: room for wider searches
             roomy = time.monotonic() - t0 < budget_s * 0.8 and not stop.requested() and not self.oom
-            self._legalise(sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), pres, roomy, lambda: _late(t0, budget_s), say)
+            self._legalise(sorted(bad, key=lambda q: len(q["src"]) + len(q["dst"])), pres, roomy, lambda: _late(t0, legal_s), say)
             # plane pads that tracks cut off: their repair tracks are negotiated with the rest (pico-ice: 9 of 19
             # unrouted when only tried once, after the improvement pass)
             before = self._keep()
             try:
-                self._repair_planes(t0, budget_s)
+                self._repair_planes(t0, legal_s if self._open() else budget_s)
             except Exception as e:  # noqa: BLE001: the repair is an extra: the legal routes stay
                 self._back_to(before, "repairing the planes", f"{type(e).__name__}: {e}")
             left = sum(1 for j in self.jobs if j["path"] is None)
@@ -1837,28 +1869,33 @@ class Router:
             good = self._keep()
             return out
 
+        def work() -> float:
+            """When the passes end, in seconds from t0. With an open connection that can get a smaller via: a little before the
+            budget, because that step comes last."""
+            return budget_s - small_via.reserve(self, budget_s, {j["net"] for j in self._open()} | {k for k, _ in self.no_job})
+
         def finish() -> dict:
             """All passes that clean up the legal board. Returns what they did, for the report."""
-            did = {}
+            did, work_s = {}, work()
             gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
             try:
-                did["straightened"] = tidy("straightening the tracks", lambda: self._straighten(t0, budget_s))
-                did["coupled"] = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, budget_s))
+                did["straightened"] = tidy("straightening the tracks", lambda: self._straighten(t0, work_s))
+                did["coupled"] = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, work_s))
                 # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
                 # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
-                late = min(budget_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
+                late = min(work_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
                 did["tuned"] = tidy("tuning the length of the pairs", lambda: self._tune_pairs(t0, late))
-                did["improved"] = tidy("improving the tracks", lambda: self._improve(t0, budget_s))
-                did["vias_removed"] = tidy("removing vias", lambda: self._unvia(t0, budget_s))
-                tidy("widening the tracks (fatten)", lambda: self._fatten(t0, budget_s))
-                tidy("pulling the tracks tight", lambda: self._pull(t0, budget_s))
-                tidy("tightening the tracks", lambda: self._tighten(t0, budget_s))
+                did["improved"] = tidy("improving the tracks", lambda: self._improve(t0, work_s))
+                did["vias_removed"] = tidy("removing vias", lambda: self._unvia(t0, work_s))
+                tidy("widening the tracks (fatten)", lambda: self._fatten(t0, work_s))
+                tidy("pulling the tracks tight", lambda: self._pull(t0, work_s))
+                tidy("tightening the tracks", lambda: self._tighten(t0, work_s))
                 if self._open():  # (before the planes: a new track can cut a pour)
-                    did["last_try"] = tidy("trying the open connections once more", lambda: self._last_try(t0, budget_s))
-                tidy("repairing the planes", lambda: self._repair_planes(t0, budget_s))  # after improving: moved tracks can cut a plane into islands again
-                did["vias_shared"] = tidy("sharing vias", lambda: self._share_vias(t0, budget_s))  # last: a pad that now ends on another's via keeps it there
+                    did["last_try"] = tidy("trying the open connections once more", lambda: self._last_try(t0, work_s))
+                tidy("repairing the planes", lambda: self._repair_planes(t0, work_s))  # after improving: moved tracks can cut a plane into islands again
+                did["vias_shared"] = tidy("sharing vias", lambda: self._share_vias(t0, work_s))  # last: a pad that now ends on another's via keeps it there
                 if self.necks:  # (before the bumps: no new vias there)
-                    did["via_necks"] = tidy("repairing the via necks", lambda: self._neck_repair(t0, budget_s), {"rerouted": 0, "left_open": 0})
+                    did["via_necks"] = tidy("repairing the via necks", lambda: self._neck_repair(t0, work_s), {"rerouted": 0, "left_open": 0})
                 did["length_groups_tuned"] = tidy("tuning the length groups", lambda: self._tune_groups(t0, late))  # (after every pass that can shorten a path)
                 # each net of a group was tuned on its own: the two halves of a pair can differ by the skew of the group
                 # (and the last try can have connected the second half of a pair)
@@ -1870,7 +1907,7 @@ class Router:
             return did
         t1 = time.monotonic()
         did, spare = finish(), None
-        left, end = len(self._open()), t0 + budget_s - SPARE_TIDY * (time.monotonic() - t1)
+        left, end = len(self._open()), t0 + work() - SPARE_TIDY * (time.monotonic() - t1)
         if SPARE and left and not self.oom and not stop.requested() and time.monotonic() < end:
             # the board is finished and time is left: from the legal board, other orders of the open connections. A better
             # result gets the same passes, and it replaces the finished board only if it still has fewer open connections
@@ -1884,7 +1921,7 @@ class Router:
                 better = spare["open_after"] < left and not stop.requested()
                 if better:
                     good, again = self._keep(), finish()
-                    better = len(self._open()) < left and len(self.step_failures) == failures and not _late(t0, budget_s)
+                    better = len(self._open()) < left and len(self.step_failures) == failures and not _late(t0, work())
                 if better:
                     did = again
                 else:
@@ -1893,10 +1930,42 @@ class Router:
                 spare, better = {}, False
                 self._back_to(finished, "using the time left", f"{type(e).__name__}: {e}")
             spare.update(used=better, seconds=round(time.monotonic() - t1, 1))
+
+        def smaller_vias() -> int:
+            """The last step, on the finished board: a smaller via for what is still open (small_via.py), then the passes that a new
+            track asks for. The finished board stays if no connection is won. Returns how many are joined."""
+            nonlocal good
+            finished, lost, gridmod.TIE = self._keep(), list(self.no_job), TIE_FINAL
+            many = len(self._open()) + len(lost)
+            try:
+                if not (joined := small_via.connect(self, t0 + budget_s)):
+                    return 0
+                good = self._keep()
+                tidy("repairing the planes", lambda: self._repair_planes(t0, budget_s))
+                if self.necks:
+                    was = did["via_necks"]["rerouted"]
+                    necks = tidy("repairing the via necks", lambda: self._neck_repair(t0, budget_s), {"rerouted": 0, "left_open": 0})
+                    did["via_necks"] = {"rerouted": was + necks["rerouted"],
+                                        "left_open": sum((j.get("end") or {}).get("removed") == "via_necks" for j in self._open())}
+                late = min(budget_s, gridmod.DEADLINE - t0) + min(30.0, max(5.0, 0.05 * budget_s))
+                did["length_groups_tuned"] = tidy("tuning the length groups", lambda: self._tune_groups(t0, late))
+                tidy("tuning the pairs again", lambda: self._tune_pairs(t0, late))
+                did["widened"] = tidy("widening the tracks", self._widen)
+                if len(self._open()) + len(self.no_job) >= many:  # (the via necks took it all back)
+                    small_via.take_back(self, finished, lost)
+                    return 0
+                return joined
+            finally:
+                gridmod.TIE = 0.0
+        joined = 0
+        if (self._open() or self.no_job) and not self.oom and not stop.requested():
+            if progress:
+                progress.counts("resolving", settled())
+            joined = smaller_vias()
         unrouted = sum(1 for j in self.jobs if j["path"] is None)
         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
-                **did, "profile": prof, **({"spare_time": spare} if spare is not None else {}),
+                **did, **({"joined_by_smaller_vias": joined} if joined else {}), "profile": prof, **({"spare_time": spare} if spare is not None else {}),
                 **({"step_failures": self.step_failures} if self.step_failures else {})}
 
     # --- after routing: straight runs
@@ -2154,7 +2223,7 @@ class Router:
         segs, vias = self.items({n, p})
         li = {c: k for k, c in enumerate(self.b.copper)}
         tracks = [(*s[:4], s[6], li[s[4]], s[5]) for s in segs]
-        vias = [(x, y, self.b.rules.via(net)[0], net) for x, y, net in vias]
+        vias = [(x, y, self.b.rules.via(net, x, y)[0], net) for x, y, net in vias]
         names = {self.b.nets[n], self.b.nets[p]}
         for it in self.b.kept:  # kept copper of the pair counts too
             if it.net in names and it.kind == "track":
@@ -2619,6 +2688,7 @@ class Router:
         """(segments [(x1, y1, x2, y2, layer, net, width)], vias [(x, y, net)]) from the paths: cell steps, merged
         while direction and width stay the same; a step touching a neck cell is narrow. nets: only these net ids."""
         g, r, segs, vias = self.g, self.b.rules, set(), set()
+        r.via_at = self.small.at(self) if self.small is not None else {}
         for j in self.jobs:
             p = j["path"]
             if p is None or (nets is not None and j["net"] not in nets):
@@ -2653,8 +2723,9 @@ class Router:
                 w = min(w, r.net_layer_max.get(self.b.nets[k], {}).get(self.b.copper[l], math.inf))
                 segs |= {(*a, *e, self.b.copper[l], self.b.nets[k], w) for a, e in zip(pts, pts[1:])}
         segs, kept = sorted(segs), []
-        for size in sorted({r.via(n) for *_, n in vias}):  # (vias merge within a net, so size by size)
-            segs, some = merge_vias(segs, sorted(v for v in vias if r.via(v[2]) == size), size[1] + r.hole_to_hole, size[0], r.neck)
+        of = lambda v: r.via(v[2], *v[:2])  # noqa: E731
+        for size in sorted({of(v) for v in vias}):  # (vias merge within a net, so size by size)
+            segs, some = merge_vias(segs, sorted(v for v in vias if of(v) == size), size[1] + r.hole_to_hole, size[0], r.neck)
             kept += some
         vias = sorted(kept)
         return drop_doubles(split_at_tees(segs)), vias
@@ -2823,7 +2894,7 @@ def stitching_that_fits(kept, segs, vias, rules: bmod.Rules, g: Grid | None = No
                 ok &= ~(dv < need_v[near] - 1e-4).any(1)
         return ok
 
-    ours = [(x, y, *rules.via(n), n) for x, y, n in vias]
+    ours = [(x, y, *rules.via(n, x, y), n) for x, y, n in vias]
     out, hit = [], []
     for v in kept:
         (out if v[5] or clear(np.array([v[:2]]), v, ours)[0] else hit).append(v)
@@ -2958,7 +3029,8 @@ def thermal_spokes(board: Path, errors: list[dict], g: Grid, reach: float = 2.0)
         return []
     tracks, vias, fills = _copper(board, b)
     drills = {(round(x, 3), round(y, 3)): d for x, y, _, d, *_ in b.kept_vias} | {
-        (round(it.pts[0][0], 3), round(it.pts[0][1], 3)): it.drill for it in b.kept if it.kind == "via"}  # (else ours)
+        (round(it.pts[0][0], 3), round(it.pts[0][1], 3)): it.drill for it in b.kept if it.kind == "via"} | {
+        (round(x, 3), round(y, 3)): h for (_, x, y), (_, h) in r.via_at.items()}  # (else ours, as its net class has it)
     out = []
     for layer, pos, zone in todo:
         li, at = b.copper.index(layer), (pos["x"], pos["y"])
@@ -3154,7 +3226,7 @@ def write(src: Path, dst: Path, segs, vias, rules: bmod.Rules, kept_vias=(), kep
     end = body.rstrip().rfind(")")
     new = [f'\t(segment (start {x1:.4f} {y1:.4f}) (end {x2:.4f} {y2:.4f}) (width {w}) (layer "{l}") {ref(n)} '
            f'(uuid "{uuid.uuid4()}"))' for x1, y1, x2, y2, l, n, w in segs]
-    new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via(n)[0]}) (drill {rules.via(n)[1]}) (layers "{copper[0]}" "{copper[-1]}") '
+    new += [f'\t(via (at {x:.4f} {y:.4f}) (size {rules.via(n, x, y)[0]}) (drill {rules.via(n, x, y)[1]}) (layers "{copper[0]}" "{copper[-1]}") '
             f'{ref(n)} (uuid "{uuid.uuid4()}"))' for x, y, n in vias]
     dst.write_text(body[:end] + "\n".join(new) + "\n" + body[end:], encoding="utf-8", newline="\n")
     return {"removed": sum(v == "remove" for v in td.values()), "kept": sum(v == "keep" for v in td.values()),
@@ -3667,6 +3739,9 @@ def _route_board(a, dst: Path, progress) -> dict:
         rep["quality"]["score"] = scores
     # all vias of the written board (routed + kept stitching) against all of the designer's, after the DRC's drops
     q["via_ratio"] = round(design_stats(dst)["vias"] / d0["vias"], 2) if d0["vias"] else None
+    if small := small_via.report(b.rules, vias):
+        rep["small_vias"] = small
+        print(f"note: {small['message']}")
     if narrow := q.get("below_class_width"):
         least = {n: min(s[6] for s in segs if s[5] == n) for n in narrow}
         warn = "narrower than the net class width: " + ", ".join(f"{n} {mm} mm (down to {least[n]:g} mm wide)" for n, mm in narrow.items())
