@@ -14,6 +14,9 @@ our results or each other. We wanted ideas that our own history does not bias.
 The reports are as the models wrote them, apart from file paths. Their experiments are beside them. **We did not repeat the experiments or check the sources.** All tests use small boards that
 the models made up, mostly with two pins for each net. They show that an idea can work. They do not show how much a real board gains.
 
+**What came after:** a [panel of five agents and a blind review](panel/README.md) looked at the same question for longer, on the same day. It changes the order of the ideas below. In
+particular, routing on the gaps between pads failed a test there, and the rule "gain times a random number" was not the best one. Read its result first.
+
 ## Where they agree
 
 1. **The hard part is the topology:** which gaps the tracks pass, in which order, and on which layer. The exact copper comes after that. Opus and Fable build on this, and Codex

@@ -74,6 +74,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Late pad margin trial](design/trials/late_pad_margin/README.md) | The smaller pad margin only at the end, for connections that are still open: too small a gain, not added | design note (2026-12-25) |
 | [Late margin with moves trial](design/trials/late_margin_move/README.md) | Why the late margin step gained so little, and a version that may move other connections: too small a gain, not added | design note (2026-12-25) |
 | [Three fresh looks](design/fresh_look_2026-12/README.md) | Three AI models answer the core question without our code or results: where they agree, what is worth a test, and what failed | design note (2026-12-25) |
+| [Panel and blind review](design/fresh_look_2026-12/panel/README.md) | Five agents argue about the core question in four rounds, and three others review the result blind: the routes that are left, and what was thrown away | design note (2026-12-25) |
 | [Two counts on saved boards](design/trials/saved_board_counts/README.md) | How many open connections are on nets with three or more pads, and how often a via of another net takes the last via place of a pad | design note (2026-12-25) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |
