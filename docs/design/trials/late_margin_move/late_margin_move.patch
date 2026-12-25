@@ -1,0 +1,988 @@
+diff --git a/docs/REFERENCE.md b/docs/REFERENCE.md
+index cafcac2..910b361 100644
+--- a/docs/REFERENCE.md
++++ b/docs/REFERENCE.md
+@@ -389,6 +389,8 @@ Each row of `connections` has these fields. A field that does not apply is missi
+ - `small_vias` is there only if the router used vias smaller than their net class asks (see [Smaller vias](#smaller-vias)):
+   `count`, `sizes_mm` (diameter, drill and count of each size), `nets`, `extra_price` (at the fab profile, `null` without one) and
+   `message`, one sentence for the user. `joined_by_smaller_vias` counts the connections that this step joined.
++- `joined_by_smaller_margin` is there only if the last step joined a connection with the [smaller margin at round pads](#smaller-margin-at-round-pads). It
++  counts those connections.
+ - `skipped_rules` lists warnings from the rule reader. An empty list does not guarantee full rule support.
+ - `rules_from_copper` is `null`, or the rules that the router took from the existing copper (see "Rules from the
+   existing copper" below): `applied_mm` (track, via_diameter, via_drill, clearance), `defaults_mm` (what the router
+@@ -482,6 +484,31 @@ board does not run it.
+ The run prints one line with the number, size and nets of these vias. To switch the step off, set the environment variable
+ `PCBROUTE_SMALL_VIA=0`.
+ 
++### Smaller margin at round pads
++
++The router keeps a fixed margin of 0.01 mm from each pad, for shapes that it does not read exactly. A round pad is a circle for KiCad too,
++so its distance is exact. Only the rounding of the written coordinates is left, and 0.001 mm covers that.
++
++The router uses this smaller margin only at the very end of a run, for connections that are still open:
++
++1. The search, `last_try` and `spare_time` run as before, with the margin of 0.01 mm at all pads.
++2. If a connection is still open and the board has a round pad, the router draws the maps of the narrow track and of the via again, with the
++   smaller margin at round pads. The map for the full track width stays as it is. So a track that uses a cell that only the smaller margin
++   frees is a narrow track (the net class `neck` width), and the passes after the step see the same width.
++3. Each open connection tries once more, with the via of its net class, around all copper that is there. A connection that finds no free way may
++   move at most 4 others, under the rule of the smaller via: they route again with the normal margin at all pads, and all goes back if one finds no way.
++   A pair, a held connection and a connection with a smaller via never move.
++4. The normal maps come back. The smaller via step runs next, as [before](#smaller-vias).
++5. If that step made no smaller via, the open connections try once more with a smaller via and the smaller margin. This try moves no track either.
++
++The step never opens a connection. It ends at the time limit, after a stop, and when the graphics memory is full. If it fails, the board stays as it
++was and `step_failures` names the step. A board that is complete does not run it. While a connection is open that a search proved to have no way, and the board has a round pad, the steps
++before leave up to 5 % of the budget (at most 15 seconds) for it. To switch the step off, set `PCBROUTE_LATE_MARGIN=0`.
++
++Only plain round pads count: no custom shape, no oval, no rectangle, no non-plated hole, and no pad that has no ring on some layers.
++All other pads keep 0.01 mm. The passes after the step (widening, tuning, plane repair) use the normal margin for all other copper.
++The [trial](design/trials/late_pad_margin/README.md) has the design and the proposed test on boards.
++
+ ### Kept copper
+ 
+ The GPU router can keep the tracks, arcs and vias that a placed board already has. "Kept copper" is the name for them.
+diff --git a/docs/USER_GUIDE.md b/docs/USER_GUIDE.md
+index 0e71051..43af55a 100644
+--- a/docs/USER_GUIDE.md
++++ b/docs/USER_GUIDE.md
+@@ -495,6 +495,9 @@ sets the clearance, as in KiCad. Keep the matching `.kicad_pro` beside the schem
+   these connections open. The vias keep the minimums of
+   your project and of the fab. If you do not want them, raise the minimum via size in *Board Setup > Design Rules > Constraints* and
+   run again. See [Smaller vias](REFERENCE.md#smaller-vias).
++- **`joined_by_smaller_margin` in `report.json`.** At the very end, the router tried the open connections once more with a
++  smaller safety margin beside round pads (0.001 mm in place of 0.01 mm). The tracks still keep your clearance rule. These
++  tracks are narrow tracks near the pads. See [Smaller margin at round pads](REFERENCE.md#smaller-margin-at-round-pads).
+ - **`must`, `cost` and `should` from `pcbroute verify`.**
+   - `must`: your fab cannot build the board (tracks or vias below its minimum).
+   - `cost`: the fab can build it for an extra charge (small vias).
+diff --git a/pcbroute/router/escape.py b/pcbroute/router/escape.py
+index b4fad58..cc1f795 100644
+--- a/pcbroute/router/escape.py
++++ b/pcbroute/router/escape.py
+@@ -58,6 +58,25 @@ def _poly_dist(pts, px, py):
+     return d
+ 
+ 
++def paint(g, ci: int, maps: tuple, net: str, l: int, pts: list, w: float, undo: list | None = None) -> None:
++    """The escape of a pad of `net` (layer l, points pts, width w) as copper in the maps of class ci: (track, narrow track,
++    then the via maps), as Grid._raster makes them. undo: gets what each change replaces."""
++    r, cl = g.board.rules, g.classes[ci]
++    ot, on, *vias = maps
++    half = margin(g.pitch, cl + r.track / 2)
++    c = max(cl, r.clr(net), r.pair("track", "track"), g.far[ci].get(net, 0.0))
++    cv = max(cl, r.clr(net), r.pair("track", "via"), g.far[ci].get(net, 0.0))
++    vd, vh = g.vias[ci]
++    Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + w / 2 + half
++    xs, ys = [x for x, _ in pts], [y for _, y in pts]
++    for R, owner in ((c + w / 2 + r.track / 2 + half, ot), (c + w / 2 + r.neck / 2 + margin(g.pitch, c + r.neck / 2), on), *((Rv, o) for o in vias)):
++        sl, px, py = g._window(min(xs) - R, min(ys) - R, max(xs) + R, max(ys) + R)
++        if sl is not None:
++            if undo is not None:
++                undo.append((owner[l], sl, owner[l][sl].copy()))
++            _claim(owner[l], sl, _poly_dist(pts, px, py) < R, g.net_id[net])
++
++
+ def plan(g, built, forced: list[int]) -> dict:
+     """Escapes for the forced pads that are elongated SMD pins of a routed net: {pad: (layer, points, width)}.
+     Sets those pads' cells to the escape's end cell and claims the escape in every raster of `built`."""
+@@ -192,20 +211,8 @@ def plan(g, built, forced: list[int]) -> dict:
+ 
+     def claim(q):  # the escape of pad q like pad copper, for every clearance class
+         l, pts, _, _ = out[q]
+-        net = b.pads[q].net
+-        for ci, cl in enumerate(g.classes):
+-            ot, on, *vias = built[ci]
+-            half = margin(g.pitch, cl + r.track / 2)
+-            c = max(cl, r.clr(net), r.pair("track", "track"), g.far[ci].get(net, 0.0))
+-            cv = max(cl, r.clr(net), r.pair("track", "via"), g.far[ci].get(net, 0.0))
+-            vd, vh = g.vias[ci]
+-            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + w / 2 + half
+-            for R, owner in ((c + w / 2 + r.track / 2 + half, ot), (c + w / 2 + r.neck / 2 + margin(g.pitch, c + r.neck / 2), on), *((Rv, o) for o in vias)):
+-                xs, ys = [x for x, _ in pts], [y for _, y in pts]
+-                sl, px, py = g._window(min(xs) - R, min(ys) - R, max(xs) + R, max(ys) + R)
+-                if sl is not None:
+-                    undo.append((owner[l], sl, owner[l][sl].copy()))
+-                    _claim(owner[l], sl, _poly_dist(pts, px, py) < R, g.net_id[net])
++        for ci in range(len(g.classes)):
++            paint(g, ci, built[ci], b.pads[q].net, l, pts, w, undo)
+ 
+     def clear():  # take all escapes out again
+         nonlocal S0, S1, SL, SN, SC, SW, E, EL, EN, EC
+diff --git a/pcbroute/router/grid.py b/pcbroute/router/grid.py
+index a377a9a..1baa88d 100644
+--- a/pcbroute/router/grid.py
++++ b/pcbroute/router/grid.py
+@@ -34,6 +34,8 @@ from .board import planes as bmod_planes
+ FREE, BLOCKED = -1, -2
+ STATS = {"relax_iters": 0, "batches": 0, "cells": 0}  # search() totals, for profiling
+ INF = float("inf")
++SLACK = 0.01  # mm, the fixed part of margin(): shapes that we do not read exactly
++ROUND_SLACK = 0.001  # the same beside a round pad, at the end of a run (late_margin.py): the distance to a circle is exact
+ VIA_PAD_GAP = 0.1  # mm of ring-to-SMD-pad-edge our vias keep: with no mask dam, solder runs down the hole
+ OUTER_POUR_COST = 1.5  # a track cell on the one outer layer with a large ground pour
+ GROUND = re.compile(r"GND|VSS", re.I)
+@@ -195,15 +197,21 @@ def far_mm(far: tuple, kind: str = "track") -> dict[str, float]:
+     return out
+ 
+ 
+-def margin(pitch: float, R: float) -> float:
++def margin(pitch: float, R: float, slack: float = SLACK) -> float:
+     """A segment between two legal cell centres (no corner cutting) comes at most pitch^2 / (8 R) closer to an
+-    obstacle than its ends; cell legality uses exact distances, so that bound + 0.01 mm is the margin."""
+-    return 0.01 + pitch * pitch / (4 * max(R, pitch))
++    obstacle than its ends; cell legality uses exact distances, so that bound + `slack` (0.01 mm) is the margin."""
++    return slack + pitch * pitch / (4 * max(R, pitch))
++
++
++def round_pad(p: Pad) -> bool:
++    """A pad of plain round copper: a circle for KiCad too (no custom shape, no hole that is the only copper)."""
++    return not p.prims and not p.npth and not p.ringless and p.w == p.h and p.rr >= p.w / 2
+ 
+ 
+ class Grid:
+     def __init__(self, board: Board, pitch: float, device: str = "cpu"):
+         self.board, self.pitch, self.device = board, pitch, device
++        self.late = False  # True while late_margin.py draws maps with the smaller margin at round pads
+         r = board.rules
+         xs = [p.x for p in board.pads] + [e[i] for e in board.edges for i in (0, 2)]
+         ys = [p.y for p in board.pads] + [e[i] for e in board.edges for i in (1, 3)]
+@@ -321,17 +329,18 @@ class Grid:
+         marg = lambda R: margin(pitch, R)  # noqa: E731
+         half = marg(cl + r.track / 2)
+         for p in board.pads:
++            slack = ROUND_SLACK if self.late and round_pad(p) else SLACK  # (the same everywhere but in the late maps)
+             k = self.net_id.get(p.net, BLOCKED)
+             li = [board.copper.index(l) for l in p.layers]
+             c = max(cp, r.clr_pad(p.net)) if p.drill else max(cs, r.clr_smd(p.net))
+             c = max(c, (far_p if p.drill else far_s)(p.net, 0.0) if p.layers else 0.0)  # (a bare hole is no copper)
+             cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
+-            wide = half
++            wide = near = margin(pitch, cl + r.track / 2, slack)
+             if own := r.own(p, firm):  # a pad's or footprint's own clearance replaces all of these (mounting holes: often 1-2 mm)
+                 cv = c = own
+-                wide = max(half, marg(c + r.track / 2))  # (nearer than cl: a little more margin)
+-            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + half  # copper clearance or hole clearance
+-            Rt, Rn = c + r.track / 2 + wide, c + r.neck / 2 + marg(c + r.neck / 2)
++                wide = max(near, margin(pitch, c + r.track / 2, slack))  # (nearer than cl: a little more margin)
++            Rv = max(cv + vd / 2, r.hole_clearance + vh / 2) + near  # copper clearance or hole clearance
++            Rt, Rn = c + r.track / 2 + wide, c + r.neck / 2 + margin(pitch, c + r.neck / 2, slack)
+             for R, owner in ((Rt, ot), (Rv, ov), (Rn, on)):
+                 sl, d = self._sdf(p, R)
+                 if sl is None:
+diff --git a/pcbroute/router/late_margin.py b/pcbroute/router/late_margin.py
+new file mode 100644
+index 0000000..470fe49
+--- /dev/null
++++ b/pcbroute/router/late_margin.py
+@@ -0,0 +1,236 @@
++"""A smaller margin beside round pads, for a connection that is still open at the end.
++
++Every map of the router keeps a fixed margin of 0.01 mm from each pad, for shapes that the router does not read exactly. For a
++round pad the distance is exact: only the rounding of the written coordinates is left, so 0.001 mm is enough
++(docs/design/trials/pad_margin/). Used from the start for all nets, that margin opened pads, but the new paths competed with
++other nets and the boards got worse. Here it comes last, as the smaller via does (small_via.py): when the board is finished and
++connections are still open, the maps of the narrow track and of the via (not of the full width) are drawn again with the smaller
++margin at round pads, and each open connection tries once more around the copper that is there. Nothing that is routed moves.
++
++The full-width map stays as it is. A cell that only the smaller margin frees is therefore a cell where only the narrow track
++fits, and the later passes read the same width from the maps (Router._levels). The maps are restored after the step, so later
++passes and other copper use the normal margin. Custom, oval and rectangular pads, NPTH holes and pads without a ring on
++some layers keep 0.01 mm (grid.round_pad).
++
++With the smaller via: the step runs first with the normal via (`connect`). Then the smaller via step runs as before on the
++normal maps. Last, if that step made no smaller via, it runs once more on the late maps, without moving any other connection
++(`connect` with small=True)."""
++from __future__ import annotations
++
++import math
++import os
++import time
++
++import numpy as np
++import torch
++
++from .. import stop
++from . import grid as gridmod
++from . import small_via
++from .grid import round_pad
++
++ON = os.environ.get("PCBROUTE_LATE_MARGIN", "1") != "0"
++RESERVE, RESERVE_S = small_via.RESERVE, small_via.RESERVE_S  # the share of the budget (and at most these seconds) that the steps before leave
++TAKE = small_via.TAKE  # the share of the time left that the attempts may take
++INF = math.inf
++
++
++def reserve(r, budget_s: float, nets=None) -> float:
++    """The seconds that the steps before leave for this one. 0 unless the step has something to do: a connection that a soft
++    search proved to have no way (`blocked`) or a pad without a place for its via is open, and the board has a round pad.
++    The first trial of this step took 15 s from the earlier passes on every board with an open connection and a round pad."""
++    if not ON or not any(round_pad(p) for p in r.b.pads):
++        return 0.0
++    if not (r.no_job or any(j["path"] is None and j.get("blocked") is not None for j in r.jobs)):
++        return 0.0
++    return min(RESERVE * budget_s, RESERVE_S)
++
++
++class LateMaps:
++    """The narrow-track and via maps with the smaller margin at round pads. `start` swaps them in, `restore` swaps the
++    normal ones back. The full-width map (owner_t) is the same in both."""
++
++    def __init__(self, r):
++        g = r.g
++        self.normal_n, self.normal_vs = g.owner_n, g.owner_vs
++
++    def start(self, r, over) -> bool:
++        """Draw the maps (seconds for each net class). False: the time was over first. `restore` is always needed after."""
++        from .escape import paint
++        g, b = r.g, r.b
++        g.late = True  # (also the maps of smaller vias that a later step draws)
++        on, vias = [], [[], [], []]
++        for ci, key in enumerate(g.keys):
++            if over():
++                return False
++            built = g._raster(*key)
++            for q, (l, pts, w) in g.escapes.items():  # (the exact escapes of fine pins are copper of their net: escape.plan)
++                paint(g, ci, built, b.pads[q].net, l, pts, w)
++            on.append(built[1])
++            for out, m in zip(vias, built[2:]):
++                out.append(m)
++        small = np.int16 if len(b.nets) < 32000 else np.int32
++        dev = g.owner_n.device
++        late_n = np.stack(on).astype(small)
++        self._keep_pad_cells(g, late_n)
++        g.owner_n = torch.as_tensor(late_n, device=dev)
++        g.owner_vs = [torch.as_tensor(np.stack([gridmod._combine(m) for m in out]).astype(small), device=dev) for out in vias]
++        g.owner_v = g.owner_vs[0]
++        self.late_n, self.late_vs = g.owner_n, g.owner_vs
++        return True
++
++    def use(self, r, late: bool) -> None:
++        """Put the late maps in (late), or the normal ones back, without drawing them again. Only while no smaller via is made."""
++        g = r.g
++        g.owner_n, g.owner_vs = (self.late_n, self.late_vs) if late else (self.normal_n, self.normal_vs)
++        g.owner_v = g.owner_vs[0]
++
++    def _keep_pad_cells(self, g, late: np.ndarray) -> None:
++        """The cells where a track ends at a pad (or at a forced cell of a tiny pad) belong to their net, as in the normal map."""
++        normal = self.normal_n
++        for cells in g.pad_cells:
++            if not len(cells):
++                continue
++            l, i, j = cells[:, 0], cells[:, 1], cells[:, 2]
++            at = tuple(torch.as_tensor(x) for x in (l, i, j))
++            for ci in range(len(late)):
++                was = normal[ci][at].cpu().numpy()
++                fix = (was >= 0) & (late[ci][l, i, j] != was)
++                late[ci][l[fix], i[fix], j[fix]] = was[fix]
++
++    def restore(self, r) -> None:
++        """The normal maps. The maps of smaller vias that the step made stay, behind them."""
++        g = r.g
++        g.late = False
++        g.__dict__.pop("_near_masks", None)  # (only the rasters ask for them; a part of the grid, as why.py makes it, needs its own)
++        late = g.owner_vs
++        if r.small is not None:  # (made in this step: its saved list was the late one)
++            r.small._rasters = self.normal_vs
++            g.owner_vs = [*self.normal_vs, *late[len(self.normal_vs):]]
++        else:
++            g.owner_vs = self.normal_vs
++        g.owner_n, g.owner_v = self.normal_n, g.owner_vs[0]
++
++
++def connect(r, end: float, small: bool = False, move: bool = True) -> int:
++    """Try each open connection once more with the smaller margin at round pads. end: when the run ends (time.monotonic());
++    the step takes at most TAKE of the time until then. small: with the smaller via, as small_via.connect, but without moving
++    others. Returns how many are joined. The step ends at its time limit, after a stop, and when the memory is full (r.oom). It
++    is an extra: if it fails, all is as before it. Only connections of the router take part."""
++    g = r.g
++    todo = [j for j in r.jobs if j["path"] is None]
++    now, was = time.monotonic(), gridmod.DEADLINE
++    end = min(now + TAKE * (end - now), was or INF)
++    over = lambda: time.monotonic() >= end or stop.requested() or r.oom  # noqa: E731
++    if not ON or over() or not (todo or r.no_job) or (small and r.small is not None):
++        return 0
++    if not any(round_pad(p) for p in r.b.pads):
++        return 0
++    before, no_job = r._keep(), list(r.no_job)
++    maps = LateMaps(r)
++    gridmod.DEADLINE = end  # (one search on the CPU can take long: it stops then too)
++    try:
++        if not maps.start(r, over):
++            return 0
++        if small:
++            return small_via.connect(r, end, move=False)
++        return _try(r, todo, [(k, q) for k, q in r.no_job], over, maps if move else None)
++    except Exception as e:  # noqa: BLE001: the legal routes stay (Stopped is no Exception)
++        r.no_job[:] = no_job
++        r._back_to(before, "trying the smaller margin at round pads", f"{type(e).__name__}: {e}")
++        return 0
++    finally:
++        maps.restore(r)
++        # (a stop during the step has brought the end forward)
++        gridmod.DEADLINE = was if gridmod.DEADLINE == end else gridmod.DEADLINE
++
++
++def _try(r, todo: list, lost: list, over, maps=None) -> int:
++    """The attempts of `connect`: the pads without a connection, then the open connections, those that a soft search proved to
++    have no way first (the late maps can open them), then short ones. A connection that finds no way goes back as it was.
++    maps: the late maps, if a connection may move others."""
++    won = 0
++    for k, q in lost:  # a pad of a plane net that had no place for its via
++        if over():
++            break
++        j = {**r._fanout(k, q, 6.0, level=0), "end": {"clean": False}}
++        r.jobs.append(j)
++        r.by_net.setdefault(k, []).append(j)
++        if len(j["dst"]) and _alone(r, j, over):
++            r.no_job.remove((k, q))
++            won += 1
++        else:
++            r.jobs.pop()
++            r.by_net[k].pop()
++    for j in sorted(todo, key=lambda j: (j.get("blocked") is None, len(j["src"]) + len(j["dst"]))):
++        if over():
++            break
++        old, proof = small_via._state(j), j.pop("blocked", None)  # (the proof that j has no way holds for the normal maps only)
++        if _alone(r, j, over) or maps is not None and not over() and _with_others(r, j, over, maps):
++            won += 1
++        else:
++            small_via._back(j, old)
++            if proof is not None and j.get("blocked") is None:
++                j["blocked"] = proof
++    return won
++
++
++def _alone(r, j, over) -> bool:
++    """A way for j around everything that is there, the strictest via raster first."""
++    for level in range(3):
++        if not small_via._level(r, j, level):
++            continue
++        r.route_batch([j], small_via.PRES, hard=True)
++        while j["path"] is None and not over() and r._grow(j):
++            r.route_batch([j], small_via.PRES, hard=True)
++        if j["path"] is not None:
++            r._refresh({j["net"]})
++            return True
++        if over():
++            break
++    return False
++
++
++MOVE = small_via.MOVE  # a connection moves at most this many others
++
++
++def _with_others(r, j, over, maps) -> bool:
++    """The way for j (late maps) that runs into the fewest others. They route again with the normal margin at all pads, each
++    with its own via, around j. All goes back if one of them finds no way: no finished connection is lost. A pair, a held
++    connection, a connection with a smaller via, and more than MOVE others stay where they are, and j stays open.
++    Why the normal maps for the others: the smaller margin was meant for open connections only. Used for all nets, it made boards
++    worse (docs/design/trials/pad_margin/)."""
++    r.route_batch([j], small_via.PRES)
++    if j["path"] is None:
++        return False
++    pairs = set(r.follow) | set(r.follow.values())
++    others = r._blockers(j)
++    if len(others) > MOVE or any(o["net"] in pairs or id(o) in r.locked or small_via.is_small(o) for o in others):
++        j["path"] = None
++        return False
++    old = [(o, small_via._state(o)) for o in others]
++    nets = {o["net"] for o in others} | {j["net"]}
++    for o in others:
++        o["path"] = None
++    r._refresh(nets)
++    maps.use(r, False)
++    try:
++        for o in others:
++            r.route_batch([o], small_via.PRES, hard=True)
++            while o["path"] is None and not over() and r._grow(o):
++                r.route_batch([o], small_via.PRES, hard=True)
++            while o["path"] is None and not over() and r._loosen(o, 2):
++                r.route_batch([o], small_via.PRES, hard=True)
++            if o["path"] is None:
++                break
++            r._refresh({o["net"]})
++    finally:
++        maps.use(r, True)
++    if all(o["path"] is not None for o in others):
++        r.prof["late_moved"] = r.prof.get("late_moved", 0) + 1  # (a connection joined by moving others; the report's `profile` has it)
++        return True
++    j["path"] = None
++    for o, was in old:
++        small_via._back(o, was)
++    r._refresh(nets)
++    return False
+diff --git a/pcbroute/router/route.py b/pcbroute/router/route.py
+index a04e776..63438ef 100644
+--- a/pcbroute/router/route.py
++++ b/pcbroute/router/route.py
+@@ -57,7 +57,7 @@ from . import copper_rules
+ from . import core as _core
+ from . import guides as guides_mod
+ from . import grid as gridmod
+-from . import small_via
++from . import late_margin, small_via
+ from .grid import BLOCKED, FREE, GROUND, INF, SQ2, Grid, pad_dist, search, widen
+ from .quality import _pairs, _power, _pt_seg, _samples, pair_lengths
+ 
+@@ -1873,7 +1873,8 @@ class Router:
+         def work() -> float:
+             """When the passes end, in seconds from t0. With an open connection that can get a smaller via: a little before the
+             budget, because that step comes last."""
+-            return budget_s - small_via.reserve(self, budget_s, {j["net"] for j in self._open()} | {k for k, _ in self.no_job})
++            nets = {j["net"] for j in self._open()} | {k for k, _ in self.no_job}
++            return budget_s - small_via.reserve(self, budget_s, nets) - late_margin.reserve(self, budget_s, nets)
+ 
+         def finish() -> dict:
+             """All passes that clean up the legal board. Returns what they did, for the report."""
+@@ -1933,13 +1934,20 @@ class Router:
+             spare.update(used=better, seconds=round(time.monotonic() - t1, 1))
+ 
+         def smaller_vias() -> int:
+-            """The last step, on the finished board: a smaller via for what is still open (small_via.py), then the passes that a new
+-            track asks for. The finished board stays if no connection is won. Returns how many are joined."""
++            """The last step, on the finished board, for what is still open: the smaller margin at round pads with the normal via
++            (late_margin.py), then a smaller via (small_via.py), then a smaller via with the smaller margin; after them the passes
++            that a new track asks for. The finished board stays if no connection is won. Returns how many are joined."""
+             nonlocal good
+             finished, lost, gridmod.TIE = self._keep(), list(self.no_job), TIE_FINAL
+             many = len(self._open()) + len(lost)
+             try:
+-                if not (joined := small_via.connect(self, t0 + budget_s)):
++                end = t0 + budget_s
++                nets = {j["net"] for j in self._open()} | {k for k, _ in lost}
++                margin = late_margin.connect(self, end - small_via.reserve(self, budget_s, nets))  # (the smaller via keeps its time)
++                small = small_via.connect(self, end) if self._open() or self.no_job else 0
++                both = late_margin.connect(self, end, small=True) if self._open() or self.no_job else 0
++                by["margin"], by["small"] = margin, small + both
++                if not (joined := margin + small + both):
+                     return 0
+                 good = self._keep()
+                 tidy("repairing the planes", lambda: self._repair_planes(t0, budget_s))
+@@ -1954,11 +1962,12 @@ class Router:
+                 did["widened"] = tidy("widening the tracks", self._widen)
+                 if len(self._open()) + len(self.no_job) >= many:  # (the via necks took it all back)
+                     small_via.take_back(self, finished, lost)
++                    by.clear()
+                     return 0
+                 return joined
+             finally:
+                 gridmod.TIE = 0.0
+-        joined = 0
++        joined, by = 0, {}
+         if (self._open() or self.no_job) and not self.oom and not stop.requested():
+             if progress:
+                 progress.counts("resolving", settled())
+@@ -1966,7 +1975,8 @@ class Router:
+         unrouted = sum(1 for j in self.jobs if j["path"] is None)
+         prof = {k: round(v, 1) for k, v in self.prof.items()} | dict(gridmod.STATS)
+         return {"connections": len(self.jobs), "unrouted": unrouted, "rounds": rounds, "seconds": round(time.monotonic() - t0, 1),
+-                **did, **({"joined_by_smaller_vias": joined} if joined else {}), "profile": prof, **({"spare_time": spare} if spare is not None else {}),
++                **did, **({"joined_by_smaller_vias": by["small"]} if by.get("small") else {}),
++                **({"joined_by_smaller_margin": by["margin"]} if by.get("margin") else {}), "profile": prof, **({"spare_time": spare} if spare is not None else {}),
+                 **({"step_failures": self.step_failures} if self.step_failures else {})}
+ 
+     # --- after routing: straight runs
+diff --git a/pcbroute/router/small_via.py b/pcbroute/router/small_via.py
+index 4317da3..59e05a9 100644
+--- a/pcbroute/router/small_via.py
++++ b/pcbroute/router/small_via.py
+@@ -151,10 +151,11 @@ class SmallVias:
+         return {k: v for k, v in small.items() if k not in normal}
+ 
+ 
+-def connect(r, end: float) -> int:
++def connect(r, end: float, move: bool = True) -> int:
+     """Try each open connection with a smaller via. end: when the run ends (time.monotonic()); the step takes at most TAKE of
+     the time until then. Returns how many are joined. The step ends at its time limit, after a stop, and when the memory is full (r.oom). It is an extra: if it fails, all is as before it.
+-    Only connections of the router take part, so a net that the user left out (chosen.py) stays as it is."""
++    Only connections of the router take part, so a net that the user left out (chosen.py) stays as it is. move: False, and no
++    connection moves another (late_margin.py)."""
+     g = r.g
+     todo = [j for j in r.jobs if j["path"] is None]
+     now, was = time.monotonic(), gridmod.DEADLINE
+@@ -177,7 +178,7 @@ def connect(r, end: float) -> int:
+         if not r.small.start(r, over):
+             r.small.restore(r)
+             return 0
+-        won = _try(r, todo, lost, over)
++        won = _try(r, todo, lost, over, move)
+         if not any(is_small(j) and j["path"] is not None for j in r.jobs):
+             r.small.undo(r)
+         return won
+@@ -200,7 +201,7 @@ def take_back(r, kept, no_job: list) -> None:
+         r.small.undo(r)
+ 
+ 
+-def _try(r, todo: list, lost: list, over) -> int:
++def _try(r, todo: list, lost: list, over, move: bool = True) -> int:
+     """The attempts of `connect`: the pads without a connection, then the open connections, short ones first."""
+     won = 0
+     for k, q in lost:  # a pad of a plane net that had no place for its via
+@@ -219,7 +220,7 @@ def _try(r, todo: list, lost: list, over) -> int:
+         if over():
+             break
+         old = _state(j)
+-        if _alone(r, j, over) or not over() and _with_others(r, j, over):
++        if _alone(r, j, over) or move and not over() and _with_others(r, j, over):
+             won += 1
+             if not len(r._vias(j)):  # (its way has no via)
+                 j["via_level"] = old.get("via_level", 0)
+diff --git a/tests/test_late_margin.py b/tests/test_late_margin.py
+new file mode 100644
+index 0000000..bb60ac1
+--- /dev/null
++++ b/tests/test_late_margin.py
+@@ -0,0 +1,290 @@
++"""The smaller margin at round pads, for a connection that is still open at the end (router/late_margin.py): it joins what
++the normal margin leaves open, it changes nothing else, and KiCad agrees with the copper."""
++import json
++import math
++import re
++import time
++
++import numpy as np
++import pytest
++import torch
++
++from pcbroute.router import board as bmod
++from pcbroute.router import grid as gridmod
++from pcbroute.router import late_margin, route, small_via
++from pcbroute.router.route import Router
++
++CLASS = {"name": "Default", "clearance": 0.2, "track_width": 0.15, "via_diameter": 0.6, "via_drill": 0.3}
++MINS = {"min_via_diameter": 0.4, "min_through_hole_diameter": 0.2, "min_via_annular_width": 0.1, "min_hole_clearance": 0.2,
++        "min_hole_to_hole": 0.25, "min_copper_edge_clearance": 0.3, "min_track_width": 0.15}
++PITCH = 0.05
++
++
++def _pad(ref, x, y, net, size=0.3, shape="rect", layers='"F.Cu"', high=None):
++    return (f'(footprint "{ref}" (layer "F.Cu") (at {x} {y}) (property "Reference" "{ref}") '
++            f'(pad "1" smd {shape} (at 0 0) (size {size} {high or size}) (layers {layers}) (net "{net}")))')
++
++
++def _wall(gap: float, shape="circle", size=6.0, layers='"F.Cu"') -> str:
++    """Two big pads of the nets W1 and W2 (one pad each: nothing to connect) with `gap` mm of free copper between them at x = 6, y = 4 (a cell centre of the grid). Nothing
++    can pass but through that gap, and a track passes there only on the row y = 4."""
++    high = size + 1 if shape == "oval" else size  # (an oval that is as high as it is wide is a circle)
++    half = gap / 2 + high / 2
++    return _pad("W1", 6, 4 - half, "W1", size, shape, layers, high) + _pad("W2", 6, 4 + half, "W2", size, shape, layers, high)
++
++
++def _board(tmp_path, items, name="b", **kw):
++    p = tmp_path / f"{name}.kicad_pcb"
++    edge = " ".join(f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts"))'
++                    for a, b in [("0 0", "12 0"), ("12 0", "12 8"), ("12 8", "0 8"), ("0 8", "0 0")])
++    p.write_text(f'(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {items} {edge})')
++    p.with_suffix(".kicad_pro").write_text(json.dumps({
++        "board": {"design_settings": {"rules": MINS}}, "net_settings": {"classes": [{**CLASS, **kw}]}}))
++    return p
++
++
++def _single(tmp_path, items, name="b"):
++    """The same, with one copper layer: no via can help."""
++    p = _board(tmp_path, items, name)
++    p.write_text(p.read_text().replace('(layers (0 "F.Cu" signal) (2 "B.Cu" signal))', '(layers (0 "F.Cu" signal))'))
++    return p
++
++
++def _run(p, fab="jlcpcb", budget=60.0):
++    r = Router(bmod.load(p, fab), PITCH, "cpu")
++    return r, r.run(30, budget, log=lambda _: None)
++
++
++# the gap: the normal margin needs 2 * (0.2 + 0.075 + 0.0123) = 0.5745 mm, the smaller one 2 * (0.275 + 0.0033) = 0.5565 mm
++OPEN_ONLY_LATE = 0.566
++OPEN_NORMAL = 0.60
++SHUT = 0.54
++
++
++def _ends(extra=""):
++    return _pad("A1", 1, 4, "A") + _pad("A2", 11, 4, "A") + extra
++
++
++def test_a_gap_between_round_pads_that_only_the_smaller_margin_opens(tmp_path, monkeypatch):
++    p = _single(tmp_path, _ends(_wall(OPEN_ONLY_LATE)))
++    monkeypatch.setattr(late_margin, "ON", False)
++    assert _run(p)[1]["unrouted"] == 1
++    monkeypatch.setattr(late_margin, "ON", True)
++    r, rep = _run(p)
++    assert rep["unrouted"] == 0 and rep["joined_by_smaller_margin"] == 1 and "step_failures" not in rep
++    assert not any(len(c) for c in r.all_conflicts())
++    segs, vias = r.items()
++    assert vias == [] and all(s[5] == "A" for s in segs)
++
++
++def test_the_normal_margin_joins_a_wider_gap_without_the_step(tmp_path, monkeypatch):
++    monkeypatch.setattr(late_margin, "connect", lambda *a, **k: pytest.fail("called on a complete board"))
++    r, rep = _run(_single(tmp_path, _ends(_wall(OPEN_NORMAL))))
++    assert rep["unrouted"] == 0 and "joined_by_smaller_margin" not in rep
++
++
++def test_a_gap_that_is_too_narrow_stays_shut_and_all_is_as_before(tmp_path):
++    r, rep = _run(_single(tmp_path, _ends(_wall(SHUT))))
++    assert rep["unrouted"] == 1 and "joined_by_smaller_margin" not in rep
++    assert not r.g.late and r.small is None and len(r.g.owner_vs) == 3 and r.items()[0] == []
++
++
++@pytest.mark.parametrize("shape", ["rect", "oval"])
++def test_other_shapes_keep_the_larger_margin(tmp_path, shape):
++    """The same gap beside rectangular and oval pads (rect: the corner is not a circle) stays shut."""
++    r, rep = _run(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE, shape))))
++    assert rep["unrouted"] == 1 and "joined_by_smaller_margin" not in rep
++
++
++def test_only_round_plain_pads_count(tmp_path):
++    b = bmod.load(_single(tmp_path, _ends(_wall(0.6, "circle") + _wall(0.6, "rect").replace("W1", "X1").replace("W2", "X2"))), "jlcpcb")
++    shapes = {p.ref: gridmod.round_pad(p) for p in b.pads}
++    assert shapes["W1"] and shapes["W2"] and not shapes["A1"] and not shapes["X1"]
++    assert not gridmod.round_pad(next(p for p in bmod.load(_single(tmp_path, _ends(_wall(0.6, "oval")), "o"), "jlcpcb").pads if p.ref == "W1"))
++    npth = bmod.load(_single(tmp_path, _ends(_wall(0.6)), "n"), "jlcpcb").pads[2]
++    assert gridmod.round_pad(npth) and not gridmod.round_pad(type(npth)(**{**npth.__dict__, "npth": True}))
++    assert not gridmod.round_pad(type(npth)(**{**npth.__dict__, "prims": (("disk", (0, 0, 1), 0.0),)}))
++    assert not gridmod.round_pad(type(npth)(**{**npth.__dict__, "ringless": ("F.Cu",)}))
++
++
++# --- nothing else changes
++def test_a_complete_board_is_byte_identical_and_makes_no_late_maps(tmp_path, monkeypatch):
++    p = _single(tmp_path, _ends(_wall(OPEN_NORMAL)))
++    monkeypatch.setattr(late_margin, "ON", False)
++    r0, rep0 = _run(p)
++    monkeypatch.setattr(late_margin, "ON", True)
++    monkeypatch.setattr(late_margin.LateMaps, "start", lambda *a: pytest.fail("maps made on a complete board"))
++    r1, rep1 = _run(p)
++    assert r0.items() == r1.items() and rep0["unrouted"] == rep1["unrouted"] == 0
++    assert not (set(rep1) - set(rep0) - {"seconds"}) and late_margin.reserve(r1, 100.0, set()) == 0.0
++    out0, out1 = tmp_path / "o0.kicad_pcb", tmp_path / "o1.kicad_pcb"
++    route.write(p, out0, *r0.items(), r0.b.rules)
++    route.write(p, out1, *r1.items(), r1.b.rules)
++    no_ids = lambda f: re.sub(r'\(uuid "[^"]*"\)|\(tstamp [^)]*\)', "", f.read_text())  # noqa: E731 (KiCad ids are random)
++    assert no_ids(out0) == no_ids(out1)
++
++
++def test_the_normal_maps_are_the_same_with_the_code_of_the_late_margin(tmp_path):
++    """Grid draws the maps as before when late is off: the margin is a parameter that has its old value."""
++    g = Router(bmod.load(_single(tmp_path, _ends(_wall(OPEN_NORMAL))), "jlcpcb"), PITCH, "cpu").g
++    assert not g.late
++    again = g._raster(*g.keys[0])
++    assert (again[0] == g.owner_t[0].numpy()).all() and (again[1] == g.owner_n[0].numpy()).all()
++    g.late = True
++    late = g._raster(*g.keys[0])
++    g.late = False
++    assert (late[1] == gridmod.FREE).sum() > (again[1] == gridmod.FREE).sum() and ((late[1] != gridmod.FREE) <= (again[1] != gridmod.FREE)).all()
++
++
++def test_the_maps_are_restored_after_the_step(tmp_path):
++    p = _single(tmp_path, _ends(_wall(OPEN_ONLY_LATE)))
++    r = Router(bmod.load(p, "jlcpcb"), PITCH, "cpu")
++    g = r.g
++    n, vs, t = g.owner_n, g.owner_vs, g.owner_t
++    copy = [x.clone() for x in (n, *vs, t)]
++    rep = r.run(30, 60.0, log=lambda _: None)
++    assert rep["unrouted"] == 0 and not g.late
++    assert g.owner_n is n and g.owner_vs is vs and g.owner_t is t and g.owner_v is vs[0]
++    for a, b in zip((g.owner_n, *g.owner_vs, g.owner_t), copy):
++        assert (a == b).all()
++
++
++def test_the_step_leaves_no_cached_shapes_for_the_reasons(tmp_path):
++    # (why.py draws a small part of the grid. With the cached shapes of the whole grid it failed, and the report had no reasons)
++    r = Router(bmod.load(_single(tmp_path, _ends(_wall(SHUT))), "jlcpcb"), PITCH, "cpu")
++    r.g._near_masks = {"old": 1}
++    assert late_margin.connect(r, time.monotonic() + 100) == 0
++    assert "_near_masks" not in r.g.__dict__
++
++
++def test_the_late_maps_only_free_cells_and_keep_the_full_width_map(tmp_path):
++    r = Router(bmod.load(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE))), "jlcpcb"), PITCH, "cpu")
++    g = r.g
++    n, vs, t = g.owner_n.clone(), [x.clone() for x in g.owner_vs], g.owner_t.clone()
++    maps = late_margin.LateMaps(r)
++    assert maps.start(r, lambda: False)
++    try:
++        assert g.late and (g.owner_t == t).all()
++        assert ((g.owner_n == gridmod.FREE) | (n != gridmod.FREE)).all()  # nothing that was blocked gets another owner than FREE
++        assert (g.owner_n == gridmod.FREE).sum() > (n == gridmod.FREE).sum()
++        assert (g.owner_vs[0] == gridmod.FREE).sum() >= (vs[0] == gridmod.FREE).sum()
++        assert ((g.owner_n >= 0) == (n >= 0))[g.owner_n >= 0].all()  # the cells of a net stay that net's
++    finally:
++        maps.restore(r)
++    assert (g.owner_n == n).all() and all((a == b).all() for a, b in zip(g.owner_vs, vs))
++
++
++def test_the_smaller_via_maps_follow_the_late_maps_and_are_put_back_behind_the_normal_ones(tmp_path):
++    p = _board(tmp_path, _ends(_wall(OPEN_ONLY_LATE)))
++    r = Router(bmod.load(p, "jlcpcb"), PITCH, "cpu")
++    g, normal = r.g, r.g.owner_vs
++    sizes = {0: (0.45, 0.2)}
++    maps = late_margin.LateMaps(r)
++    assert maps.start(r, lambda: False)
++    r.small = small_via.SmallVias(r, sizes)
++    assert r.small.start(r, lambda: False)
++    maps.restore(r)
++    assert len(g.owner_vs) == 6 and all(a is b for a, b in zip(g.owner_vs, normal)) and r.small._rasters is normal
++    plain = small_via.SmallVias._maps(g, 0, *sizes[0])
++    free = [(g.owner_vs[3 + i][0].numpy() == gridmod.FREE).sum() - (m == gridmod.FREE).sum() for i, m in enumerate(plain)]
++    assert max(free) > 0 and min(free) >= 0  # (they were drawn with the smaller margin: more is free)
++    r.small.undo(r)
++    assert g.owner_vs is normal and r.small is None
++
++
++# --- the later passes keep the copper
++def test_the_passes_after_the_step_keep_a_connection_that_it_made(tmp_path):
++    """The tuning, widening and plane repair that follow (route.py: smaller_vias) read the normal maps."""
++    r, rep = _run(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE))))
++    assert rep["unrouted"] == 0 and rep["joined_by_smaller_margin"] == 1
++    j = next(j for j in r.jobs if r.b.nets[j["net"]] == "A")
++    assert j["path"] is not None
++    kept = j["path"].copy()
++    again = r._keep()
++    for step in (lambda: r._widen(), lambda: r._tune_pairs(time.monotonic(), 5.0), lambda: r._tune_groups(time.monotonic(), 5.0),
++                 lambda: r._repair_planes(time.monotonic(), 5.0), lambda: r._neck_repair(time.monotonic(), 5.0) if r.necks else 0):
++        step()
++    assert j["path"] is not None and (j["path"] == kept).all()
++    levels = r._levels(j["net"], j["path"], j.get("wide"))
++    assert (levels >= 0).all()
++    r._put_back(again)
++
++
++def test_the_width_that_is_written_is_the_one_that_the_late_step_used(tmp_path):
++    """A cell that only the smaller margin freed is a cell where the full width does not fit in the normal maps either: the
++    track there is the narrow one, as it was when the step placed it."""
++    r, rep = _run(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE))))
++    j = next(j for j in r.jobs if r.b.nets[j["net"]] == "A")
++    g, p = r.g, j["path"]
++    cell = (p[:, 0], p[:, 1], p[:, 2])
++    ot, on = g.owner_t[0][cell], g.owner_n[0][cell]
++    tight = (ot != gridmod.FREE) & (ot != j["net"])
++    assert tight.any() and (on[tight] != gridmod.FREE).any()  # (the normal narrow map blocks them too: only the late one frees them)
++    assert (r._levels(j["net"], p, j.get("wide"))[tight.numpy()] == 0).all()
++    segs, _ = r.items()
++    assert min(s[6] for s in segs) == r.b.rules.neck
++
++
++def test_no_clearance_to_a_round_pad_is_below_the_rule(tmp_path):
++    """The copper that the step made, against the pads, without the raster: at least the clearance (to 0.5 um)."""
++    r, rep = _run(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE))))
++    segs, _ = r.items()
++    gaps = []
++    for x1, y1, x2, y2, _, n, w in segs:
++        t = np.linspace(0, 1, 401)
++        xs, ys = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
++        for p in r.b.pads:
++            if p.net != n:
++                gaps.append(float(gridmod.pad_dist(p, xs, ys).min()) - w / 2)
++    assert min(gaps) >= CLASS["clearance"] - 5e-4
++    assert min(gaps) < CLASS["clearance"] + 0.0115  # (it does use the smaller margin: the normal one keeps 0.0123 more)
++
++
++def test_kicad_finds_no_error_in_the_result(tmp_path):
++    from pcbroute.verify import drc_kicad
++    cli = drc_kicad.find_kicad_cli()
++    if not cli or not (drc_kicad.kicad_cli_version(cli) or "").startswith("10."):
++        pytest.skip("needs kicad-cli 10")
++    p = _board(tmp_path, _ends(_wall(OPEN_ONLY_LATE, layers='"F.Cu" "B.Cu"')))  # (pads on both layers: no via leads round)
++    r, rep = _run(p)
++    assert rep["unrouted"] == 0 and rep["joined_by_smaller_margin"] == 1
++    out = tmp_path / "out.kicad_pcb"
++    route.write(p, out, *r.items(), r.b.rules)
++    out.with_suffix(".kicad_pro").write_text(p.with_suffix(".kicad_pro").read_text())
++    d = drc_kicad.run_drc(out)
++    # (the two big pads of the test overlap the edge of the board and each other's net: those errors are not about the track)
++    ours = [e for e in d.errors if any("Track" in i.get("description", "") for i in e["items"])]
++    assert not ours and not d.unconnected, d.errors
++
++
++# --- its place at the end of a run
++def test_the_step_comes_before_the_smaller_via_and_with_time_left(tmp_path, monkeypatch):
++    seen = []
++    for mod, name in ((late_margin, "connect"), (small_via, "connect")):
++        was = getattr(mod, name)
++        monkeypatch.setattr(mod, name, (lambda was, name, mod: lambda r, end, *a, **k: seen.append((mod.__name__.split(".")[-1], k.get("small"), end)) or was(r, end, *a, **k))(was, name, mod))
++    r, rep = _run(_single(tmp_path, _ends(_wall(SHUT))))
++    assert [s[0] for s in seen] == ["late_margin", "small_via", "late_margin", "small_via"]  # (the last one is called by the one before)
++    assert [s[1] for s in seen[::2]] == [None, True]
++    assert rep["unrouted"] == 1
++
++
++def test_the_time_left_for_the_step_only_where_a_round_pad_and_a_connection_without_a_way_are(tmp_path):
++    r = Router(bmod.load(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE))), "jlcpcb"), PITCH, "cpu")
++    assert late_margin.reserve(r, 100.0) == 0.0  # (no search has proved that a connection has no way)
++    a = next(j for j in r.jobs if r.b.nets[j["net"]] == "A")
++    a["blocked"] = (0, 0, 0, 0, b"")
++    assert late_margin.reserve(r, 100.0) == 5.0 and late_margin.reserve(r, 1800.0) == 15.0
++    a["path"] = np.zeros((1, 3), int)  # (it is routed now)
++    assert late_margin.reserve(r, 100.0) == 0.0
++    a["path"] = None
++    plain = Router(bmod.load(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE, "rect")), "p"), "jlcpcb"), PITCH, "cpu")
++    next(j for j in plain.jobs if plain.b.nets[j["net"]] == "A")["blocked"] = (0, 0, 0, 0, b"")
++    assert late_margin.reserve(plain, 100.0) == 0.0
++
++
++def test_the_step_stops_after_a_stop_and_in_the_dark(tmp_path, monkeypatch):
++    r = Router(bmod.load(_single(tmp_path, _ends(_wall(OPEN_ONLY_LATE))), "jlcpcb"), PITCH, "cpu")
++    monkeypatch.setattr(late_margin.stop, "requested", lambda: True)
++    assert late_margin.connect(r, time.monotonic() + 100) == 0
++    assert not r.g.late
+diff --git a/tests/test_late_margin_move.py b/tests/test_late_margin_move.py
+new file mode 100644
+index 0000000..dc99596
+--- /dev/null
++++ b/tests/test_late_margin_move.py
+@@ -0,0 +1,155 @@
++"""The late step may move others (router/late_margin.py, `_with_others`): the connection that closes the way is routed again with the
++normal margin, and all goes back if one finds no way."""
++import time
++
++import numpy as np
++import pytest
++
++from pcbroute.router import board as bmod
++from pcbroute.router import late_margin, small_via
++from pcbroute.router.route import Router
++from test_late_margin import OPEN_ONLY_LATE, PITCH, _pad, _run, _single, _wall
++
++
++def _items(extra=""):
++    """A, with a pad on each side of the gap of the wall (x = 6), and a net B that runs straight across the row of A. B has room to go
++    round the pad A1 on the side of the board edge. (The wall pads are large: B and C stay clear of them.)"""
++    return _pad("A1", 1.6, 4, "A") + _pad("A2", 10.4, 4, "A") + _pad("B1", 2.7, 2.2, "B") + _pad("B2", 2.7, 5.8, "B") + _wall(OPEN_ONLY_LATE) + extra
++
++
++def _paths(r):
++    return {r.b.nets[j["net"]]: None if j["path"] is None else j["path"].copy() for j in r.jobs}
++
++
++def _crosses(r, net, y=4.0) -> bool:
++    """Whether a track of the net runs across the row y of A, between its first pad and the wall (net B), or between the wall and its second (C)."""
++    segs, _ = r.items()
++    x = (2.2, 3.2) if net == "B" else (8.8, 9.8)
++    return any(s[5] == net and min(s[1], s[3]) < y - 0.05 and max(s[1], s[3]) > y + 0.05 and abs(s[0] - s[2]) < 0.2 and x[0] < s[0] < x[1] for s in segs)
++
++
++@pytest.fixture
++def blocked(tmp_path, monkeypatch):
++    """The router after its run with the step off: A is open, B runs straight across."""
++    monkeypatch.setattr(late_margin, "ON", False)
++    r, rep = _run(_single(tmp_path, _items()))
++    assert rep["unrouted"] == 1 and _crosses(r, "B")
++    monkeypatch.setattr(late_margin, "ON", True)
++    return r
++
++
++def test_a_connection_that_a_net_closes_joins_when_the_net_goes_round(tmp_path):
++    r, rep = _run(_single(tmp_path, _items()))
++    assert rep["unrouted"] == 0 and rep["joined_by_smaller_margin"] == 1 and "step_failures" not in rep
++    assert not _crosses(r, "B") and not any(len(c) for c in r.all_conflicts()) and r.prof["late_moved"] == 1
++    segs, _ = r.items()
++    assert {s[5] for s in segs} == {"A", "B"}
++    assert not r.g.late
++
++
++def test_the_step_without_moves_leaves_it_open_and_keeps_the_proof_of_the_normal_maps(blocked):
++    a = next(j for j in blocked.jobs if j["path"] is None)
++    proof = a["blocked"]
++    assert late_margin.connect(blocked, time.monotonic() + 100, move=False) == 0
++    assert a["blocked"] is proof  # (the late step ignores it while it searches: it holds for the normal maps only)
++    assert _crosses(blocked, "B") and sum(j["path"] is None for j in blocked.jobs) == 1
++
++
++def test_the_moved_connection_uses_the_normal_margin_and_the_maps_are_back(blocked):
++    g = blocked.g
++    n, vs = g.owner_n, g.owner_vs
++    used = []
++    was = Router.route_batch
++    blocked.route_batch = lambda jobs, *a, **k: used.append((blocked.b.nets[jobs[0]["net"]], g.owner_n is n)) or was(blocked, jobs, *a, **k)
++    assert late_margin.connect(blocked, time.monotonic() + 100) == 1
++    assert ("B", True) in used  # (B routed again on the normal maps)
++    assert all(not normal for net, normal in used if net == "A")  # (A on the late ones)
++    assert g.owner_n is n and g.owner_vs is vs and not g.late
++
++
++def test_a_connection_that_is_locked_does_not_move(blocked):
++    b = next(j for j in blocked.jobs if blocked.b.nets[j["net"]] == "B")
++    blocked.locked.add(id(b))
++    before = _paths(blocked)
++    assert late_margin.connect(blocked, time.monotonic() + 100) == 0
++    after = _paths(blocked)
++    assert after["A"] is None and (after["B"] == before["B"]).all()
++
++
++def test_too_many_others_do_not_move(blocked, monkeypatch):
++    monkeypatch.setattr(late_margin, "MOVE", 0)
++    assert late_margin.connect(blocked, time.monotonic() + 100) == 0
++    assert _crosses(blocked, "B")
++
++
++def test_a_pair_does_not_move(blocked):
++    b = next(j for j in blocked.jobs if blocked.b.nets[j["net"]] == "B")
++    blocked.follow = {b["net"]: 99}
++    assert late_margin.connect(blocked, time.monotonic() + 100) == 0
++    assert _crosses(blocked, "B")
++
++
++def test_a_connection_with_a_smaller_via_does_not_move(blocked, monkeypatch):
++    monkeypatch.setattr(small_via, "is_small", lambda j: blocked.b.nets[j["net"]] == "B")
++    assert late_margin.connect(blocked, time.monotonic() + 100) == 0
++    assert _crosses(blocked, "B")
++
++
++def test_nothing_is_lost_when_one_of_the_others_finds_no_way(tmp_path, monkeypatch):
++    """B and C both close the row. B can go round, C cannot (its hard search is made to find nothing): A stays open, and B and C are as they were."""
++    monkeypatch.setattr(late_margin, "ON", False)
++    r, rep = _run(_single(tmp_path, _items(_pad("C1", 9.3, 2.2, "C") + _pad("C2", 9.3, 5.8, "C"))))
++    assert rep["unrouted"] == 1 and _crosses(r, "B") and _crosses(r, "C")
++    monkeypatch.setattr(late_margin, "ON", True)
++    before = _paths(r)
++    was, tried = Router.route_batch, []
++    cnet = r.g.net_id["C"]
++
++    def search(jobs, *a, **k):
++        if k.get("hard") and jobs[0]["net"] == cnet:
++            jobs[0]["path"] = None  # (C has no way)
++            tried.append("C")
++            return None
++        if k.get("hard") and r.b.nets[jobs[0]["net"]] == "B":
++            tried.append("B")
++        return was(r, jobs, *a, **k)
++    r.route_batch = search
++    assert late_margin.connect(r, time.monotonic() + 100) == 0
++    assert "C" in tried  # (the step did try to move them)
++    after = _paths(r)
++    assert after["A"] is None
++    for net in ("B", "C"):
++        assert (after[net] == before[net]).all()
++    assert not any(len(c) for c in r.all_conflicts()) and _crosses(r, "B") and _crosses(r, "C")
++    assert not r.g.late
++
++
++def test_the_finished_connections_are_the_same_after_a_step_that_joins_nothing(tmp_path, monkeypatch):
++    monkeypatch.setattr(late_margin, "ON", False)
++    r, rep = _run(_single(tmp_path, _items()))
++    monkeypatch.setattr(late_margin, "ON", True)
++    monkeypatch.setattr(late_margin, "_with_others", lambda *a: False)
++    before = _paths(r)
++    assert late_margin.connect(r, time.monotonic() + 100) == 0
++    after = _paths(r)
++    assert all((after[n] is None) == (before[n] is None) for n in before)
++    assert all((after[n] == before[n]).all() for n in before if before[n] is not None)
++
++
++def test_the_time_is_left_only_for_a_connection_that_the_late_maps_can_open(tmp_path, monkeypatch):
++    monkeypatch.setattr(late_margin, "ON", False)
++    r, rep = _run(_single(tmp_path, _items()))
++    monkeypatch.setattr(late_margin, "ON", True)
++    a = next(j for j in r.jobs if r.b.nets[j["net"]] == "A")
++    a.pop("blocked", None)
++    assert late_margin.reserve(r, 100.0, {a["net"]}) == 0.0
++    a["blocked"] = (0, 0, 0, 0, b"")
++    assert late_margin.reserve(r, 100.0, {a["net"]}) == 5.0 and late_margin.reserve(r, 1800.0) == 15.0
++    complete, _ = _run(_single(tmp_path, _pad("A1", 4, 4, "A") + _pad("A2", 8, 4, "A") + _wall(1.0), "c"))
++    assert late_margin.reserve(complete, 100.0) == 0.0
++
++
++def test_the_open_connections_that_were_proved_to_have_no_way_go_first(blocked):
++    todo = [j for j in blocked.jobs if j["path"] is None]
++    order = sorted(todo + [dict(src=[0], dst=[0], path=None)], key=lambda j: (j.get("blocked") is None, len(j["src"]) + len(j["dst"])))
++    assert order[-1].get("blocked") is None
