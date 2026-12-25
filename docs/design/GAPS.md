@@ -1,6 +1,6 @@
 # Known gaps (living list)
 
-**Since 2026-12-25, we track open work, ideas and bugs as [GitHub issues](https://github.com/twigley/routed/issues).** Do not add new items here. This
+**Since 2026-12-25, we track open work, ideas and bugs as [GitHub issues](https://github.com/twigley/copperway/issues).** Do not add new items here. This
 page stays as the history of the older items. If an issue and this page differ, the issue is right.
 
 Status: living list, brought up to date on 2026-12-22 with the [project assessment](../ASSESSMENT.md) and the

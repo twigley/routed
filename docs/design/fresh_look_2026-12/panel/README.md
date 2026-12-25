@@ -17,12 +17,12 @@ The papers are as the agents wrote them, apart from file paths. **We did not rep
 
 | # | Route | Chance of a clear gain, by the reviewers | Issue |
 |---|---|---|---|
-| 1 | Learn from the designer's copper at pads where we find no way | 45 % | [63](https://github.com/twigley/routed/issues/63) |
-| 2 | Stop the negotiation when it stalls, and give the time to the steps after it | 33 % | [64](https://github.com/twigley/routed/issues/64) |
-| 3 | The smallest legal via from the start | 22 % | [65](https://github.com/twigley/routed/issues/65) |
-| 4 | Leave poured supply nets out of the negotiation | 20 % | [66](https://github.com/twigley/routed/issues/66) |
-| 5 | More connections in each batch | 15 % | [56](https://github.com/twigley/routed/issues/56) |
-| 6 | Shared copper of a net (a trial runs) | 15 % | [51](https://github.com/twigley/routed/issues/51) |
+| 1 | Learn from the designer's copper at pads where we find no way | 45 % | [63](https://github.com/twigley/copperway/issues/63) |
+| 2 | Stop the negotiation when it stalls, and give the time to the steps after it | 33 % | [64](https://github.com/twigley/copperway/issues/64) |
+| 3 | The smallest legal via from the start | 22 % | [65](https://github.com/twigley/copperway/issues/65) |
+| 4 | Leave poured supply nets out of the negotiation | 20 % | [66](https://github.com/twigley/copperway/issues/66) |
+| 5 | More connections in each batch | 15 % | [56](https://github.com/twigley/copperway/issues/56) |
+| 6 | Shared copper of a net (a trial runs) | 15 % | [51](https://github.com/twigley/copperway/issues/51) |
 
 The first two came from the reviewers after they saw our facts, not from the panel. The reason for the order: about 70 % of our open connections stop within 1 mm of a pad, and only 21 % stop because the time ended.
 

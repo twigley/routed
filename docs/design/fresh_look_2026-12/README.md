@@ -38,14 +38,14 @@ particular, routing on the gaps between pads failed a test there, and the rule "
 
 | Idea | From | What we have now | Next step |
 |---|---|---|---|
-| Nets in conflict move at the same time, chosen by gain times a random number | Fable | After round 0, `route_batch` puts only connections with separate windows in one batch. The batches run one after the other | [Issue 56](https://github.com/twigley/routed/issues/56) |
-| Gap rules, and small moves of the free parts, to finish a board | Opus | The router moves no parts | First [count the conflicts](https://github.com/twigley/routed/issues/57), then [issue 58](https://github.com/twigley/routed/issues/58) |
-| The gaps as the state of the router, not cells | Fable, Opus | A grid | [Issue 59](https://github.com/twigley/routed/issues/59) |
-| All tracks relax together, as tight strings | Fable | Straightening works on one connection after the other | [Issue 60](https://github.com/twigley/routed/issues/60) |
-| Leave one connection out, choose the others from the paths of all rounds, and change what blocks it | Codex | The last steps move up to a few blockers, from the present paths only | [Issue 15](https://github.com/twigley/routed/issues/15) |
-| Choose the part position and the routes near it together | Codex | Placement first, then routing | [Issue 61](https://github.com/twigley/routed/issues/61), on hold |
+| Nets in conflict move at the same time, chosen by gain times a random number | Fable | After round 0, `route_batch` puts only connections with separate windows in one batch. The batches run one after the other | [Issue 56](https://github.com/twigley/copperway/issues/56) |
+| Gap rules, and small moves of the free parts, to finish a board | Opus | The router moves no parts | First [count the conflicts](https://github.com/twigley/copperway/issues/57), then [issue 58](https://github.com/twigley/copperway/issues/58) |
+| The gaps as the state of the router, not cells | Fable, Opus | A grid | [Issue 59](https://github.com/twigley/copperway/issues/59) |
+| All tracks relax together, as tight strings | Fable | Straightening works on one connection after the other | [Issue 60](https://github.com/twigley/copperway/issues/60) |
+| Leave one connection out, choose the others from the paths of all rounds, and change what blocks it | Codex | The last steps move up to a few blockers, from the present paths only | [Issue 15](https://github.com/twigley/copperway/issues/15) |
+| Choose the part position and the routes near it together | Codex | Placement first, then routing | [Issue 61](https://github.com/twigley/copperway/issues/61), on hold |
 | Crossings first in placement | Fable | A count of crossings, not used to place | On hold, see below |
-| Order of the tracks and via places at narrow passages | Codex | Nothing | [Issue 52](https://github.com/twigley/routed/issues/52) |
+| Order of the tracks and via places at narrow passages | Codex | Nothing | [Issue 52](https://github.com/twigley/copperway/issues/52) |
 
 **Crossings do not agree with our own data.** On real boards, the number of crossings did not separate the placements that failed from the others
 ([placement and routability](../PLACEMENT_ROUTABILITY.md)). The test of Fable uses two layers and nets with two pins. Work on placement is stopped, so these ideas wait.

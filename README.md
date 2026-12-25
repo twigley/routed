@@ -17,7 +17,7 @@ New to PCB design? Start with the [user guide](docs/USER_GUIDE.md).
 These steps are for Windows 10 or 11. You do not need WSL, git, a GPU or administrator rights.
 
 1. Install [KiCad 10 for Windows](https://www.kicad.org/download/windows/). Keep the folder that the installer suggests.
-2. Download [Copperway as a ZIP file](https://github.com/twigley/routed/archive/refs/heads/main.zip).
+2. Download [Copperway as a ZIP file](https://github.com/twigley/copperway/archive/refs/heads/main.zip).
 3. Right-click the ZIP file and select **Extract All**. Open the new folder until you see `Start-copperway`.
 4. Double-click `Start-copperway`. If Windows shows a warning, read the
    [install guide](docs/INSTALL.md#if-windows-shows-a-warning).

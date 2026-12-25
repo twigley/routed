@@ -47,7 +47,7 @@ advice.
 ## Other things to decide
 
 - **Repository address.** `README.md`, `docs/INSTALL.md` and `docs/release/QUICK_START.md` link to
-  `github.com/twigley/routed` and to `main.zip`. A reader can use these links only after the owner publishes the
+  `github.com/twigley/copperway` and to `main.zip`. A reader can use these links only after the owner publishes the
   repository. Change them to the link of the tagged release.
 - **The test boards in a ZIP.** The ZIP holds `tests/` (3.8 MB). The quick start uses `tests/fixtures/si/`. If you move
   the sample, change the quick start and the clean-PC test.

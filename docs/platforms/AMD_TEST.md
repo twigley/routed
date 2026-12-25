@@ -23,7 +23,7 @@ not stop.
 
 You need no administrator rights, no Python and no KiCad. With KiCad 10 installed, the test also runs its design rule check.
 
-1. Open <https://github.com/twigley/routed/tree/amd-test>. Select **Code**, then **Download ZIP**.
+1. Open <https://github.com/twigley/copperway/tree/amd-test>. Select **Code**, then **Download ZIP**.
 2. Right-click the ZIP file and select **Extract All**. Use a short folder outside OneDrive, for example `C:\copperway-amd`.
 3. Save your work and close other programs.
 4. Double-click **Test-AMD** in the extracted folder. Windows can warn about a file from the internet: select **More info**, then
@@ -68,7 +68,7 @@ You need no KiCad and no knowledge of circuit boards. With KiCad 10 installed, t
 1. Save your work.
 2. Open a terminal and run these lines. You need git (`sudo apt install git`), or download the ZIP file of the branch.
 
-       git clone -b amd-test --depth 1 https://github.com/twigley/routed.git copperway-amd-test
+       git clone -b amd-test --depth 1 https://github.com/twigley/copperway.git copperway-amd-test
        cd copperway-amd-test
        bash scripts/amd_run.sh short
 

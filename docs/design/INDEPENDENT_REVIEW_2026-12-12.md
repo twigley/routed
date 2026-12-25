@@ -1,6 +1,6 @@
 # Copperway independent review · 12 December 2026
 
-Reviewed [2c2592c](https://github.com/twigley/routed/tree/2c2592cfb5fbc095e1c93232ea04872242e57214) from a clean Git archive. The installed WSL environment and KiCad 10.0.6 were reused. Local source edits, fixture changes and prior output folders were excluded. This is a software and workflow review. No customer process, applicable standard edition or electrical test plan was supplied.
+Reviewed [2c2592c](https://github.com/twigley/copperway/tree/2c2592cfb5fbc095e1c93232ea04872242e57214) from a clean Git archive. The installed WSL environment and KiCad 10.0.6 were reused. Local source edits, fixture changes and prior output folders were excluded. This is a software and workflow review. No customer process, applicable standard edition or electrical test plan was supplied.
 
 ## Follow-up on 13 December
 
@@ -68,7 +68,7 @@ The earlier review identified missing solder-mask data in the built-in profiles.
 
 ### P0 · Make mechanical changes explicit
 
-**High confidence from source.** [CLI attempts](../../copperway/cli.py#L182) append 10% and 20% growth candidates under `--hint`. [grow_frame](../../copperway/place/run.py#L90) can extend eligible rectangular outlines and associated zones. The next attempt can run after a routing failure as well as a placement failure. The [user guide](https://github.com/twigley/routed/blob/2c2592cfb5fbc095e1c93232ea04872242e57214/docs/USER_GUIDE.md#L130) describes part movement. A designer may reasonably expect the case outline to stay fixed. None of the measured successes needed growth.
+**High confidence from source.** [CLI attempts](../../copperway/cli.py#L182) append 10% and 20% growth candidates under `--hint`. [grow_frame](../../copperway/place/run.py#L90) can extend eligible rectangular outlines and associated zones. The next attempt can run after a routing failure as well as a placement failure. The [user guide](https://github.com/twigley/copperway/blob/2c2592cfb5fbc095e1c93232ea04872242e57214/docs/USER_GUIDE.md#L130) describes part movement. A designer may reasonably expect the case outline to stay fixed. None of the measured successes needed growth.
 
 Give outline changes their own opt-in flag. Reject unapproved differences in the final Edge.Cuts geometry, including internal cutouts. Show dimension deltas before selection. Test an incomplete first route where a larger board could win, a locked connector and a board with a slot.
 

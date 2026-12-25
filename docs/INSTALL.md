@@ -22,7 +22,7 @@ You need:
 You do not need WSL, git, Python, a GPU or administrator rights.
 
 1. Install [KiCad 10 for Windows](https://www.kicad.org/download/windows/). Keep the folder that the installer suggests.
-2. Download [Copperway as a ZIP file](https://github.com/twigley/routed/archive/refs/heads/main.zip).
+2. Download [Copperway as a ZIP file](https://github.com/twigley/copperway/archive/refs/heads/main.zip).
 3. Right-click the ZIP file and select **Extract All**. Do not start Copperway inside the ZIP file.
 4. Open the new folder until you see `Start-copperway`. Keep this folder: Copperway runs from it.
 5. Double-click `Start-copperway`. It looks for KiCad 10 and checks the disk space. It stops here if something is missing,
@@ -114,7 +114,7 @@ Windows in its default folder.
 1. Get the code and run the setup script in a WSL terminal. It needs no `sudo`. You can run it again at any time.
 
    ```bash
-   git clone https://github.com/twigley/routed.git ~/copperway
+   git clone https://github.com/twigley/copperway.git ~/copperway
    cd ~/copperway
    bash scripts/setup_env.sh
    ```
