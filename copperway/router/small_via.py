@@ -270,7 +270,7 @@ def _alone(r, j, over) -> bool:
 
 def _with_others(r, j, over) -> bool:
     """The way for j that runs into the fewest others. They route again, each with its own via. All goes back if one of
-    them finds no way."""
+    them finds no way, or leaves a connection that ends on its track."""
     if not is_small(j):
         return False
     r.route_batch([j], PRES)
@@ -281,7 +281,7 @@ def _with_others(r, j, over) -> bool:
     if len(others) > MOVE or any(o["net"] in pairs or id(o) in r.locked or is_small(o) for o in others):
         j["path"] = None
         return False
-    old = [(o, _state(o)) for o in others]
+    old, hung = [(o, _state(o)) for o in others], [r._hung(o) for o in others]
     nets = {o["net"] for o in others} | {j["net"]}
     for o in others:
         o["path"] = None
@@ -295,7 +295,7 @@ def _with_others(r, j, over) -> bool:
         if o["path"] is None:
             break
         r._refresh({o["net"]})
-    if all(o["path"] is not None for o in others):
+    if all(r._holds(o, h) for o, h in zip(others, hung)):  # (each has a way, and nothing that ends on it hangs loose)
         return True
     j["path"] = None
     for o, was in old:

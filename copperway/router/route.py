@@ -2420,8 +2420,11 @@ class Router:
             if (ci < 0).any() or (ci[:, 0] >= Cn.shape[1]).any() or (ci[:, 1] >= Cn.shape[2]).any() or \
                     not np.isfinite(Cn[start[0], ci[:, 0], ci[:, 1]]).all():
                 continue
-            old = P
+            old, hung = P, self._hung(j)
             j["path"] = np.concatenate([P[:mid - c + 1], cells, P[mid + along + c:]])
+            if not self._holds(j, hung):  # (another connection ends on this run)
+                j["path"] = old
+                continue
             self._refresh({j["net"]})
             if sum(len(c) for c in self.all_conflicts()) > before:
                 j["path"] = old
@@ -2579,10 +2582,33 @@ class Router:
                         and tuple(p[0].tolist()) in a_who and tuple(p[-1].tolist()) in b_who:
                     better += 1
                     j["att"] = (a_who[tuple(p[0].tolist())], b_who[tuple(p[-1].tolist())])
+                    # a later pass may route j again. It must end where it ends now: the other copper of its side can move
+                    # away, and a path from there would hang on nothing
+                    j["src"], j["dst"] = (self.g.pad_cells[x] if kind == "pad" else end for (kind, x), end in zip(j["att"], (p[:1], p[-1:])))
                 else:
                     j.update(old)
                 self._refresh({k})
         return better
+
+    def _hung(self, j) -> np.ndarray:
+        """The cells (n, 3) where other connections of the net end on j's path or on one of its vias, and on no pad. A pass that
+        moves j must keep them (_holds): _improve and _share_vias make such ends."""
+        P, V, pads = j["path"], self._vias(j), self.g.pad_cells
+        ends = [o["path"][e] for o in self.by_net[j["net"]] if o is not j and o["path"] is not None and len(o["path"]) for e in (0, -1)]
+        if P is None or not ends:
+            return np.zeros((0, 3), int)
+        E = np.unique(np.array(ends), axis=0)
+        E = E[(E[:, None] == P[None]).all(-1).any(1) | (E[:, None, 1:] == V[None, :, 1:]).all(-1).any(1)]
+        if len(E):
+            own = [pads[q] for q, p in enumerate(self.b.pads) if self.g.net_id.get(p.net) == j["net"] and len(pads[q])]
+            E = E[~(E[:, None] == np.concatenate(own)[None]).all(-1).any(1)] if own else E
+        return E
+
+    def _holds(self, j, cells: np.ndarray) -> bool:
+        """j's path still joins each of these cells (_hung): it passes through them, or it has a via there."""
+        P, V = j["path"], self._vias(j)
+        return P is not None and bool(((cells[:, None] == P[None]).all(-1).any(1)
+                                       | (cells[:, None, 1:] == V[None, :, 1:]).all(-1).any(1)).all())
 
     def _share_vias(self, t0: float, budget_s: float) -> int:
         """A plane pad's own via beside another via of its net (within SHARE mm): the pad's track goes to that one
@@ -2618,6 +2644,7 @@ class Router:
                 p = j["path"]
                 if p is not None and not len(self._vias(j)) and self._cost(p, j) <= length + near:
                     gone += 1
+                    j["dst"] = p[-1:]  # (if j is routed again: only this via is sure to stay, see _hung)
                     hosts |= {id(jobs[n]) for n, v in zip(own[ok], V[ok]) if (v[1:] == p[-1, 1:]).all()}
                 else:
                     j.update(old)
@@ -2689,14 +2716,14 @@ class Router:
                 self.jobs.append(j)
                 self.by_net.setdefault(j["net"], []).append(j)
             else:
-                old = {x: j[x] for x in new}
+                old, hung = {x: j[x] for x in new}, self._hung(j)
                 j.update(new)  # (path None: its old route leaves the occupancy)
                 self._refresh({j["net"]})
             self.route_batch([j], 1000.0, hard=True)
             if j["path"] is None and self._loosen(j, 1):
                 self.route_batch([j], 1000.0, hard=True)
-            if j["path"] is None and new is not None:
-                j.update(old)  # no way into the main island: keep the old fan-out
+            if new is not None and not self._holds(j, hung):
+                j.update(old)  # no way into the main island, or another pad's track would lose this via: keep the old fan-out
             self._refresh({j["net"]})
 
     def quality(self, segs, vias) -> dict:
