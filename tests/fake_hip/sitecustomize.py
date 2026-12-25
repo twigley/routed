@@ -68,6 +68,7 @@ if (DRIVER or os.environ.get("COPPERWAY_FAKE_HIP") == "1") and "pip" not in sys.
     c.get_device_name = lambda *_: NAME
     c.get_device_properties = lambda *_: types.SimpleNamespace(gcnArchName=ARCH, total_memory=GB << 30, name=NAME)
     c.mem_get_info = lambda *_: (190 << 30, 192 << 30)
+    c.set_per_process_memory_fraction = lambda *_: None  # (route.leave_gpu_room)
     c.synchronize = lambda *_: None
     c.max_memory_allocated = c.max_memory_reserved = lambda *_: 0
     c.CUDAGraph = _Graph
