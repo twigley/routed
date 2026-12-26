@@ -1,0 +1,72 @@
+diff --git a/copperway/router/route.py b/copperway/router/route.py
+index 0246581..123edb0 100644
+--- a/copperway/router/route.py
++++ b/copperway/router/route.py
+@@ -226,6 +226,8 @@ class Router:
+             import warnings
+             warnings.warn(f"{mps_env.VAR} was not set before torch loaded: an op MPS lacks will raise (docs/platforms/APPLE_MPS.md)")
+         leave_gpu_room(device)
++        if small_via.FROM_START:  # (before the maps are drawn)
++            small_via.from_start(b)
+         self.b, self.g = b, Grid(b, pitch, device)
+         self._say_core_missing(device)
+         g, r, dev = self.g, b.rules, device
+diff --git a/copperway/router/small_via.py b/copperway/router/small_via.py
+index ff54ee0..1714a2e 100644
+--- a/copperway/router/small_via.py
++++ b/copperway/router/small_via.py
+@@ -21,6 +21,7 @@ from ..constraints import standards
+ from . import grid as gridmod
+ 
+ ON = os.environ.get("COPPERWAY_SMALL_VIA", "1") != "0"
++FROM_START = os.environ.get("COPPERWAY_SMALL_VIA_FIRST", "0") == "1"  # a trial: docs/design/trials/small_via_first
+ INF = math.inf
+ FIRST = 3  # the first level of Grid.owner_vs with the smaller via
+ RESERVE, RESERVE_S = 0.05, 15.0  # the share of the budget (and at most these seconds) that the steps before leave for this one
+@@ -64,6 +65,18 @@ def size(rules, net: str) -> tuple[float, float] | None:
+     return best[2] if best else None
+ 
+ 
++def from_start(board) -> int:
++    """Give each signal net the smaller via (`size`) before anything is routed, where there is one. Supply and ground nets keep
++    the via of their class: it carries more current. Returns the number of nets that changed."""
++    from .quality import _power
++    rules, n = board.rules, 0
++    for net in board.nets:
++        if not _power(net) and (s := size(rules, net)):
++            rules.net_via[net] = s
++            n += 1
++    return n
++
++
+ def is_small(j) -> bool:
+     return j.get("via_level", 0) >= FIRST
+ 
+diff --git a/tests/test_small_via.py b/tests/test_small_via.py
+index c446d21..eb0f681 100644
+--- a/tests/test_small_via.py
++++ b/tests/test_small_via.py
+@@ -528,3 +528,23 @@ def _covered(kernel, n: int, i: int, k: int, grow: int) -> bool:
+     K = kernel.reshape(2 * n + 1, 2 * n + 1)
+     return any(0 <= i + a + n <= 2 * n and 0 <= k + b + n <= 2 * n and bool(K[i + a + n, k + b + n])
+                for a in range(-grow, grow + 1) for b in range(-grow, grow + 1))
++
++
++# --- from the start (a trial, off by default)
++def test_from_the_start_signal_nets_get_the_smaller_via_and_supplies_keep_theirs(tmp_path, monkeypatch):
++    items = _walled(1.0) + _pad("P1", 2, 7, "+5V") + _pad("P2", 10, 7, "+5V") + _pad("G1", 2, 1, "GND") + _pad("G2", 10, 1, "GND")
++    p = _board(tmp_path, items)
++    r = Router(bmod.load(p, "jlcpcb"), 0.05, "cpu")
++    assert r.b.rules.via("A") == (0.6, 0.3)  # off by default
++    monkeypatch.setattr(small_via, "FROM_START", True)
++    b = bmod.load(p, "jlcpcb")
++    small = small_via.size(b.rules, "A")
++    r = Router(b, 0.05, "cpu")
++    assert small and r.b.rules.via("A") == small and r.b.rules.via("+5V") == r.b.rules.via("GND") == (0.6, 0.3)
++    assert r.g.vias[int(r.g.net_cls[r.g.net_id["A"]])] == small
++    rep = r.run(30, 60.0, log=lambda _: None)
++    assert rep["unrouted"] == 0 and "joined_by_smaller_vias" not in rep
++    out = tmp_path / "out.kicad_pcb"
++    route.write(p, out, *r.items(), r.b.rules)
++    sizes = set(re.findall(r'\(via[^"]*?\(size ([\d.]+)\) \(drill ([\d.]+)\)', out.read_text().replace("\n", " ")))
++    assert (f"{small[0]:g}", f"{small[1]:g}") in {(f"{float(a):g}", f"{float(c):g}") for a, c in sizes}
