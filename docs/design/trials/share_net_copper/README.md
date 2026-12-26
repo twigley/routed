@@ -1,19 +1,20 @@
 # Trial: connections share the copper of their own net during the negotiation
 
-Status: off by default (2026-12-25). The first step on a GPU passed for the open connections, but it left loose track ends. The cause is fixed
-([trial](../loose_ends/README.md)), and the next trial runs. For developers.
+Status: **failed, and not in the router** (2026-12-26). 13 boards have 9 % fewer open connections together, but one board got worse by more than the limit, and three others
+rose where two were allowed ([result](#result-with-the-fixed-version-failed)). The code is in [a patch](share_net_copper.patch). The fix for the
+[loose track ends](../loose_ends/README.md) that this trial found is in the router. For developers.
 
 **The question.** 45 % of the open connections that other nets block are on nets with three or more pads
 ([count](../saved_board_counts/README.md#question-a)). Do these nets take less room, and do more connections close, if a connection prefers the
 tracks that its net has already? This is technique B of the [academic papers](../../research_2026-12/ACADEMIC_PAPERS.md#2-techniques-most-worth-taking).
 
-**The short answer so far.** The router did not do this, so there is a gap. On a graphics card, the three boards that it can help have 52.3 open connections
-together instead of 63.0. The nets take only 1 to 2 % less room on `fcd-0003-1s-xplorer64`, so we do not know yet where this gain comes from.
+**The short answer.** It is not safe on all boards, and chance can explain the gain. The three boards that it can help fall from
+70.7 to 55.5 open connections. `machdyne-kolsch` rises from 4, 4, 4 to 3, 8, 3.
 
 ## What the router did before
 
 A net with N pads becomes N - 1 connections, each between two fixed pads (`_mst`). "Negotiation" is the phase in which paths may overlap at a price
-that rises each round. The [tests](../../../../tests/test_share_net_copper.py) prove these rows on a small board with a net of three pads.
+that rises each round. The [tests](../../../../tests/test_net_copper.py) prove the main rows on a small board with a net of three pads.
 
 | Question | Answer |
 |---|---|
@@ -25,7 +26,7 @@ that rises each round. The [tests](../../../../tests/test_share_net_copper.py) p
 
 ## The change
 
-`_share_own` in `copperway/router/route.py` changes the price maps after the kernel or PyTorch has made them. The Rust core is the same.
+`_share_own` (in the patch) changes the price maps after the kernel or PyTorch has made them. The Rust core is the same.
 
 - **The price.** A track cell or a via of another connection of the same net costs `OWN_COST` times its normal price. The trial uses 0.2.
 - **Paths stay whole.** Each path still goes from pad to pad. The net pays almost nothing for the shared part, so the result is close to a branch.
@@ -34,7 +35,7 @@ that rises each round. The [tests](../../../../tests/test_share_net_copper.py) p
 - **Where it applies.** From the first round until the tracks are straightened, and in the tries with spare time. Then `_improve` works as before.
 - **Which nets.** Nets with two or more connections. Not pairs, because the two tracks must stay side by side. Not nets with a plane, because
   each pad keeps its own via.
-- **The switch.** `COPPERWAY_OWN_COST=0.2` turns it on. The default is 1: no change.
+- **The switch.** `COPPERWAY_OWN_COST=0.2` turns it on. The default is 1: no change. The router no longer has this switch.
 
 **Why not in a conflict.** We tried the low price on all cells of the own net too. On `fcd-0003-1s-xplorer64`, 63 connections had a
 conflict after 24 rounds, against 48 with the rule above. After 30 rounds it was 48 against 43. The probable cause: two connections of a net hold each other in a place that another net needs.
@@ -181,17 +182,46 @@ If the change passes, the new default changes the stored stages of `ecc83`. Put 
 The fixes also change routes without sharing. So before a push, compare "old" with the version before the fixes, as the
 [benchmark protocol](../../BENCHMARK_PROTOCOL.md#before-a-push-that-changes-routes) asks.
 
-## What is not proved
+## Result with the fixed version: failed
 
-- **That it closes connections.** The first step has a fall of 10.7, but the results of one board spread by up to 15.
-- **That the ten other boards do not get worse.** No result of them is in this page.
-- **The fixed version on a graphics card.** No run of it exists.
-- **The repair of via necks.** It can still move a track that another one ends on, because the neck rule comes first. The trim then removes the loose end, and
-  KiCad's check shows the open connection.
-- **Other prices.** Only 0.2 was tried.
-- **Another tree.** The paper tries several branch orders and keeps the smallest tree. Here the pairs of pads stay fixed.
+A laptop with a card of 8 GB, 13 boards, three orders, 300 s, 78 runs. [`rows_gpu_13_boards.jsonl`](rows_gpu_13_boards.jsonl) has all rows.
+
+| Board | Open, old | Open, new |
+|---|---|---|
+| `fcd-0003-1s-xplorer64` | 18, 10, 20 | 3, crash, 16 |
+| `ottercast-audio-v2` | 29, 42, 38 | 35, 32, 34 |
+| `twistedfields-rp2040-base` | 16, 13, 17 | 10, 12, 15 |
+| `glasgow-revc3` | 42, 38, 37 | 42, 41, 36 |
+| `moteus-r5` | 20, 17, 15 | 16, 20, 18 |
+| `machdyne-kolsch` | 4, 4, 4 | 3, **8**, 3 |
+| `machdyne-sechzig-mx2` | 12, 18, 9 | 10, 19, 9 |
+| `gekkio-gb-bench-g1` | 0, 0, 1 | 0, 0, 0 |
+| `controlpanelv3s` | 0, 0, 0 | 0, 0, 1 |
+| `open-can-keypad`, `mushak-micromouse`, `otter-iron`, `tzarc-ghoul` | 0, 0, 0 | 0, 0, 0 |
+| Together (mean) | 144.3 | 130.8 |
+
+The means of `fcd-0003-1s-xplorer64` use only the two orders that have a result in both arms.
+
+| Point of the rule | Result |
+|---|---|
+| 1. The total falls, and the three boards fall by 5 or more | Met: 144.3 to 130.8, and 70.7 to 55.5 |
+| 2. No board worse by more than the limit, at most two rise within it | **Not met.** `machdyne-kolsch` rises by 0.67, and its limit is 0.5. `controlpanelv3s`, `glasgow-revc3` and `moteus-r5` rise too |
+| 3. No complete board opens in two or more orders | Met |
+| 4. The routing errors do not rise by more than 1 | Met: 1.0 to 0.0 |
+| 5. No new silent net | Not checked, because point 2 decides |
+| 6. No loose track end in any run | Met |
+
+- **We do not relax the rule after the fact.** One run of `machdyne-kolsch` decides the first half of point 2, but the second half fails without it.
+- **Chance can explain the total.** It falls by 13.5, and two standard errors of these runs are 16.1. `fcd-0003-1s-xplorer64` gives 9.5 of the 13.5.
+- **The crash.** One new run ended with an index error on the graphics card, in the step that removes vias. The sharing is off in that step, so the cause can be in
+  the router itself. It has its own issue.
+
+**What would justify another trial:** a reason why the gain comes from less room (the CPU counts show at most 2 %), or a price that applies only to nets
+that are open. Only 0.2 was tried.
 
 ## Run it again
+
+Apply the patch to commit `5ffa110` first: `git apply docs/design/trials/share_net_copper/share_net_copper.patch`.
 
 ```bash
 python docs/design/trials/share_net_copper/measure.py BOARD.kicad_pcb OUT --cost 0.2 --rounds 30

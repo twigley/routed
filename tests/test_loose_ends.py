@@ -2,11 +2,10 @@
 import time
 
 import numpy as np
-import pytest
 
-from copperway.router import route, small_via
+from copperway.router import small_via
 from copperway.router.route import Router
-from tests.test_share_net_copper import CROWD, _open_pieces, _pads
+from tests.test_net_copper import CROWD, _open_pieces, _pads
 from tests.test_small_boards import _load
 from tests.test_small_via import _corridor, _open_a, _pad
 
@@ -15,11 +14,9 @@ def _cells(r, net):
     return {tuple(c) for q, p in enumerate(r.b.pads) if p.net == net for c in r.g.pad_cells[q].tolist()}
 
 
-@pytest.mark.parametrize("cost", [1.0, 0.2])
-def test_a_connection_keeps_only_ends_that_stay(tmp_path, monkeypatch, cost):
+def test_a_connection_keeps_only_ends_that_stay(tmp_path):
     # _improve let each connection start and end anywhere on its side of the net, and left all these cells in it. Then another
     # connection of that side moved: 10 to 20 cells were left with no copper, and a later pass could start a path there
-    monkeypatch.setattr(route, "OWN_COST", cost)
     r = Router(_load(tmp_path / "c.kicad_pcb", _pads(*CROWD)), 0.1, "cpu")
     assert r.run(iters=30, budget_s=90, log=lambda *_: None)["improved"]
     for j in r.jobs:

@@ -80,7 +80,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Two counts on saved boards](design/trials/saved_board_counts/README.md) | How many open connections are on nets with three or more pads, and how often a via of another net takes the last via place of a pad | design note (2026-12-25) |
 | [The designer's copper](design/trials/designer_copper/README.md) | How the designers connected the pads where our router finds no way: 26 % are bugs of our model, 46 % our choices, 29 % rules that the designer broke | design note (2026-12-25) |
 | [Loose track ends](design/trials/loose_ends/README.md) | Tracks that end on nothing: the correction, and a trial against the version before: no harm, kept | design note (2026-12-26) |
-| [Shared net copper trial](design/trials/share_net_copper/README.md) | Connections prefer the tracks of their own net in the negotiation: off by default, 63.0 to 52.3 open on three boards, loose track ends found and fixed, next trial runs | design note (2026-12-25) |
+| [Shared net copper trial](design/trials/share_net_copper/README.md) | Connections prefer the tracks of their own net in the negotiation: 9 % fewer open on 13 boards, but one board gets worse, not added | design note (2026-12-26) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |
 | [Placement and routability](design/PLACEMENT_ROUTABILITY.md) | What the failed schematic runs have in common, measures of a placement, and two experiments that use the router's result | design note (2026-12-21) |
 | [Independent review](design/INDEPENDENT_REVIEW_2026-12-12.md) | Measurements and priority findings at commit `2c2592c` | design note |

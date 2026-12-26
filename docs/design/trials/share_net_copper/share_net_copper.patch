@@ -1,0 +1,386 @@
+diff --git b/copperway/router/route.py a/copperway/router/route.py
+index 4be80a8..c8359e5 100644
+--- b/copperway/router/route.py
++++ a/copperway/router/route.py
+@@ -137,6 +137,8 @@ FOLLOW_CAP = 2.0
+ ROOM_BELOW = 0.9  # a pair less coupled than this after following tries again with room for both (_couple_with_room)
+ PAIR_LAYER = 3.0  # a following pair net: cells off its partner's main layer cost x this
+ PAIR_BAND, PAIR_BONUS = 2, 0.5  # a pair's second net: cells this close outside its partner's footprint cost x this
++OWN_COST = float(os.environ.get("COPPERWAY_OWN_COST", "1"))  # a cell with a track of another connection of the same net costs x this
++# during the negotiation (_share_own; 1: no change). A trial: docs/design/trials/share_net_copper
+ GUIDE_COST = 4.0  # guides: a guided net's track cell off its corridors, or via outside its via regions, costs x this
+ 
+ 
+@@ -339,6 +341,7 @@ class Router:
+         self._pair_layer: int | None = None  # (the followed net's main layer, during _follow)
+         self._side = None  # (connection id, (h, w) mask: the band side it may use, during _follow with side)
+         self._nv: dict = {}  # net -> (its paths, its vias, owner index): _net_vias
++        self.sharing, self._nc = False, {}  # (_share_own is on; net -> (its paths, their cells, owner index): _net_cells)
+         # only nets wider than plain ones shape the search; the user's plain width is applied afterwards, where it fits
+         self.seek = [e if r.net_width.get(n) or m or _power(n) else 0 for e, n, m in zip(self.extra, b.nets, self.must)]
+         # a wide track's footprint reaches (w - track) farther than a normal one's
+@@ -1108,9 +1111,45 @@ class Router:
+             near = self._same_net_holes(j)
+             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
+                 CV[b, near[:, 0], near[:, 1]] = INF
++        self._share_own(jobs, C, CV)
+         self._ban_vias(jobs, CV)
+         return C, CV
+ 
++    def _share_own(self, jobs, C, CV) -> None:
++        """Nets with three or more pads: a track cell or a via of another connection of the same net costs x OWN_COST, so that a
++        connection runs along its net's copper and the net takes less room. Each path still goes from pad to pad: a shared cell is
++        in the paths of both connections, so ripping one leaves the other whole. A cell where the copper conflicts with another
++        net keeps its price: else two connections hold each other there. Pairs and plane nets do not share: a pair keeps its two
++        tracks side by side, and each pad of a plane net keeps its own via."""
++        if not self.sharing:
++            return
++        g, cells, vias = self.g, [], []
++        for b, j in enumerate(jobs):
++            k = j["net"]
++            if k in self.partner or k in g.plane_mask or len(self.by_net.get(k, ())) < 2:
++                continue
++            i0, i1, j0, j1 = j["win"]
++            me = next((n for n, o in enumerate(self.by_net[k]) if o is j), -1)
++            for (P, own), out in ((self._net_cells(k), cells), (self._net_vias(k), vias)):
++                P = P[(own != me) & (P[:, 1] >= i0) & (P[:, 1] < i1) & (P[:, 2] >= j0) & (P[:, 2] < j1)]
++                out.append(np.column_stack([np.full(len(P), b), P, P[:, 1] - i0, P[:, 2] - j0]))
++        if not cells:
++            return
++        # (the same cell twice is harmless: both writes have the same value)
++        b, l, i, c, wi, wc = torch.as_tensor(np.concatenate(cells), device=self.dev).long().T
++        f = torch.where(self.occ_t[(l * g.H + i) * g.W + c] < 2, OWN_COST, 1.0)  # (1: only our own footprint)
++        C[b, l, wi, wc] = C[b, l, wi, wc] * f
++        b, l, i, c, wi, wc = torch.as_tensor(np.concatenate(vias), device=self.dev).long().T
++        CV[b, wi, wc] = CV[b, wi, wc] * torch.where(self.occ_v[i * g.W + c] < 2, OWN_COST, 1.0)
++
++    def _net_cells(self, k):
++        """Every path cell of net k's connections and the index of the connection each belongs to (as _net_vias)."""
++        jobs, c = self.by_net.get(k, []), self._nc.get(k)
++        if c is None or len(c[0]) != len(jobs) or any(a is not o["path"] for a, o in zip(c[0], jobs)):
++            ps = [o["path"] if o["path"] is not None else np.zeros((0, 3), int) for o in jobs]
++            c = self._nc[k] = ([o["path"] for o in jobs], np.concatenate(ps), np.repeat(np.arange(len(jobs)), [len(p) for p in ps]))
++        return c[1], c[2]
++
+     def _set_ban(self, extra) -> None:
+         """The via-neck bans for every net class's via, with the kept vias and `extra` ((x, y, diameter, net)) counted."""
+         g, out = self.g, []
+@@ -1213,6 +1252,7 @@ class Router:
+             near = self._same_net_holes(j)
+             if near is not None:  # beside another connection's via of our net (the same cell is a shared via: fine)
+                 CV[b, near[:, 0], near[:, 1]] = INF
++        self._share_own(jobs, C, CV)
+         self._ban_vias(jobs, CV)
+         return C, CV
+ 
+@@ -1755,6 +1795,7 @@ class Router:
+         self.locked = set()
+         legal_s = budget_s - small_via.reserve(self, budget_s)  # legalisation ends then: the smaller vias come last
+         self._pairs_first(t0, budget_s)
++        self.sharing = OWN_COST < 1  # (until the tracks are straight: then _improve joins the net's own copper)
+         rounds, kept, misses = [], None, 0
+         todo = [j for j in self.jobs if id(j) not in self.locked and id(j) not in self.pre]  # (guides: routed already)
+         # a negotiation that stalls with a few conflicts leaves legalisation a few unrouted; with time to spare,
+@@ -1882,6 +1923,7 @@ class Router:
+             gridmod.TIE = TIE_FINAL  # every pass from here re-routes around legal routes: straight runs where equal
+             try:
+                 did["straightened"] = tidy("straightening the tracks", lambda: self._straighten(t0, work_s))
++                self.sharing = False
+                 did["coupled"] = self._first_coupled + tidy("coupling the pairs", lambda: self._couple(t0, work_s))
+                 # length tuning takes seconds and searches nothing, so it runs also when the search used all the time
+                 # (fpga_bga_6layer: pairs of 2 to 5 mm difference were left as they were)
+@@ -1919,6 +1961,7 @@ class Router:
+             t1 = time.monotonic()
+             try:
+                 self._put_back(legal)
++                self.sharing = OWN_COST < 1
+                 spare = self._spare_time(end, pres, say)
+                 better = spare["open_after"] < left and not stop.requested()
+                 if better:
+@@ -1931,6 +1974,7 @@ class Router:
+             except Exception as e:  # noqa: BLE001: these tries are an extra: the finished board stays
+                 spare, better = {}, False
+                 self._back_to(finished, "using the time left", f"{type(e).__name__}: {e}")
++            self.sharing = False
+             spare.update(used=better, seconds=round(time.monotonic() - t1, 1))
+ 
+         def smaller_vias() -> int:
+diff --git b/tests/test_loose_ends.py a/tests/test_loose_ends.py
+index df6bd80..bdbe6ef 100644
+--- b/tests/test_loose_ends.py
++++ a/tests/test_loose_ends.py
+@@ -2,10 +2,11 @@
+ import time
+ 
+ import numpy as np
++import pytest
+ 
+-from copperway.router import small_via
++from copperway.router import route, small_via
+ from copperway.router.route import Router
+-from tests.test_net_copper import CROWD, _open_pieces, _pads
++from tests.test_share_net_copper import CROWD, _open_pieces, _pads
+ from tests.test_small_boards import _load
+ from tests.test_small_via import _corridor, _open_a, _pad
+ 
+@@ -14,9 +15,11 @@ def _cells(r, net):
+     return {tuple(c) for q, p in enumerate(r.b.pads) if p.net == net for c in r.g.pad_cells[q].tolist()}
+ 
+ 
+-def test_a_connection_keeps_only_ends_that_stay(tmp_path):
++@pytest.mark.parametrize("cost", [1.0, 0.2])
++def test_a_connection_keeps_only_ends_that_stay(tmp_path, monkeypatch, cost):
+     # _improve let each connection start and end anywhere on its side of the net, and left all these cells in it. Then another
+     # connection of that side moved: 10 to 20 cells were left with no copper, and a later pass could start a path there
++    monkeypatch.setattr(route, "OWN_COST", cost)
+     r = Router(_load(tmp_path / "c.kicad_pcb", _pads(*CROWD)), 0.1, "cpu")
+     assert r.run(iters=30, budget_s=90, log=lambda *_: None)["improved"]
+     for j in r.jobs:
+diff --git b/tests/test_net_copper.py a/tests/test_net_copper.py
+deleted file mode 100644
+index ab690a5..0000000
+--- b/tests/test_net_copper.py
++++ /dev/null
+@@ -1,76 +0,0 @@
+-"""Connections of one net and the copper of their own net, during the negotiation and after it."""
+-import numpy as np
+-import pytest
+-
+-from copperway.router.rejoin import pieces
+-from copperway.router.route import Router
+-from tests.test_small_boards import _fp, _load, _smd
+-
+-
+-def _pads(*at, first=1):
+-    return "".join(_fp(f"P{n}", x, y, _smd(1, 0, 0, 0.8, 0.8, net)) for n, (x, y, net) in enumerate(at, first))
+-
+-
+-def _fork(tmp_path, dev="cpu"):
+-    """Net A: pad P1 below, P2 and P3 above to its left and right. Two connections: P1 to P2 and P1 to P3, both not routed. Then a
+-    path for the first one by hand: straight up from P1, then a diagonal to P2. Net B has two pads."""
+-    b = _load(tmp_path / "f.kicad_pcb", _pads((10, 10, "A"), (5.9, 3, "A"), (14.1, 3, "A"), (2, 10, "B"), (2, 3, "B")))
+-    r = Router(b, 0.1, dev)
+-    one, two = r.by_net[r.g.net_id["A"]]
+-    if 1 not in one["pads"]:
+-        one, two = two, one
+-    assert all(0 in j["pads"] for j in (one, two))  # both start at P1
+-    i, c = r.g.cell(10, 10)
+-    up = [(0, i - t, c) for t in range(30)]
+-    one["path"] = np.array(up + [(0, i - 29 - t, c - t) for t in range(1, 42)])
+-    r._refresh({one["net"]})
+-    return r, one, two
+-
+-
+-def _at(r, j, C, l, i, c):
+-    return float(C[0, l, i - j["win"][0], c - j["win"][2]])
+-
+-
+-def test_the_plain_router_gives_no_discount_on_the_own_net(tmp_path):
+-    r, one, two = _fork(tmp_path)
+-    C, _ = r._costs([two], 0.5, False)
+-    l, i, c = one["path"][15]
+-    assert _at(r, two, C, l, i, c) == 1.0 == _at(r, two, C, l, i, c + 20)  # free to use, but not cheaper than an empty cell
+-    assert _at(r, two, r._costs([two], 0.5, True)[0], l, i, c) == 1.0  # also with every other net as a hard obstacle
+-    ends = {tuple(x) for x in np.concatenate([two["src"], two["dst"]]).tolist()}
+-    pads = {tuple(x) for q in two["pads"] for x in r.g.pad_cells[q].tolist()}
+-    assert ends == pads  # a path starts and ends on its two pads, never on the net's track
+-
+-
+-def test_the_plain_router_joins_the_own_copper_only_on_a_complete_net(tmp_path):
+-    r, one, two = _fork(tmp_path)
+-    assert r._improve(0.0, float("inf")) == 0 and two["path"] is None  # one connection of the net is open: the pass skips it
+-    r.route_batch([two], 0.5)
+-    P1, P3 = (two["path"][x] for x in ((0, -1) if two["pads"][0] == 0 else (-1, 0)))
+-    # a detour for the second connection: right along the bottom, then up. Its last part is needed, the rest is not
+-    along = [(0, P1[1], x) for x in range(P1[2], P3[2] + 1)]
+-    two["path"] = np.array(along + [(0, y, P3[2]) for y in range(P1[1] - 1, P3[1] - 1, -1)])[:: 1 if two["pads"][0] == 0 else -1]
+-    r._refresh({two["net"]})
+-    assert r._improve(0.0, float("inf")) >= 1
+-    assert any(a[0] == "job" for j in (one, two) for a in j["att"])  # now one path ends on the other one's track
+-    assert _open_pieces(r, "A") == 1
+-
+-
+-def _open_pieces(r, net):
+-    segs, vias = r.items()
+-    li = {n: k for k, n in enumerate(r.b.copper)}
+-    return len(pieces(r.b, net, [(*s[:4], s[6], li[s[4]], s[5]) for s in segs],
+-                      [(x, y, r.b.rules.via(n, x, y)[0], n) for x, y, n in vias], {}))
+-
+-
+-CROWD = [(3, 2, "A"), (17, 2, "A"), (3, 10, "A"), (17, 10, "A"), (10, 6, "A"), (2, 6, "B"), (18, 6, "B"), (10, 1, "B"), (10, 11, "B"),
+-         (5, 4, "C"), (15, 8, "C"), (5, 8, "C"), (6, 2, "D"), (14, 10, "D"), (14, 2, "E"), (6, 10, "E")]
+-
+-
+-@pytest.mark.parametrize("layers", [2, 4])
+-def test_a_whole_run_leaves_no_net_open(tmp_path, layers):
+-    r = Router(_load(tmp_path / "c.kicad_pcb", _pads(*CROWD), layers=layers), 0.1, "cpu")
+-    rep = r.run(iters=30, budget_s=90, log=lambda *_: None)
+-    assert rep["unrouted"] == 0 and "step_failures" not in rep
+-    assert all(_open_pieces(r, n) == 1 for n in "ABCDE")  # read from the written tracks and vias, not from the paths
+-    assert not any(len(c) for c in r.all_conflicts())
+diff --git b/tests/test_share_net_copper.py a/tests/test_share_net_copper.py
+new file mode 100644
+index 0000000..546ede1
+--- /dev/null
++++ a/tests/test_share_net_copper.py
+@@ -0,0 +1,160 @@
++"""Connections of one net and the copper of their own net during the negotiation (route.Router._share_own, OWN_COST)."""
++import numpy as np
++import pytest
++import torch
++
++from copperway.router import route
++from copperway.router.rejoin import pieces
++from copperway.router.route import Router
++from tests.test_small_boards import _fp, _load, _smd
++
++DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))]
++
++
++def _pads(*at, first=1):
++    return "".join(_fp(f"P{n}", x, y, _smd(1, 0, 0, 0.8, 0.8, net)) for n, (x, y, net) in enumerate(at, first))
++
++
++def _fork(tmp_path, dev="cpu"):
++    """Net A: pad P1 below, P2 and P3 above to its left and right. Two connections: P1 to P2 and P1 to P3, both not routed. Then a
++    path for the first one by hand: straight up from P1, then a diagonal to P2. Net B has two pads."""
++    b = _load(tmp_path / "f.kicad_pcb", _pads((10, 10, "A"), (5.9, 3, "A"), (14.1, 3, "A"), (2, 10, "B"), (2, 3, "B")))
++    r = Router(b, 0.1, dev)
++    one, two = r.by_net[r.g.net_id["A"]]
++    if 1 not in one["pads"]:
++        one, two = two, one
++    assert all(0 in j["pads"] for j in (one, two))  # both start at P1
++    i, c = r.g.cell(10, 10)
++    up = [(0, i - t, c) for t in range(30)]
++    one["path"] = np.array(up + [(0, i - 29 - t, c - t) for t in range(1, 42)])
++    r._refresh({one["net"]})
++    return r, one, two
++
++
++def _at(r, j, C, l, i, c):
++    return float(C[0, l, i - j["win"][0], c - j["win"][2]])
++
++
++def test_the_plain_router_gives_no_discount_on_the_own_net(tmp_path):
++    r, one, two = _fork(tmp_path)
++    C, _ = r._costs([two], 0.5, False)
++    l, i, c = one["path"][15]
++    assert _at(r, two, C, l, i, c) == 1.0 == _at(r, two, C, l, i, c + 20)  # free to use, but not cheaper than an empty cell
++    assert _at(r, two, r._costs([two], 0.5, True)[0], l, i, c) == 1.0  # also with every other net as a hard obstacle
++    ends = {tuple(x) for x in np.concatenate([two["src"], two["dst"]]).tolist()}
++    pads = {tuple(x) for q in two["pads"] for x in r.g.pad_cells[q].tolist()}
++    assert ends == pads  # a path starts and ends on its two pads, never on the net's track
++
++
++def test_the_plain_router_joins_the_own_copper_only_on_a_complete_net(tmp_path):
++    r, one, two = _fork(tmp_path)
++    assert r._improve(0.0, float("inf")) == 0 and two["path"] is None  # one connection of the net is open: the pass skips it
++    r.route_batch([two], 0.5)
++    P1, P3 = (two["path"][x] for x in ((0, -1) if two["pads"][0] == 0 else (-1, 0)))
++    # a detour for the second connection: right along the bottom, then up. Its last part is needed, the rest is not
++    along = [(0, P1[1], x) for x in range(P1[2], P3[2] + 1)]
++    two["path"] = np.array(along + [(0, y, P3[2]) for y in range(P1[1] - 1, P3[1] - 1, -1)])[:: 1 if two["pads"][0] == 0 else -1]
++    r._refresh({two["net"]})
++    assert r._improve(0.0, float("inf")) >= 1
++    assert any(a[0] == "job" for j in (one, two) for a in j["att"])  # now one path ends on the other one's track
++    assert _open_pieces(r, "A") == 1
++
++
++@pytest.mark.parametrize("dev", DEVICES)
++@pytest.mark.parametrize("core", ["0", "1"])
++def test_a_track_of_the_own_net_is_cheaper_where_it_conflicts_with_no_other_net(tmp_path, monkeypatch, dev, core):
++    monkeypatch.setenv("COPPERWAY_CORE", core)
++    monkeypatch.setattr(route, "OWN_COST", 0.2)
++    r, one, two = _fork(tmp_path, dev)
++    plain, plain_v = r._costs([two], 0.5, False)
++    r.sharing = True
++    C, CV = r._costs([two], 0.5, False)
++    l, i, c = one["path"][15]
++    assert _at(r, two, C, l, i, c) == pytest.approx(0.2) and _at(r, two, C, l, i, c + 1) == 1.0
++    own, (i0, i1, j0, j1) = np.unique(one["path"], axis=0), two["win"]
++    own = own[(own[:, 1] >= i0) & (own[:, 1] < i1) & (own[:, 2] >= j0) & (own[:, 2] < j1)]
++    assert int((C != plain).sum()) == len(own) and torch.equal(CV, plain_v)
++    # the connection's own old path is no reason to stay on it
++    assert _at(r, one, r._costs([one], 0.5, False)[0], l, i, c) == 1.0
++    # another net's footprint on the track: the full price, so that both connections look for another way
++    r.occ_t.view(r.g.L, r.g.H, r.g.W)[l, i, c] += 1
++    assert _at(r, two, r._costs([two], 0.5, False)[0], l, i, c) == pytest.approx(1.5)
++    assert not np.isfinite(_at(r, two, r._costs([two], 0.5, True)[0], l, i, c))
++
++
++def test_a_via_of_the_own_net_is_cheaper(tmp_path, monkeypatch):
++    monkeypatch.setattr(route, "OWN_COST", 0.2)
++    r, one, two = _fork(tmp_path)
++    P = one["path"].copy()
++    P[20:, 0] = 1  # the track changes to the back layer in its cell 20
++    one["path"] = np.insert(P, 20, [0, *P[20, 1:]], axis=0)
++    r._refresh({one["net"]})
++    r.sharing = True
++    CV = r._costs([two], 0.5, False)[1]
++    _, i, c = P[20]
++    assert float(CV[0, i - two["win"][0], c - two["win"][2]]) == pytest.approx(0.2 * r.via_cost)
++
++
++def test_the_net_takes_less_room_and_each_path_still_goes_from_pad_to_pad(tmp_path, monkeypatch):
++    room = {}
++    for cost in (1.0, 0.2):
++        monkeypatch.setattr(route, "OWN_COST", cost)
++        r, one, two = _fork(tmp_path)
++        r.sharing = cost < 1
++        r.route_batch([two], 0.5)
++        r._refresh({two["net"]})
++        room[cost] = len(r.foot[two["net"]][0])
++        for j in (one, two):  # the shared cells are in both paths: ripping one does not open the other
++            for end, pad in ((j["path"][0], j["src"]), (j["path"][-1], j["dst"])):
++                assert (pad == end).all(1).any()
++            assert np.abs(np.diff(j["path"], axis=0)).max() <= 1
++        one["path"] = None
++        r._refresh({one["net"]})
++        assert _open_pieces(r, "A") == 2  # P1 with P3, and P2 alone
++    assert room[0.2] < 0.85 * room[1.0]
++
++
++def _open_pieces(r, net):
++    segs, vias = r.items()
++    li = {n: k for k, n in enumerate(r.b.copper)}
++    return len(pieces(r.b, net, [(*s[:4], s[6], li[s[4]], s[5]) for s in segs],
++                      [(x, y, r.b.rules.via(n, x, y)[0], n) for x, y, n in vias], {}))
++
++
++CROWD = [(3, 2, "A"), (17, 2, "A"), (3, 10, "A"), (17, 10, "A"), (10, 6, "A"), (2, 6, "B"), (18, 6, "B"), (10, 1, "B"), (10, 11, "B"),
++         (5, 4, "C"), (15, 8, "C"), (5, 8, "C"), (6, 2, "D"), (14, 10, "D"), (14, 2, "E"), (6, 10, "E")]
++
++
++@pytest.mark.parametrize("layers", [2, 4])
++def test_a_whole_run_leaves_no_net_open(tmp_path, monkeypatch, layers):
++    monkeypatch.setattr(route, "OWN_COST", 0.2)
++    seen = []
++    monkeypatch.setattr(route, "TRACE", lambda _, r: seen.append(r.sharing))
++    r = Router(_load(tmp_path / "c.kicad_pcb", _pads(*CROWD), layers=layers), 0.1, "cpu")
++    rep = r.run(iters=30, budget_s=90, log=lambda *_: None)
++    assert rep["unrouted"] == 0 and seen and all(seen) and not r.sharing and "step_failures" not in rep
++    assert all(_open_pieces(r, n) == 1 for n in "ABCDE")  # read from the written tracks and vias, not from the paths
++    assert not any(len(c) for c in r.all_conflicts())
++
++
++@pytest.mark.parametrize("case", ["two pads", "plane", "pair"])
++def test_nets_that_do_not_share_route_as_before(tmp_path, monkeypatch, case):
++    body, more = _pads(*[p for p in CROWD if p[2] in "DE"], (2, 6, "B"), (18, 6, "B"), (10, 1, "C"), (10, 11, "C")), {}
++    if case == "plane":  # A has four pads and a pour on an inner layer
++        more = {"layers": 4}
++        body += _pads(*[p for p in CROWD if p[2] == "A"], first=20) + (
++            '(zone (net 1) (net_name "A") (layer "In1.Cu") (fill yes) (polygon (pts (xy 0.5 0.5) (xy 19.5 0.5) (xy 19.5 11.5) (xy 0.5 11.5))))')
++    if case == "pair":  # both nets of a pair have three pads
++        body += _pads((3, 3, "A"), (12, 3, "A"), (17, 4, "A"), first=20)
++    got = []
++    for cost in (1.0, 0.2):
++        monkeypatch.setattr(route, "OWN_COST", cost)
++        r = Router(_load(tmp_path / f"{case[0]}{cost}.kicad_pcb", body, **more), 0.1, "cpu")
++        if case == "plane":
++            assert r.g.net_id["A"] in r.g.plane_mask and len(r.by_net[r.g.net_id["A"]]) > 1
++        if case == "pair":
++            a, d = r.g.net_id["A"], r.g.net_id["D"]
++            r.follow, r.partner = {a: d}, {a: d, d: a}
++        r.run(iters=15, budget_s=60, log=lambda *_: None)
++        got.append([j["path"] for j in r.jobs])
++    assert len(got[0]) == len(got[1]) and all(np.array_equal(a, c) for a, c in zip(*got))
