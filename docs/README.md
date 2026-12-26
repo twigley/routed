@@ -73,7 +73,7 @@ Status: current, 2026-12-11. Each document has one of three status words:
 | [Pad margin trial](design/trials/pad_margin/README.md) | Less margin beside pads, a finer cell near pads, and round room for wide tracks: the pads open, but the boards get worse, not added | design note (2026-12-25) |
 | [Late pad margin trial](design/trials/late_pad_margin/README.md) | The smaller pad margin only at the end, for connections that are still open: too small a gain, not added | design note (2026-12-25) |
 | [Late margin with moves trial](design/trials/late_margin_move/README.md) | Why the late margin step gained so little, and a version that may move other connections: too small a gain, not added | design note (2026-12-25) |
-| [Loose track ends](design/trials/loose_ends/README.md) | Tracks that end on nothing: the correction, and a trial against the version before | design note (2026-12-25) |
+| [Loose track ends](design/trials/loose_ends/README.md) | Tracks that end on nothing: the correction, and a trial against the version before: no harm, kept | design note (2026-12-26) |
 | [Two counts on saved boards](design/trials/saved_board_counts/README.md) | How many open connections are on nets with three or more pads, and how often a via of another net takes the last via place of a pad | design note (2026-12-25) |
 | [Shared net copper trial](design/trials/share_net_copper/README.md) | Connections prefer the tracks of their own net in the negotiation: off by default, 63.0 to 52.3 open on three boards, loose track ends found and fixed, next trial proposed | design note (2026-12-25) |
 | [Placement trials](design/PLACEMENT_TRIALS.md) | Experimental capacity, alignment and power-anchor results | design note |

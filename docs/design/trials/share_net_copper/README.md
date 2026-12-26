@@ -1,7 +1,7 @@
 # Trial: connections share the copper of their own net during the negotiation
 
-Status: off by default (2026-12-25). The first step on a GPU passed for the open connections, but it left loose track ends. The cause is fixed, and the
-next trial is proposed, not run. For developers.
+Status: off by default (2026-12-25). The first step on a GPU passed for the open connections, but it left loose track ends. The cause is fixed
+([trial](../loose_ends/README.md)), and the next trial runs. For developers.
 
 **The question.** 45 % of the open connections that other nets block are on nets with three or more pads
 ([count](../saved_board_counts/README.md#question-a)). Do these nets take less room, and do more connections close, if a connection prefers the
