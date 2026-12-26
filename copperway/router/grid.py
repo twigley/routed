@@ -325,7 +325,7 @@ class Grid:
             li = [board.copper.index(l) for l in p.layers]
             c = max(cp, r.clr_pad(p.net)) if p.drill else max(cs, r.clr_smd(p.net))
             c = max(c, (far_p if p.drill else far_s)(p.net, 0.0) if p.layers else 0.0)  # (a bare hole is no copper)
-            cv, c = max(c, r.pair("pad", "via")), max(c, r.pair("pad", "track"))  # custom rules by item type
+            cv, c = max(c, r.pad_pair(p, "via")), max(c, r.pad_pair(p, "track"))  # custom rules by item type
             wide = half
             if own := r.own(p, firm):  # a pad's or footprint's own clearance replaces all of these (mounting holes: often 1-2 mm)
                 cv = c = own

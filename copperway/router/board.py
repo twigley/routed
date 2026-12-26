@@ -185,6 +185,10 @@ class Rules:
         """A custom rule's clearance between item types (track, via, pad), 0 if none."""
         return self.pair_clr.get("/".join(sorted((a, b))), 0.0)
 
+    def pad_pair(self, p, other: str) -> float:
+        """The same for pad p: also the rules that ask for a plated pad, or for one that is not (A.isPlated())."""
+        return max(self.pair("pad", other), self.pair("plated pad" if p.drill and not p.npth else "unplated pad", other))
+
 
 @dataclass
 class Board:
@@ -303,17 +307,25 @@ def _pad(fp, p, codes, copper, ref, version: int = 0) -> Pad | None:
             gw = _f((st if st is not None else g).child("width"))
             if g.head in ("gr_poly", "gr_curve") and g.child("pts") is not None:
                 q = _pts(g.child("pts"))
-                prims.append(("poly" if g.head == "gr_poly" and len(q) >= 3 else "path", q, gw))
+                if g.head == "gr_poly" and len(q) >= 3:
+                    prims.append(("path", [*q, q[0]], gw) if _hollow(g, gw) else ("poly", q, gw))
+                else:
+                    prims.append(("path", q, gw))
             elif g.head == "gr_line":
                 prims.append(("path", [pt("start"), pt("end")], gw))
             elif g.head == "gr_arc":
                 prims.append(("path", _arc(pt("start"), pt("mid"), pt("end")), gw))
             elif g.head == "gr_rect":
                 (x0, y0), (x1, y1) = pt("start"), pt("end")
-                prims.append(("poly", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], gw))
+                q = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                prims.append(("path", [*q, q[0]], gw) if _hollow(g, gw) else ("poly", q, gw))
             elif g.head == "gr_circle":
                 (cx, cy), (ex, ey) = pt("center"), pt("end")
-                prims.append(("disk", (cx, cy, math.hypot(ex - cx, ey - cy)), gw))  # shortcut: rings count as filled
+                rad = math.hypot(ex - cx, ey - cy)
+                if _hollow(g, gw):  # a ring (128 corners: at most 0.0003 of the radius inside the circle)
+                    prims.append(("path", [(cx + rad * math.cos(a * math.pi / 64), cy + rad * math.sin(a * math.pi / 64)) for a in range(129)], gw))
+                else:
+                    prims.append(("disk", (cx, cy, rad), gw))
         xs, ys = [], []
         for k, q, gw in prims:
             pts = [(q[0] - q[2], q[1] - q[2]), (q[0] + q[2], q[1] + q[2])] if k == "disk" else q
@@ -404,6 +416,19 @@ def _shape(g, name, tf, codes) -> list[tuple]:
     return out
 
 
+def _hollow(g, width: float) -> bool:
+    """Whether a shape of a custom pad says that it has no fill: only its line is copper."""
+    fill = g.child("fill")
+    return width > 0 and fill is not None and len(fill) > 1 and sexpr.unquote(fill[1]) in ("no", "none")
+
+
+def _on_copper(p: Pad) -> np.ndarray:
+    """Points on the copper of a custom pad, on the board: the corners of its shapes. Its centre can lie beside them (an L)."""
+    q = np.array([xy for kind, pts, _ in p.prims for xy in ([pts[:2]] if kind == "disk" else pts)], float)
+    c, s = math.cos(math.radians(p.angle)), math.sin(math.radians(p.angle))  # (the inverse of the turn in grid.pad_dist)
+    return np.stack([p.x + c * q[:, 0] + s * q[:, 1], p.y - s * q[:, 0] + c * q[:, 1]], 1)
+
+
 def pads_touching(poly, stroke: float, pads: list[Pad]) -> list[Pad]:
     """The pads whose copper overlaps a drawn shape: its inside, or its outline with its stroke. The centre of a pad is
     not enough: a line has no inside, and an opening can cover half a pad. A pad inside a ring counts too: its tracks
@@ -422,7 +447,8 @@ def pads_touching(poly, stroke: float, pads: list[Pad]) -> list[Pad]:
     edge = np.concatenate([a + np.linspace(0, 1, max(2, int(math.dist(a, c) / 0.05) + 2))[:, None] * (c - a)
                            for a, c in zip(P, np.roll(P, -1, 0))])
     for p in near:
-        if inside.contains_point((p.x, p.y)) or pad_dist(p, edge[:, 0], edge[:, 1]).min() < stroke / 2 - 1e-6:
+        if inside.contains_point((p.x, p.y)) or pad_dist(p, edge[:, 0], edge[:, 1]).min() < stroke / 2 - 1e-6 \
+                or p.prims and inside.contains_points(_on_copper(p)).any():
             out.append(p)
     return out
 
@@ -532,6 +558,16 @@ def _net_pairs(cond: str, named, nets) -> tuple[list[tuple[set, set]], bool] | N
     if any(len(a) == len(b) == len(nets) for b, a in out.items()):
         return None  # it holds for every pair of nets as far as the names tell
     return [(a, set(b)) for b, a in out.items()], exact
+
+
+def _plated(cond: str) -> dict[str, str]:
+    """{"A" or "B": "plated pad" / "unplated pad"} where the condition asks for that with isPlated(). Only a test that must hold
+    counts: not one inside an || or other brackets, because the rule can then hold for the other pads too."""
+    out = {}
+    for t in _split(cond, "&&"):
+        if m := re.fullmatch(r"(!?)\s*([AB])\.isPlated\(\)", t, re.I):
+            out[m[2].upper()] = "unplated pad" if m[1] else "plated pad"
+    return out if len(_split(cond, "||")) == 1 else {}
 
 
 def _via_and_smd_pad(cond: str) -> bool:
@@ -681,9 +717,11 @@ def _dru(path: Path, member: dict[str, set], r: Rules) -> None:
                     if re.search(r"B\.Type\s*==\s*A\.Type", cond):
                         ty["B"] = set(ty["A"])
                     a_, b_ = ty["A"] or ({"track", "via", "pad"} if ty["B"] else set()), ty["B"] or {"track", "via", "pad"}
-                    for x in a_:
-                        for y in b_:
-                            if x != "pad" or y != "pad":
+                    plated = _plated(cond)  # (a rule for plated pads says nothing about the others, and the other way round)
+                    a_, b_ = ({plated.get(ab, "pad") if x == "pad" else x for x in t} for ab, t in (("A", a_), ("B", b_)))
+                    for x in sorted(a_):
+                        for y in sorted(b_):
+                            if not (x.endswith("pad") and y.endswith("pad")):
                                 key = "/".join(sorted((x, y)))
                                 r.pair_clr[key] = max(r.pair_clr.get(key, 0.0), v)
                                 row.update(scope="item_pairs", status="approximated")

@@ -121,7 +121,7 @@ def plan(g, built, forced: list[int]) -> dict:
             p = b.pads[o]
             if p.net == net and net or b.copper[l] not in p.layers and not p.drill:
                 continue
-            req = r.own(p, r.firm(net)) or max(r.clr_pad(net), r.clr_pad(p.net), r.pair("pad", "track"),
+            req = r.own(p, r.firm(net)) or max(r.clr_pad(net), r.clr_pad(p.net), r.pad_pair(p, "track"),
                                   r.between(net, p.net, pad=True, smd=not p.drill))
             if p.npth:
                 req = max(r.hole_clearance, p.clearance, 0 if p.npth else r.pth_clearance)

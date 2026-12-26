@@ -215,7 +215,7 @@ class _Explain:
                 held[key] = held[key] | m if key in held else m
         for p in b.pads:
             of = r.clr_pad if p.drill else r.clr_smd
-            c = r.own(p, r.firm(net)) or max(of(net), of(p.net), r.pair("pad", "track"), r.between(net, p.net, pad=True, smd=not p.drill))
+            c = r.own(p, r.firm(net)) or max(of(net), of(p.net), r.pad_pair(p, "track"), r.between(net, p.net, pad=True, smd=not p.drill))
             c = max(c, r.hole_clearance if p.drill else 0.0)
             e = math.hypot(p.w, p.h) / 2 + reach(c)
             if p.net == net or p.x < X.min() - e or p.x > X.max() + e or p.y < Y.min() - e or p.y > Y.max() + e:
