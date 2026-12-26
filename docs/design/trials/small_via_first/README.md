@@ -86,3 +86,7 @@ The two boards that gain are also the ones where the smaller via opens pads that
 other boards the count does not change. The router can count these pads on the maps, before it routes. So it could use the smaller via from the start only on boards where that count falls.
 
 We saw this after the runs, on the same boards. So it is an idea and not a result. It needs a trial on boards that are not in this one.
+
+**The count, 2026-12-26: stopped.** We counted the pads with no way on the maps of 26 boards that were not in the trial and whose rules allow a smaller via. The rule in
+[issue 73](https://github.com/twigley/copperway/issues/73) asked for three boards or more where the smaller via opens pads. There is none. 22 of the 26 boards have no such pad at all. The other four have 12
+together, and the smaller via opens none of them. The same count finds the gain on `glasgow-revc3` (29 to 14) and `ottercast-audio-v2` (15 to 14), so the method works. The case is too rare for a rule of its own.
