@@ -153,13 +153,13 @@ def test_a_connected_board_does_not_change(tmp_path, monkeypatch):
     assert got[0] == got[1] and small_via.report(r.b.rules, got[1][1]) is None
 
 
-def _corridor(tmp_path, half: float):
+def _corridor(tmp_path, half: float, more=""):
     """On B.Cu only a corridor below A1 is free (4 mm +- half), and walls on F.Cu close the way beside it. B runs through it."""
     ko = "".join(f'(zone (net 0) (net_name "") (layers "B.Cu") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) '
                  f'(pads allowed) (copperpour allowed) (footprints allowed)) (polygon (pts {pts})))' for pts in (
                      f"(xy 0 0) (xy 12 0) (xy 12 {4 - half}) (xy 0 {4 - half})", f"(xy 0 {4 + half}) (xy 12 {4 + half}) (xy 12 8) (xy 0 8)"))
     p = _board(tmp_path, _walled(0.46) + _pad("B1", 1, 4, "B", layer="B.Cu") + _pad("B2", 11, 4, "B", layer="B.Cu") + ko
-               + _pad("V1", 2.1, 4, "V", 0.4, 7.2) + _pad("V2", 7, 4, "V", 0.4, 7.2))
+               + _pad("V1", 2.1, 4, "V", 0.4, 7.2) + _pad("V2", 7, 4, "V", 0.4, 7.2) + more)
     return Router(bmod.load(p, "jlcpcb"), 0.05, "cpu")
 
 
